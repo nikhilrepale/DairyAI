@@ -1,0 +1,88 @@
+:root{font:14px 'Noto Sans Devanagari',system-ui,sans-serif;color:#163e2c;background:#f4f7f4}*{box-sizing:border-box}button,input,select{font:inherit}button{cursor:pointer}.collectorApp{max-width:550px;min-height:100vh;margin:auto;background:#fff;display:flex;flex-direction:column;box-shadow:0 0 30px #0001}.mobileHead{background:linear-gradient(120deg,#075d40,#08442e);color:white;padding:19px 20px 17px;display:flex;justify-content:space-between;align-items:center}.logo{font-size:23px;font-weight:850}.logo span{font-size:14px;font-weight:600;opacity:.75}.centerLabel{font-size:12px;margin-top:6px;color:#d4ebdd}.online{font-size:12px;background:#ffffff24;border-radius:50px;padding:6px 10px}.collectorApp main{padding:16px 15px;flex:1}.heading{display:flex;justify-content:space-between;align-items:center;gap:10px}.heading h1{margin:0;font-size:24px}.subline{font-size:12px;color:#7b8d81;margin:3px 0 12px}.outline{border:1px solid #c8dfcf;background:white;color:#13754c;font-size:12px;font-weight:750;border-radius:10px;padding:10px 12px}.controls{display:flex;gap:10px;align-items:end;margin-bottom:12px}.controls label{font-size:11px;font-weight:750;color:#64786a;flex:1;min-width:0}.controls input{display:block;margin-top:4px;border:1px solid #dbe7dc;border-radius:9px;width:100%;padding:10px 7px;background:white;color:#294638}.segmented{flex:1.6;display:flex;background:#f0f5f0;border-radius:10px;padding:4px}.segmented button{flex:1;border:0;border-radius:8px;padding:12px 5px;background:transparent;font-size:12px;font-weight:750;color:#52705e;white-space:nowrap}.segmented button.active{background:#087b50;color:white}.searchbar{display:flex;align-items:center;gap:9px;border:1px solid #cdded2;border-radius:11px;padding:8px 12px;margin-bottom:12px}.searchbar input{flex:1;min-width:0;border:0;outline:0;font-size:14px;padding:5px 0}.searchbar button{border:0;color:#647669;background:none}.actions{display:flex;gap:7px;margin-bottom:12px;overflow:auto}.actions button{padding:10px 7px;background:#edf6ee;border:1px solid #d6e9db;color:#226e48;border-radius:10px;font-size:11px;font-weight:750;white-space:nowrap;flex:1}.register{border:1px solid #dfebe0;border-radius:12px;overflow:hidden}.rhead,.rrow{display:grid;grid-template-columns:45px minmax(0,1fr) 83px 59px;gap:6px;align-items:center;padding:8px 7px}.rhead{background:#eef7ef;font-size:11px;font-weight:800;color:#52735b;padding-top:12px;padding-bottom:12px}.rrow{border-top:1px solid #edf1ee;min-height:54px}.rrow.on{background:#eaf9ee}.roll{color:#146a43;font-weight:850;background:none;border:0;text-align:left;padding:6px;font-size:14px}.fname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:700}.litres{font-size:16px;font-variant-numeric:tabular-nums;font-weight:850;padding:8px 4px;width:100%;text-align:center;border:1px solid #cedfd2;border-radius:8px;background:white;outline:0}.litres:focus{border-color:#0f8759;box-shadow:0 0 0 2px #bde6ca}.litres.changed{background:#fff8dc;border-color:#ddb55d}.feed{border:1px solid #d5e8db;background:#f4faf5;border-radius:9px;padding:9px 0;color:#127c51;font-size:16px}.rstatus{display:none}.rstatus.err{color:#ba3f2e}.belowGrid{display:flex;align-items:center;justify-content:space-between;margin-top:12px;color:#789183;font-size:11px}.flash{padding:11px;border-radius:10px;margin-bottom:12px;font-weight:650;font-size:12px}.flash.ok{background:#e8f7eb;color:#12693c}.flash.bad{background:#ffede9;color:#a02f22}.empty{padding:28px;text-align:center;color:#738678}.footnote{font-size:11px;color:#7c8b7e;line-height:1.55;margin-top:16px}#recent{border:1px solid #e0eae2;border-radius:10px;padding:12px;margin-top:12px;font-size:12px;line-height:1.9}.keypadArea{background:white;border-top:1px solid #e3eae3;position:sticky;bottom:0;padding:9px 13px 14px;z-index:4;box-shadow:0 -7px 18px #18391f0a}.saveInfo{display:flex;align-items:center;justify-content:space-between;padding:5px 2px 10px;gap:8px;font-size:12px;font-weight:750}.saveInfo span:last-child{color:#116e43}.keypad{display:grid;grid-template-columns:repeat(3,1fr) 1.2fr;gap:7px}.keypad button{border:1px solid #dbe5dc;background:#f8faf8;color:#224a33;border-radius:11px;font-size:20px;font-weight:800;min-height:46px}.keypad .nextKey{grid-column:4;grid-row:1/5;background:#0a8552;color:white;border-color:#0a8552;font-size:14px;line-height:1.8}.overlay{position:fixed;inset:0;background:#0c2518aa;z-index:10;display:flex;align-items:flex-end;justify-content:center}.overlay[hidden]{display:none}.sheet{max-width:550px;width:100%;background:#fff;border-radius:18px 18px 0 0;padding:20px 18px 32px;max-height:85vh;overflow:auto}.sheet header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}.sheet header button{border:0;background:#ecf2ee;padding:9px 13px;border-radius:10px}.sheet label,.loginShell label{display:block;font-size:12px;font-weight:750;color:#59705f;margin:11px 0}.sheet input,.sheet select,.loginShell input{width:100%;display:block;margin-top:5px;border:1px solid #d8e5db;border-radius:9px;padding:11px;font-size:15px}.sheet small{display:block;color:#6d8172;line-height:1.6}.saveBtn{background:#0b8150;color:white;border:0;border-radius:10px;width:100%;padding:15px;font-weight:800;margin-top:16px}.loginShell{max-width:420px;margin:60px auto;background:white;border-radius:20px;padding:30px;box-shadow:0 12px 36px #0001}.loginShell h1{color:#14744a}.loginShell h1 small{display:block;font-size:16px}@media(min-width:650px){.collectorApp{border-radius:18px;margin:20px auto;min-height:calc(100vh - 40px)}.keypadArea{position:relative}.rhead,.rrow{grid-template-columns:58px minmax(0,1fr) 95px 78px;gap:12px;padding-left:15px;padding-right:15px}}@media(max-height:690px){.keypad button{min-height:39px}.keypadArea{padding-top:5px;padding-bottom:7px}}@media(prefers-reduced-motion:no-preference){button{transition:background .12s ease}}
+.online.offline{background:#943d2f;color:#fff}.litres.uncertain{background:#fff2cf!important;border-color:#d7a540!important}.sheet-note{font-size:13px;color:#6e7d70;line-height:1.6}.scan-list{max-height:45vh;overflow:auto;margin:13px 0}.scan-choice{display:flex!important;align-items:center;gap:10px;padding:10px 8px;border-bottom:1px solid #edf1ee;margin:0!important;color:#173b2c!important}.scan-choice input{width:17px!important;margin:0!important}.scan-choice span:nth-child(2){flex:1}.scan-choice.uncertain{background:#fff8e9;color:#9d6525!important}.voiceText{padding:16px;background:#f1faf3;border-radius:12px;min-height:75px;font-size:18px;font-weight:700;line-height:1.5}
+
+/* V3.12: visible, truthful save state and accessible offline controls. */
+.bulkActions{display:grid;grid-template-columns:1.3fr .9fr;gap:8px;margin:12px 0 8px}
+.bulkActions button{min-height:50px;border:0;border-radius:12px;font-weight:850;font-size:14px}
+.bulkPrimary{background:#087a4c;color:white;box-shadow:0 3px 9px #0b805016}
+.bulkSecondary{background:#e5f4e9;color:#086d45;border:1px solid #b6d9c2!important}
+.bulkActions button:disabled{opacity:.5;cursor:wait}
+.recoveryActions{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:13px}
+.recoveryActions button{border:1px solid #d1e2d6;background:white;color:#416753;border-radius:9px;padding:8px 10px;font-size:12px;font-weight:750;flex:1}
+.syncBanner{padding:12px 14px;border-radius:11px;line-height:1.45;font-size:13px;font-weight:700;margin-bottom:11px}
+.syncBanner[hidden]{display:none}.syncBanner.offline{background:#fff0de;color:#845015;border:1px solid #ebd2a5}
+.syncBanner.warning{background:#fff0ed;color:#9b352b}.syncBanner.pending{background:#e6f6eb;color:#0c6940}
+.syncBanner.bad{background:#fce4e1;color:#ad2c26}
+.saveSummary{font-size:12px;line-height:1.5;color:#4a6e57;padding:6px 3px}.dangerText{color:#a8392c}
+.syncProgress{font-size:12px;color:#285943;min-height:16px;margin-bottom:7px;font-variant-numeric:tabular-nums}
+.rhead,.rrow{grid-template-columns:45px minmax(0,1fr) 83px 48px;gap:7px}
+.farmerCol{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.rstatus{display:inline-block;font-size:10px;font-weight:750;line-height:1.35;white-space:normal;max-width:100%;padding:3px 5px;border-radius:7px}
+.rstatus.confirmed{background:#e5f5e9;color:#086b41}.rstatus.queued{background:#fff3d8;color:#845b0c}
+.rstatus.draft{background:#ebeff5;color:#596e83}.rstatus.sending{background:#e3f3fc;color:#13648a}
+.rstatus.err{background:#fff0ed;color:#af352b}.rstatus.empty{color:#88968c}
+.rrow:has(.rstatus.queued){background:#fffdf6}.rrow:has(.rstatus.confirmed){background:#f9fffa}
+.rrow:has(.rstatus.err){background:#fff9f7}
+.flash{white-space:normal;line-height:1.5}.smallWarn{font-size:11px;color:#806d43;line-height:1.5}
+#openOffline{display:block;width:100%;margin-top:12px}
+.conflictLine{padding:12px 8px;border-bottom:1px solid #eee3e0;font-size:12px}
+.conflictLine p{margin:6px 0 8px;color:#a7443a;line-height:1.5}
+.conflictLine button{color:#9d3e37;background:#fff4f2;border:1px solid #ebc9c5;border-radius:8px;padding:8px}
+@media(min-width:650px){.rhead,.rrow{grid-template-columns:58px minmax(0,1fr) 95px 60px;gap:11px}}
+@media(max-width:380px){.recoveryActions button{flex:1 1 45%}.collectorApp main{padding:12px 8px}.rrow,.rhead{grid-template-columns:43px minmax(0,1fr) 74px 39px;gap:5px;padding:7px 5px}.litres{font-size:15px}.rstatus{font-size:9px}}
+@media(prefers-reduced-motion:no-preference){.rrow{transition:background .3s ease}.rstatus.sending{animation:softpulse 1.2s infinite alternate}@keyframes softpulse{to{opacity:.55}}}
+
+.reauthButton{border:1px solid #c49175;background:#fff;color:#905019;padding:5px 9px;border-radius:8px;margin-left:9px;font-weight:800}
+
+/* V3.27 single-farmer entry: other farmers are selectors, never pre-filled inputs. */
+.register .rhead{display:flex;justify-content:space-between;padding:12px 15px}
+.register .rrow{display:block;padding:0;min-height:0}
+.register .farmerPick{width:100%;display:flex;align-items:center;gap:11px;padding:13px 12px;min-height:62px;border:0;background:#fff;text-align:left;color:#234b34}
+.register .farmerPick:hover,.register .farmerPick:focus-visible{background:#eef9f0}
+.farmer-number{min-width:39px;text-align:center;font-weight:850;color:#136d49;font-variant-numeric:tabular-nums}
+.farmer-identity{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.farmer-identity strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.farmer-identity small{color:#718478;font-size:11px}
+.pick-arrow{font-size:25px;color:#7b9b87}
+.farmer-choice .rstatus{display:inline-block;flex-shrink:0;font-size:11px}
+.farmer-selected{padding:15px!important;background:#eef8f1!important;border-left:3px solid #13794b}
+.selectedFarmerHeader{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.selectedFarmerHeader .farmer-identity{min-width:160px}
+.selectedFarmerHeader .rstatus{display:inline-block;font-size:11px}
+.backToFarmers{border:1px solid #bfd5c5;background:#fff;color:#11633f;padding:9px;border-radius:9px;font-size:12px}
+.entryEditor{display:flex;align-items:end;gap:8px;margin:14px 0 9px;flex-wrap:wrap}
+.entryEditor label{font-size:12px;font-weight:800;color:#15583c}
+.entryEditor input.litres{width:105px;min-width:105px;font-size:22px;padding:12px 6px}
+.entryEditor .saveFarmer{background:#087e50;color:#fff;border:0;border-radius:9px;padding:13px 14px;font-weight:800;flex:1;min-width:132px;min-height:48px}
+.entryEditor .feed{min-height:48px;min-width:45px}
+.syncProof{font-size:12px;font-weight:750;padding:11px;border-radius:9px;background:#fff9e9;color:#795c23;line-height:1.5}
+.syncProof.confirmed{background:#e0f5e7;color:#14633d}
+.syncProof.warning{background:#fff0ed;color:#a63225}
+.collectorApp:not(.has-selection) .keypadArea{display:none}
+.collectorApp:not(.has-selection) .bulkActions{margin-top:8px}
+@media(max-width:420px){.farmer-choice .rstatus{max-width:125px;text-align:center}.entryEditor .saveFarmer{min-width:100px}}
+
+/* The mobile's native numeric keyboard is the default; our larger pad is opt-in.
+   Otherwise the sticky pad hides the selected farmer and confirmation on short screens. */
+.collectorApp .keypadArea{display:none}
+.collectorApp.has-selection.show-keypad .keypadArea{display:block}
+.entryEditor [data-toggle-keypad]{min-height:48px;min-width:46px}
+
+/* V3.28 collector: fast farmer-first input and a separate feed workflow. */
+.collectorTabs{display:grid;grid-template-columns:1fr 1fr;gap:7px;background:#eef5ef;padding:6px;border-radius:13px;margin:12px 0 15px}
+.collectorTabs button{border:0;border-radius:9px;padding:13px 7px;background:transparent;color:#446c52;font-weight:800;font-size:13px}
+.collectorTabs button.active{background:#087b50;color:white;box-shadow:0 2px 7px #083b1b22}
+.entryEditor.qualityEditor{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end}
+.entryEditor.qualityEditor label{display:grid;gap:6px;min-width:0;color:#587264;font-size:12px;font-weight:800}
+.entryEditor.qualityEditor input.litres{width:100%;min-width:0;height:51px;box-sizing:border-box;text-align:center;font-size:18px;border-radius:9px}
+.entryEditor.qualityEditor .saveFarmer{grid-column:span 2;min-height:49px;background:#087b50;color:white;border:0;border-radius:9px;font-weight:850}
+.entryEditor.qualityEditor .outline{min-height:49px}
+.provisionalHint{font-size:11px;margin:10px 0 0;color:#677d6e;line-height:1.5}
+.receiptButton{border:1px solid #bad8c5;border-radius:10px;padding:11px 12px;color:#136b42;background:#f2faf4;font-weight:800;width:100%;margin:12px 0 5px}
+.syncReceipt{margin:5px 0 13px;border:1px solid #dbeadc;border-radius:12px;padding:10px;background:#fff;color:#22543a;font-size:12px}
+.receiptCounts{display:flex;flex-wrap:wrap;gap:7px;justify-content:space-between;font-weight:800}
+.receiptCounts span{padding:6px;border-radius:7px;background:#eef7f0}.syncReceipt details{margin-top:8px}.syncReceipt summary{font-weight:750;cursor:pointer}
+.receiptLine{display:flex;justify-content:space-between;gap:10px;padding:8px;border-bottom:1px solid #e9eee9;font-size:12px}.receiptLine span{color:#6a785f}
+.emergencyActions{opacity:.85}.collectorApp.feed-view .bulkActions,.collectorApp.feed-view .recoveryActions,.collectorApp.feed-view #saveSummary,.collectorApp.feed-view #syncReceipt,.collectorApp.feed-view #receiptButton,.collectorApp.feed-view #syncProgress,.collectorApp.feed-view .keypadArea,.collectorApp.feed-view .actions{display:none!important}
+.collectorApp.feed-view .rhead{display:none}
+@media(max-width:520px){.entryEditor.qualityEditor{gap:6px}.entryEditor.qualityEditor input.litres{font-size:16px;padding:6px 2px}.collectorTabs button{font-size:12px}}

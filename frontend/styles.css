@@ -28,3 +28,242 @@
 .term-table{border:1px solid var(--line);border-radius:12px;overflow-x:auto;max-width:100%}.term-table table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;font-size:12px}.term-table th,.term-table td{padding:10px 12px;text-align:center;min-width:53px;border-bottom:1px solid #ecf1ec}.term-table th.sticky-farmer,.term-table td.sticky-farmer{text-align:left;position:sticky;left:0;z-index:2;background:#fff;min-width:162px;box-shadow:2px 0 7px #123b2b0a}.term-table th.sticky-farmer{background:#f8faf8;z-index:3}.term-table tbody tr:hover td{background:#f6fbf7}.term-table tbody tr:hover td.sticky-farmer{background:#f6fbf7}.term-table .sum-cell{background:#f7faf7}.term-table .payable-cell{background:#eaf5ed;color:#176d48;font-weight:800;font-size:13px;min-width:130px}.term-table .payable-cell.negative{color:var(--danger)}.farmer-link{border:0;background:none;text-align:left;padding:4px 0;color:var(--ink);min-height:37px}.farmer-link b,.farmer-link small{display:block}.farmer-link small{color:var(--muted);font-size:11px;margin-top:4px}.day-tap{border:0;background:#eff8f0;border-radius:8px;padding:6px 9px;min-height:36px;color:#196844;display:inline-flex;align-items:baseline;gap:3px;font-weight:750}.day-tap:hover{background:#d8eddc}.day-tap small{font-size:10px}.quiet-zero{color:#c1cec4}.term-footnote{margin:13px 2px 0;line-height:1.6}.term-mobile{display:none}.milk-detail-line{display:flex;align-items:center;gap:9px;padding:10px 0;border-bottom:1px solid var(--line)}.milk-detail-line>div{flex:1;min-width:0}.milk-detail-line small{display:block;color:var(--muted);margin-top:5px}.milk-detail-line strong{white-space:nowrap}.compact-hero{min-height:120px}.compact-hero h2{font-size:21px}.visually-hidden-input{position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;overflow:hidden!important;clip-path:inset(50%)}.upload-actions{justify-content:center;margin:18px 0 10px}.scan-preview{display:block;max-width:100%;max-height:240px;object-fit:contain;border-radius:12px;margin:12px auto 0}.scan-preview[hidden]{display:none}.bank-details-toggle{margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:12px}.bank-details-toggle summary{font-size:13px;font-weight:750;cursor:pointer}.bank-issue small{display:block;color:var(--muted);margin-top:5px}
 .term-farmer{background:white;border:1px solid var(--line);border-radius:15px;padding:13px;display:grid;gap:11px}.term-farmer-top{background:none;border:0;text-align:left;display:flex;gap:10px;align-items:center;color:var(--ink);padding:0}.term-farmer-top>span:first-child{flex:1;min-width:0}.term-farmer-top b,.term-farmer-top small{display:block}.term-farmer-top small{color:var(--muted);font-size:11px;margin-top:4px}.term-farmer-top strong{white-space:nowrap;font-size:14px}.day-chips{display:flex;gap:5px;overflow-x:auto;max-width:100%;padding-bottom:2px}.day-chip{display:grid;min-width:60px;background:#f1f7f2;border:1px solid #daeadd;color:#175f3b;border-radius:9px;padding:6px 8px;text-align:center}.day-chip b{font-size:12px;white-space:nowrap}.day-chip small{font-size:10px;color:#638171;margin-bottom:3px}.term-farmer-meta{display:flex;justify-content:space-between;gap:7px;color:var(--muted);font-size:10px;border-top:1px solid var(--line);padding-top:8px}.term-farmer-meta span:last-child{text-align:right}
 @media(max-width:720px){.term-mobile{display:grid;gap:9px}.term-table{display:none}.term-topline{align-items:flex-start}.term-search{width:100%}.compact-hero{padding:18px}.term-farmer{min-width:0}}
+
+/* V3.4 farmer registration: original short form with optional progressive disclosure. */
+.bank-suggest{display:grid;gap:5px;max-height:160px;overflow:auto;margin-top:6px}
+.bank-suggest:empty{display:none}
+.bank-suggest button{border:1px solid #dde9df;background:#f8fcf8;color:#24533c;text-align:left;border-radius:8px;padding:9px 11px;font-size:12px;min-height:38px;cursor:pointer}
+.bank-suggest button:hover,.bank-suggest button:focus-visible{background:#e9f6ee;border-color:#9dccad}
+.bank-suggest button small{display:block;color:#65806e;margin-top:3px}
+.bank-details-toggle>summary{list-style:revert}.bank-details-toggle[open]>summary{margin-bottom:13px}
+.bank-details-toggle .formgrid{margin-top:10px}
+.farmer-extra-note{font-size:11px;color:#6c8775;line-height:1.5;margin:10px 0 0}
+@media(max-width:720px){.bank-details-toggle{padding:12px;margin-top:13px}dialog .bank-details-toggle .formgrid{grid-template-columns:1fr}dialog .dialog-foot{position:sticky;bottom:-17px;background:#fff;padding-top:10px;padding-bottom:6px;z-index:2}}
+
+/* Owner V3 workflow: keep the original Marathi theme, not a second dashboard. */
+.entry-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:0 0 13px}
+.entry-head h2{font-size:21px;margin:0 0 5px}
+.entry-shifts{display:flex;gap:8px;align-items:center;margin:0 0 16px;flex-wrap:wrap}
+.entry-shifts .chip{margin:0}
+.entry-workflow{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:14px;align-items:start}
+.entry-workflow .panel{height:100%}
+.quick-milk-form{display:grid;grid-template-columns:minmax(95px,.75fr) minmax(120px,1.2fr) minmax(105px,.9fr) auto;gap:10px;align-items:end;margin:4px 0 14px}
+.quick-milk-form .field{margin:0;min-width:0}
+.quick-milk-form .field input{min-width:0}
+.quick-farmer-name{height:42px;border:1px solid #e0e9e0;border-radius:10px;background:#f7faf7;display:flex;align-items:center;padding:0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;color:#375d40}
+.quick-milk-form .btn{white-space:nowrap}
+.center-summary{display:flex;gap:10px;flex-wrap:wrap}
+.center-summary-item{display:flex;justify-content:space-between;align-items:center;gap:14px;min-width:175px;flex:1;border:1px solid #dae9de;background:#f9fcf9;padding:11px 14px;border-radius:11px;text-align:left;color:#21503a}
+.center-summary-item span{font-size:12px;color:#647a69}.center-summary-item b{color:#ad6a12}
+.workflow-tabs{margin-bottom:15px}
+.workflow-filterbar{display:flex;align-items:end;gap:12px;margin-bottom:15px;flex-wrap:wrap}
+.workflow-filterbar .field{min-width:130px;flex:1}.workflow-filterbar .field:nth-child(2){flex:1.3}
+.workflow-filterbar .btn.primary{margin-left:auto}
+.workflow-layout{display:grid;grid-template-columns:minmax(0,1fr) 225px;gap:12px}
+.workflow-sheet{min-width:0}.workflow-table{min-width:730px;font-variant-numeric:tabular-nums}
+.workflow-table th{position:sticky;top:0;background:#eff7f0;z-index:1;color:#496b53}
+.workflow-table th,.workflow-table td{padding:9px 8px}
+.workflow-table tr:focus-within{background:#eef8ef}
+.workflow-table input[data-cell]{border:1px solid #d4e4d7;border-radius:8px;text-align:center;height:37px;width:76px;max-width:100%;background:#fff;color:#234831;font-weight:750;outline:none}
+.workflow-table input[data-cell]:focus,.workflow-table button[data-cell]:focus{outline:2px solid #087c48;outline-offset:1px;background:#e5f6e9}
+.workflow-table .namecell small{display:block;color:#829186;font-size:10px}
+.workflow-table .btn{white-space:nowrap}
+.workflow-history{border:1px solid #d9e8dc;border-radius:12px;background:#f8fcf8;padding:13px;align-self:start;position:sticky;top:20px}
+.workflow-history h3{font-size:14px;margin:0 0 10px;color:#245e3b}
+.history-name{border-bottom:1px solid #dfebdf;padding:0 0 9px;display:grid;gap:2px}
+.history-entry{display:grid;grid-template-columns:1fr auto;gap:4px;border-bottom:1px solid #e8eee8;padding:10px 0;font-size:11px;color:#6c806c}
+.history-entry b{font-size:13px;color:#265b3c}.history-entry span:last-child{grid-column:1/-1}
+.workflow-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:11px;color:#728274;padding:12px 3px;flex-wrap:wrap}
+.workflow-term{min-width:710px}.workflow-term td,.workflow-term th{padding:10px;white-space:nowrap}
+@media(max-width:1080px){.workflow-layout{grid-template-columns:1fr}.workflow-history{position:static}.entry-workflow{grid-template-columns:1fr}}
+@media(max-width:700px){.quick-milk-form{grid-template-columns:1fr 1fr}.quick-milk-form .field:nth-child(2){grid-column:1/-1;grid-row:2}.quick-milk-form .btn{grid-column:1/-1}.workflow-filterbar .field{min-width:calc(50% - 10px)}.workflow-filterbar .field:nth-child(2){order:3;min-width:100%}.workflow-filterbar .btn{order:4;width:100%}.workflow-table{min-width:660px}.workflow-history{margin-top:12px}}
+.legacy-term{margin:12px 0 18px}.legacy-term>summary{cursor:pointer;padding:11px 15px;background:#e9f3eb;border-radius:11px;color:#276342;font-size:12px;font-weight:750}.legacy-term>.panel{margin-top:12px}
+
+/* V3.7: compact producer master, modeled after the keyboard-oriented dairy register. */
+.farmer-register-page{max-width:100%;min-width:0}.farmer-register-heading{margin-bottom:12px}
+.farmer-register-panel{padding:15px 16px}.farmer-register-toolbar{display:flex;align-items:end;gap:10px;margin-bottom:8px;flex-wrap:wrap}
+.farmer-register-toolbar label{display:grid;gap:5px;color:var(--muted);font-size:11px;font-weight:750}
+.farmer-register-toolbar input,.farmer-register-toolbar select{min-height:39px;border:1px solid var(--line);border-radius:9px;padding:7px 11px;background:#fff;color:var(--ink);font-size:13px}
+.farmer-register-toolbar input{min-width:260px}.farmer-register-toolbar select{min-width:175px}
+.farmer-register-hint{margin:4px 0 10px!important}
+.farmer-register-scroll{border:1px solid #dbe5dc;border-radius:10px;max-height:min(68vh,750px);overflow:auto;overscroll-behavior:contain;position:relative}
+.farmer-register-table{border-collapse:separate;border-spacing:0;min-width:2900px;table-layout:auto;white-space:nowrap;font-size:12px}
+.farmer-register-table th,.farmer-register-table td{padding:7px 11px;border-right:1px solid #edf1ed;border-bottom:1px solid #e7ede7;line-height:1.35;max-width:250px;overflow:hidden;text-overflow:ellipsis}
+.farmer-register-table th{position:sticky;top:0;background:#e8f2eb;color:#365d44;z-index:3;font-weight:800}
+.farmer-register-table th.farmer-register-sticky-roll{z-index:6}
+.farmer-register-table th.farmer-register-sticky-name{z-index:6}
+.farmer-register-table tr:nth-child(2n){background:#fafcfa}
+.farmer-register-table tr:hover,.farmer-register-table tr:focus{background:#e6f5e9;outline:none}
+.farmer-register-table tr:focus td{border-top:1px solid #3c9a65;border-bottom:1px solid #3c9a65}
+.farmer-register-table .farmer-register-sticky-roll{position:sticky;left:0;min-width:95px;width:95px;max-width:95px;z-index:2;background:#fff;color:#155b37}
+.farmer-register-table .farmer-register-sticky-name{position:sticky;left:95px;min-width:185px;width:185px;max-width:185px;z-index:2;background:#fff;box-shadow:3px 0 5px #123b2b12}
+.farmer-register-table tr:nth-child(2n) td.farmer-register-sticky-roll,.farmer-register-table tr:nth-child(2n) td.farmer-register-sticky-name{background:#fafcfa}
+.farmer-register-table tr:hover td.farmer-register-sticky-roll,.farmer-register-table tr:hover td.farmer-register-sticky-name,.farmer-register-table tr:focus td.farmer-register-sticky-roll,.farmer-register-table tr:focus td.farmer-register-sticky-name{background:#e6f5e9}
+.farmer-register-table th.farmer-register-sticky-roll,.farmer-register-table th.farmer-register-sticky-name{background:#e8f2eb}
+.farmer-register-table td.numeric{font-variant-numeric:tabular-nums;text-align:right}
+.farmer-register-table td.farmer-register-actions{position:relative;text-align:center}
+.farmer-register-table td .pill{padding:4px 7px}
+.farmer-register-footer{display:flex;gap:12px;justify-content:space-between;align-items:center;padding:12px 3px 0;flex-wrap:wrap}
+.farmer-register-scroll::-webkit-scrollbar{height:12px;width:11px}
+.farmer-register-scroll::-webkit-scrollbar-thumb{background:#b6cebd;border-radius:9px}
+@media(max-width:720px){.farmer-register-toolbar{display:grid;grid-template-columns:1fr 1fr}.farmer-register-toolbar label:first-child{grid-column:1/-1}.farmer-register-toolbar input,.farmer-register-toolbar select{min-width:0;width:100%}.farmer-register-panel{padding:11px}.farmer-register-scroll{max-height:58vh}.farmer-register-table{min-width:2750px}}
+
+/* V3.8: full producer editor and directly editable FAT/SNF axes. */
+dialog:has(.farmer-editor),dialog:has(#chartEditMatrix){width:min(1120px,calc(100vw - 28px));max-height:93dvh}
+.farmer-editor{display:grid;gap:15px}
+.farmer-edit-section{border:1px solid var(--line);border-radius:12px;padding:15px;background:#fcfefc}
+.farmer-edit-section h3{font-size:14px;margin:0 0 12px;color:#22583c}
+.farmer-verified{display:flex;align-items:center;gap:8px;margin:12px 0 0;font-weight:700;font-size:13px}
+.farmer-private-note{margin-top:8px;font-size:12px;color:var(--muted)}
+.farmer-editor-save{position:sticky;bottom:0;background:#fff;padding:10px;border:1px solid var(--line);border-radius:10px;z-index:2;box-shadow:0 -5px 12px #153a2420}
+.farmer-edit-optional summary{cursor:pointer;font-weight:800;color:#185638}
+.farmer-edit-optional .formgrid{margin-top:10px}
+.chart-axes{background:#f6faf7;border:1px solid #dcebdd;border-radius:13px;padding:14px;margin:16px 0}
+.chart-axes h3{margin:0 0 5px}.chart-axes p{margin-bottom:12px}
+.chart-axes-actions{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-top:12px}
+.chart-axes-actions label{display:grid;gap:4px;font-size:12px;font-weight:700;color:#4b6654}
+.chart-axes-actions input{width:110px;min-height:40px;border:1px solid #d8e5d9;border-radius:8px;padding:8px}
+.chart-grid-note{margin:8px 0}
+#chartEditMatrix .matrix{width:max-content;min-width:100%}
+#chartEditMatrix .matrix input{width:91px}
+@media(max-width:700px){.farmer-edit-section{padding:11px}.chart-axes-actions label{flex:1}.chart-axes-actions input{width:100%}.chart-axes-actions .btn{min-width:70px}}
+
+/* V3.14: explicitly labeled automatic scan-to-check. */
+.scan-auto-check{display:flex;align-items:center;gap:10px;background:#edf7ef;border:1px solid #cfe7d5;border-radius:11px;padding:12px;margin:12px 0;color:#21573c;font-size:13px;font-weight:650}
+.scan-auto-check input{width:20px;height:20px;flex:none}
+
+/* V3.14: explicitly labeled automatic scan-to-check. */
+.scan-auto-check{display:flex;align-items:center;gap:10px;background:#edf7ef;border:1px solid #cfe7d5;border-radius:11px;padding:12px;margin:12px 0;color:#21573c;font-size:13px;font-weight:650}
+.scan-auto-check input{width:20px;height:20px;flex:none}
+
+
+/* V3.26: exact ICICI bank-upload column preview, never expose full accounts in HTML. */
+.bank-preview-scroll{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;border:1px solid var(--line);border-radius:11px}
+.bank-preview-grid{width:max-content;min-width:1700px;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums}
+.bank-preview-grid th,.bank-preview-grid td{border-bottom:1px solid var(--line);padding:9px 11px;text-align:left;white-space:nowrap}
+.bank-preview-grid th{background:#ecf5ee;color:#355947;position:sticky;top:0;font-size:10px}
+.bank-preview-grid .bank-money{font-weight:800;color:#176d48;text-align:right}
+.bank-preview-title{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.bank-preview-title small{color:var(--muted)}
+.bank-preview-issues{max-height:205px;overflow-y:auto;border:1px solid var(--line);border-radius:9px;padding:3px 12px}
+dialog:has(.bank-preview-scroll){width:min(1100px,calc(100vw - 22px))}
+/* V3.29: compact spreadsheet for owner term collections and feed corrections. */
+.ledger-filter{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:10px 0 14px}
+.ledger-filter label{display:grid;gap:5px;min-width:130px;flex:1;font-size:12px;font-weight:750;color:#506b59}
+.ledger-filter label:first-child{flex:1.5;min-width:200px}
+.ledger-filter input,.ledger-filter select{width:100%;min-height:39px;background:#fff;border:1px solid #d4e4d7;border-radius:9px;padding:7px 10px;color:#203c2e}
+.ledger-scroll{max-height:64dvh;overflow:auto;overscroll-behavior:contain}
+.ledger-table{min-width:830px;font-variant-numeric:tabular-nums}
+.ledger-table th{position:sticky;top:0;z-index:2;background:#eef7f0;color:#496b53}
+.ledger-table td,.ledger-table th{padding:8px 9px}
+.ledger-table tr:focus-within{background:#f1f9f1}
+.ledger-table tr.ledger-dirty{background:#fff9e5}
+.ledger-table input[data-ledger-cell]{min-width:66px;width:86px;max-width:95px;padding:6px;border:1px solid #cbded1;background:white;border-radius:8px;height:37px;color:#234831;text-align:right;font-weight:750;font-size:13px}
+.ledger-table input[data-ledger-cell]:focus-visible{outline:2px solid #0d784d;outline-offset:1px}
+.ledger-table input:disabled{background:#f0f2f0;color:#808d81}
+.ledger-table td small[data-ledger-status]{display:block;font-size:10px;margin-top:4px;color:#697b6d;white-space:normal;max-width:120px}
+.ledger-table .ledger-dirty [data-ledger-status]{color:#945b11;font-weight:700}
+.ledger-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:12px 0;font-size:12px;color:#607263}
+@media(max-width:730px){.ledger-filter label{min-width:calc(50% - 8px)}.ledger-filter label:first-child{min-width:100%}.ledger-filter .btn{width:100%}.ledger-table{min-width:780px}.ledger-scroll{max-height:58dvh}}
+
+/* V3.30 — compact, date-wise milk term register; only selected cell expands. */
+.term-panel{position:relative;min-width:0;padding:17px}
+.term-worksheet{display:grid;grid-template-columns:minmax(0,1fr) 266px;gap:13px;align-items:stretch;min-height:450px}
+.term-sheet-wrap{min-width:0;max-height:68vh;overflow:auto;overscroll-behavior:contain;border:1px solid #deeadf;border-radius:13px;background:#fff;scrollbar-gutter:stable}
+.term-sheet{border-spacing:0;border-collapse:separate;width:max-content;min-width:100%;font-variant-numeric:tabular-nums;font-size:13px}
+.term-sheet thead th{position:sticky;top:0;z-index:5;background:#edf7ef;color:#36644a;border-bottom:1px solid #d9e9dc;padding:13px 9px;text-align:center;white-space:nowrap;min-width:84px}
+.term-sheet thead th small{display:block;font-size:9px;color:#829c88;font-weight:600}
+.term-sheet .term-roll{position:sticky;left:0;z-index:6;min-width:61px;width:61px;max-width:61px;text-align:center;font-weight:850}
+.term-sheet .term-person{position:sticky;left:61px;z-index:6;min-width:170px;width:170px;max-width:170px;text-align:left;border-right:2px solid #cde3d2}
+.term-sheet thead .term-roll,.term-sheet thead .term-person{z-index:9}
+.term-sheet tbody tr:nth-child(even){background:#f8fbf8}
+.term-sheet tbody .term-roll,.term-sheet tbody .term-person{background:#fff;border-bottom:1px solid #eaf0ea;padding:11px 9px}
+.term-sheet tbody tr:nth-child(even) .term-roll,.term-sheet tbody tr:nth-child(even) .term-person{background:#f8fbf8}
+.term-person strong{display:block;max-width:146px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.term-person small{display:block;margin-top:3px;color:#758c7b;font-size:10px;font-weight:550}
+.term-date-cell{min-width:84px;height:58px;border-bottom:1px solid #edf2ed;border-right:1px solid #f1f4f1;padding:6px 4px;text-align:center}
+.term-litres{min-height:39px;width:75px;border:1px solid transparent;border-radius:9px;background:transparent;color:#205739;font-weight:850;font-size:13px;white-space:nowrap}
+.term-litres small{font-size:9px;font-weight:550;color:#799684;margin-left:2px}
+.term-litres:hover,.term-litres:focus-visible,.term-litres.term-selected{background:#e9f7ee;border-color:#48a873;outline:none}
+.term-litres.term-sent{color:#14754a}.term-litres.term-locked{color:#899a8d}.term-empty{color:#b6c4ba}
+.term-inspector{border:1px solid #dce8de;border-radius:13px;background:#fbfdfb;padding:17px 14px;min-width:0;align-self:start;position:sticky;top:0;min-height:350px}
+.term-inspector h3{margin:12px 0 4px;font-size:19px;line-height:1.4}
+.term-inspector-title{font-size:11px;color:#28744f;font-weight:800;border-bottom:1px solid #e4eee7;padding-bottom:10px}
+.term-inspector-empty{color:#476e55;font-weight:750;padding:30px 7px}.term-inspector-empty small{display:block;font-weight:400;line-height:1.7;margin-top:10px}
+.term-inspector-current{background:#ebf7ee;padding:13px;border-radius:12px;display:grid;gap:7px;margin:16px 0}
+.term-inspector-current b{font-size:12px;color:#3a6546}.term-inspector-current>span{font-size:25px;font-weight:850;color:#0e6744}
+.term-inspector-current strong{font-size:16px;color:#0e734c}.term-inspector-current small{color:#66836d}
+.term-inspector-stat{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #e6ede6;font-size:12px}
+.term-inspector-stat b{color:#1c6041;white-space:nowrap}.term-info-note{margin:15px 0 0;font-size:11px;line-height:1.65;color:#758979}
+.term-foot{display:flex;align-items:center;gap:13px;flex-wrap:wrap;justify-content:space-between;margin-top:12px;font-size:11px;color:#6b8270}
+.term-legal-note{margin-top:13px!important;font-size:11px}
+.term-popover{position:fixed;z-index:120;box-shadow:0 18px 55px #17362238;background:white;border:1px solid #abd7b8;border-radius:15px;padding:15px;max-height:min(84vh,460px);overflow-y:auto}
+.term-popover[hidden]{display:none!important}.term-editor-heading,.term-editor-actions{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.term-editor-heading b{font-size:13px;color:#18583c}.term-editor-heading button{border:0;background:#f3f7f3;border-radius:8px;width:31px;height:31px;font-size:19px}
+.term-editor-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:13px 0 10px}
+.term-popover label{display:grid;gap:5px;color:#5b7464;font-size:11px;font-weight:750;min-width:0}
+.term-popover input{width:100%;height:39px;border:1px solid #c8dfce;border-radius:9px;padding:6px 8px;font-weight:800;text-align:center;color:#1f5c3d;min-width:0}
+.term-popover input:focus{outline:2px solid #75c68e;outline-offset:1px}
+.term-editor-amount{background:#f1faf3;border-radius:10px;padding:9px 11px;display:flex;justify-content:space-between;align-items:center;gap:9px;font-size:11px;color:#53735e}
+.term-editor-amount output{font-size:17px;font-weight:850;color:#0e7244;text-align:right}
+.term-editor-reason{margin-top:12px}.term-editor-reason input{text-align:left;font-weight:500}
+.term-editor-actions{margin-top:12px;flex-wrap:wrap}.term-editor-actions .btn{min-height:36px}.term-editor-actions #termSaveStatus{font-size:11px;color:#a15f22;flex:1}
+@media(max-width:1000px){.term-worksheet{grid-template-columns:minmax(0,1fr) 210px}.term-inspector{padding:12px}.term-sheet .term-person{min-width:145px;width:145px;max-width:145px}}
+@media(max-width:720px){.term-worksheet{grid-template-columns:minmax(0,1fr)}.term-inspector{position:static;min-height:0}.term-sheet-wrap{max-height:55vh}.term-panel{padding:11px}}
+
+/* V3.31: focused farmer/feed correction dialog; fixed catalog price. */
+.feed-correction-detail{background:#f2f8f3;border:1px solid #d9e9db;border-radius:11px;padding:12px 14px;margin-bottom:16px;font-size:13px;line-height:1.8}
+.feed-correction-price{display:grid;align-content:center;gap:5px;background:#f3f7f3;border-radius:10px;padding:12px;color:#285a41}
+.feed-correction-price strong{font-size:20px;font-variant-numeric:tabular-nums}
+.feed-correction-price small{font-size:11px;color:#678170}
+.feed-correction-total{margin:14px 0;padding:14px 15px;border-radius:12px;background:#e9f7ed;display:flex;justify-content:space-between;align-items:center;gap:10px;color:#1c6240}
+.feed-correction-total strong{font-size:23px;font-variant-numeric:tabular-nums}
+.feed-reason{display:grid;gap:7px;font-weight:700;font-size:12px;color:#426b4e;margin:13px 0}
+.feed-reason textarea{font:inherit;min-height:76px;width:100%;border:1px solid #cfdfd2;border-radius:10px;padding:11px;background:#fff;resize:vertical}
+.feed-price-lock{display:block;font-size:10px;color:#74877b}
+.ledger-table .numeric{white-space:nowrap}
+@media(max-width:780px){.feed-correction-total{flex-wrap:wrap}}
+
+.feed-voided-toggle{flex:0 0 auto!important;min-width:0!important;display:flex!important;flex-direction:row;align-items:center;gap:6px;padding:10px;border:1px solid #d4e4d7;border-radius:9px;background:#fff;white-space:nowrap}
+.feed-voided-toggle input{width:16px;height:16px;min-height:0;margin:0}
+.feed-voided-amount{color:#89948d;text-decoration:line-through}
+.feed-voided-badge{display:block;font-size:10px;background:#ffede9;color:#9b3f35;padding:3px 6px;border-radius:7px;margin-top:4px}
+
+.feed-voided-label{display:inline-block;margin-left:8px;color:#9b3934;background:#fff0ed;border-radius:9px;padding:3px 7px;font-size:11px;font-weight:750;white-space:nowrap}
+
+/* V3.32 — one milk workspace, staff payroll and annual rebate grids */
+.milk-work-tabs{margin:10px 0 16px;display:flex;gap:7px;flex-wrap:wrap}
+.milk-work-tabs .tab{min-width:180px;min-height:44px}
+.quick-milk-form{grid-template-columns:repeat(2,minmax(140px,1fr));gap:12px}
+.quick-milk-form [type=submit]{min-width:170px}
+.payroll-scroll,.rebate-scroll{max-height:61vh;overflow:auto;overscroll-behavior:contain}
+.payroll-grid,.rebate-grid{width:100%;border-collapse:separate;border-spacing:0;min-width:850px;font-variant-numeric:tabular-nums}
+.payroll-grid th,.rebate-grid th{position:sticky;top:0;background:#eaf5ed;color:#315d42;z-index:2;font-size:12px;text-align:left;padding:12px 10px}
+.payroll-grid td,.rebate-grid td{padding:10px;border-bottom:1px solid #edf1ed;font-size:13px;vertical-align:middle}
+.payroll-grid tr:hover,.rebate-grid tr:hover{background:#f8fbf8}
+.payroll-grid input,.rebate-grid input{width:105px;max-width:100%;font:inherit;border:1px solid #cbded1;border-radius:8px;padding:10px;background:white;color:#1c4e32}
+.payroll-grid input:focus,.rebate-grid input:focus{outline:2px solid #66c88c;outline-offset:1px}
+.payroll-grid .numeric,.rebate-grid .numeric{text-align:right;white-space:nowrap}
+.payroll-grid th:first-child,.payroll-grid td:first-child,.rebate-grid th:first-child,.rebate-grid td:first-child{position:sticky;left:0;background:#fff;z-index:1}
+.payroll-grid th:first-child,.rebate-grid th:first-child{z-index:3;background:#eaf5ed}
+.payroll-grid td small{display:block;color:#728579}
+.payroll-start,.rebate-bar{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+.payroll-start label,.rebate-bar label{display:grid;gap:5px;color:#426b52;font-size:12px;font-weight:700}
+.payroll-start input,.rebate-bar input{padding:10px;border-radius:9px;border:1px solid #cbded1;min-height:42px;max-width:180px}
+.payroll-run-list{display:grid;gap:9px;margin-top:15px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.payroll-run{display:grid;gap:8px;padding:14px;border:1px solid #dbe7dc;border-radius:11px;text-align:left;background:#f8fbf9;color:#164b32}
+.payroll-run:hover{border-color:#65b989;background:#eef9f0}
+.payroll-run small{color:#738377}
+.toolbar-inline{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.toolbar-inline input.search{min-width:240px;max-width:370px;flex:1}
+.rebate-bar{padding:16px!important;margin-bottom:15px}
+.rebate-grid .btn{white-space:nowrap;margin:2px}
+@media(max-width:700px){.quick-milk-form{grid-template-columns:1fr 1fr}.payroll-start,.rebate-bar{gap:8px}.payroll-scroll,.rebate-scroll{max-height:65vh}}
+
+/* V3.33 Milk: three unnumbered, equally accessible workspace tabs. */
+.milk-work-tabs-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:min(740px,100%);gap:6px}
+.milk-work-tabs-three .tab{min-width:0;min-height:46px;display:flex;align-items:center;justify-content:center;gap:7px;padding:9px 12px;text-align:center}
+.milk-pending-count{display:inline-flex;align-items:center;justify-content:center;min-width:24px;padding:3px 7px;border-radius:30px;background:#e0f0e6;color:#0e6b41;font-size:12px;font-variant-numeric:tabular-nums}
+.milk-work-tabs-three .tab.active .milk-pending-count{background:#d6eedd}
+#milkLocalReceipt{margin:0 0 12px}
+@media(max-width:650px){.milk-work-tabs-three .tab{font-size:11px;padding:8px 5px;min-height:51px}.milk-pending-count{min-width:18px;padding:3px 5px}}

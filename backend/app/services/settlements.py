@@ -24,6 +24,7 @@ def term_for(day: date) -> tuple[date, date]:
 class SettlementService:
     def __init__(self, db: Session, dairy_id: int):
         self.db, self.dairy_id = db, dairy_id
+        self._term_adjustments = {}
 
     def policy(self, day):
         return self.db.query(DairyFinancialPolicy).filter(
@@ -48,7 +49,7 @@ class SettlementService:
         milk = sum((cash(r.calculated_amount) for r in milk_rows), ZERO)
         feed_sales = self.db.query(FeedSale).filter(
             FeedSale.dairy_id == self.dairy_id, FeedSale.customer_id == customer.id,
-            FeedSale.sale_date.between(start,end)).all()
+            FeedSale.sale_date.between(start,end), FeedSale.voided_at.is_(None)).all()
         feed = sum((cash(s.total_amount) for s in feed_sales), ZERO)
         feed_lines = [{'date':iso(s.sale_date),'sale_id':s.id,'amount':str(cash(s.total_amount))} for s in feed_sales]
         # Legacy manual feed purchases are debits without FeedSale.
@@ -80,7 +81,12 @@ class SettlementService:
             # New advances only accrue from their actual issue date.
             effective_days=Decimal(max(0,(end-max(start,adv.advance_date)).days+1))
             interest_basis = dec(adv.principal if policy and policy.interest_method=='SIMPLE' else adv.outstanding)
-            interest = cash(interest_basis * annual / Decimal(100) * effective_days / basis)
+            if adv.term_interest_rate is not None:
+                # Explicit percentage per 10-day billing term. Prorate mid-term advances.
+                interest = cash(interest_basis * dec(adv.term_interest_rate) / Decimal(100)
+                                * effective_days / duration)
+            else:
+                interest = cash(interest_basis * annual / Decimal(100) * effective_days / basis)
             repayments.append({'advance_id':adv.id,'installment':str(installment),
                                'interest':str(interest),'opening_principal':str(cash(adv.outstanding)),
                                'closing_principal':str(cash(dec(adv.outstanding)-installment))})
@@ -92,6 +98,13 @@ class SettlementService:
         ).order_by(BillingPeriod.end_date.desc()).first()
         opening_carry=cash((previous.snapshot or {}).get('carry_forward',0)) if previous else ZERO
         payable=cash(milk-feed-principal_total-interest_total-anamat-opening_carry)
+        # The same configuration is prefetched once per requested term, not once per farmer.
+        key=(start,end)
+        if key not in self._term_adjustments:
+            from .finance_v39 import TermAdjustments
+            self._term_adjustments[key]=TermAdjustments(self.db,self.dairy_id,start,end)
+        additional=self._term_adjustments[key].for_farmer(
+            customer.id, milk_lines, payable, litres)
         accumulated = self.db.query(func.coalesce(func.sum(AnamatEntry.amount),0)).filter(
             AnamatEntry.dairy_id == self.dairy_id, AnamatEntry.customer_id == customer.id).scalar()
         return {
@@ -102,9 +115,8 @@ class SettlementService:
             'advance_principal':str(cash(principal_total)), 'advance_interest':str(cash(interest_total)),
             'repayments':repayments,'anamat_amount':str(anamat),
             'anamat_balance':str(cash(accumulated)), 'opening_carry_forward':str(opening_carry),
-            'payable':str(payable),
-            'payout':str(max(ZERO,payable)),'carry_forward':str(max(ZERO,-payable)),
-            'has_activity':bool(milk_rows or feed_lines or advances or opening_carry),
+            **additional,
+            'has_activity':bool(milk_rows or feed_lines or advances or opening_carry or dec(additional['annual_rebate'])),
             'policy_version':policy.version if policy else None,
             'needs_attention':(len(milk_rows)==0 and bool(feed_lines))
         }
@@ -112,10 +124,16 @@ class SettlementService:
     def term_preview(self, start:date, end:date):
         customers=self.db.query(Customer).filter_by(dairy_id=self.dairy_id,active=True).order_by(Customer.code).all()
         bills=[self.customer_preview(c,start,end) for c in customers]
+        if (start,end) not in self._term_adjustments:
+            from .finance_v39 import TermAdjustments
+            self._term_adjustments[(start,end)]=TermAdjustments(self.db,self.dairy_id,start,end)
         return {'start':iso(start),'end':iso(end),'bills':bills,
             'totals':{key:str(sum((dec(b[key]) for b in bills),ZERO)) for key in
-              ('litres','milk_amount','feed_amount','advance_principal','advance_interest','anamat_amount','payable')},
-            'bill_count':len(bills)}
+              ('litres','milk_amount','feed_amount','advance_principal','advance_interest','anamat_amount',
+               'difference_amount','annual_rebate','year_end_bonus','special_bonus','platform_fee_due','platform_fee_collected',
+               'platform_fee_uncollected','payable')},
+            'bill_count':len(bills),
+            'owner_subscription_due':str(self._term_adjustments[(start,end)].owner_subscription)}
 
     def milk_summary(self,start:date,end:date):
         rows=self.db.query(ScanRow,Customer).join(ScanBatch,ScanBatch.id==ScanRow.batch_id).join(Customer,Customer.id==ScanRow.customer_id).filter(
@@ -129,15 +147,20 @@ class SettlementService:
 
     def business_report(self,start,end):
         preview=self.term_preview(start,end)
-        milk_cost=dec(preview['totals']['milk_amount'])
+        # Per-litre differences and annual rebates change the dairy's milk procurement cost.
+        # Platform fees are a split of that cost, NOT an additional expense.
+        milk_cost=(dec(preview['totals']['milk_amount'])+dec(preview['totals'].get('difference_amount'))
+                   +dec(preview['totals'].get('annual_rebate')))
         sales=self.db.query(MilkDispatch).filter(MilkDispatch.dairy_id==self.dairy_id, MilkDispatch.dispatch_date.between(start,end)).all()
         expenses=self.db.query(OperatingExpense).filter(OperatingExpense.dairy_id==self.dairy_id,OperatingExpense.expense_date.between(start,end)).all()
         feed_items=self.db.query(FeedSaleItem).join(FeedSale).filter(
-            FeedSale.dairy_id==self.dairy_id,FeedSale.sale_date.between(start,end)).all()
+            FeedSale.dairy_id==self.dairy_id,FeedSale.sale_date.between(start,end),
+            FeedSale.voided_at.is_(None)).all()
         feed_rev=sum((dec(x.line_total) for x in feed_items),ZERO)
         feed_cost=sum((cash(dec(x.quantity)*dec(x.purchase_cost)) for x in feed_items),ZERO)
         milk_revenue=sum((cash(x.amount) for x in sales),ZERO)
         other_cost=sum((cash(x.amount) for x in expenses),ZERO)
+        other_cost+=dec(preview.get('owner_subscription_due',0))
         return {'start':iso(start),'end':iso(end),'litres':preview['totals']['litres'],
             'milk_cost':str(milk_cost),'milk_revenue':str(milk_revenue),
             'feed_revenue':str(feed_rev),'feed_cost':str(feed_cost),

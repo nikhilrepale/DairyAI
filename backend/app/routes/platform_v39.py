@@ -1,0 +1,186 @@
+"""Standalone platform administration: NEVER authenticated by a dairy membership token."""
+from datetime import date,datetime,timedelta,timezone
+from decimal import Decimal
+from typing import Annotated
+
+import jwt
+from fastapi import APIRouter,Depends,HTTPException
+from fastapi.security import HTTPAuthorizationCredentials,HTTPBearer
+from pydantic import BaseModel,Field
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import (Customer,Dairy,DairyMembership,PlatformAdministrator,PlatformConfiguration,
+                      PlatformDairyPricing,PlatformFarmerFee,PlatformFeeAllocation,
+                      PlatformSubscriptionInvoice,User,BillingPeriod)
+from ..security import _jwt_secret,verify_password
+from ..services.audit import record_audit
+from ..services.banking import encrypt_details,validate_details,decrypt_details,masked_details,BankConfigurationError
+
+router=APIRouter(prefix='/api/platform',tags=['platform administration'])
+bearer=HTTPBearer(auto_error=False)
+
+
+class PlatformLogin(BaseModel):
+    identifier:str
+    password:str
+
+
+@router.post('/login')
+def platform_login(body:PlatformLogin,db:Session=Depends(get_db)):
+    user=db.query(User).filter(func.lower(User.email)==body.identifier.strip().lower(),User.active.is_(True)).first()
+    if not user or not verify_password(body.password,user.password_hash):
+        raise HTTPException(401,'Invalid platform credentials')
+    if not db.query(PlatformAdministrator.id).filter_by(user_id=user.id,active=True).first():
+        raise HTTPException(403,'Not a platform administrator')
+    now=datetime.now(timezone.utc)
+    token=jwt.encode({'sub':str(user.id),'type':'platform_admin','iat':now,'exp':now+timedelta(hours=4)},
+                     _jwt_secret(),algorithm='HS256')
+    return {'access_token':token,'token_type':'bearer','user':{'name':user.name}}
+
+
+def platform_user(credentials:Annotated[HTTPAuthorizationCredentials|None,Depends(bearer)],
+                  db:Annotated[Session,Depends(get_db)]) -> User:
+    if not credentials or credentials.scheme.lower()!='bearer':raise HTTPException(401,'Platform login required')
+    try:
+        payload=jwt.decode(credentials.credentials,_jwt_secret(),algorithms=['HS256'])
+        if payload.get('type')!='platform_admin':raise ValueError('Incorrect token type')
+        uid=int(payload['sub'])
+    except (jwt.PyJWTError,ValueError,KeyError,TypeError):raise HTTPException(401,'Invalid platform token')
+    user=db.get(User,uid)
+    if not user or not user.active or not db.query(PlatformAdministrator.id).filter_by(user_id=uid,active=True).first():
+        raise HTTPException(403,'No platform administrator privilege')
+    return user
+
+PlatformDep=Annotated[User,Depends(platform_user)]
+
+
+@router.get('/dairies')
+def platform_dairies(admin:PlatformDep,db:Session=Depends(get_db)):
+    counts=dict(db.query(Customer.dairy_id,func.count(Customer.id)).filter(Customer.active.is_(True)).group_by(Customer.dairy_id).all())
+    dairies=db.query(Dairy).order_by(Dairy.id).all()
+    owners={}
+    for membership,user in db.query(DairyMembership,User).join(User,User.id==DairyMembership.user_id).filter(
+        DairyMembership.role=='OWNER',DairyMembership.active.is_(True)).all():
+        owners.setdefault(membership.dairy_id,[]).append({'name':user.name,'email':user.email or '',
+            'phone':user.phone or ''})
+    return {'dairies':[{'id':d.id,'name':d.name,'code':d.dairy_code,'active':d.active,
+        'farmer_count':counts.get(d.id,0),'owners':owners.get(d.id,[])} for d in dairies]}
+
+
+@router.get('/dairies/{dairy_id}/farmers')
+def platform_dairy_farmers(dairy_id:int,admin:PlatformDep,db:Session=Depends(get_db)):
+    if not db.get(Dairy,dairy_id):raise HTTPException(404,'Dairy not found')
+    rows=db.query(Customer.id,Customer.code,Customer.name).filter(
+         Customer.dairy_id==dairy_id,Customer.active.is_(True)).order_by(Customer.code).limit(1000).all()
+    return {'farmers':[{'id':r.id,'code':r.code,'name':r.name} for r in rows]}
+
+
+class DairyPricingIn(BaseModel):
+    effective_from:date
+    farmer_term_fee:Decimal=Field(ge=0,le=100000,max_digits=12,decimal_places=2)
+    owner_term_fee:Decimal=Field(ge=0,le=100000,max_digits=12,decimal_places=2)
+
+
+def no_finalized_from(db,dairy_id,effective_from):
+    if db.query(BillingPeriod.id).filter(BillingPeriod.dairy_id==dairy_id,
+        BillingPeriod.status=='FINALIZED',BillingPeriod.end_date>=effective_from).first():
+        raise HTTPException(409,'Cannot modify charges effective in finalized terms; choose a future period')
+
+
+@router.put('/dairies/{dairy_id}/pricing')
+def set_pricing(dairy_id:int,body:DairyPricingIn,admin:PlatformDep,db:Session=Depends(get_db)):
+    dairy=db.get(Dairy,dairy_id)
+    if not dairy or not dairy.active:raise HTTPException(404,'Dairy not found')
+    if body.effective_from < date.today():raise HTTPException(409,'Set rates prospectively, not retroactively')
+    no_finalized_from(db,dairy_id,body.effective_from)
+    if db.query(PlatformDairyPricing.id).filter_by(dairy_id=dairy_id,effective_from=body.effective_from).first():
+        raise HTTPException(409,'A pricing version exists on this date; use a new effective date')
+    row=PlatformDairyPricing(dairy_id=dairy_id,effective_from=body.effective_from,
+        farmer_term_fee=body.farmer_term_fee,owner_term_fee=body.owner_term_fee,created_by=admin.id)
+    db.add(row);db.flush()
+    record_audit(db,dairy_id,admin.id,'platform_pricing_set','platform_pricing',row.id,
+        {'farmer_term_fee':str(row.farmer_term_fee),'owner_term_fee':str(row.owner_term_fee),'date':str(row.effective_from)})
+    db.commit()
+    return {'id':row.id,'effective_from':str(row.effective_from)}
+
+
+class FarmerPricingIn(BaseModel):
+    effective_from:date
+    fee:Decimal=Field(ge=0,le=100000,max_digits=12,decimal_places=2)
+
+
+@router.put('/dairies/{dairy_id}/farmers/{farmer_id}/fee')
+def set_farmer_fee(dairy_id:int,farmer_id:int,body:FarmerPricingIn,admin:PlatformDep,db:Session=Depends(get_db)):
+    if not db.query(Customer.id).filter_by(id=farmer_id,dairy_id=dairy_id,active=True).first():
+        raise HTTPException(404,'Farmer not found in dairy')
+    if body.effective_from < date.today():raise HTTPException(409,'Choose a current or future rate')
+    no_finalized_from(db,dairy_id,body.effective_from)
+    if db.query(PlatformFarmerFee.id).filter_by(dairy_id=dairy_id,customer_id=farmer_id,effective_from=body.effective_from).first():
+        raise HTTPException(409,'A fee version already exists for this date')
+    row=PlatformFarmerFee(dairy_id=dairy_id,customer_id=farmer_id,effective_from=body.effective_from,
+        fee=body.fee,created_by=admin.id)
+    db.add(row);db.flush()
+    record_audit(db,dairy_id,admin.id,'platform_farmer_fee_set','customer',farmer_id,
+        {'fee':str(body.fee),'effective_from':str(body.effective_from)})
+    db.commit()
+    return {'id':row.id,'fee':str(row.fee)}
+
+
+@router.get('/dairies/{dairy_id}/charges')
+def charges(dairy_id:int,admin:PlatformDep,db:Session=Depends(get_db)):
+    if not db.get(Dairy,dairy_id):raise HTTPException(404,'Dairy not found')
+    prices=db.query(PlatformDairyPricing).filter_by(dairy_id=dairy_id).order_by(PlatformDairyPricing.effective_from.desc()).limit(25).all()
+    invoices=db.query(PlatformSubscriptionInvoice,BillingPeriod).join(
+        BillingPeriod,BillingPeriod.id==PlatformSubscriptionInvoice.period_id).filter(
+        PlatformSubscriptionInvoice.dairy_id==dairy_id).order_by(BillingPeriod.end_date.desc()).limit(30).all()
+    allocations=db.query(PlatformFeeAllocation.period_id,func.sum(PlatformFeeAllocation.amount)).filter_by(
+        dairy_id=dairy_id).group_by(PlatformFeeAllocation.period_id).all()
+    return {'pricing':[{'effective_from':str(p.effective_from),'farmer_term_fee':str(p.farmer_term_fee),
+                'owner_term_fee':str(p.owner_term_fee),
+                'accepted':bool(p.accepted_at)} for p in prices],
+        'owner_invoices':[{'id':i.id,'period_start':str(p.start_date),'period_end':str(p.end_date),
+             'amount':str(i.amount),'status':i.status} for i,p in invoices],
+        'farmer_fee_allocations':[{'period_id':pid,'amount':str(v)} for pid,v in allocations]}
+
+
+class BankAccountIn(BaseModel):
+    beneficiary_name:str=Field(min_length=2,max_length=120)
+    account_number:str=Field(min_length=6,max_length=30)
+    confirm_account_number:str=Field(min_length=6,max_length=30)
+    ifsc:str=Field(min_length=11,max_length=11)
+    bank_name:str=''
+    branch_name:str=''
+    account_type:str=''
+    payment_mode:str='NEFT'
+
+
+@router.get('/bank')
+def platform_bank(admin:PlatformDep,db:Session=Depends(get_db)):
+    row=db.get(PlatformConfiguration,1)
+    try:return masked_details(decrypt_details(row.bank_details_encrypted if row else None))
+    except BankConfigurationError as exc:raise HTTPException(503,str(exc)) from exc
+
+
+@router.put('/bank')
+def set_platform_bank(body:BankAccountIn,admin:PlatformDep,db:Session=Depends(get_db)):
+    try:encrypted=encrypt_details(validate_details(body.model_dump()))
+    except BankConfigurationError as exc:raise HTTPException(422,str(exc)) from exc
+    row=db.get(PlatformConfiguration,1)
+    if row is None:row=PlatformConfiguration(id=1);db.add(row)
+    row.bank_details_encrypted=encrypted;row.updated_by=admin.id
+    db.commit()
+    return masked_details(decrypt_details(encrypted))
+
+
+@router.post('/invoices/{invoice_id}/mark-paid')
+def mark_invoice_paid(invoice_id:int,admin:PlatformDep,db:Session=Depends(get_db)):
+    row=db.query(PlatformSubscriptionInvoice).filter_by(id=invoice_id).with_for_update().first()
+    if not row:raise HTTPException(404,'Invoice not found')
+    if row.status!='DUE':raise HTTPException(409,'Already marked paid')
+    row.status='PAID'  # manually recorded, requires reconciliation outside the application
+    record_audit(db,row.dairy_id,admin.id,'platform_subscription_marked_paid','subscription_invoice',row.id,
+        {'amount':str(row.amount),'manual_only':True})
+    db.commit()
+    return {'id':row.id,'status':'PAID'}

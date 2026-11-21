@@ -402,6 +402,7 @@ class FeedInventoryService:
             FeedSale.dairy_id == self.dairy_id,
             FeedSale.sale_date >= start_date,
             FeedSale.sale_date <= end_date,
+            FeedSale.voided_at.is_(None),
         ).order_by(FeedSale.sale_date, FeedSale.id).all()
         product_totals: dict[int, dict] = {}
         total_sales = Decimal("0")
@@ -494,6 +495,9 @@ class FeedInventoryService:
             "customer_name": sale.customer.name if sale.customer else "",
             "sale_date": sale.sale_date.isoformat(),
             "total_amount": str(sale.total_amount),
+            "voided": sale.voided_at is not None,
+            "voided_at": sale.voided_at.isoformat() if sale.voided_at else None,
+            "void_reason": sale.void_reason,
             "items": [
                 {
                     "product_id": item.product_id,

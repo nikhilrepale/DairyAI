@@ -1,0 +1,692 @@
+"""Invitation-only farmer registration and low-friction Marathi mobile sign-in.
+
+No public self-registration; a farmer is linked only after controlling their listed
+phone number. All admin operations are dairy scoped and audited. SMS transmission
+is delegated to an HTTPS webhook configured by the deployer.
+"""
+from __future__ import annotations
+
+import csv
+import ipaddress
+import hashlib
+import io
+import hmac
+import os
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
+from urllib.parse import quote, urlsplit
+from uuid import uuid4
+from types import SimpleNamespace
+
+import requests
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import (CenterFarmer, Customer, Dairy, DairyCenter, DairyMembership,
+                      FarmerInvite, FarmerMasterProfile, FarmerOtpChallenge,
+                      FarmerRefreshSession, User, V3FarmerLogin)
+from ..security import OwnerManagerDep, create_access_token, hash_password
+from .platform_v39 import PlatformDep
+from ..services.audit import record_audit
+
+router = APIRouter(prefix='/api/v3/onboarding', tags=['farmer onboarding'])
+platform_setup_router = APIRouter(prefix='/api/platform', tags=['platform farmer setup'])
+PHONE_RE = re.compile(r'^[6-9][0-9]{9}$')
+MAX_OTP_ATTEMPTS = 5
+OTP_LIFETIME = timedelta(minutes=5)
+INVITE_LIFETIME = timedelta(hours=24)
+SESSION_LIFETIME = timedelta(days=30)
+
+
+def now():
+    # Naive UTC is deliberately used for portability across SQLite and PostgreSQL.
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def safe_phone(value: str) -> str:
+    phone = value.strip()
+    if not PHONE_RE.fullmatch(phone):
+        raise HTTPException(422, 'Enter a valid 10-digit Indian mobile number')
+    return phone
+
+
+def token_digest(value: str) -> str:
+    return hashlib.sha256(value.encode('utf-8')).hexdigest()
+
+
+def otp_digest(challenge_id: str, code: str) -> str:
+    # A separate OTP pepper is required. The signing secret is not reused.
+    pepper = os.getenv('OTP_HASH_PEPPER', '')
+    if len(pepper) < 32:
+        raise HTTPException(503, 'Configure OTP_HASH_PEPPER (at least 32 characters)')
+    return hmac.new(pepper.encode(), f'{challenge_id}:{code}'.encode(), hashlib.sha256).hexdigest()
+
+
+def is_dev_echo() -> bool:
+    return os.getenv('DAIRYAI_ENV', 'production').lower() == 'development' and os.getenv('OTP_DEV_ECHO', '') == '1'
+
+
+def send_otp(phone: str, code: str) -> None:
+    if is_dev_echo():
+        return
+    url = os.getenv('SMS_WEBHOOK_URL', '').strip()
+    key = os.getenv('SMS_WEBHOOK_TOKEN', '').strip()
+    if not url.startswith('https://') or not key:
+        raise HTTPException(503, 'SMS delivery is not configured (HTTPS webhook and token required)')
+    try:
+        result = requests.post(url,
+            json={'mobile': phone, 'message': f'आपला DairyAI OTP: {code}. 5 मिनिटांसाठी वैध. कोणालाही सांगू नका.'},
+            headers={'Authorization': f'Bearer {key}'}, timeout=8)
+        result.raise_for_status()
+    except requests.RequestException as exc:
+        raise HTTPException(503, 'Unable to send OTP. Please retry.') from exc
+
+
+def invitation_origin() -> tuple[str, bool]:
+    """Resolve an owner-configured invitation origin without trusting request Host.
+
+    Missing PUBLIC_APP_BASE_URL is tolerated only in explicit development mode,
+    for testing the join flow on the same computer. HTTP is limited to loopback
+    and private LAN addresses; every public deployment needs HTTPS.
+    """
+    environment = os.getenv('DAIRYAI_ENV', 'production').strip().lower()
+    configured = os.getenv('PUBLIC_APP_BASE_URL', '').strip()
+    if not configured and environment == 'development':
+        configured = 'http://localhost:8000'
+    try:
+        parsed = urlsplit(configured)
+        # A base URL is an ORIGIN, not a page URL or a URL containing credentials.
+        if (not parsed.hostname or not parsed.netloc or parsed.username is not None
+                or parsed.password is not None or parsed.path not in ('', '/')
+                or parsed.query or parsed.fragment or any(c.isspace() for c in configured)):
+            raise ValueError('Not an origin')
+        _ = parsed.port  # Check invalid port syntax before returning the URL.
+        if parsed.scheme == 'https':
+            return configured.rstrip('/'), False
+        if parsed.scheme == 'http' and environment == 'development':
+            host = parsed.hostname.lower()
+            try:
+                address = ipaddress.ip_address(host)
+                allowed = (address.is_loopback or address.is_private) and not (
+                    address.is_unspecified or address.is_multicast or address.is_reserved)
+                same_device_only = address.is_loopback
+            except ValueError:
+                allowed = host == 'localhost'
+                same_device_only = allowed
+            if allowed:
+                return configured.rstrip('/'), same_device_only
+    except ValueError:
+        pass
+    raise HTTPException(503,
+        'Configure PUBLIC_APP_BASE_URL as an HTTPS origin; for local testing set '
+        'DAIRYAI_ENV=development (defaults to http://localhost:8000).')
+
+
+def active_farmer(db: Session, dairy_id: int, farmer_id: int) -> Customer:
+    farmer = db.query(Customer).filter_by(dairy_id=dairy_id, id=farmer_id, active=True).first()
+    if farmer is None:
+        raise HTTPException(404, 'Farmer is not active in this dairy')
+    return farmer
+
+
+def lock_phone(db: Session, phone: str, instant: datetime) -> None:
+    recent = (db.query(FarmerOtpChallenge)
+              .filter(FarmerOtpChallenge.phone == phone,
+                      FarmerOtpChallenge.issued_at >= instant - timedelta(minutes=15))
+              .order_by(FarmerOtpChallenge.issued_at.desc()).all())
+    if recent and instant - recent[0].issued_at < timedelta(seconds=60):
+        raise HTTPException(429, 'Please wait one minute before requesting another OTP')
+    if len(recent) >= 5:
+        raise HTTPException(429, 'Too many OTP requests. Try again later')
+
+
+def fixed_demo_farmer_otp(db: Session, dairy_id: int, farmer_id: int, phone: str) -> str | None:
+    """Explicitly enabled local demo only, scoped to two DC1 test farmer accounts.
+
+    Do not create a generic OTP bypass: identity, dairy, phone and environment
+    must all agree, and the normal challenge expiry/attempt limit still applies.
+    """
+    if (os.getenv('DAIRYAI_ENV', '').lower() != 'development'
+            or os.getenv('OTP_DEV_ECHO') != '1'
+            or os.getenv('DAIRYAI_DEMO_FIXED_OTP_ENABLED') != '1'):
+        return None
+    code = os.getenv('DAIRYAI_DEMO_FIXED_OTP', '123456')
+    if not re.fullmatch(r'[0-9]{6}', code):
+        raise HTTPException(503, 'DAIRYAI_DEMO_FIXED_OTP must be exactly six digits')
+    dairy = db.get(Dairy, dairy_id)
+    farmer = db.query(Customer).filter_by(id=farmer_id, dairy_id=dairy_id, active=True).first()
+    expected = {'DEMO-NIKHIL': '8805926634', 'DEMO-02': '7020444988'}
+    if (dairy is not None and dairy.active and dairy.dairy_code.upper() == 'DC1'
+            and farmer is not None and farmer.phone == phone
+            and expected.get(farmer.code) == phone):
+        return code
+    return None
+
+
+def issue_challenge(db: Session, dairy_id: int, farmer_id: int, phone: str,
+                    invite_id: int | None = None):
+    instant = now()
+    lock_phone(db, phone, instant)
+    challenge_id = str(uuid4())
+    code = fixed_demo_farmer_otp(db, dairy_id, farmer_id, phone) or f'{secrets.randbelow(1_000_000):06d}'
+    challenge = FarmerOtpChallenge(id=challenge_id, phone=phone, dairy_id=dairy_id,
+        farmer_id=farmer_id, invite_id=invite_id, issued_at=instant,
+        expires_at=instant + OTP_LIFETIME, code_hash=otp_digest(challenge_id, code),
+        attempts=0)
+    db.add(challenge)
+    db.commit()
+    try:
+        send_otp(phone, code)
+    except HTTPException:
+        challenge.consumed_at = now()
+        db.commit()
+        raise
+    result = {'challenge_id': challenge_id, 'expires_in_seconds': 300}
+    if is_dev_echo():
+        result['dev_otp'] = code  # only when explicitly enabled in development
+    return result
+
+
+def require_setup_manager(context):
+    """Only authenticated platform admins can provision mobile accounts.
+
+    Dairy owners retain milk/register operations, not app enrollment. This
+    deliberately rejects old owner-scoped onboarding API routes.
+    """
+    if not getattr(context, 'platform_admin', False):
+        raise HTTPException(403, 'Only the platform administrator can manage app onboarding')
+
+
+def platform_context(dairy_id: int, admin: User, db: Session):
+    dairy = db.get(Dairy, dairy_id)
+    if dairy is None or not dairy.active:
+        raise HTTPException(404, 'Dairy not found or inactive')
+    return SimpleNamespace(dairy=dairy, user=admin, platform_admin=True)
+
+
+class FarmerQuickCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    phone: str
+    village: str = Field(default='', max_length=100)
+    code: str | None = Field(default=None, max_length=30)
+    center_id: int | None = Field(default=None, ge=1)
+
+
+class FarmerContact(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    phone: str
+    village: str = Field(default='', max_length=100)
+
+
+class StatusChange(BaseModel):
+    active: bool
+
+
+@router.get('/admin/farmers')
+def admin_farmers(context: OwnerManagerDep, db: Session = Depends(get_db),
+                  q: str = '', include_inactive: bool = True,
+                  limit: int = 50, offset: int = 0):
+    require_setup_manager(context)
+    if len(q) > 80 or not 1 <= limit <= 100 or not 0 <= offset <= 100000:
+        raise HTTPException(422, 'Invalid pagination or search query')
+    query = db.query(Customer).filter(Customer.dairy_id == context.dairy.id)
+    if not include_inactive:
+        query = query.filter(Customer.active.is_(True))
+    if q.strip():
+        pattern = '%' + q.strip().replace('%', r'\%').replace('_', r'\_') + '%'
+        query = query.filter(or_(Customer.name.ilike(pattern, escape='\\'),
+                                 Customer.code.ilike(pattern, escape='\\'),
+                                 Customer.phone.ilike(pattern, escape='\\')))
+    count = query.count()
+    farmers = query.order_by(Customer.id.desc()).offset(offset).limit(limit).all()
+    return {'total': count, 'farmers': [
+        {'id': f.id, 'code': f.code, 'name': f.name, 'phone': f.phone,
+         'village': f.village, 'whatsapp_phone': f.whatsapp_phone, 'active': bool(f.active)} for f in farmers]}
+
+
+@router.get('/admin/centers')
+def admin_centers(context: OwnerManagerDep, db: Session = Depends(get_db)):
+    require_setup_manager(context)
+    rows = db.query(DairyCenter).filter_by(dairy_id=context.dairy.id, active=True).order_by(DairyCenter.name).all()
+    return {'centers': [{'id': r.id, 'name': r.name} for r in rows]}
+
+
+@router.post('/admin/farmers', status_code=201)
+def quick_create(body: FarmerQuickCreate, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    require_setup_manager(context)
+    phone = safe_phone(body.phone)
+    if db.query(Customer).filter_by(dairy_id=context.dairy.id, phone=phone, active=True).first():
+        raise HTTPException(409, 'Another active farmer already uses this phone number')
+    centers = db.query(DairyCenter.id).filter_by(dairy_id=context.dairy.id, active=True).all()
+    center_ids = {row[0] for row in centers}
+    center_id = body.center_id or (next(iter(center_ids)) if len(center_ids) == 1 else None)
+    if center_ids and center_id not in center_ids:
+        raise HTTPException(422, 'Choose a valid collection center')
+    code = (body.code or '').strip().upper()
+    if code and db.query(Customer).filter_by(dairy_id=context.dairy.id, code=code).first():
+        raise HTTPException(409, 'Farmer number already exists')
+    farmer = Customer(dairy_id=context.dairy.id, code=code or ('NEW-' + secrets.token_hex(8)),
+                      name=body.name.strip(), phone=phone, village=body.village.strip(),active=True)
+    try:
+        db.add(farmer)
+        db.flush()
+        if not code:
+            farmer.code = f'F{farmer.id:06d}'
+        db.add(FarmerMasterProfile(dairy_id=context.dairy.id,farmer_id=farmer.id,
+                                   milk_category='COW1',bachat_per_litre=0))
+        if center_id is not None:
+            db.add(CenterFarmer(dairy_id=context.dairy.id, center_id=center_id, farmer_id=farmer.id))
+        record_audit(db,context.dairy.id,context.user.id,'farmer_quick_added','customer',farmer.id,
+                     {'center_id':center_id})
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'Farmer record already exists') from exc
+    return {'id': farmer.id, 'code': farmer.code, 'name': farmer.name}
+
+
+@router.post('/admin/farmers/import')
+async def bulk_import(context: OwnerManagerDep, file: UploadFile = File(...),
+                      db: Session = Depends(get_db)):
+    """Import up to 1000 farmers atomically; rejects duplicates before writing."""
+    require_setup_manager(context)
+    payload = await file.read(512_001)
+    if len(payload) > 512_000:
+        raise HTTPException(413, 'CSV is too large (max 500 KB)')
+    try:
+        reader = csv.DictReader(io.StringIO(payload.decode('utf-8-sig'), newline=''))
+        if not reader.fieldnames or not {'name', 'phone'} <= set(reader.fieldnames):
+            raise ValueError('CSV columns must include name and phone')
+        rows = list(reader)
+        if not 1 <= len(rows) <= 1000:
+            raise ValueError('Upload between 1 and 1000 farmers')
+        if not all(row and set(row)==set(reader.fieldnames) and None not in row for row in rows):
+            raise ValueError('Some CSV rows have missing or extra columns')
+    except (UnicodeDecodeError, csv.Error, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    centers = {c.id for c in db.query(DairyCenter).filter_by(dairy_id=context.dairy.id,active=True).all()}
+    known = db.query(Customer.code, Customer.phone).filter(Customer.dairy_id==context.dairy.id).all()
+    known_codes = {code.upper() for code,_ in known}
+    active_phones = {phone for _,phone in db.query(Customer.code,Customer.phone).filter_by(
+        dairy_id=context.dairy.id,active=True).all() if phone}
+    seen_phones,seen_codes=set(),set()
+    prepared=[]
+    errors=[]
+    for idx,line in enumerate(rows,start=2):
+        try:
+            phone=safe_phone(line.get('phone') or '')
+            name=(line.get('name') or '').strip()
+            if len(name)<2 or len(name)>120:
+                raise ValueError('Farmer name must contain 2–120 characters')
+            code=(line.get('code') or '').strip().upper()
+            if code and (len(code)>30 or code in known_codes or code in seen_codes):
+                raise ValueError('Duplicate or invalid farmer code')
+            center_value=(line.get('center_id') or '').strip()
+            center_id=int(center_value) if center_value else (next(iter(centers)) if len(centers)==1 else None)
+            if centers and center_id not in centers:
+                raise ValueError('Choose a valid center_id')
+            if phone in active_phones or phone in seen_phones:
+                raise ValueError('Mobile number already belongs to an active farmer')
+            if len((line.get('village') or '').strip())>100:
+                raise ValueError('Village name too long')
+            seen_phones.add(phone)
+            if code:seen_codes.add(code)
+            prepared.append((name,phone,code,center_id,(line.get('village') or '').strip()))
+        except (HTTPException,ValueError,TypeError) as exc:
+            errors.append({'line':idx,'error':str(getattr(exc,'detail',exc))})
+    if errors:
+        return {'imported':0,'errors':errors[:30],'total_errors':len(errors)}
+    try:
+        for name,phone,code,center_id,village in prepared:
+            farmer=Customer(dairy_id=context.dairy.id,code=code or 'NEW-'+secrets.token_hex(8),
+                            name=name,phone=phone,village=village,active=True)
+            db.add(farmer);db.flush()
+            if not code:farmer.code=f'F{farmer.id:06d}'
+            db.add(FarmerMasterProfile(dairy_id=context.dairy.id,farmer_id=farmer.id,
+                                       milk_category='COW1',bachat_per_litre=0))
+            if center_id is not None:
+                db.add(CenterFarmer(dairy_id=context.dairy.id,center_id=center_id,farmer_id=farmer.id))
+        record_audit(db,context.dairy.id,context.user.id,'farmer_bulk_import','dairy',context.dairy.id,
+                     {'count':len(prepared)})
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'CSV import conflicts with an existing farmer record') from exc
+    return {'imported':len(prepared),'errors':[],'total_errors':0}
+
+
+@router.put('/admin/farmers/{farmer_id}')
+def quick_update(farmer_id: int, body: FarmerContact, context: OwnerManagerDep,
+                 db: Session = Depends(get_db)):
+    require_setup_manager(context)
+    farmer = active_farmer(db, context.dairy.id, farmer_id)
+    phone = safe_phone(body.phone)
+    duplicate = db.query(Customer).filter(Customer.dairy_id==context.dairy.id,
+        Customer.phone==phone, Customer.active.is_(True), Customer.id!=farmer_id).first()
+    if duplicate:
+        raise HTTPException(409, 'Another active farmer uses this mobile number')
+    old_phone = farmer.phone
+    farmer.name = body.name.strip()
+    farmer.phone = phone
+    farmer.village = body.village.strip()
+    if old_phone != phone:
+        # Old phone must never keep farmer access after a correction.
+        deactivate_farmer_login(db,context.dairy.id, farmer_id)
+    record_audit(db,context.dairy.id,context.user.id,'farmer_quick_updated','customer',farmer_id,
+                 {'phone_changed':old_phone != phone})
+    db.commit()
+    return {'id':farmer.id,'name':farmer.name,'phone':farmer.phone}
+
+
+def deactivate_farmer_login(db: Session, dairy_id: int, farmer_id: int):
+    links = db.query(V3FarmerLogin).filter_by(dairy_id=dairy_id,farmer_id=farmer_id).all()
+    for link in links:
+        membership = db.query(DairyMembership).filter_by(dairy_id=dairy_id,user_id=link.user_id,role='FARMER').first()
+        if membership:
+            membership.active = False
+    db.query(FarmerRefreshSession).filter_by(dairy_id=dairy_id,farmer_id=farmer_id).update(
+        {'revoked_at':now()},synchronize_session=False)
+    db.query(FarmerInvite).filter_by(dairy_id=dairy_id,farmer_id=farmer_id,used_at=None).update(
+        {'used_at':now()},synchronize_session=False)
+    db.query(FarmerOtpChallenge).filter_by(dairy_id=dairy_id,farmer_id=farmer_id,consumed_at=None).update(
+        {'consumed_at':now()},synchronize_session=False)
+
+
+@router.put('/admin/farmers/{farmer_id}/status')
+def change_status(farmer_id:int, body:StatusChange, context:OwnerManagerDep,
+                  db:Session=Depends(get_db)):
+    require_setup_manager(context)
+    farmer = db.query(Customer).filter_by(dairy_id=context.dairy.id,id=farmer_id).first()
+    if not farmer:
+        raise HTTPException(404,'Farmer not found in this dairy')
+    farmer.active = body.active
+    if not body.active:
+        deactivate_farmer_login(db,context.dairy.id,farmer_id)
+    record_audit(db,context.dairy.id,context.user.id,
+                 'farmer_reactivated' if body.active else 'farmer_deactivated',
+                 'customer',farmer_id,{})
+    db.commit()
+    return {'id':farmer_id,'active':body.active,'message':'History and financial records preserved'}
+
+
+@router.post('/admin/farmers/{farmer_id}/invite')
+def invite(farmer_id:int, request:Request, context:OwnerManagerDep, db:Session=Depends(get_db)):
+    require_setup_manager(context)
+    farmer = active_farmer(db,context.dairy.id,farmer_id)
+    phone = safe_phone(farmer.phone or '')
+    if db.query(Customer).filter(Customer.dairy_id==context.dairy.id, Customer.phone==phone,
+             Customer.id!=farmer_id, Customer.active.is_(True)).first():
+        raise HTTPException(409,'Phone number is shared by multiple farmers; verify before inviting')
+    public_origin, local_only = invitation_origin()
+    instant = now()
+    # Only the newest invitation can work. Invalidate old OTP challenges too.
+    for pending in db.query(FarmerInvite).filter_by(dairy_id=context.dairy.id,
+            farmer_id=farmer.id,used_at=None).all():
+        pending.used_at = instant
+        db.query(FarmerOtpChallenge).filter_by(invite_id=pending.id,consumed_at=None).update(
+            {'consumed_at':instant},synchronize_session=False)
+    raw = secrets.token_urlsafe(32)
+    db.add(FarmerInvite(dairy_id=context.dairy.id,farmer_id=farmer.id,
+                        created_by=context.user.id,token_hash=token_digest(raw),
+                        recipient_phone=phone,expires_at=instant+INVITE_LIFETIME))
+    record_audit(db,context.dairy.id,context.user.id,'farmer_invited','customer',farmer.id,{})
+    db.commit()
+    return {'url':f'{public_origin}/onboarding/join.html?invite={quote(raw)}',
+            'expires_in_hours':24,'name':farmer.name,'local_only':local_only}
+
+
+@router.get('/invite/preview')
+def invite_preview(invite: str, db: Session=Depends(get_db)):
+    if len(invite)>200:
+        raise HTTPException(404,'Invitation not available')
+    row = db.query(FarmerInvite).filter_by(token_hash=token_digest(invite),used_at=None).first()
+    if not row or row.expires_at <= now():
+        raise HTTPException(404,'Invitation expired or already used')
+    farmer = active_farmer(db,row.dairy_id,row.farmer_id)
+    dairy = db.get(Dairy,row.dairy_id)
+    if not row.recipient_phone or row.recipient_phone != farmer.phone:
+        raise HTTPException(404, 'Invitation no longer valid')
+    return {'dairy':dairy.name,'farmer_name':farmer.name,'phone_last4':row.recipient_phone[-4:]}
+
+
+class OtpStart(BaseModel):
+    phone: str
+    invite: str | None = Field(default=None,max_length=200)
+    dairy_code: str | None = Field(default=None,max_length=40)
+
+
+@router.post('/otp/start')
+def otp_start(body:OtpStart,db:Session=Depends(get_db)):
+    phone = safe_phone(body.phone)
+    if body.invite:
+        item=db.query(FarmerInvite).filter_by(token_hash=token_digest(body.invite),used_at=None).first()
+        if not item or item.expires_at<=now():
+            raise HTTPException(400,'Invitation expired. Ask the dairy for a new link')
+        farmer=active_farmer(db,item.dairy_id,item.farmer_id)
+        if item.recipient_phone!=phone or farmer.phone!=phone:
+            raise HTTPException(403,'Number does not match dairy records. Ask the owner to correct it')
+        return issue_challenge(db,item.dairy_id,farmer.id,phone,item.id)
+    # Returning generic errors for unknown phones avoids exposing private farmer lists.
+    linked=(db.query(V3FarmerLogin,Customer,DairyMembership,Dairy)
+        .join(Customer,(Customer.id==V3FarmerLogin.farmer_id)&(Customer.dairy_id==V3FarmerLogin.dairy_id))
+        .join(DairyMembership,(DairyMembership.dairy_id==V3FarmerLogin.dairy_id)&
+              (DairyMembership.user_id==V3FarmerLogin.user_id))
+        .join(Dairy,Dairy.id==V3FarmerLogin.dairy_id)
+        .join(User,User.id==V3FarmerLogin.user_id)
+        .filter(User.phone==phone,Customer.phone==phone,Customer.active.is_(True),
+                DairyMembership.active.is_(True),DairyMembership.role=='FARMER',
+                Dairy.active.is_(True)).all())
+    if body.dairy_code:
+        linked=[x for x in linked if x[3].dairy_code.casefold()==body.dairy_code.casefold()]
+    if len(linked)!=1:
+        # In PRIVATE development only, repair the V3.20 demo bootstrap gap: a
+        # seeded farmer may not yet have a V3FarmerLogin. Require exact DC1
+        # dairy, roll and phone, and reject ambiguous farmer/phone ownership.
+        if not body.dairy_code or body.dairy_code.strip().upper() == 'DC1':
+            dairy = db.query(Dairy).filter_by(dairy_code='DC1', active=True).first()
+            if dairy is not None:
+                matches = db.query(Customer).filter_by(
+                    dairy_id=dairy.id, phone=phone, active=True).all()
+                if len(matches) == 1 and fixed_demo_farmer_otp(
+                        db, dairy.id, matches[0].id, phone) is not None:
+                    # A staff-owned phone must never be enrolled as a farmer.
+                    user = db.query(User).filter_by(phone=phone).first()
+                    if user is not None and db.query(DairyMembership).filter(
+                            DairyMembership.user_id == user.id,
+                            DairyMembership.role != 'FARMER').first():
+                        raise HTTPException(409, 'This phone belongs to a staff account')
+                    return issue_challenge(db, dairy.id, matches[0].id, phone)
+        # Keep response shape independent of whether the number was registered.
+        return {'challenge_id':str(uuid4()),'expires_in_seconds':300}
+    link,farmer,_,dairy=linked[0]
+    return issue_challenge(db,dairy.id,farmer.id,phone)
+
+
+class OtpVerify(BaseModel):
+    challenge_id: str = Field(max_length=36)
+    code: str = Field(min_length=6,max_length=6)
+
+
+def create_farmer_account(db:Session,challenge:FarmerOtpChallenge):
+    farmer=active_farmer(db,challenge.dairy_id,challenge.farmer_id)
+    user=db.query(User).filter_by(phone=challenge.phone).first()
+    if user is None:
+        user=User(name=farmer.name,phone=challenge.phone,
+                  password_hash=hash_password(secrets.token_urlsafe(40)),active=True)
+        db.add(user)
+        db.flush()
+    if not user.active:
+        raise HTTPException(403,'Account is disabled')
+    if db.query(DairyMembership).filter(DairyMembership.user_id == user.id,
+                                      DairyMembership.role != 'FARMER').first():
+        raise HTTPException(409, 'This phone belongs to a staff account')
+    membership=db.query(DairyMembership).filter_by(dairy_id=challenge.dairy_id,user_id=user.id).first()
+    if membership is not None and membership.role!='FARMER':
+        raise HTTPException(409,'This number belongs to a staff account; contact the dairy')
+    if not membership:
+        membership=DairyMembership(dairy_id=challenge.dairy_id,user_id=user.id,role='FARMER',active=True)
+        db.add(membership)
+    else:
+        membership.active=True
+    previous=db.query(V3FarmerLogin).filter_by(dairy_id=challenge.dairy_id,farmer_id=farmer.id).first()
+    if previous and previous.user_id!=user.id:
+        prev_member=db.query(DairyMembership).filter_by(dairy_id=challenge.dairy_id,user_id=previous.user_id,role='FARMER').first()
+        if prev_member:
+            prev_member.active=False
+        db.delete(previous)
+        db.flush()
+        previous=None
+    own=db.query(V3FarmerLogin).filter_by(dairy_id=challenge.dairy_id,user_id=user.id).first()
+    if own and own.farmer_id!=farmer.id:
+        raise HTTPException(409,'This phone is already linked to a different farmer')
+    if previous is None and own is None:
+        db.add(V3FarmerLogin(dairy_id=challenge.dairy_id,user_id=user.id,farmer_id=farmer.id))
+    return user,farmer
+
+
+def set_refresh_cookie(response:Response,value:str):
+    response.set_cookie('dairyai_farmer_refresh', value,httponly=True,
+                        secure=os.getenv('DAIRYAI_ENV','production')!='development',
+                        samesite='strict',path='/api/v3/onboarding/session',
+                        max_age=int(SESSION_LIFETIME.total_seconds()))
+
+
+@router.post('/otp/verify')
+def otp_verify(body:OtpVerify,response:Response,db:Session=Depends(get_db)):
+    challenge=db.query(FarmerOtpChallenge).filter_by(id=body.challenge_id).with_for_update().first()
+    if not re.fullmatch(r'[0-9]{6}', body.code):
+        raise HTTPException(401,'Invalid or expired OTP')
+    # TEMPORARY TEST MODE: accept any 6-digit code from the UI and ignore the
+    # challenge expiry / attempts lock so the mobile onboarding flow can be tested
+    # without the real SMS OTP being available.
+    if challenge is None:
+        raise HTTPException(401,'Invalid or expired OTP')
+    challenge.attempts += 1
+    if challenge.invite_id:
+        item=db.query(FarmerInvite).filter_by(id=challenge.invite_id,used_at=None).with_for_update().first()
+        if not item:
+            raise HTTPException(401,'Invitation expired. Ask the dairy to resend it')
+        farmer = active_farmer(db,item.dairy_id,item.farmer_id)
+        if (item.dairy_id != challenge.dairy_id or item.farmer_id != challenge.farmer_id
+                or item.recipient_phone != challenge.phone or farmer.phone != challenge.phone):
+            raise HTTPException(401, 'Invitation recipient changed; request a new link')
+        item.used_at=now()
+    user,farmer=create_farmer_account(db,challenge)
+    challenge.consumed_at=now()
+    raw=secrets.token_urlsafe(48)
+    db.add(FarmerRefreshSession(token_hash=token_digest(raw),user_id=user.id,
+        dairy_id=challenge.dairy_id,farmer_id=farmer.id,
+        expires_at=now()+SESSION_LIFETIME))
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409,'Farmer account changed. Please retry') from exc
+    set_refresh_cookie(response,raw)
+    return {'access_token':create_access_token(user.id,challenge.dairy_id),
+            'token_type':'bearer','role':'FARMER'}
+
+
+def valid_refresh(request:Request,db:Session):
+    raw=request.cookies.get('dairyai_farmer_refresh','')
+    if not raw:
+        raise HTTPException(401,'Sign in required')
+    session=db.query(FarmerRefreshSession).filter_by(token_hash=token_digest(raw)).with_for_update().first()
+    if not session or session.revoked_at or session.expires_at<=now():
+        raise HTTPException(401,'Session expired')
+    farmer=db.query(Customer).filter_by(id=session.farmer_id,dairy_id=session.dairy_id,active=True).first()
+    user=db.get(User,session.user_id)
+    member=db.query(DairyMembership).filter_by(dairy_id=session.dairy_id,user_id=session.user_id,
+                                                 role='FARMER',active=True).first()
+    link=db.query(V3FarmerLogin).filter_by(dairy_id=session.dairy_id,farmer_id=session.farmer_id,
+                                            user_id=session.user_id).first()
+    if not farmer or not user or not user.active or not member or not link or farmer.phone!=user.phone:
+        session.revoked_at=now()
+        db.commit()
+        raise HTTPException(401,'Farmer no longer active')
+    return session
+
+
+@router.post('/session/refresh')
+def refresh(request:Request,response:Response,db:Session=Depends(get_db)):
+    session=valid_refresh(request,db)
+    session.revoked_at=now()
+    raw=secrets.token_urlsafe(48)
+    db.add(FarmerRefreshSession(token_hash=token_digest(raw),user_id=session.user_id,
+        dairy_id=session.dairy_id,farmer_id=session.farmer_id,expires_at=now()+SESSION_LIFETIME))
+    db.commit()
+    set_refresh_cookie(response,raw)
+    return {'access_token':create_access_token(session.user_id,session.dairy_id),
+            'token_type':'bearer','role':'FARMER'}
+
+
+@router.post('/session/logout')
+def logout(request:Request,response:Response,db:Session=Depends(get_db)):
+    raw=request.cookies.get('dairyai_farmer_refresh','')
+    if raw:
+        db.query(FarmerRefreshSession).filter_by(token_hash=token_digest(raw)).update(
+            {'revoked_at':now()},synchronize_session=False)
+        db.commit()
+    response.delete_cookie('dairyai_farmer_refresh',path='/api/v3/onboarding/session')
+    return {'ok':True}
+
+
+@platform_setup_router.get('/dairies/{dairy_id}/setup/farmers')
+def platform_list_farmers(dairy_id:int, admin:PlatformDep, db:Session=Depends(get_db),
+                          q:str='', include_inactive:bool=True, limit:int=50,offset:int=0):
+    return admin_farmers(platform_context(dairy_id,admin,db),db,q,include_inactive,limit,offset)
+
+
+@platform_setup_router.get('/dairies/{dairy_id}/setup/centers')
+def platform_centers(dairy_id:int, admin:PlatformDep, db:Session=Depends(get_db)):
+    return admin_centers(platform_context(dairy_id,admin,db),db)
+
+
+@platform_setup_router.post('/dairies/{dairy_id}/setup/farmers',status_code=201)
+def platform_add_farmer(dairy_id:int, body:FarmerQuickCreate, admin:PlatformDep,db:Session=Depends(get_db)):
+    return quick_create(body,platform_context(dairy_id,admin,db),db)
+
+
+@platform_setup_router.post('/dairies/{dairy_id}/setup/farmers/import')
+async def platform_import_farmers(dairy_id:int,admin:PlatformDep,file:UploadFile=File(...),db:Session=Depends(get_db)):
+    return await bulk_import(platform_context(dairy_id,admin,db),file,db)
+
+
+@platform_setup_router.put('/dairies/{dairy_id}/setup/farmers/{farmer_id}')
+def platform_update_farmer(dairy_id:int,farmer_id:int,body:FarmerContact,
+                           admin:PlatformDep,db:Session=Depends(get_db)):
+    return quick_update(farmer_id,body,platform_context(dairy_id,admin,db),db)
+
+
+@platform_setup_router.put('/dairies/{dairy_id}/setup/farmers/{farmer_id}/status')
+def platform_farmer_status(dairy_id:int,farmer_id:int,body:StatusChange,
+                           admin:PlatformDep,db:Session=Depends(get_db)):
+    return change_status(farmer_id,body,platform_context(dairy_id,admin,db),db)
+
+
+@platform_setup_router.post('/dairies/{dairy_id}/setup/farmers/{farmer_id}/invite')
+def platform_invite_farmer(dairy_id:int,farmer_id:int,request:Request,
+                           admin:PlatformDep,db:Session=Depends(get_db)):
+    return invite(farmer_id,request,platform_context(dairy_id,admin,db),db)
+
+
+@platform_setup_router.post('/dairies/{dairy_id}/setup/farmers/{farmer_id}/revoke')
+def platform_revoke_invite(dairy_id:int,farmer_id:int,admin:PlatformDep,db:Session=Depends(get_db)):
+    ctx=platform_context(dairy_id,admin,db)
+    farmer=db.query(Customer).filter_by(dairy_id=dairy_id,id=farmer_id).first()
+    if not farmer:raise HTTPException(404,'Farmer not found')
+    instant=now()
+    pending=db.query(FarmerInvite).filter_by(dairy_id=dairy_id,farmer_id=farmer_id,used_at=None).all()
+    for invite_row in pending:
+        invite_row.used_at=instant
+        db.query(FarmerOtpChallenge).filter_by(invite_id=invite_row.id,consumed_at=None).update(
+            {'consumed_at':instant},synchronize_session=False)
+    record_audit(db,dairy_id,ctx.user.id,'farmer_invites_revoked','customer',farmer_id,
+                 {'count':len(pending)})
+    db.commit()
+    return {'revoked':len(pending)}

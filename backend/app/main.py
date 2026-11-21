@@ -56,7 +56,54 @@ app.include_router(rate_charts_router)
 app.include_router(experience_router)
 from .routes.banking import router as banking_router
 app.include_router(banking_router)
+from .routes.ecosystem import router as ecosystem_router
+app.include_router(ecosystem_router)
+from .routes.collector_sync import router as collector_sync_router
+app.include_router(collector_sync_router)
+from .routes.centers import router as centers_router
+app.include_router(centers_router)
+from .routes.finance_v39 import router as finance_v39_router
+from .routes.platform_v39 import router as platform_v39_router
+app.include_router(finance_v39_router)
+app.include_router(platform_v39_router)
+from .routes.onboarding import router as onboarding_router
+app.include_router(onboarding_router)
+from .routes.onboarding import platform_setup_router
+app.include_router(platform_setup_router)
+from .services.finance_v39 import InvalidFinancialRule
+from fastapi.responses import JSONResponse
+@app.exception_handler(InvalidFinancialRule)
+def financial_rule_error(_request, exc):
+    return JSONResponse(status_code=409,content={'detail':str(exc)})
+from .routes.owner_workflow import router as owner_workflow_router
+app.include_router(owner_workflow_router)
+from .routes.term_ledger import router as term_ledger_router
+app.include_router(term_ledger_router)
+from .routes.bonus_messages import router as bonus_router, message_router
+app.include_router(bonus_router)
+app.include_router(message_router)
+from .routes.staff_access import router as staff_router, setup_router
+app.include_router(staff_router)
+app.include_router(setup_router)
+from .routes.payroll import router as payroll_router
+app.include_router(payroll_router)
 
+
+@app.get('/platform-admin/',include_in_schema=False)
+def platform_admin_page():
+    return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'platform-admin' / 'index.html',
+        headers={'Cache-Control':'no-store'})
+
+@app.get('/platform-admin/setup.js',include_in_schema=False)
+def platform_admin_setup_js():
+    return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'platform-admin' / 'setup.js',
+        media_type='application/javascript',headers={'Cache-Control':'no-store'})
+
+
+@app.get('/platform-admin/app.js',include_in_schema=False)
+def platform_admin_js():
+    return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'platform-admin' / 'app.js',
+        media_type='application/javascript',headers={'Cache-Control':'no-store'})
 
 @app.get("/api/health")
 def health():
@@ -73,33 +120,28 @@ def ocr_health():
 
 @app.get("/api/ai/health")
 def ai_health():
-    selected = os.getenv("AI_PROVIDER", "").strip().lower() or (
-        "gemini" if os.getenv("GEMINI_API_KEY") else "unconfigured"
-    )
+    # The selected provider must match /api/scans, not an old AI_PROVIDER value.
+    try:
+        selected, _fallback, warnings = OCRProviderFactory.selected_names()
+    except OCRProviderError as exc:
+        raise HTTPException(503, str(exc)) from exc
     if selected == "gemini":
         from .services.ocr import GeminiVisionOCRProvider
-
-        return GeminiVisionOCRProvider().connection_health()
-    if selected == "ollama":
+        result = GeminiVisionOCRProvider().connection_health()
+    elif selected == "ollama":
         from .services.ocr import OllamaVisionOCRProvider
-
         health = OllamaVisionOCRProvider().health()
-        return {
-            "provider": "ollama", "configured": health.get("configured", False),
-            "connected": health.get("available", False), "model": health.get("model"),
-            "message": health.get("message"),
-        }
-    if selected == "tesseract":
-        health = OCRProviderFactory.create("tesseract").health()
-        return {
-            "provider": "tesseract", "configured": health.get("configured", False),
-            "connected": health.get("available", False), "model": "local Tesseract",
-            "message": health.get("message"),
-        }
-    return {
-        "provider": selected, "configured": False, "connected": False, "model": None,
-        "message": "Unsupported AI_PROVIDER. Choose gemini, ollama, or explicitly choose tesseract.",
-    }
+        result = {"provider": "ollama", "configured": health.get("configured", False),
+                  "connected": health.get("available", False), "model": health.get("model"),
+                  "message": health.get("message")}
+    else:
+        health = OCRProviderFactory.create(selected).health()
+        result = {"provider": selected, "configured": health.get("configured", False),
+                  "connected": health.get("available", False), "model": health.get("model"),
+                  "message": health.get("message")}
+    if warnings:
+        result["configuration_warnings"] = warnings
+    return result
 
 
 def get_ocr_service() -> OCRService:
@@ -128,17 +170,21 @@ def dashboard(context: TenantDep, db: Session = Depends(get_db)):
 
 @app.get("/api/customers")
 def customers(context: TenantDep, db: Session = Depends(get_db)):
-    result = []
-    ledger = LedgerService(db, context.dairy.id)
-    for customer in db.query(Customer).filter_by(
-        dairy_id=context.dairy.id, active=True
-    ).order_by(Customer.name).all():
-        result.append({
-            "id": customer.id, "code": customer.code, "name": customer.name,
-            "phone": customer.phone, "village": customer.village,
-            "balance": float(ledger.balance(customer.id)),
-        })
-    return result
+    # One grouped balance query, rather than one balance SELECT for every farmer.
+    from sqlalchemy import func
+    rows = (db.query(Customer).filter_by(dairy_id=context.dairy.id, active=True)
+            .order_by(Customer.name).all())
+    ids = [r.id for r in rows]
+    balances = {}
+    if ids:
+        balances = dict(db.query(LedgerEntry.customer_id, func.sum(LedgerEntry.amount))
+            .filter(LedgerEntry.dairy_id == context.dairy.id, LedgerEntry.customer_id.in_(ids),
+                    LedgerEntry.entry_type.notin_(['advance_disbursed',
+                                                   'advance_repayment', 'anamat_payout']))
+            .group_by(LedgerEntry.customer_id).all())
+    return [{"id": r.id, "code": r.code, "name": r.name,
+             "phone": r.phone, "village": r.village,
+             "balance": float(balances.get(r.id) or 0)} for r in rows]
 
 
 @app.post("/api/customers")
@@ -229,14 +275,39 @@ def delete_rate(rate_id: int, context: OwnerManagerDep, db: Session = Depends(ge
     return {"message": "Deleted"}
 
 
+def _safe_ai_check_row(row, dairy_id: int, day: date, shift: str) -> bool:
+    """No automatic posting, only queue verified milk quantities for human checking."""
+    if row.dairy_id != dairy_id or not row.customer_id or not row.extracted_code:
+        return False
+    if row.approved or row.approval_status != "pending" or row.duplicate_warning:
+        return False
+    if (row.confidence or 0) < 0.90 or row.extraction_warnings:
+        return False
+    if row.collection_date != day or (row.session and row.session != shift):
+        return False
+    if row.quantity is None or not 0 < Decimal(str(row.quantity)) <= 200:
+        return False
+    return True
+
+
 @app.post("/api/scans")
 async def scan_register(
     context: TenantDep,
     kind: str = "milk",
     file: UploadFile = File(...),
+    auto_queue_to_check: bool = False,
+    collection_date: date | None = None,
+    shift: str | None = None,
     db: Session = Depends(get_db),
     ocr_service: OCRService = Depends(get_ocr_service),
 ):
+    if context.membership.role in ('COLLECTOR', 'FARMER'):
+        raise HTTPException(403, 'Use role-scoped scan workflow')
+    if auto_queue_to_check and context.membership.role not in ('OWNER', 'MANAGER'):
+        raise HTTPException(403, "Only dairy owner/manager can send AI rows to Check")
+    if auto_queue_to_check and (kind not in ("milk", "MILK_REGISTER") or
+                                collection_date is None or shift not in ("morning", "evening")):
+        raise HTTPException(422, "Auto-queue needs milk register, collection date and morning/evening shift")
     supported_kinds = {
         "auto", "milk", "feed", "advance", "MILK_REGISTER", "CATTLE_FEED_PURCHASE",
         "RATE_CHART", "ADVANCE_REGISTER", "rate_chart",
@@ -258,8 +329,41 @@ async def scan_register(
         batch, provider, image_layout = await run_in_threadpool(
             ExtractionService(db, context.dairy.id, ocr_service=ocr_service).scan,
             data, file.filename or "register.jpg", kind, file.content_type,
+            collection_date if auto_queue_to_check else None,
         )
         db.commit()
+        auto_queue = {"queued": 0, "eligible": 0, "skipped": 0, "errors": []}
+        if auto_queue_to_check:
+            from .routes.owner_workflow import ScanToCheckIn, scan_to_check
+            # Only high-confidence, uniquely roll-matched rows enter Check automatically.
+            # The existing route enforces dairy scope, finalized terms, duplicates and
+            # collection conflicts. Review rows remain in Scan for manual correction.
+            candidates = [r for r in batch.rows if _safe_ai_check_row(
+                r, context.dairy.id, collection_date, shift)]
+            auto_queue["eligible"] = len(candidates)
+            for start in range(0, len(candidates), 50):
+                group = candidates[start:start + 50]
+                try:
+                    scan_to_check(batch.id, ScanToCheckIn(
+                        row_ids=[r.id for r in group],
+                        collection_date=collection_date, shift=shift), context, db)
+                    auto_queue["queued"] += len(group)
+                except HTTPException:
+                    # Entire chunk was rolled back: isolate failing rows so one
+                    # conflict does not prevent the other farmers from reaching Check.
+                    db.rollback()
+                    for row in group:
+                        try:
+                            scan_to_check(batch.id, ScanToCheckIn(
+                                row_ids=[row.id], collection_date=collection_date,
+                                shift=shift), context, db)
+                            auto_queue["queued"] += 1
+                        except HTTPException as error:
+                            db.rollback()
+                            auto_queue["errors"].append({
+                                "row_id": row.id, "reason": str(error.detail)[:160]
+                            })
+            auto_queue["skipped"] = len(batch.rows) - auto_queue["queued"]
         structured = (batch.image_layout or {}).get("structured_extraction") or {}
         chart_versions = {
             chart.id: chart.version
@@ -272,6 +376,7 @@ async def scan_register(
         }
         return {
             "batch_id": batch.id, "provider": provider, "raw_text": batch.raw_text,
+            "auto_queue": auto_queue,
             "model": structured.get("model"),
             "register_type": ExtractionService.register_type(kind),
             "structured_extraction": structured or None,
@@ -358,6 +463,10 @@ def _scan_summary(batch: ScanBatch) -> dict:
     threshold = ExtractionService.confidence_thresholds()
     return {
         "total_entries": len(milk_rows),
+        "extracted_rows": len(active_rows),
+        "matched_rows": sum(1 for row in active_rows if row.customer_id is not None),
+        "unmatched_rows": sum(1 for row in active_rows if row.customer_id is None),
+        "queued_to_check": sum(1 for row in active_rows if row.approval_status == "queued_to_check"),
         "high_confidence_entries": sum(
             1 for row in milk_rows
             if row.confidence >= threshold["green"]
@@ -379,6 +488,8 @@ def _scan_summary(batch: ScanBatch) -> dict:
 
 @app.get("/api/scans/{batch_id}")
 def get_batch(batch_id: int, context: TenantDep, db: Session = Depends(get_db)):
+    if context.membership.role in ('COLLECTOR', 'FARMER'):
+        raise HTTPException(403, 'Legacy scan archive restricted to management')
     batch = db.query(ScanBatch).filter_by(
         id=batch_id, dairy_id=context.dairy.id
     ).first()
@@ -479,6 +590,8 @@ def get_batch(batch_id: int, context: TenantDep, db: Session = Depends(get_db)):
 def get_original_scan_image(
     batch_id: int, context: TenantDep, db: Session = Depends(get_db)
 ):
+    if context.membership.role in ('COLLECTOR', 'FARMER'):
+        raise HTTPException(403, 'Legacy scan archive restricted to management')
     batch = db.query(ScanBatch).filter_by(
         id=batch_id, dairy_id=context.dairy.id
     ).first()
@@ -504,6 +617,8 @@ def get_original_scan_image(
 def edit_scan_row(
     row_id: int, body: ScanRowEdit, context: TenantDep, db: Session = Depends(get_db)
 ):
+    if context.membership.role in ('COLLECTOR', 'FARMER'):
+        raise HTTPException(403, 'Legacy scan editing restricted to management')
     row = db.query(ScanRow).filter_by(id=row_id, dairy_id=context.dairy.id).first()
     if not row:
         raise HTTPException(404, "Scan row not found")
@@ -883,7 +998,7 @@ def whatsapp(customer_id: int, context: TenantDep, db: Session = Depends(get_db)
         lines.append(f"{entry.entry_date}: {entry.description} — ₹{entry.amount:,.2f}")
     lines.append("धन्यवाद!")
     try:
-        return MessagingFactory.create().send(customer.phone, "\n".join(lines))
+        return MessagingFactory.create().send(customer.whatsapp_phone or customer.phone, "\n".join(lines))
     except Exception as exc:
         raise HTTPException(400, str(exc)) from exc
 
@@ -958,6 +1073,12 @@ def css():
     return FileResponse(FRONTEND / "styles.css", media_type="text/css")
 
 
+@app.get("/scan-review-v328.css", include_in_schema=False)
+def scan_review_styles():
+    """Serve the Gemini two-pane review styles on the same origin as the owner app."""
+    return FileResponse(FRONTEND / "scan-review-v328.css", media_type="text/css", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/i18n.js")
 def i18n_script():
     return FileResponse(FRONTEND / "i18n.js", media_type="application/javascript")
@@ -982,3 +1103,30 @@ def pwa_icon(icon_name: str):
     if icon_name not in {"icon-192.png", "icon-512.png"}:
         raise HTTPException(status_code=404, detail="Icon not found")
     return FileResponse(FRONTEND / "icons" / icon_name, media_type="image/png")
+
+# Serve the three authenticated role interfaces on the API origin.
+# Static assets contain no private customer data; every API request checks JWT and role.
+# `?demo=1` uses fictional client-side previews only.
+from fastapi.staticfiles import StaticFiles
+_eco_ui = Path(__file__).resolve().parents[2] / 'frontend' / 'ecosystem'
+if _eco_ui.exists():
+    app.mount('/ecosystem', StaticFiles(directory=str(_eco_ui), html=True), name='ecosystem')
+@app.get('/onboarding/join.html', include_in_schema=False)
+def onboarding_join_page():
+    return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'onboarding' / 'join.html',
+        headers={'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer',
+                 'X-Content-Type-Options':'nosniff'})
+
+_onboarding_ui = Path(__file__).resolve().parents[2] / 'frontend' / 'onboarding'
+if _onboarding_ui.exists():
+    app.mount('/onboarding', StaticFiles(directory=str(_onboarding_ui), html=True), name='onboarding')
+
+@app.get('/farmer-manifest.json', include_in_schema=False)
+def farmer_manifest():
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"name":"माझी डेअरी · शेतकरी", "short_name":"माझी डेअरी",
+        "id":"/ecosystem/farmer.html", "start_url":"/ecosystem/farmer.html",
+        "display":"standalone", "scope":"/", "theme_color":"#12683e",
+        "background_color":"#ffffff", "icons":[
+            {"src":"/icons/icon-192.png","sizes":"192x192","type":"image/png"},
+            {"src":"/icons/icon-512.png","sizes":"512x512","type":"image/png"}]})

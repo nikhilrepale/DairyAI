@@ -15,7 +15,7 @@ class AssistantService:
         stmt=LedgerService(self.db, self.dairy_id).statement(customer.id)
         entries=stmt["entries"]
         total_milk=sum(float(e.amount) for e in entries if e.entry_type=="milk_credit")
-        feed=sum(-float(e.amount) for e in entries if e.entry_type=="feed_debit")
+        feed=sum(-float(e.amount) for e in entries if e.entry_type in ("feed_debit", "feed_sale_adjustment"))
         advance=sum(-float(e.amount) for e in entries if e.entry_type=="advance_disbursed")
         interest=sum(-float(e.amount) for e in entries if e.entry_type=="advance_interest")
         balance=float(stmt["balance"])

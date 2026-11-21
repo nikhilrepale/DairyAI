@@ -1,0 +1,440 @@
+"""V3 ecosystem vertical slice. V3 values do NOT enter legacy settlement until phase 5.
+
+All reads/writes are scoped by authenticated dairy membership. Farmer membership
+is linked to exactly one Customer via an owner-provisioned relationship.
+"""
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import func, and_, or_, Integer, case
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from .centers import assigned_center, farmer_center, require_farmer_access
+from ..models import (
+    Customer, DairyMembership, MilkRateChart, User, BillingPeriod, CenterFarmer, DairyCenter, FarmerMasterProfile,
+    V3FarmerLogin, V3MilkCollection, V3MilkQualityTest, V3MilkValuation,
+    V3Notification, V3OutboxEvent,
+)
+from ..security import EcosystemDep, TenantContext, hash_password, require_v3_roles
+from ..services.rate_charts import RateChartError, RateChartService
+
+router = APIRouter(prefix='/api/v3', tags=['ecosystem pilot'])
+OwnerOnly = Annotated[TenantContext, Depends(require_v3_roles('OWNER'))]
+CollectRole = Annotated[TenantContext, Depends(require_v3_roles('OWNER', 'MANAGER', 'COLLECTOR'))]
+QualityRole = Annotated[TenantContext, Depends(require_v3_roles('OWNER', 'MANAGER', 'TESTER'))]
+
+
+class AccountIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    email: str = Field(min_length=5, max_length=255)
+    password: str = Field(min_length=12, max_length=128)
+    role: Literal['COLLECTOR', 'TESTER', 'FARMER']
+    farmer_id: int | None = None
+    @model_validator(mode='after')
+    def validate_account(self):
+        if (self.role == 'FARMER') != (self.farmer_id is not None):
+            raise ValueError('farmer_id must be provided only for FARMER')
+        return self
+
+
+@router.post('/admin/accounts', status_code=201)
+def create_account(body: AccountIn, context: OwnerOnly, db: Session = Depends(get_db)):
+    """Pilot-only provisioning. Replace owner-chosen passwords with invitations/OTP before production."""
+    if body.farmer_id is not None and not db.query(Customer).filter_by(
+        dairy_id=context.dairy.id, id=body.farmer_id, active=True
+    ).first():
+        raise HTTPException(404, 'Farmer not found in this dairy')
+    user = User(name=body.name.strip(), email=body.email.strip().lower(), password_hash=hash_password(body.password))
+    try:
+        db.add(user)
+        db.flush()
+        db.add(DairyMembership(dairy_id=context.dairy.id, user_id=user.id, role=body.role))
+        if body.farmer_id is not None:
+            db.add(V3FarmerLogin(dairy_id=context.dairy.id, user_id=user.id, farmer_id=body.farmer_id))
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'User or farmer login already exists') from exc
+    return {'user_id': user.id, 'role': body.role, 'farmer_id': body.farmer_id}
+
+
+def farmer_scope(context: TenantContext, db: Session, requested_farmer: int | None = None) -> int | None:
+    if context.membership.role == 'FARMER':
+        link = db.query(V3FarmerLogin).filter_by(
+            dairy_id=context.dairy.id, user_id=context.user.id
+        ).first()
+        if not link:
+            raise HTTPException(403, 'Farmer account has no verified link')
+        if requested_farmer is not None and requested_farmer != link.farmer_id:
+            raise HTTPException(403, 'Another farmer is not accessible')
+        return link.farmer_id
+    if requested_farmer is not None:
+        require_farmer_access(db, context, requested_farmer)
+    return requested_farmer
+
+
+@router.get('/farmers')
+def search_farmers(
+    context: EcosystemDep,
+    q: str = Query('', max_length=40),
+    limit: int = Query(50, ge=1, le=100),
+    center_id: int | None = Query(None, ge=1),
+    cursor: str | None = Query(None, max_length=30),
+    db: Session = Depends(get_db),
+):
+    if context.membership.role not in ('OWNER','MANAGER','OPERATOR','COLLECTOR','TESTER'):
+        raise HTTPException(403, 'Staff role required')
+    from sqlalchemy import and_
+    from ..models import CenterFarmer, FarmerMasterProfile
+    query = db.query(Customer, FarmerMasterProfile, CenterFarmer).outerjoin(
+        FarmerMasterProfile, and_(FarmerMasterProfile.dairy_id==Customer.dairy_id,
+                                  FarmerMasterProfile.farmer_id==Customer.id)).outerjoin(
+        CenterFarmer, and_(CenterFarmer.dairy_id==Customer.dairy_id,
+                           CenterFarmer.farmer_id==Customer.id)).filter(
+        Customer.dairy_id==context.dairy.id, Customer.active.is_(True))
+    # Center farmer join is already part of the base query.
+    # from ..models import CenterFarmer
+    if context.membership.role == 'COLLECTOR':
+        own_center = assigned_center(db, context)
+        if center_id is not None and center_id != own_center:
+            raise HTTPException(403, 'Center not permitted')
+        center_id = own_center
+    if center_id is not None:
+        query = query.filter(CenterFarmer.center_id == center_id)
+    if cursor:
+        query=query.filter(Customer.code > cursor)
+    term = q.strip()
+    if term:
+        from sqlalchemy import or_
+        if term.isascii() and term.isdigit():
+            query = query.filter(Customer.code.like(f'{term}%'))
+        else:
+            query = query.filter(or_(Customer.code.ilike(f'{term}%'), Customer.name.ilike(f'{term}%')))
+    rows = query.order_by(Customer.code).limit(limit+1).all()
+    more=len(rows)>limit
+    rows=rows[:limit]
+    staff=context.membership.role in ('OWNER','MANAGER','TESTER','OPERATOR')
+    return {'farmers': [{'id': f.id, 'code': f.code, 'name': f.name,
+                         'center_id':loc.center_id if loc else None,
+                         'milk_category':profile.milk_category if profile else 'COW1',
+                         **({'government_farmer_id':profile.govt_farmer_id if profile else '',
+                             'bachat_per_litre':str(profile.bachat_per_litre) if profile else '0'} if staff else {})
+                        } for f,profile,loc in rows],
+            'next_cursor':rows[-1][0].code if more else None}
+
+
+@router.get('/me')
+def me(context: EcosystemDep, db: Session = Depends(get_db)):
+    return {
+        'dairy': context.dairy.name,
+        'role': context.membership.role,
+        'user_id': context.user.id, 'dairy_id': context.dairy.id,
+        'name': context.user.name,
+        'farmer_id': farmer_scope(context, db) if context.membership.role == 'FARMER' else None,
+    }
+
+
+class CollectionIn(BaseModel):
+    farmer_id: int = Field(gt=0)
+    collection_date: date
+    shift: Literal['morning', 'evening']
+    milk_type: Literal['cow', 'buffalo'] = 'cow'
+    quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
+    collector_fat: Decimal | None = Field(None, gt=0, le=15, max_digits=6, decimal_places=3)
+    collector_snf: Decimal | None = Field(None, gt=0, le=20, max_digits=6, decimal_places=3)
+    client_request_id: UUID
+
+
+def collection_json(c: V3MilkCollection, quality=None, valuation=None):
+    return {
+        'id': c.id, 'center_id':c.center_id, 'farmer_id': c.farmer_id, 'collection_date': str(c.collection_date),
+        'shift': c.shift, 'milk_type': c.milk_type, 'litres': str(c.quantity_litres),
+        'status': c.state, 'delivery_state': c.delivery_state, 'version': c.version,
+        'fat': str(quality.fat) if quality else None,
+        'collector_fat': str(c.collector_fat) if c.collector_fat is not None else None,
+        'collector_snf': str(c.collector_snf) if c.collector_snf is not None else None,
+        'snf': str(quality.snf) if quality else None,
+        'rate': str(valuation.rate_per_litre) if valuation else None,
+        'amount': str(valuation.amount) if valuation else None,
+    }
+
+
+def notify(db: Session, context: TenantContext, c: V3MilkCollection, kind: str, title: str, message: str):
+    note = V3Notification(
+        dairy_id=context.dairy.id, farmer_id=c.farmer_id, collection_id=c.id,
+        kind=kind, title=title, message=message,
+    )
+    db.add(note)
+    db.flush()
+    db.add(V3OutboxEvent(dairy_id=context.dairy.id, notification_id=note.id, event_type=kind))
+
+
+@router.post('/collections', status_code=201)
+def record_collection(body: CollectionIn, context: CollectRole, db: Session = Depends(get_db)):
+    require_farmer_access(db, context, body.farmer_id)
+    if db.query(BillingPeriod.id).filter(
+        BillingPeriod.dairy_id==context.dairy.id, BillingPeriod.status=='FINALIZED',
+        BillingPeriod.start_date<=body.collection_date,
+        BillingPeriod.end_date>=body.collection_date).first():
+        raise HTTPException(409,'This collection date is inside a finalized billing term')
+    request_id = str(body.client_request_id)
+    prior = db.query(V3MilkCollection).filter_by(
+        dairy_id=context.dairy.id, client_request_id=request_id
+    ).first()
+    if prior:
+        if (prior.farmer_id, prior.collection_date, prior.shift, prior.milk_type,
+            prior.quantity_litres, prior.collector_fat, prior.collector_snf) != (
+            body.farmer_id, body.collection_date, body.shift, body.milk_type,
+            body.quantity_litres, body.collector_fat, body.collector_snf
+        ):
+            raise HTTPException(409, 'Idempotency key belongs to a different payload')
+        return collection_json(prior)
+    record = V3MilkCollection(
+        dairy_id=context.dairy.id, center_id=farmer_center(db,context.dairy.id,body.farmer_id),
+        farmer_id=body.farmer_id, collector_id=context.user.id,
+        collection_date=body.collection_date, shift=body.shift, milk_type=body.milk_type,
+        quantity_litres=body.quantity_litres, collector_fat=body.collector_fat,
+        collector_snf=body.collector_snf, client_request_id=request_id, state='RECEIVED',
+    )
+    try:
+        db.add(record)
+        db.flush()
+        notify(db, context, record, 'MILK_COLLECTED', 'दूध स्वीकारले',
+               f'{record.shift}: {record.quantity_litres} L; FAT/SNF तपासणी बाकी')
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        # A concurrent retry is safe if the winning transaction has identical content.
+        existing = db.query(V3MilkCollection).filter_by(dairy_id=context.dairy.id, client_request_id=request_id).first()
+        if existing and (existing.farmer_id, existing.collection_date, existing.shift, existing.milk_type,
+                         existing.quantity_litres, existing.collector_fat, existing.collector_snf) == (
+            body.farmer_id, body.collection_date, body.shift, body.milk_type,
+            body.quantity_litres, body.collector_fat, body.collector_snf
+        ):
+            return collection_json(existing)
+        raise HTTPException(409, 'A collection already exists for this farmer, shift, date and milk type') from exc
+    return collection_json(record)
+
+
+class CollectionCorrectionIn(BaseModel):
+    quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
+    expected_version: int = Field(ge=1)
+    collector_fat: Decimal | None = Field(None, gt=0, le=15, max_digits=6, decimal_places=3)
+    collector_snf: Decimal | None = Field(None, gt=0, le=20, max_digits=6, decimal_places=3)
+
+
+@router.patch('/collections/{collection_id}')
+def correct_unpriced_collection(collection_id:int, body:CollectionCorrectionIn,
+                                context:CollectRole,db:Session=Depends(get_db)):
+    """Inline correction with version checking; never change approved amounts."""
+    record=db.query(V3MilkCollection).filter_by(
+        dairy_id=context.dairy.id,id=collection_id).with_for_update().first()
+    if record is None: raise HTTPException(404,'Collection not found')
+    require_farmer_access(db,context,record.farmer_id)
+    if db.query(BillingPeriod.id).filter(
+        BillingPeriod.dairy_id==context.dairy.id, BillingPeriod.status=='FINALIZED',
+        BillingPeriod.start_date<=record.collection_date,
+        BillingPeriod.end_date>=record.collection_date).first():
+        raise HTTPException(409,'This collection belongs to a finalized billing term')
+    if record.state!='RECEIVED':
+        raise HTTPException(409,'Quality approved; use audited financial correction workflow')
+    if record.version!=body.expected_version:
+        raise HTTPException(409,'Entry changed elsewhere. Refresh before editing')
+    change_fat = 'collector_fat' in body.model_fields_set
+    change_snf = 'collector_snf' in body.model_fields_set
+    if (record.quantity_litres == body.quantity_litres
+        and (not change_fat or record.collector_fat == body.collector_fat)
+        and (not change_snf or record.collector_snf == body.collector_snf)):
+        return collection_json(record)
+    from ..services.audit import record_audit
+    old=str(record.quantity_litres)
+    record.quantity_litres=body.quantity_litres
+    if change_fat: record.collector_fat=body.collector_fat
+    if change_snf: record.collector_snf=body.collector_snf
+    record.version+=1
+    record_audit(db,context.dairy.id,context.user.id,'v3_collection_quantity_corrected',
+                 'v3_milk_collection',record.id,{'from':old,'to':str(record.quantity_litres),
+                                                 'version':record.version})
+    notify(db, context, record, f'MILK_CORRECTED_V{record.version}', 'दूध नोंद दुरुस्त',
+           f'{old} L → {record.quantity_litres} L')
+    db.commit()
+    return collection_json(record)
+
+
+class QualityIn(BaseModel):
+    fat: Decimal = Field(gt=0, le=15, max_digits=6, decimal_places=3)
+    snf: Decimal = Field(gt=0, le=20, max_digits=6, decimal_places=3)
+
+
+@router.post('/collections/{collection_id}/quality', status_code=201)
+def approve_quality(collection_id: int, body: QualityIn, context: QualityRole, db: Session = Depends(get_db)):
+    collection = db.query(V3MilkCollection).filter_by(
+        dairy_id=context.dairy.id, id=collection_id
+    ).with_for_update().first()
+    if not collection:
+        raise HTTPException(404, 'Collection not found')
+    if db.query(BillingPeriod.id).filter(
+        BillingPeriod.dairy_id==context.dairy.id, BillingPeriod.status=='FINALIZED',
+        BillingPeriod.start_date<=collection.collection_date,
+        BillingPeriod.end_date>=collection.collection_date).first():
+        raise HTTPException(409,'Collection belongs to a finalized billing term')
+    if collection.state != 'RECEIVED':
+        raise HTTPException(409, 'Quality is already confirmed; use the audited correction workflow')
+    try:
+        chart = RateChartService(db, context.dairy.id, context.user.id).get_active_chart(
+            collection.milk_type, collection.collection_date
+        )
+        rate, amount = RateChartService(db, context.dairy.id, context.user.id).calculate(
+            chart, collection.quantity_litres, body.fat, body.snf
+        )
+    except RateChartError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    test = V3MilkQualityTest(
+        dairy_id=context.dairy.id, collection_id=collection.id,
+        fat=body.fat, snf=body.snf, tested_by=context.user.id,
+    )
+    try:
+        db.add(test)
+        db.flush()
+        valuation = V3MilkValuation(
+            dairy_id=context.dairy.id, collection_id=collection.id, quality_test_id=test.id,
+            rate_chart_id=chart.id, rate_per_litre=rate, amount=amount,
+        )
+        db.add(valuation)
+        collection.state = 'PRICED'
+        collection.delivery_state = 'SENT'  # legacy immediate-notification API
+        collection.version += 1
+        notify(db, context, collection, 'QUALITY_CONFIRMED', 'दुधाची गुणवत्ता तपासली',
+               f'{collection.quantity_litres} L | FAT {body.fat} | SNF {body.snf} | ₹{amount}')
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'Quality already approved') from exc
+    return collection_json(collection, test, valuation)
+
+
+@router.get('/day-summary')
+def day_summary(
+    context: EcosystemDep,
+    collection_date: date = Query(default_factory=date.today),
+    db: Session = Depends(get_db),
+):
+    if context.membership.role not in ('OWNER','MANAGER','OPERATOR','TESTER'):
+        raise HTTPException(403, 'Management role required')
+    from sqlalchemy import case
+    totals = db.query(
+        func.count(V3MilkCollection.id),
+        func.coalesce(func.sum(V3MilkCollection.quantity_litres), 0),
+        func.coalesce(func.sum(V3MilkValuation.amount), 0),
+        func.coalesce(func.sum(case((V3MilkCollection.state == 'RECEIVED', 1), else_=0)), 0),
+    ).select_from(V3MilkCollection).outerjoin(
+        V3MilkValuation, V3MilkValuation.collection_id == V3MilkCollection.id
+    ).filter(
+        V3MilkCollection.dairy_id == context.dairy.id,
+        V3MilkCollection.collection_date == collection_date,
+    ).one()
+    return {'date': str(collection_date), 'collections': totals[0], 'litres': str(totals[1]),
+            'confirmed_amount': str(totals[2]), 'pending_quality': totals[3]}
+
+
+@router.get('/quality/pending')
+def pending_quality(
+    context: EcosystemDep,
+    collection_date: date = Query(default_factory=date.today),
+    limit: int = Query(40, ge=1, le=100),
+    cursor: int | None = Query(None, ge=1),
+    db: Session = Depends(get_db),
+):
+    if context.membership.role not in ('OWNER','MANAGER','TESTER'):
+        raise HTTPException(403, 'Testing role required')
+    q = db.query(V3MilkCollection).filter_by(
+        dairy_id=context.dairy.id, collection_date=collection_date, state='RECEIVED'
+    )
+    if cursor:
+        q = q.filter(V3MilkCollection.id < cursor)
+    rows = q.order_by(V3MilkCollection.id.desc()).limit(limit+1).all()
+    more = len(rows)>limit
+    rows = rows[:limit]
+    return {'rows': [collection_json(row) for row in rows],
+            'next_cursor': rows[-1].id if more else None}
+
+
+@router.get('/collections')
+def list_collections(
+    context: EcosystemDep,
+    start: date = Query(default_factory=lambda: date.today() - timedelta(days=3)),
+    end: date = Query(default_factory=date.today),
+    farmer_id: int | None = None,
+    limit: int = Query(100, ge=1, le=500),
+    cursor: int | None = Query(None, ge=1),
+    db: Session = Depends(get_db),
+):
+    if end < start or (end - start).days > 35:
+        raise HTTPException(422, 'Choose at most 36 days')
+    f_id = farmer_scope(context, db, farmer_id)
+    if context.membership.role == 'COLLECTOR' and f_id is None:
+        raise HTTPException(422, 'Collector must select a farmer')
+    q = db.query(V3MilkCollection, V3MilkQualityTest, V3MilkValuation).outerjoin(
+        V3MilkQualityTest, V3MilkQualityTest.collection_id == V3MilkCollection.id
+    ).outerjoin(V3MilkValuation, V3MilkValuation.collection_id == V3MilkCollection.id).filter(
+        V3MilkCollection.dairy_id == context.dairy.id,
+        V3MilkCollection.collection_date.between(start, end),
+    )
+    if f_id is not None:
+        q = q.filter(V3MilkCollection.farmer_id == f_id)
+    if cursor:
+        q = q.filter(V3MilkCollection.id < cursor)
+    rows = q.order_by(V3MilkCollection.id.desc()).limit(limit+1).all()
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return {'rows': [collection_json(c, test, valuation) for c, test, valuation in rows],
+            'count': len(rows), 'next_cursor': rows[-1][0].id if more else None}
+
+
+@router.get('/recent/{farmer_id}')
+def recent(farmer_id: int, context: EcosystemDep, days: int = Query(3, ge=1, le=10), db: Session = Depends(get_db)):
+    farmer_scope(context, db, farmer_id)
+    to_day = date.today()
+    start = to_day - timedelta(days=days - 1)
+    return list_collections(context=context, start=start, end=to_day, farmer_id=farmer_id, limit=50, db=db)
+
+
+@router.get('/notifications')
+def notifications(context: EcosystemDep, limit: int = Query(40, ge=1, le=100), db: Session = Depends(get_db)):
+    if context.membership.role != 'FARMER':
+        raise HTTPException(403, 'Farmer role required')
+    farmer_id = farmer_scope(context, db)
+    notes = db.query(V3Notification).filter_by(dairy_id=context.dairy.id, farmer_id=farmer_id).order_by(
+        V3Notification.id.desc()
+    ).limit(limit).all()
+    return {'notifications': [{'id': n.id, 'kind': n.kind, 'title': n.title, 'message': n.message,
+                               'created_at': n.created_at.isoformat() if n.created_at else None} for n in notes]}
+
+
+@router.get('/farmer/summary')
+def farmer_summary(context: EcosystemDep, start: date, end: date, db: Session = Depends(get_db)):
+    if context.membership.role != 'FARMER':
+        raise HTTPException(403, 'Farmer role required')
+    if end < start or (end-start).days > 35:
+        raise HTTPException(422, 'Choose a period of at most 36 days')
+    farmer_id = farmer_scope(context, db)
+    aggregates = db.query(
+        func.coalesce(func.sum(V3MilkCollection.quantity_litres), 0),
+        func.coalesce(func.sum(V3MilkValuation.amount), 0),
+        func.count(V3MilkCollection.id),
+    ).select_from(V3MilkCollection).outerjoin(
+        V3MilkValuation, V3MilkValuation.collection_id == V3MilkCollection.id
+    ).filter(
+        V3MilkCollection.dairy_id == context.dairy.id,
+        V3MilkCollection.farmer_id == farmer_id,
+        V3MilkCollection.collection_date.between(start, end),
+    ).one()
+    return {'start': str(start), 'end': str(end), 'litres': str(aggregates[0]),
+            'milk_earnings': str(aggregates[1]), 'collections': aggregates[2],
+            'status': 'UNFINALIZED_PILOT', 'note': 'Collection earnings only; not a finalized payable bill'}

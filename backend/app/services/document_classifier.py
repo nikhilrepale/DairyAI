@@ -95,23 +95,21 @@ def _classify_with_provider(provider: str, prompt: str, image_data: str) -> dict
 
 
 def detect_kind(image_bytes: bytes) -> dict:
-    provider=os.getenv('AI_PROVIDER','gemini').strip().lower()
+    # Use the same provider preference as OCR scans. This matters when IntelliJ
+    # has a stale AI_PROVIDER=ollama but the scanner is configured for Gemini.
+    specific = os.getenv('OCR_PROVIDER', '').strip().lower()
+    provider = specific or os.getenv('AI_PROVIDER', '').strip().lower() or 'gemini'
     if provider not in {'gemini', 'ollama'}:
         raise DocumentClassificationError(
-            'Automatic document detection needs AI_PROVIDER=gemini or ollama; '
-            'select a document type manually for classical OCR.'
+            'Automatic classification needs Gemini or Ollama; choose a type manually otherwise.'
         )
-    fallbacks=[
-        item.strip().lower()
-        for item in os.getenv('AI_FALLBACK_PROVIDERS','').split(',')
-        if item.strip()
-    ]
-    unsupported=[item for item in fallbacks if item not in {'gemini','ollama'}]
-    if unsupported:
-        raise DocumentClassificationError(
-            'AI_FALLBACK_PROVIDERS supports only gemini and ollama.'
-        )
-    providers=list(dict.fromkeys([provider,*fallbacks]))
+    fallback_setting = 'OCR_FALLBACK_PROVIDERS' if specific else 'AI_FALLBACK_PROVIDERS'
+    fallbacks = [item.strip().lower()
+                 for item in os.getenv(fallback_setting, '').split(',') if item.strip()]
+    invalid = [item for item in fallbacks if item not in {'gemini', 'ollama'}]
+    if invalid:
+        raise DocumentClassificationError('Classification fallback must be gemini or ollama.')
+    providers = list(dict.fromkeys([provider, *fallbacks]))
     try:
         with Image.open(io.BytesIO(image_bytes)) as img:
             img=ImageOps.exif_transpose(img).convert('RGB')

@@ -1,0 +1,623 @@
+"""Owner's bounded term ledgers with audited, version-checked corrections.
+
+Milk corrections retain their existing workflow state. A previously SENT record is
+revalued and its revised result is delivered to the farmer's in-app inbox in the
+same transaction. Feed edits never rewrite the original ledger journal: a signed
+adjustment is posted for the delta, and inventory receives a compensating movement.
+Finalized terms cannot be modified here.
+"""
+from datetime import date, datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import and_, func, or_
+from sqlalchemy.orm import Session, selectinload
+
+from ..database import get_db
+from ..models import (
+    BillingPeriod, Customer, DairyBroadcast, DairyBroadcastRecipient,
+    FeedProduct, FeedSale, FeedSaleItem, LedgerEntry, MilkRateChart, StockMovement,
+    V3MilkCollection, V3MilkQualityTest, V3MilkValuation,
+)
+from ..security import OwnerManagerDep, OwnerDep
+from ..services.audit import record_audit
+from ..services.rate_charts import RateChartError, RateChartService
+from .ecosystem import notify
+
+router = APIRouter(prefix='/api/v3/owner/term-ledger', tags=['owner term corrections'])
+
+
+def _validate_dates(start: date, end: date) -> None:
+    if start > end or (end-start).days > 34:
+        raise HTTPException(422, 'Choose a date range of 1-35 days')
+
+
+def _editable(db: Session, dairy_id: int, day: date) -> bool:
+    return db.query(BillingPeriod.id).filter(
+        BillingPeriod.dairy_id == dairy_id,
+        BillingPeriod.status == 'FINALIZED',
+        BillingPeriod.start_date <= day,
+        BillingPeriod.end_date >= day,
+    ).first() is None
+
+
+def _must_be_editable(db: Session, dairy_id: int, day: date) -> None:
+    if not _editable(db, dairy_id, day):
+        raise HTTPException(409, 'This billing term is finalized. Use a separate adjustment workflow.')
+
+
+def _money(v: Decimal) -> Decimal:
+    return v.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+
+def _litres(v: Decimal) -> Decimal:
+    return v.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
+
+
+def _milk_line(row, farmer, quality, valuation, editable=True):
+    return {
+        'id': row.id, 'version': row.version, 'farmer_id': farmer.id,
+        'code': farmer.code, 'name': farmer.name, 'date': row.collection_date.isoformat(),
+        'shift': row.shift, 'milk_type': row.milk_type,
+        'litres': str(row.quantity_litres), 'fat': str(quality.fat) if quality else (
+            str(row.collector_fat) if row.collector_fat is not None else None),
+        'snf': str(quality.snf) if quality else (
+            str(row.collector_snf) if row.collector_snf is not None else None),
+        'quality_approved': quality is not None, 'state': row.delivery_state,
+        'rate': str(valuation.rate_per_litre) if valuation else None,
+        'amount': str(valuation.amount) if valuation else None, 'editable': editable,
+    }
+
+
+@router.get('/milk')
+def milk_ledger(ctx: OwnerManagerDep, start: date, end: date,
+                q: str = Query('', max_length=80),
+                limit: int = Query(80, ge=1, le=100),
+                offset: int = Query(0, ge=0, le=10000),
+                db: Session = Depends(get_db)):
+    _validate_dates(start, end)
+    query = db.query(V3MilkCollection, Customer, V3MilkQualityTest, V3MilkValuation).join(
+        Customer, and_(Customer.id == V3MilkCollection.farmer_id,
+                       Customer.dairy_id == ctx.dairy.id)
+    ).outerjoin(V3MilkQualityTest, and_(V3MilkQualityTest.collection_id == V3MilkCollection.id,
+                                        V3MilkQualityTest.dairy_id == ctx.dairy.id)
+    ).outerjoin(V3MilkValuation, and_(V3MilkValuation.collection_id == V3MilkCollection.id,
+                                     V3MilkValuation.dairy_id == ctx.dairy.id)
+    ).filter(V3MilkCollection.dairy_id == ctx.dairy.id,
+             V3MilkCollection.collection_date.between(start, end))
+    if q.strip():
+        needle = f"%{q.strip().lower()}%"
+        query = query.filter(or_(func.lower(Customer.name).like(needle),
+                                 func.lower(Customer.code).like(needle)))
+    records = query.order_by(Customer.code, V3MilkCollection.collection_date,
+                             V3MilkCollection.shift, V3MilkCollection.id).offset(offset).limit(limit+1).all()
+    locked = [(a,b) for a,b in db.query(BillingPeriod.start_date, BillingPeriod.end_date).filter(
+        BillingPeriod.dairy_id == ctx.dairy.id, BillingPeriod.status == 'FINALIZED',
+        BillingPeriod.end_date >= start, BillingPeriod.start_date <= end).all()]
+    def unlocked(day):
+        return all(not (p[0] <= day <= p[1]) for p in locked)
+    return {'rows': [_milk_line(c, f, t, v, unlocked(c.collection_date))
+                     for c, f, t, v in records[:limit]],
+            'next_offset': offset+limit if len(records)>limit else None}
+
+
+class MilkCorrection(BaseModel):
+    expected_version: int = Field(ge=1)
+    litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
+    fat: Decimal | None = Field(default=None, gt=0, le=15, max_digits=6, decimal_places=3)
+    snf: Decimal | None = Field(default=None, gt=0, le=20, max_digits=6, decimal_places=3)
+    reason: str = Field(min_length=3, max_length=200)
+
+
+@router.put('/milk/{collection_id}')
+def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
+                 db: Session = Depends(get_db)):
+    row = db.query(V3MilkCollection).filter_by(
+        id=collection_id, dairy_id=ctx.dairy.id).with_for_update().first()
+    if row is None:
+        raise HTTPException(404, 'Milk entry not found')
+    _must_be_editable(db, ctx.dairy.id, row.collection_date)
+    if row.version != body.expected_version:
+        raise HTTPException(409, 'Entry was edited elsewhere. Refresh to see the latest value.')
+    farmer = db.query(Customer).filter_by(id=row.farmer_id, dairy_id=ctx.dairy.id).first()
+    if farmer is None:
+        raise HTTPException(409, 'Farmer record not found')
+    quality = db.query(V3MilkQualityTest).filter_by(
+        collection_id=row.id, dairy_id=ctx.dairy.id).first()
+    valuation = db.query(V3MilkValuation).filter_by(
+        collection_id=row.id, dairy_id=ctx.dairy.id).first()
+    if row.state == 'PRICED' and (quality is None or valuation is None):
+        raise HTTPException(409, 'Incomplete pricing record; contact administrator')
+    if row.state not in ('PRICED', 'RECEIVED'):
+        raise HTTPException(409, 'This entry cannot be edited from the term ledger')
+    if quality is not None and (body.fat is None or body.snf is None):
+        raise HTTPException(422, 'Priced milk requires both FAT and SNF')
+    # Unapproved provisional quality remains unapproved after correction.
+    old = {'litres': str(row.quantity_litres),
+           'fat': str(quality.fat if quality else row.collector_fat) if
+                  (quality or row.collector_fat is not None) else None,
+           'snf': str(quality.snf if quality else row.collector_snf) if
+                  (quality or row.collector_snf is not None) else None,
+           'amount': str(valuation.amount) if valuation else None}
+    quantity_changed = row.quantity_litres != body.litres
+    changed = quantity_changed or (
+        quality.fat if quality else row.collector_fat) != body.fat or (
+        quality.snf if quality else row.collector_snf) != body.snf
+    if not changed:
+        return {'changed': False, 'row': _milk_line(row, farmer, quality, valuation)}
+    if quality is not None:
+        chart = db.query(MilkRateChart).filter_by(
+            id=valuation.rate_chart_id, dairy_id=ctx.dairy.id).first()
+        if not chart:
+            raise HTTPException(409, 'Original rate chart missing; cannot recalculate')
+        try:
+            rate, amount = RateChartService(db, ctx.dairy.id, ctx.user.id).calculate(
+                chart, body.litres, body.fat, body.snf)
+        except RateChartError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        quality.fat = body.fat
+        quality.snf = body.snf
+        quality.tested_by = ctx.user.id
+        quality.approved_at = datetime.now(timezone.utc)
+        valuation.rate_per_litre = rate
+        valuation.amount = amount
+        valuation.calculated_at = datetime.now(timezone.utc)
+    else:
+        row.collector_fat = body.fat
+        row.collector_snf = body.snf
+    row.quantity_litres = body.litres
+    row.version += 1
+    before_delivery = row.delivery_state
+    # Changes to either quantity or quality must be visible in the farmer inbox.
+    # An unpriced record must never be described as an approved payable.
+    should_notify = True
+    previous_amount = f'₹{old["amount"]}' if old['amount'] is not None else 'तपासणी प्रलंबित'
+    revised_amount = f'₹{valuation.amount}' if valuation else 'तपासणी प्रलंबित'
+    notify(db, ctx, row, f'MILK_CORRECTED_V{row.version}', 'दूध नोंद दुरुस्त झाली',
+           (f'दिनांक {row.collection_date} · {row.shift} · {row.milk_type}. '
+            f'लिटर {old["litres"]} → {row.quantity_litres} L; '
+            f'FAT {old["fat"] or "—"} → {body.fat if body.fat is not None else "—"}; '
+            f'SNF {old["snf"] or "—"} → {body.snf if body.snf is not None else "—"}; '
+            f'दूध रक्कम {previous_amount} → {revised_amount}. '
+            f'कारण: {body.reason.strip()}')[:300])
+    record_audit(db, ctx.dairy.id, ctx.user.id, 'term_milk_corrected',
+                 'v3_milk_collection', row.id,
+                 {'before': old, 'after': {'litres':str(row.quantity_litres),
+                  'fat':str(body.fat) if body.fat is not None else None,
+                  'snf':str(body.snf) if body.snf is not None else None,
+                  'amount':str(valuation.amount) if valuation else None},
+                  'reason':body.reason.strip(), 'farmer_notified':should_notify,
+                  'version':row.version})
+    db.commit()
+    return {'changed': True, 'farmer_notified':should_notify,
+            'row': _milk_line(row, farmer, quality, valuation)}
+
+
+
+class MilkAmountPreview(BaseModel):
+    """Read-only, original-chart preview; corrections remain audited PUT requests."""
+    expected_version: int = Field(ge=1)
+    litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
+    fat: Decimal | None = Field(default=None, gt=0, le=15, max_digits=6, decimal_places=3)
+    snf: Decimal | None = Field(default=None, gt=0, le=20, max_digits=6, decimal_places=3)
+
+
+@router.post('/milk/{collection_id}/preview')
+def milk_amount_preview(collection_id: int, body: MilkAmountPreview, ctx: OwnerManagerDep,
+                        db: Session = Depends(get_db)):
+    """Preview against the original rate-chart snapshot, not an active newer chart.
+
+    This endpoint cannot write valuations, approve quality or notify farmers.
+    """
+    row = db.query(V3MilkCollection).filter_by(id=collection_id, dairy_id=ctx.dairy.id).first()
+    if row is None:
+        raise HTTPException(404, 'Milk entry not found')
+    _must_be_editable(db, ctx.dairy.id, row.collection_date)
+    if row.version != body.expected_version:
+        raise HTTPException(409, 'Entry changed on the server; reload before editing')
+    quality = db.query(V3MilkQualityTest).filter_by(
+        dairy_id=ctx.dairy.id, collection_id=row.id).first()
+    valuation = db.query(V3MilkValuation).filter_by(
+        dairy_id=ctx.dairy.id, collection_id=row.id).first()
+    if not quality and not valuation:
+        return {'calculation_status': 'AWAITING_QUALITY', 'amount': None,
+                'rate_per_litre': None, 'message': 'Quality checking has not approved this entry'}
+    if not quality or not valuation:
+        raise HTTPException(409, 'Incomplete pricing record; contact administrator')
+    if body.fat is None or body.snf is None:
+        return {'calculation_status': 'MISSING_QUALITY', 'amount': None,
+                'rate_per_litre': None, 'message': 'FAT and SNF are required for priced milk'}
+    chart = db.query(MilkRateChart).filter_by(
+        id=valuation.rate_chart_id, dairy_id=ctx.dairy.id).first()
+    if chart is None:
+        raise HTTPException(409, 'Original rate chart missing; cannot preview')
+    try:
+        rate, amount = RateChartService(db, ctx.dairy.id, ctx.user.id).calculate(
+            chart, body.litres, body.fat, body.snf)
+    except RateChartError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {'calculation_status': 'CALCULATED', 'amount': str(amount),
+            'rate_per_litre': str(rate), 'chart_id': chart.id}
+
+def _feed_row(sale, item, farmer, product, editable):
+    return {'sale_id':sale.id,'item_id':item.id,'farmer_id':farmer.id,
+            'code':farmer.code,'name':farmer.name,'date':sale.sale_date.isoformat(),
+            'product':product.product_name,'unit':product.unit,
+            'quantity':str(item.quantity),'price':str(item.selling_price),
+            'line_total':str(item.line_total),'sale_total':str(sale.total_amount),
+            'editable':editable, 'product_id':product.id,
+            'voided':sale.voided_at is not None, 'void_reason':sale.void_reason or '', 'sale_item_count':len(sale.items)}
+
+
+@router.get('/feed')
+def feed_ledger(ctx: OwnerManagerDep, start: date, end: date,
+                q: str = Query('', max_length=80),
+                sort: str = Query('desc', pattern='^(asc|desc)$'),
+                limit: int = Query(80, ge=1, le=100),
+                offset: int = Query(0, ge=0, le=10000),
+                include_voided: bool = False,
+                db: Session = Depends(get_db)):
+    _validate_dates(start, end)
+    query = db.query(FeedSale, FeedSaleItem, Customer, FeedProduct).options(
+        selectinload(FeedSale.items)).join(
+        FeedSaleItem, and_(FeedSaleItem.sale_id == FeedSale.id,
+                           FeedSaleItem.dairy_id == ctx.dairy.id)
+    ).join(Customer, and_(Customer.id == FeedSale.customer_id,
+                          Customer.dairy_id == ctx.dairy.id)
+    ).join(FeedProduct, and_(FeedProduct.id == FeedSaleItem.product_id,
+                             FeedProduct.dairy_id == ctx.dairy.id)
+    ).filter(FeedSale.dairy_id == ctx.dairy.id,
+             FeedSale.sale_date.between(start, end))
+    if not include_voided:
+        query = query.filter(FeedSale.voided_at.is_(None))
+    if q.strip():
+        needle = f"%{q.strip().lower()}%"
+        query = query.filter(or_(func.lower(Customer.name).like(needle),
+                                 func.lower(Customer.code).like(needle)))
+    order = FeedSale.sale_date.asc() if sort == 'asc' else FeedSale.sale_date.desc()
+    rows = query.order_by(order, FeedSale.id.desc(), FeedSaleItem.id).offset(offset).limit(limit+1).all()
+    locked = [(a,b) for a,b in db.query(BillingPeriod.start_date,BillingPeriod.end_date).filter(
+        BillingPeriod.dairy_id == ctx.dairy.id, BillingPeriod.status == 'FINALIZED',
+        BillingPeriod.end_date >= start, BillingPeriod.start_date <= end).all()]
+    return {'rows': [_feed_row(s,i,f,p,s.voided_at is None and not any(a<=s.sale_date<=b for a,b in locked))
+                     for s,i,f,p in rows[:limit]],
+            'next_offset':offset+limit if len(rows)>limit else None}
+
+
+class FeedCorrection(BaseModel):
+    expected_quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+    expected_price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    expected_sale_total: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+    price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    reason: str = Field(min_length=3, max_length=200)
+
+
+@router.put('/feed/{sale_id}/items/{item_id}')
+def correct_feed(sale_id: int, item_id: int, body: FeedCorrection,
+                 ctx: OwnerManagerDep, db: Session = Depends(get_db)):
+    sale = db.query(FeedSale).filter_by(
+        id=sale_id, dairy_id=ctx.dairy.id).with_for_update().first()
+    if not sale:
+        raise HTTPException(404, 'Feed sale not found')
+    _must_be_editable(db, ctx.dairy.id, sale.sale_date)
+    if sale.voided_at is not None:
+        raise HTTPException(409, 'This sale was voided; its accounting effects are reversed')
+    item = db.query(FeedSaleItem).filter_by(
+        id=item_id, sale_id=sale.id, dairy_id=ctx.dairy.id).with_for_update().first()
+    if not item:
+        raise HTTPException(404, 'Feed item not found')
+    if (item.quantity != body.expected_quantity or item.selling_price != body.expected_price
+        or sale.total_amount != body.expected_sale_total):
+        raise HTTPException(409, 'Feed sale was edited elsewhere. Refresh before saving.')
+    if ctx.membership.role != 'OWNER' and item.selling_price != body.price:
+        raise HTTPException(403, 'Only the dairy owner may change a feed selling price')
+    product = db.query(FeedProduct).filter_by(
+        id=item.product_id, dairy_id=ctx.dairy.id).with_for_update().first()
+    farmer = db.query(Customer).filter_by(
+        id=sale.customer_id, dairy_id=ctx.dairy.id).first()
+    if product is None or farmer is None:
+        raise HTTPException(409, 'Feed product or farmer no longer exists')
+    if item.quantity == body.quantity and item.selling_price == body.price:
+        return {'changed': False, 'row':_feed_row(sale,item,farmer,product,True)}
+    # A higher sale quantity must have available stock. Reducing quantity restores stock.
+    delta = _litres(body.quantity-item.quantity)
+    if delta > 0 and product.stock_quantity < delta:
+        raise HTTPException(409, f'Insufficient stock; only {product.stock_quantity} {product.unit} available')
+    prior = {'quantity':str(item.quantity),'price':str(item.selling_price),
+             'line_total':str(item.line_total),'sale_total':str(sale.total_amount)}
+    new_total = _money(body.quantity*body.price)
+    price_delta = new_total-item.line_total
+    if delta != 0:
+        product.stock_quantity = _litres(product.stock_quantity-delta)
+        db.add(StockMovement(dairy_id=ctx.dairy.id, product_id=product.id,
+                             movement_type='adjustment',quantity_delta=-delta,
+                             unit_cost=item.purchase_cost, reference_type='feed_sale_item',
+                             reference_id=item.id,reason='sale_correction',created_by=ctx.user.id))
+    item.quantity=body.quantity
+    item.selling_price=body.price
+    item.line_total=new_total
+    sale.total_amount=_money(sale.total_amount+price_delta)
+    # Original debit journal remains unchanged. Delta reconciles farmer balance
+    # without double-counting: SettlementService reads the corrected FeedSale total.
+    if price_delta != 0:
+        db.add(LedgerEntry(dairy_id=ctx.dairy.id,customer_id=sale.customer_id,
+                           entry_type='feed_sale_adjustment',amount=-price_delta,
+                           description=f'Feed sale #{sale.id} correction: {body.reason.strip()[:90]}',
+                           reference=f'feed-adjust-{sale.id}-{uuid4().hex}',entry_date=sale.sale_date))
+    # In-app farmer notification uses existing targeted broadcast inbox; no schema change.
+    message = (f'पशुखाद्य दुरुस्ती | {sale.sale_date} | विक्री #{sale.id} | '
+               f'{product.product_name}: {prior["quantity"]} {product.unit} (₹{prior["line_total"]}) '
+               f'→ {item.quantity} {product.unit} (₹{item.line_total}). '
+               f'या विक्रीवरील एकूण देय ₹{sale.total_amount}; कारण: {body.reason.strip()}')
+    broadcast=DairyBroadcast(dairy_id=ctx.dairy.id,created_by=ctx.user.id,
+                             message=message[:1000],center_id=None)
+    db.add(broadcast)
+    db.flush()
+    db.add(DairyBroadcastRecipient(dairy_id=ctx.dairy.id,broadcast_id=broadcast.id,
+                                    farmer_id=farmer.id))
+    record_audit(db,ctx.dairy.id,ctx.user.id,'term_feed_corrected','feed_sale_item',item.id,
+                 {'sale_id':sale.id,'before':prior,
+                  'after':{'quantity':str(item.quantity),'price':str(item.selling_price),
+                           'line_total':str(item.line_total),'sale_total':str(sale.total_amount)},
+                  'reason':body.reason.strip(),'farmer_id':farmer.id,
+                  'stock_delta':str(-delta),'ledger_delta':str(-price_delta)})
+    db.commit()
+    return {'changed':True,'farmer_notified':True,
+            'row':_feed_row(sale,item,farmer,product,True)}
+
+# V3.31 - one verified correction operation for farmer, product and quantity.
+# No hard deletes: sales retain their original receipt and journal history.
+class FeedReassignIn(BaseModel):
+    expected_farmer_id: int = Field(gt=0)
+    expected_product_id: int = Field(gt=0)
+    expected_quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+    expected_price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    expected_sale_total: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    farmer_id: int = Field(gt=0)
+    product_id: int = Field(gt=0)
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+    expected_catalog_price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    reason: str = Field(min_length=3, max_length=200)
+
+
+class FeedVoidIn(BaseModel):
+    expected_farmer_id: int = Field(gt=0)
+    expected_sale_total: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    reason: str = Field(min_length=3, max_length=200)
+
+
+def _sale_net_journal(db: Session, dairy_id: int, sale_id: int) -> dict[int, Decimal]:
+    """Check that journal entries attributable to a sale agree with its receipt.
+
+    An old farmer may have several credit/reassignment corrections; their net
+    must be zero before posting another reassignment. Never rewrite postings.
+    """
+    entries = db.query(LedgerEntry).filter(
+        LedgerEntry.dairy_id == dairy_id,
+        or_(LedgerEntry.reference == f'feed-sale-{sale_id}',
+            LedgerEntry.reference.like(f'feed-adjust-{sale_id}-%'),
+            LedgerEntry.reference.like(f'feed-revise-{sale_id}-%'),
+            LedgerEntry.reference.like(f'feed-void-{sale_id}-%')),
+    ).all()
+    totals: dict[int, Decimal] = {}
+    for entry in entries:
+        totals[entry.customer_id] = totals.get(entry.customer_id, Decimal('0')) + Decimal(entry.amount)
+    return {fid: _money(amount) for fid, amount in totals.items()}
+
+
+def _assert_journal_consistent(db, dairy_id, sale):
+    balances = _sale_net_journal(db, dairy_id, sale.id)
+    if not balances or any(amount != (-sale.total_amount if fid == sale.customer_id else 0)
+                           for fid, amount in balances.items()) or sale.customer_id not in balances:
+        raise HTTPException(409, 'Feed sale ledger is inconsistent; reconcile the journal before editing')
+
+
+def _feed_post(db, ctx, sale, farmer_id, amount, detail):
+    if amount == 0:
+        return
+    db.add(LedgerEntry(dairy_id=ctx.dairy.id, customer_id=farmer_id,
+                       entry_type='feed_sale_reassignment', amount=_money(amount),
+                       description=detail[:255],
+                       reference=f'feed-revise-{sale.id}-{uuid4().hex}',
+                       entry_date=sale.sale_date))
+
+
+def _feed_notice(db, ctx, farmer_id: int, message: str):
+    broadcast = DairyBroadcast(dairy_id=ctx.dairy.id, created_by=ctx.user.id,
+                               message=message[:1000], center_id=None)
+    db.add(broadcast)
+    db.flush()
+    db.add(DairyBroadcastRecipient(dairy_id=ctx.dairy.id,
+                                   broadcast_id=broadcast.id, farmer_id=farmer_id))
+
+
+def _feed_summary(sale, items, products):
+    return ' + '.join(f'{products[item.product_id].product_name}: {item.quantity} '
+                    f'{products[item.product_id].unit} × ₹{item.selling_price} = ₹{item.line_total}'
+                    for item in items)
+
+
+@router.put('/feed/{sale_id}/items/{item_id}/revise')
+def revise_feed_sale(sale_id: int, item_id: int, body: FeedReassignIn,
+                     ctx: OwnerDep, db: Session = Depends(get_db)):
+    """Correct the selected line and optionally transfer the entire receipt.
+
+    Precondition fields prevent stale changes. Selling price is **never** taken
+    from the request: it is read under lock from the registered feed product.
+    """
+    sale = db.query(FeedSale).filter_by(id=sale_id, dairy_id=ctx.dairy.id).with_for_update().first()
+    if sale is None:
+        raise HTTPException(404, 'Feed sale not found')
+    _must_be_editable(db, ctx.dairy.id, sale.sale_date)
+    if sale.voided_at is not None:
+        raise HTTPException(409, 'This feed sale has already been voided')
+    item = db.query(FeedSaleItem).filter_by(
+        id=item_id, sale_id=sale.id, dairy_id=ctx.dairy.id).with_for_update().first()
+    if item is None:
+        raise HTTPException(404, 'Feed sale line not found')
+    if (sale.customer_id != body.expected_farmer_id or
+        sale.total_amount != body.expected_sale_total or
+        item.product_id != body.expected_product_id or
+        item.quantity != body.expected_quantity or item.selling_price != body.expected_price):
+        raise HTTPException(409, 'Sale changed on another screen. Refresh before making a correction')
+    old_farmer = db.query(Customer).filter_by(id=sale.customer_id, dairy_id=ctx.dairy.id).first()
+    new_farmer = db.query(Customer).filter_by(
+        id=body.farmer_id, dairy_id=ctx.dairy.id, active=True).first()
+    if old_farmer is None or new_farmer is None:
+        raise HTTPException(422, 'Choose a registered, active farmer in this dairy')
+    # Product locks acquired in stable order for concurrent stock corrections.
+    products = {p.id: p for p in db.query(FeedProduct).filter(
+        FeedProduct.dairy_id == ctx.dairy.id,
+        FeedProduct.id.in_(sorted({item.product_id, body.product_id})),
+    ).order_by(FeedProduct.id).with_for_update().all()}
+    old_product = products.get(item.product_id)
+    new_product = products.get(body.product_id)
+    if old_product is None or new_product is None or (old_product.id != new_product.id and not new_product.active):
+        raise HTTPException(422, 'Choose an available feed product in this dairy')
+    if new_product.selling_price != body.expected_catalog_price:
+        raise HTTPException(409, 'Catalog selling price changed. Reload before confirming')
+    if item.product_id != body.product_id and db.query(FeedSaleItem.id).filter(
+        FeedSaleItem.dairy_id == ctx.dairy.id, FeedSaleItem.sale_id == sale.id,
+        FeedSaleItem.product_id == body.product_id, FeedSaleItem.id != item.id).first():
+        raise HTTPException(409, 'This feed product is already on the receipt; edit its existing line')
+    _assert_journal_consistent(db, ctx.dairy.id, sale)
+    new_price = _money(new_product.selling_price)
+    new_total = _money(body.quantity * new_price)
+    old_total = _money(sale.total_amount)
+    next_total = _money(old_total - item.line_total + new_total)
+    if (sale.customer_id == body.farmer_id and item.product_id == body.product_id and
+        item.quantity == body.quantity and item.selling_price == new_price):
+        return {'changed': False, 'row': _feed_row(sale, item, old_farmer, old_product, True)}
+    old_info = {'farmer_id': old_farmer.id, 'farmer': old_farmer.name,
+                'product_id': old_product.id, 'product': old_product.product_name,
+                'quantity': str(item.quantity), 'price': str(item.selling_price),
+                'line_total': str(item.line_total), 'sale_total': str(old_total)}
+    # Both changes to stock happen within this transaction; insufficient stock
+    # blocks the *whole* request, including reassignment and farmer notifications.
+    if old_product.id == new_product.id:
+        stock_after = _litres(old_product.stock_quantity + item.quantity - body.quantity)
+        if stock_after < 0:
+            raise HTTPException(409, f'Insufficient {new_product.product_name} stock ({old_product.stock_quantity} {old_product.unit})')
+        delta = _litres(item.quantity - body.quantity)
+        if delta:
+            old_product.stock_quantity = stock_after
+            db.add(StockMovement(dairy_id=ctx.dairy.id, product_id=old_product.id,
+                                 movement_type='adjustment', quantity_delta=delta,
+                                 unit_cost=item.purchase_cost, reference_type='feed_sale_item',
+                                 reference_id=item.id, reason='sale_correction', created_by=ctx.user.id))
+    else:
+        if new_product.stock_quantity < body.quantity:
+            raise HTTPException(409, f'Insufficient stock for {new_product.product_name} ({new_product.stock_quantity} {new_product.unit})')
+        old_product.stock_quantity = _litres(old_product.stock_quantity + item.quantity)
+        new_product.stock_quantity = _litres(new_product.stock_quantity - body.quantity)
+        db.add(StockMovement(dairy_id=ctx.dairy.id, product_id=old_product.id,
+                             movement_type='adjustment', quantity_delta=_litres(item.quantity),
+                             unit_cost=item.purchase_cost, reference_type='feed_sale_item',
+                             reference_id=item.id, reason='sale_correction', created_by=ctx.user.id))
+        db.add(StockMovement(dairy_id=ctx.dairy.id, product_id=new_product.id,
+                             movement_type='adjustment', quantity_delta=-_litres(body.quantity),
+                             unit_cost=new_product.average_cost, reference_type='feed_sale_item',
+                             reference_id=item.id, reason='sale_correction', created_by=ctx.user.id))
+    item.product_id = new_product.id
+    item.quantity = body.quantity
+    item.selling_price = new_price
+    item.purchase_cost = new_product.average_cost if old_product.id != new_product.id else item.purchase_cost
+    item.line_total = new_total
+    sale.customer_id = new_farmer.id
+    sale.total_amount = next_total
+    if old_farmer.id != new_farmer.id:
+        # Entire receipt transfers; every line belongs to its new beneficiary.
+        _feed_post(db, ctx, sale, old_farmer.id, old_total,
+                   f'Sale #{sale.id} reassigned from {old_farmer.code} to {new_farmer.code}')
+        _feed_post(db, ctx, sale, new_farmer.id, -next_total,
+                   f'Sale #{sale.id} assigned to {new_farmer.code}')
+    else:
+        _feed_post(db, ctx, sale, new_farmer.id, old_total - next_total,
+                   f'Sale #{sale.id} product/quantity correction')
+    db.flush()
+    all_items = db.query(FeedSaleItem).filter_by(dairy_id=ctx.dairy.id, sale_id=sale.id).order_by(FeedSaleItem.id).all()
+    all_products = {p.id: p for p in db.query(FeedProduct).filter(
+        FeedProduct.dairy_id == ctx.dairy.id,
+        FeedProduct.id.in_([x.product_id for x in all_items])).all()}
+    details = _feed_summary(sale, all_items, all_products)
+    reason = body.reason.strip()
+    if old_farmer.id != new_farmer.id:
+        _feed_notice(db, ctx, old_farmer.id,
+            f'पशुखाद्य विक्री #{sale.id} दुरुस्ती | दिनांक {sale.sale_date}. '
+            f'चुकीने तुमच्या नावावर असलेली विक्री काढली. आधीची देय रक्कम ₹{old_total} '
+            f'तुमच्या खात्यात परत जमा झाली; या विक्रीवरील आता देय ₹0. '
+            f'पूर्वी: {old_info["product"]} {old_info["quantity"]} {old_product.unit}. कारण: {reason}')
+        _feed_notice(db, ctx, new_farmer.id,
+            f'पशुखाद्य विक्री #{sale.id} तुमच्या नावावर नोंदली | दिनांक {sale.sale_date}. '
+            f'पशुखाद्य: {details}. या विक्रीवरील एकूण देय ₹{next_total}. कारण: {reason}')
+    else:
+        _feed_notice(db, ctx, new_farmer.id,
+            f'पशुखाद्य विक्री #{sale.id} दुरुस्त | दिनांक {sale.sale_date}. '
+            f'आधी: {old_info["product"]} {old_info["quantity"]} {old_product.unit} × ₹{old_info["price"]} '
+            f'= ₹{old_info["line_total"]}; आधीचे एकूण देय ₹{old_total}. '
+            f'आता: {details}. या विक्रीवरील एकूण देय ₹{next_total}. कारण: {reason}')
+    record_audit(db, ctx.dairy.id, ctx.user.id, 'term_feed_reassigned_or_revised',
+                 'feed_sale', sale.id, {'item_id': item.id, 'before': old_info,
+                 'after': {'farmer_id': new_farmer.id, 'product_id': new_product.id,
+                           'quantity': str(item.quantity), 'price': str(item.selling_price),
+                           'line_total': str(item.line_total), 'sale_total': str(next_total)},
+                 'reason': reason, 'notified_farmers': sorted({old_farmer.id, new_farmer.id})})
+    db.commit()
+    return {'changed': True, 'farmer_notified': True,
+            'affected_farmer_ids': sorted({old_farmer.id, new_farmer.id}),
+            'row': _feed_row(sale, item, new_farmer, new_product, True)}
+
+
+@router.post('/feed/{sale_id}/void')
+def void_feed_sale(sale_id: int, body: FeedVoidIn, ctx: OwnerDep,
+                   db: Session = Depends(get_db)):
+    """Void *the whole receipt*, preserving it for audit/reporting and restoring stock."""
+    sale = db.query(FeedSale).filter_by(id=sale_id, dairy_id=ctx.dairy.id).with_for_update().first()
+    if sale is None:
+        raise HTTPException(404, 'Feed sale not found')
+    _must_be_editable(db, ctx.dairy.id, sale.sale_date)
+    if sale.voided_at is not None:
+        raise HTTPException(409, 'Sale has already been voided')
+    if sale.customer_id != body.expected_farmer_id or sale.total_amount != body.expected_sale_total:
+        raise HTTPException(409, 'Sale changed since it was opened; reload before voiding')
+    farmer = db.query(Customer).filter_by(id=sale.customer_id, dairy_id=ctx.dairy.id).first()
+    if farmer is None:
+        raise HTTPException(409, 'Original farmer record not found')
+    _assert_journal_consistent(db, ctx.dairy.id, sale)
+    items = db.query(FeedSaleItem).filter_by(dairy_id=ctx.dairy.id, sale_id=sale.id).order_by(
+        FeedSaleItem.product_id, FeedSaleItem.id).with_for_update().all()
+    if not items:
+        raise HTTPException(409, 'Cannot void a receipt without its feed lines')
+    products = {p.id: p for p in db.query(FeedProduct).filter(
+        FeedProduct.dairy_id == ctx.dairy.id,
+        FeedProduct.id.in_(sorted({x.product_id for x in items}))).order_by(FeedProduct.id).with_for_update().all()}
+    if len(products) != len({x.product_id for x in items}):
+        raise HTTPException(409, 'Receipt includes a missing feed product')
+    details = _feed_summary(sale, items, products)
+    for item in items:
+        products[item.product_id].stock_quantity = _litres(
+            products[item.product_id].stock_quantity + item.quantity)
+        db.add(StockMovement(dairy_id=ctx.dairy.id, product_id=item.product_id,
+                             movement_type='adjustment', quantity_delta=_litres(item.quantity),
+                             unit_cost=item.purchase_cost, reference_type='feed_sale_item',
+                             reference_id=item.id, reason='sale_void', created_by=ctx.user.id))
+    _feed_post(db, ctx, sale, farmer.id, sale.total_amount, f'Sale #{sale.id} voided: {body.reason.strip()}')
+    sale.voided_at = datetime.now(timezone.utc)
+    sale.voided_by = ctx.user.id
+    sale.void_reason = body.reason.strip()
+    _feed_notice(db, ctx, farmer.id,
+        f'पशुखाद्य विक्री #{sale.id} पूर्णपणे रद्द झाली | दिनांक {sale.sale_date}. '
+        f'रद्द झालेले पशुखाद्य: {details}. ₹{sale.total_amount} ची पूर्वीची देय रक्कम '
+        f'तुमच्या खात्यात परत जमा केली; या विक्रीवरील आता देय ₹0. कारण: {sale.void_reason}')
+    record_audit(db, ctx.dairy.id, ctx.user.id, 'term_feed_sale_voided',
+                 'feed_sale', sale.id, {'date': str(sale.sale_date),
+                 'farmer_id': farmer.id, 'total': str(sale.total_amount),
+                 'items': [{'product_id': i.product_id, 'quantity': str(i.quantity),
+                            'line_total': str(i.line_total)} for i in items],
+                 'reason': sale.void_reason, 'stock_restored': True})
+    db.commit()
+    return {'changed': True, 'voided': True, 'sale_id': sale.id,
+            'farmer_notified': True, 'amount_reversed': str(sale.total_amount)}

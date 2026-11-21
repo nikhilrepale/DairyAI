@@ -1,0 +1,114 @@
+"""Term-scoped, deterministic financial adjustments. All money uses Decimal.
+
+The legacy V2 settlement remains authoritative until V3 collections are reconciled.
+Provider fee collections and owner subscriptions are separate accounts.
+"""
+from collections import defaultdict
+from datetime import date
+from decimal import Decimal
+
+from ..models import (AnnualMilkRebate, MilkBonusAward, FarmerMilkDifference, PlatformDairyPricing,
+                      PlatformFarmerFee, PlatformConfiguration)
+from .settlements import cash, dec, ZERO
+
+
+class InvalidFinancialRule(ValueError):
+    pass
+
+
+def selected_at(rules, day):
+    """Return latest effective-dated rule, or None."""
+    return next((r for r in reversed(rules) if r.effective_from <= day), None)
+
+
+class TermAdjustments:
+    def __init__(self, db, dairy_id: int, start: date, end: date):
+        self.db, self.dairy_id, self.start, self.end = db, dairy_id, start, end
+        self.pricing = selected_at(db.query(PlatformDairyPricing).filter(
+            PlatformDairyPricing.dairy_id == dairy_id,
+            PlatformDairyPricing.effective_from <= start,
+            PlatformDairyPricing.accepted_at.isnot(None)
+        ).order_by(PlatformDairyPricing.effective_from).all(), start)
+        self.fees = defaultdict(list)
+        for rule in db.query(PlatformFarmerFee).filter(
+            PlatformFarmerFee.dairy_id == dairy_id,
+            PlatformFarmerFee.effective_from <= start,
+            PlatformFarmerFee.accepted_at.isnot(None)
+        ).order_by(PlatformFarmerFee.effective_from).all():
+            self.fees[rule.customer_id].append(rule)
+        self.differences = defaultdict(list)
+        for rule in db.query(FarmerMilkDifference).filter(
+            FarmerMilkDifference.dairy_id == dairy_id,
+            FarmerMilkDifference.effective_from <= end
+        ).order_by(FarmerMilkDifference.effective_from).all():
+            self.differences[rule.customer_id].append(rule)
+        self.rebates = {r.customer_id: r for r in db.query(AnnualMilkRebate).filter(
+            AnnualMilkRebate.dairy_id == dairy_id,
+            AnnualMilkRebate.status == 'APPROVED',
+            AnnualMilkRebate.payout_start == start,
+            AnnualMilkRebate.payout_end == end
+        ).all()}
+
+        self.bonus_awards = defaultdict(list)
+        for award in db.query(MilkBonusAward).filter(
+            MilkBonusAward.dairy_id == dairy_id,
+            MilkBonusAward.status == 'APPROVED',
+            MilkBonusAward.payout_start == start,
+            MilkBonusAward.payout_end == end).all():
+            self.bonus_awards[award.customer_id].append(award)
+
+    def difference(self, customer_id, milk_rows):
+        amount = ZERO
+        details = []
+        rules = self.differences[customer_id]
+        for row in milk_rows:
+            date_value = date.fromisoformat(row['date'])
+            rule = selected_at(rules, date_value)
+            per_litre = dec(rule.per_litre) if rule else ZERO
+            difference = cash(dec(row['litres']) * per_litre)
+            # A negative differential must not exceed the milk value on a collection.
+            if difference < -cash(row['amount']):
+                raise InvalidFinancialRule('Farmer per-litre deduction exceeds milk amount; fix the rate')
+            amount += difference
+            details.append({'date': row['date'], 'scan_row_id': row['scan_row_id'],
+                            'per_litre': str(per_litre), 'difference': str(difference)})
+        return cash(amount), details
+
+    def for_farmer(self, farmer_id, milk_rows, base_payable, litres):
+        difference, details = self.difference(farmer_id, milk_rows)
+        rebate = self.rebates.get(farmer_id)
+        annual_bonus = cash(rebate.amount_snapshot) if rebate else ZERO
+        annual_bonus += sum((cash(a.amount_snapshot) for a in self.bonus_awards[farmer_id]
+                             if a.kind == 'YEAR_END'), ZERO)
+        special_bonus = sum((cash(a.amount_snapshot) for a in self.bonus_awards[farmer_id]
+                             if a.kind == 'SPECIAL'), ZERO)
+        total_bonus = cash(annual_bonus + special_bonus)
+        before_fee = cash(dec(base_payable) + difference + total_bonus)
+        override = selected_at(self.fees[farmer_id], self.start)
+        default_fee = self.pricing.farmer_term_fee if self.pricing else ZERO
+        fee_due = cash(override.fee if override else default_fee) if dec(litres) > 0 else ZERO
+        # Never send money to platform that has not actually been withheld from an eligible payout.
+        fee_collected = min(fee_due, max(ZERO, before_fee))
+        fee_uncollected = cash(fee_due - fee_collected)
+        payable = cash(before_fee - fee_collected)
+        return {
+            'difference_amount': str(difference), 'difference_lines': details,
+            'annual_rebate': str(total_bonus), # backward-compatible combined award total
+            'year_end_bonus': str(cash(annual_bonus)),
+            'special_bonus': str(cash(special_bonus)),
+            'bonus_litres': str(sum((dec(a.litres_snapshot) for a in self.bonus_awards[farmer_id]), ZERO)),
+            'annual_rebate_id': rebate.id if rebate else None,
+            'platform_fee_due': str(fee_due), 'platform_fee_collected': str(fee_collected),
+            'platform_fee_uncollected': str(fee_uncollected),
+            'payable': str(payable), 'payout': str(max(ZERO, payable)),
+            'carry_forward': str(max(ZERO, -payable)),
+        }
+
+    @property
+    def owner_subscription(self):
+        return cash(self.pricing.owner_term_fee) if self.pricing else ZERO
+
+
+def beneficiary_ready(db):
+    row = db.get(PlatformConfiguration, 1)
+    return bool(row and row.bank_details_encrypted)

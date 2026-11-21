@@ -50,7 +50,7 @@ class DairyMembership(Base):
     dairy = relationship("Dairy")
     __table_args__ = (
         UniqueConstraint("dairy_id", "user_id", name="uq_dairy_membership_user"),
-        CheckConstraint("role IN ('OWNER', 'MANAGER', 'OPERATOR')", name="ck_dairy_membership_role"),
+        CheckConstraint("role IN ('OWNER', 'MANAGER', 'OPERATOR', 'COLLECTOR', 'TESTER', 'FARMER')", name="ck_dairy_membership_role"),
     )
 
 class Customer(Base):
@@ -60,12 +60,53 @@ class Customer(Base):
     code = Column(String(30), nullable=False)
     name = Column(String(120), nullable=False, index=True)
     phone = Column(String(20), default="")
+    whatsapp_phone = Column(String(20), nullable=True)
     village = Column(String(100), default="")
     bank_details_encrypted = Column(Text, nullable=True)
     active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     ledger = relationship("LedgerEntry", back_populates="customer")
     __table_args__ = (UniqueConstraint("dairy_id", "code", name="uq_customer_dairy_code"),)
+
+
+# Mobile farmer onboarding. Tokens and OTP values are never stored in plaintext.
+class FarmerInvite(Base):
+    __tablename__ = 'farmer_invites'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False, index=True)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    recipient_phone = Column(String(10), nullable=True)  # captured when link is generated
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
+
+
+class FarmerOtpChallenge(Base):
+    __tablename__ = 'farmer_otp_challenges'
+    id = Column(String(36), primary_key=True)
+    phone = Column(String(10), nullable=False, index=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    invite_id = Column(Integer, ForeignKey('farmer_invites.id'), nullable=True)
+    code_hash = Column(String(64), nullable=False)
+    issued_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    consumed_at = Column(DateTime, nullable=True)
+
+
+class FarmerRefreshSession(Base):
+    __tablename__ = 'farmer_refresh_sessions'
+    id = Column(Integer, primary_key=True)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    revoked_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
 
 class RateRule(Base):
     __tablename__ = "rate_rules"
@@ -339,6 +380,10 @@ class FeedSale(Base):
     payload_hash = Column(String(64), nullable=False)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # A void preserves the original receipt and audit trail. All live reads exclude it.
+    voided_at = Column(DateTime(timezone=True), nullable=True)
+    voided_by = Column(Integer, nullable=True)
+    void_reason = Column(String(200), nullable=True)
     customer = relationship("Customer")
     items = relationship("FeedSaleItem", back_populates="sale", cascade="all, delete-orphan")
     __table_args__ = (
@@ -443,6 +488,7 @@ class Advance(Base):
     installment = Column(Numeric(12, 2), nullable=False)
     advance_date = Column(Date, nullable=False)
     note = Column(String(255), default='', nullable=False)
+    term_interest_rate = Column(Numeric(8, 4), nullable=True)  # explicit percent per billing term, not annual
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     __table_args__ = (CheckConstraint('principal > 0 AND outstanding >= 0 AND installment >= 0', name='ck_advance_amounts'),)
@@ -532,3 +578,398 @@ class BankPaymentExport(Base):
     beneficiary_count = Column(Integer, nullable=False)
     total_amount = Column(Numeric(14, 2), nullable=False)
     content_sha256 = Column(String(64), nullable=False)
+
+# V3 pilot: separate quantity, individual quality testing and immutable valuation.
+# Do not merge these with ScanRow until the settlement migration is complete.
+class V3MilkCollection(Base):
+    __tablename__ = 'v3_milk_collections'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    center_id = Column(Integer, ForeignKey('dairy_centers.id'), nullable=True)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    collector_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    collection_date = Column(Date, nullable=False)
+    shift = Column(String(8), nullable=False)
+    milk_type = Column(String(12), nullable=False)
+    quantity_litres = Column(Numeric(10, 3), nullable=False)
+    # Collector readings are provisional; only owner/tester approval creates a quality test.
+    collector_fat = Column(Numeric(6, 3), nullable=True)
+    collector_snf = Column(Numeric(6, 3), nullable=True)
+    client_request_id = Column(String(64), nullable=False)
+    state = Column(String(20), nullable=False, default='RECEIVED')
+    # CHECK: no quality; READY: priced but not announced; SENT: farmer inbox updated.
+    delivery_state = Column(String(12), nullable=False, default='CHECK', server_default='CHECK')
+    version = Column(Integer, nullable=False, default=1)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    __table_args__ = (
+        UniqueConstraint('dairy_id', 'client_request_id', name='uq_v3_collection_request'),
+        UniqueConstraint('dairy_id', 'farmer_id', 'collection_date', 'shift', 'milk_type', name='uq_v3_farmer_shift_milk'),
+        Index('idx_v3_farmer_recent', 'dairy_id', 'farmer_id', 'collection_date', 'shift'),
+        Index('idx_v3_dairy_day', 'dairy_id', 'collection_date', 'state'),
+        Index('idx_v3_workflow', 'dairy_id', 'delivery_state', 'collection_date', 'center_id', 'shift'),
+        CheckConstraint("shift IN ('morning','evening')", name='ck_v3_collection_shift'),
+        CheckConstraint("milk_type IN ('cow','buffalo')", name='ck_v3_collection_milk_type'),
+        CheckConstraint('quantity_litres > 0', name='ck_v3_collection_quantity'),
+    )
+
+class V3MilkQualityTest(Base):
+    __tablename__ = 'v3_quality_tests'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    collection_id = Column(Integer, ForeignKey('v3_milk_collections.id'), nullable=False, unique=True)
+    fat = Column(Numeric(6, 3), nullable=False)
+    snf = Column(Numeric(6, 3), nullable=False)
+    tested_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    approved_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    __table_args__ = (
+        CheckConstraint('fat > 0 AND fat <= 15 AND snf > 0 AND snf <= 20', name='ck_v3_quality_ranges'),
+    )
+
+class V3MilkValuation(Base):
+    __tablename__ = 'v3_milk_valuations'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    collection_id = Column(Integer, ForeignKey('v3_milk_collections.id'), nullable=False, unique=True)
+    quality_test_id = Column(Integer, ForeignKey('v3_quality_tests.id'), nullable=False, unique=True)
+    rate_chart_id = Column(Integer, ForeignKey('milk_rate_charts.id'), nullable=False)
+    rate_per_litre = Column(Numeric(12, 4), nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)
+    calculated_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+class V3FarmerLogin(Base):
+    __tablename__ = 'v3_farmer_logins'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    __table_args__ = (
+        UniqueConstraint('dairy_id', 'user_id', name='uq_v3_farmer_user'),
+        UniqueConstraint('dairy_id', 'farmer_id', name='uq_v3_farmer_customer'),
+    )
+
+class V3Notification(Base):
+    __tablename__ = 'v3_notifications'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    collection_id = Column(Integer, ForeignKey('v3_milk_collections.id'), nullable=False)
+    kind = Column(String(32), nullable=False)
+    title = Column(String(160), nullable=False)
+    message = Column(String(300), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    __table_args__ = (
+        Index('idx_v3_notifications_farmer', 'dairy_id', 'farmer_id', 'id'),
+        UniqueConstraint('collection_id', 'kind', name='uq_v3_collection_notification'),
+    )
+
+class V3OutboxEvent(Base):
+    __tablename__ = 'v3_outbox_events'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    notification_id = Column(Integer, ForeignKey('v3_notifications.id'), nullable=False, unique=True)
+    event_type = Column(String(32), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    delivered_at = Column(DateTime(timezone=True), nullable=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    __table_args__ = (Index('idx_v3_outbox_pending', 'delivered_at', 'id'),)
+
+
+# V3.1 center assignment and farmer master data. Cow IDs identify individual
+# animals; Cow 1/Cow 2/Buffalo are *milk savings categories*, not cattle counts.
+class DairyCenter(Base):
+    __tablename__ = 'dairy_centers'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    code = Column(String(32), nullable=False)
+    name = Column(String(120), nullable=False)
+    active = Column(Boolean, nullable=False, default=True)
+    __table_args__ = (UniqueConstraint('dairy_id', 'code', name='uq_dairy_center_code'),)
+
+class CenterCollector(Base):
+    __tablename__ = 'center_collectors'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    center_id = Column(Integer, ForeignKey('dairy_centers.id'), nullable=False)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id', 'user_id', name='uq_collector_single_center'),
+                      Index('ix_center_collectors_center','dairy_id','center_id'))
+
+class CenterFarmer(Base):
+    __tablename__ = 'center_farmers'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    center_id = Column(Integer, ForeignKey('dairy_centers.id'), nullable=False)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id', 'farmer_id', name='uq_farmer_single_center'),
+                      Index('ix_center_farmers_center','dairy_id','center_id','farmer_id'))
+
+class FarmerMasterProfile(Base):
+    __tablename__ = 'farmer_master_profiles'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    govt_farmer_id = Column(String(70), nullable=True)
+    milk_category = Column(String(12), nullable=False, default='COW1')
+    bachat_per_litre = Column(Numeric(10,3), nullable=False, default=0)
+    # These columns already exist in migration b49d2a77c233; older model omitted them.
+    annual_interest_rate = Column(Numeric(8,4), nullable=True)  # legacy annual override; never interpreted as per-term
+    term_interest_rate = Column(Numeric(8,4), nullable=True)  # advance interest percentage per billing term
+    financial_effective_from = Column(Date, nullable=True)
+    version = Column(Integer, nullable=False, default=1)
+    pan_encrypted = Column(Text, nullable=True)
+    aadhaar_last4 = Column(String(4), nullable=True)
+    verified = Column(Boolean, nullable=False, default=False)
+    __table_args__ = (UniqueConstraint('dairy_id','farmer_id',name='uq_farmer_profile'),
+                      CheckConstraint("milk_category IN ('COW1','COW2','BUFFALO')",name='ck_farmer_category'),
+                      CheckConstraint('bachat_per_litre >= 0',name='ck_farmer_bachat'))
+
+class FarmerCowId(Base):
+    __tablename__ = 'farmer_cow_ids'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    cow_id = Column(String(70), nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id','farmer_id','cow_id',name='uq_farmer_cow_id'),)
+
+class DairyBankBranch(Base):
+    __tablename__ = 'dairy_bank_branches'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    bank_name = Column(String(120), nullable=False)
+    branch_name = Column(String(120), nullable=False, default='')
+    ifsc = Column(String(11), nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id','ifsc',name='uq_dairy_bank_branch_ifsc'),
+                      Index('ix_bank_branch_lookup','dairy_id','bank_name','branch_name'))
+
+
+# V3.9: platform billing is isolated from tenant membership and from dairy ledger.
+class PlatformAdministrator(Base):
+    __tablename__ = 'platform_administrators'
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False, unique=True)
+    active = Column(Boolean, nullable=False, default=True)
+
+
+class PlatformConfiguration(Base):
+    __tablename__ = 'platform_configuration'
+    id = Column(Integer, primary_key=True)
+    bank_details_encrypted = Column(Text, nullable=True)
+    updated_by = Column(Integer, ForeignKey('users.id'), nullable=True)
+
+
+class PlatformDairyPricing(Base):
+    __tablename__ = 'platform_dairy_pricing'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    effective_from = Column(Date, nullable=False)
+    farmer_term_fee = Column(Numeric(12, 2), nullable=False, default=0)
+    owner_term_fee = Column(Numeric(12, 2), nullable=False, default=0)
+    accepted_at = Column(DateTime(timezone=True), nullable=True)
+    accepted_by = Column(Integer, ForeignKey('users.id'), nullable=True)
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (UniqueConstraint('dairy_id','effective_from', name='uq_platform_dairy_fee_date'),
+        CheckConstraint('farmer_term_fee >= 0 AND owner_term_fee >= 0',name='ck_platform_dairy_fees'),)
+
+
+class PlatformFarmerFee(Base):
+    __tablename__ = 'platform_farmer_fees'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    customer_id = Column(Integer, ForeignKey('customers.id'), nullable=False, index=True)
+    effective_from = Column(Date, nullable=False)
+    fee = Column(Numeric(12, 2), nullable=False)
+    accepted_at = Column(DateTime(timezone=True), nullable=True)
+    accepted_by = Column(Integer, ForeignKey('users.id'), nullable=True)
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id','customer_id','effective_from',name='uq_platform_farmer_fee_date'),
+        CheckConstraint('fee >= 0',name='ck_platform_farmer_fee'),)
+
+
+class FarmerMilkDifference(Base):
+    __tablename__ = 'farmer_milk_differences'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    customer_id = Column(Integer, ForeignKey('customers.id'), nullable=False, index=True)
+    effective_from = Column(Date, nullable=False)
+    per_litre = Column(Numeric(10, 4), nullable=False)  # signed: + farmer bonus, - deduction
+    note = Column(String(255), nullable=False, default='')
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id','customer_id','effective_from',name='uq_farmer_difference_date'),)
+
+
+class AnnualMilkRebate(Base):
+    __tablename__ = 'annual_milk_rebates'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    customer_id = Column(Integer, ForeignKey('customers.id'), nullable=False, index=True)
+    year = Column(Integer, nullable=False)
+    per_litre = Column(Numeric(10, 4), nullable=False)
+    payout_start = Column(Date, nullable=False)
+    payout_end = Column(Date, nullable=False)
+    litres_snapshot = Column(Numeric(14, 3), nullable=True)
+    amount_snapshot = Column(Numeric(14, 2), nullable=True)
+    status = Column(String(12), nullable=False, default='DRAFT')
+    approved_by = Column(Integer, ForeignKey('users.id'), nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id','customer_id','year',name='uq_annual_rebate_once'),
+       CheckConstraint('per_litre >= 0',name='ck_annual_rebate_rate'),)
+
+
+class PlatformFeeAllocation(Base):
+    __tablename__ = 'platform_fee_allocations'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    bill_id = Column(Integer, ForeignKey('customer_bills.id'), nullable=False, unique=True)
+    period_id = Column(Integer, ForeignKey('billing_periods.id'), nullable=False, index=True)
+    amount = Column(Numeric(12, 2), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (CheckConstraint('amount > 0',name='ck_platform_fee_allocation_positive'),)
+
+
+class PlatformSubscriptionInvoice(Base):
+    __tablename__ = 'platform_subscription_invoices'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    period_id = Column(Integer, ForeignKey('billing_periods.id'), nullable=False, unique=True)
+    amount = Column(Numeric(12, 2), nullable=False)
+    status = Column(String(16), nullable=False, default='DUE')
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (CheckConstraint('amount > 0',name='ck_platform_invoice_positive'),)
+
+
+# V3.13: every approved milk row can fund at most one bonus, regardless of label.
+class MilkBonusAward(Base):
+    __tablename__ = 'milk_bonus_awards'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    customer_id = Column(Integer, ForeignKey('customers.id'), nullable=False, index=True)
+    kind = Column(String(16), nullable=False)  # YEAR_END or SPECIAL
+    description = Column(String(160), nullable=False)
+    period_start = Column(Date, nullable=False)
+    period_end = Column(Date, nullable=False)
+    payout_start = Column(Date, nullable=False)
+    payout_end = Column(Date, nullable=False)
+    per_litre = Column(Numeric(10,4), nullable=False)
+    litres_snapshot = Column(Numeric(14,3), nullable=True)
+    amount_snapshot = Column(Numeric(14,2), nullable=True)
+    status = Column(String(12), nullable=False, default='DRAFT')
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    approved_by = Column(Integer, ForeignKey('users.id'), nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (
+        CheckConstraint("kind IN ('YEAR_END','SPECIAL')", name='ck_bonus_kind'),
+        CheckConstraint("status IN ('DRAFT','APPROVED')", name='ck_bonus_status'),
+        CheckConstraint('per_litre >= 0 AND period_end >= period_start AND payout_end >= payout_start', name='ck_bonus_dates_rate'),
+    )
+
+
+class MilkBonusAllocation(Base):
+    __tablename__ = 'milk_bonus_allocations'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    award_id = Column(Integer, ForeignKey('milk_bonus_awards.id'), nullable=False, index=True)
+    scan_row_id = Column(Integer, ForeignKey('scan_rows.id'), nullable=False)
+    litres_snapshot = Column(Numeric(14,3), nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id','scan_row_id',name='uq_bonus_milk_once'),
+                      CheckConstraint('litres_snapshot > 0',name='ck_bonus_litres_positive'))
+
+
+class DairyBroadcast(Base):
+    __tablename__ = 'dairy_broadcasts'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    message = Column(String(1000), nullable=False)
+    center_id = Column(Integer, ForeignKey('dairy_centers.id'), nullable=True)
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class DairyBroadcastRecipient(Base):
+    __tablename__ = 'dairy_broadcast_recipients'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    broadcast_id = Column(Integer, ForeignKey('dairy_broadcasts.id'), nullable=False, index=True)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False, index=True)
+    __table_args__ = (UniqueConstraint('broadcast_id','farmer_id',name='uq_broadcast_recipient'),)
+
+
+class CollectorOtpChallenge(Base):
+    __tablename__ = 'collector_otp_challenges'
+    id = Column(String(64), primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False, index=True)
+    code_hash = Column(String(64), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+# V3.32: staff salary is a separate payable. A worker may also link to a farmer,
+# but neither payroll nor the salary bank file modifies that farmer's milk ledger.
+class DairyWorker(Base):
+    __tablename__ = 'dairy_workers'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    employee_code = Column(String(30), nullable=False)
+    full_name = Column(String(120), nullable=False)
+    role = Column(String(80), nullable=False, default='WORKER')
+    phone = Column(String(20), nullable=True)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=True)
+    collector_user_id = Column(Integer, ForeignKey('users.id'), nullable=True)
+    monthly_salary = Column(Numeric(12, 2), nullable=False)
+    bank_details_encrypted = Column(Text, nullable=True)
+    active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id','employee_code',name='uq_dairy_worker_code'),
+        CheckConstraint('monthly_salary >= 0',name='ck_worker_salary_nonnegative'),)
+
+
+class SalaryRun(Base):
+    __tablename__ = 'salary_runs'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    year = Column(Integer, nullable=False)
+    month = Column(Integer, nullable=False)
+    status = Column(String(12), nullable=False, default='DRAFT')
+    payment_date = Column(Date, nullable=True)
+    debit_snapshot_encrypted = Column(Text, nullable=True)
+    finalized_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id','year','month',name='uq_salary_month'),
+        CheckConstraint('month BETWEEN 1 AND 12',name='ck_salary_month'),
+        CheckConstraint("status IN ('DRAFT','FINALIZED')",name='ck_salary_status'),)
+
+
+class SalaryLine(Base):
+    __tablename__ = 'salary_lines'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    run_id = Column(Integer, ForeignKey('salary_runs.id'), nullable=False, index=True)
+    worker_id = Column(Integer, ForeignKey('dairy_workers.id'), nullable=False)
+    worker_name_snapshot = Column(String(120), nullable=False)
+    worker_code_snapshot = Column(String(30), nullable=False)
+    role_snapshot = Column(String(80), nullable=False)
+    base_salary = Column(Numeric(12,2), nullable=False)
+    allowance = Column(Numeric(12,2), nullable=False, default=0)
+    deduction = Column(Numeric(12,2), nullable=False, default=0)
+    net_salary = Column(Numeric(12,2), nullable=False)
+    bank_snapshot_encrypted = Column(Text, nullable=True)
+    version = Column(Integer, nullable=False, default=1)
+    __table_args__ = (UniqueConstraint('run_id','worker_id',name='uq_salary_run_worker'),
+        CheckConstraint('net_salary >= 0 AND deduction >= 0 AND allowance >= 0',name='ck_salary_line_values'),)
+
+
+# V3 milk can be awarded once, just like an approved legacy ScanRow.
+class MilkBonusV3Allocation(Base):
+    __tablename__ = 'milk_bonus_v3_allocations'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    award_id = Column(Integer, ForeignKey('milk_bonus_awards.id'), nullable=False, index=True)
+    collection_id = Column(Integer, ForeignKey('v3_milk_collections.id'), nullable=False)
+    litres_snapshot = Column(Numeric(14,3), nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id','collection_id',name='uq_bonus_v3_milk_once'),
+        CheckConstraint('litres_snapshot > 0',name='ck_bonus_v3_litres'),)

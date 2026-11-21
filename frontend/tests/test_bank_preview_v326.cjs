@@ -1,0 +1,26 @@
+'use strict';
+const fs = require('fs');
+const vm = require('vm');
+const assert = require('assert');
+const path = require('path');
+const source = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const start = source.indexOf('const ICICI_PREVIEW_HEADERS=');
+const end = source.indexOf('async function bankPreviewDialog(', start);
+assert(start >= 0 && end > start, 'Bank spreadsheet preview exists');
+const context = {clean: value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))};
+vm.runInNewContext(source.slice(start,end) + '\nglobalThis.make = bankPreviewTable;globalThis.headers = ICICI_PREVIEW_HEADERS;',context);
+const data = [{code:'F01',mode:'NEFT',debit_account_masked:'••••3456',name:'Test <Farmer>',
+ beneficiary_account_masked:'••••0999',ifsc:'ICIC0000104',amount:'400.00',mobile_masked:'••••1920'}];
+const html = context.make(data, '2026-10-16');
+assert.equal(context.headers.length,19);
+assert.equal((html.match(/<th>/g)||[]).length,19);
+assert.equal((html.match(/<td/g)||[]).length,19);
+assert(html.includes('16-10-2026'));
+assert(html.includes('Test &lt;Farmer&gt;'));
+assert(!html.includes('Test <Farmer>'));
+assert(!html.includes('000000123456'));
+assert(html.includes('••••0999'));
+assert(source.includes("state.bankHistory=history.filter(p=>p.status==='FINALIZED')"));
+assert(source.includes("bankPreview:el=>bankPreviewDialog(Number(el?.dataset.id)||null)"));
+assert(source.includes("data-action=\"bankPreview\"") || source.includes("'bankPreview'"));
+console.log('Bank UI preview: 19 exact columns, masked values, selectable historic terms, HTML escaping passed.');

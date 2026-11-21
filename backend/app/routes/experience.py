@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import (Advance, AdvanceRepayment, AnamatEntry, BillingPeriod, Customer,
+from ..models import (Advance, AdvanceRepayment, AnamatEntry, BillingPeriod, Customer, FarmerMasterProfile,
     CustomerBill, DairyFinancialPolicy, FeedProduct, FeedSale, LedgerEntry, ScanRowCorrection,
     MilkDispatch, OperatingExpense, ScanBatch, ScanRow)
 from ..security import TenantDep, OwnerManagerDep, OwnerDep
@@ -41,6 +41,7 @@ class AdvanceIn(BaseModel):
     installment:Decimal=Field(ge=0, max_digits=12, decimal_places=2)
     advance_date:date
     note:str=Field(default='',max_length=255)
+    term_interest_rate:Decimal|None=Field(default=None,ge=0,le=100,max_digits=8,decimal_places=4)
 
 class PayoutIn(BaseModel):
     customer_id:int=Field(gt=0)
@@ -162,6 +163,8 @@ def milk(context:TenantDep, start:date=Query(...),end:date=Query(...),db:Session
 
 @router.get('/scans')
 def scan_history(context:TenantDep,limit:int=Query(30,ge=1,le=100),db:Session=Depends(get_db)):
+    if context.membership.role in ('COLLECTOR', 'FARMER'):
+        raise HTTPException(403, 'Scan archive restricted to management')
     batches=db.query(ScanBatch).filter_by(dairy_id=context.dairy.id).order_by(ScanBatch.id.desc()).limit(limit).all()
     return [{'id':b.id,'kind':b.kind,'status':b.status,'filename':b.filename,
       'date':b.created_at.isoformat() if b.created_at else None,
@@ -238,23 +241,39 @@ def bulk_stock(body:BulkStockIn,context:OwnerManagerDep,db:Session=Depends(get_d
 def give_advance(body:AdvanceIn,context:OwnerManagerDep,db:Session=Depends(get_db)):
     if not db.query(Customer).filter_by(id=body.customer_id,dairy_id=context.dairy.id,active=True).first():
         raise HTTPException(404,'Farmer not found')
+    # Explicit advance override wins. Otherwise snapshot the farmer's effective
+    # per-term percentage. Never reinterpret their legacy annual rate as per-term.
+    term_rate = body.term_interest_rate
+    rate_source = 'ADVANCE' if term_rate is not None else 'DAIRY_ANNUAL_POLICY'
+    if term_rate is None:
+        profile = db.query(FarmerMasterProfile).filter_by(
+            dairy_id=context.dairy.id, farmer_id=body.customer_id).first()
+        if (profile and profile.term_interest_rate is not None and
+                (profile.financial_effective_from is None or profile.financial_effective_from <= body.advance_date)):
+            term_rate = profile.term_interest_rate
+            rate_source = 'FARMER_TERM_DEFAULT'
     advance=Advance(dairy_id=context.dairy.id,customer_id=body.customer_id,
         principal=body.principal,outstanding=body.principal,installment=body.installment,
-        advance_date=body.advance_date,note=body.note,created_by=context.user.id)
+        advance_date=body.advance_date,note=body.note,term_interest_rate=term_rate,created_by=context.user.id)
     db.add(advance);db.flush()
     LedgerService(db,context.dairy.id).post(body.customer_id,'advance_disbursed',-body.principal,
         f'Advance #{advance.id}',f'advance-{advance.id}',body.advance_date)
     record_audit(db,context.dairy.id,context.user.id,'advance_disbursed','advance',advance.id,
-        {'principal':str(body.principal),'installment':str(body.installment)})
+        {'principal':str(body.principal),'installment':str(body.installment),
+         'term_interest_rate':str(term_rate) if term_rate is not None else None, 'rate_source':rate_source})
     db.commit()
-    return {'id':advance.id,'outstanding':str(advance.outstanding)}
+    return {'id':advance.id,'outstanding':str(advance.outstanding),
+            'term_interest_rate':str(term_rate) if term_rate is not None else None,
+            'rate_source':rate_source}
 
 @router.get('/advances')
 def advances(context:TenantDep,customer_id:int|None=None,db:Session=Depends(get_db)):
     query=db.query(Advance).filter_by(dairy_id=context.dairy.id)
     if customer_id is not None:query=query.filter_by(customer_id=customer_id)
     return [{'id':a.id,'customer_id':a.customer_id,'principal':str(a.principal),
-             'outstanding':str(a.outstanding),'installment':str(a.installment),'date':str(a.advance_date)} for a in query.order_by(Advance.id.desc()).all()]
+             'outstanding':str(a.outstanding),'installment':str(a.installment),
+             'term_interest_rate':str(a.term_interest_rate) if a.term_interest_rate is not None else None,
+             'date':str(a.advance_date)} for a in query.order_by(Advance.id.desc()).all()]
 
 @router.get('/anamat/{customer_id}')
 def anamat_balance(customer_id:int,context:TenantDep,db:Session=Depends(get_db)):
@@ -286,11 +305,20 @@ def bill_preview(context:TenantDep,start:date=Query(...),end:date=Query(...),db:
     if existing:
         bills=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=existing.id).all()
         snapshots=[bill.snapshot for bill in bills]
-        total_keys=('litres','milk_amount','feed_amount','advance_principal','advance_interest','anamat_amount','payable')
+        total_keys=('litres','milk_amount','feed_amount','advance_principal','advance_interest',
+                    'anamat_amount','difference_amount','annual_rebate','platform_fee_due',
+                    'platform_fee_collected','platform_fee_uncollected','payable')
         return {'start':str(start),'end':str(end),'bills':snapshots,
-            'totals':{key:str(sum((dec(b[key]) for b in snapshots),ZERO)) for key in total_keys},
-            'bill_count':len(snapshots),'status':'FINALIZED','period_id':existing.id}
-    return {**SettlementService(db,context.dairy.id).term_preview(start,end),'status':'DRAFT'}
+            'totals':{key:str(sum((dec(b.get(key,0)) for b in snapshots),ZERO)) for key in total_keys},
+            'bill_count':len(snapshots),'status':'FINALIZED','period_id':existing.id,
+            'owner_subscription_due':str(__import__('app.services.finance_v39',fromlist=['TermAdjustments']).TermAdjustments(db,context.dairy.id,start,end).owner_subscription)}
+    from ..models import V3MilkCollection
+    v3_unreconciled=db.query(func.count(V3MilkCollection.id)).filter(
+        V3MilkCollection.dairy_id==context.dairy.id,
+        V3MilkCollection.collection_date.between(start,end)).scalar()
+    return {**SettlementService(db,context.dairy.id).term_preview(start,end),
+        'status':'DRAFT','unreconciled_v3_count':v3_unreconciled}
+
 
 @router.get('/billing/history')
 def billing_history(context:TenantDep,db:Session=Depends(get_db)):
@@ -315,8 +343,19 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
         ScanRow.approved.is_(False),ScanRow.approval_status!='deleted',
         ScanRow.collection_date.between(body.start,body.end)).count()
     if pending:raise HTTPException(409,f'{pending} milk entries still need approval')
+    # V3-priced milk has no proven V2 bridge. Do not finalize incomplete financial bills.
+    from ..models import V3MilkCollection
+    unmatched=db.query(V3MilkCollection.id).filter(
+        V3MilkCollection.dairy_id==context.dairy.id,
+        V3MilkCollection.collection_date.between(body.start,body.end)).first()
+    if unmatched:
+        raise HTTPException(409,'V3 milk collections are not reconciled with the V2 settlement ledger; do not finalize or export this term yet')
     service=SettlementService(db,context.dairy.id)
     preview=service.term_preview(body.start,body.end)
+    from ..models import PlatformFeeAllocation,PlatformSubscriptionInvoice,PlatformConfiguration
+    from ..services.finance_v39 import beneficiary_ready
+    if dec(preview['totals']['platform_fee_collected'])>0 and not beneficiary_ready(db):
+        raise HTTPException(409,'Platform beneficiary bank account must be configured before finalizing deductions')
     period=existing or BillingPeriod(dairy_id=context.dairy.id,start_date=body.start,end_date=body.end)
     db.add(period);db.flush()
     for item in preview['bills']:
@@ -326,6 +365,20 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
          anamat_amount=dec(item['anamat_amount']),payable=dec(item['payable']),
          snapshot=item,created_by=context.user.id)
         db.add(bill);db.flush()
+        if dec(item['platform_fee_collected']):
+            db.add(PlatformFeeAllocation(dairy_id=context.dairy.id,bill_id=bill.id,
+                period_id=period.id,amount=dec(item['platform_fee_collected'])))
+            LedgerService(db,context.dairy.id).post(item['customer_id'],'platform_management_fee',
+                -dec(item['platform_fee_collected']),f'Management fee withheld in bill #{bill.id}',
+                f'bill-{bill.id}-platform-fee',body.end)
+        if dec(item['difference_amount']):
+            LedgerService(db,context.dairy.id).post(item['customer_id'],'milk_difference_adjustment',
+                dec(item['difference_amount']),f'Per-litre adjustment for bill #{bill.id}',
+                f'bill-{bill.id}-difference',body.end)
+        if dec(item['annual_rebate']):
+            LedgerService(db,context.dairy.id).post(item['customer_id'],'annual_rebate_credit',
+                dec(item['annual_rebate']),f'Annual bonus for bill #{bill.id}',
+                f'bill-{bill.id}-annual-rebate',body.end)
         for repayment in item['repayments']:
             adv=db.query(Advance).filter_by(id=repayment['advance_id'],dairy_id=context.dairy.id).with_for_update().first()
             amount=dec(repayment['installment']); interest=dec(repayment['interest'])
@@ -347,6 +400,9 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
               reference=f'bill-{bill.id}-anamat',created_by=context.user.id))
             LedgerService(db,context.dairy.id).post(item['customer_id'],'anamat_withheld',-dec(item['anamat_amount']),
                 'Anamat withholding',f'bill-{bill.id}-anamat',body.end)
+    if dec(preview.get('owner_subscription_due',0))>0:
+        db.add(PlatformSubscriptionInvoice(dairy_id=context.dairy.id,period_id=period.id,
+            amount=dec(preview['owner_subscription_due']),status='DUE'))
     period.status='FINALIZED';period.finalized_at=datetime.now(timezone.utc)
     record_audit(db,context.dairy.id,context.user.id,'bills_finalized','billing_period',period.id,
       {'start':str(body.start),'end':str(body.end),'count':len(preview['bills'])})

@@ -24,3 +24,5 @@ services:
         sync: false
       - key: SCAN_IMAGE_STORAGE
         value: database
+      - key: BANK_DATA_KEY
+        sync: false

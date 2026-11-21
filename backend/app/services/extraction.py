@@ -30,7 +30,8 @@ class ExtractionService:
         self.preprocessing_service = preprocessing_service or ImagePreprocessingService(debug_dir)
         self.ocr_service = ocr_service or OCRService()
 
-    def scan(self, image_bytes: bytes, filename: str, kind: str, media_type: str | None = None):
+    def scan(self, image_bytes: bytes, filename: str, kind: str,
+             media_type: str | None = None, verified_date: date | None = None):
         register_type = self.register_type(kind)
         # Vision LLMs understand the complete document layout and handwriting.
         # Avoid costly OpenCV perspective/grid/cell processing for them; it can
@@ -110,7 +111,8 @@ class ExtractionService:
                 "model": result["metadata"].get("model"),
             }
             batch.image_layout["structured_extraction"] = structured
-            items = self._rows_from_structured(structured, register_type, customers)
+            items = self._rows_from_structured(
+                structured, register_type, customers, verified_date=verified_date)
         else:
             items = self._rows_from_cells(result["cells"])
         duplicate_keys = set()
@@ -121,7 +123,9 @@ class ExtractionService:
         for item in items:
             name = str(item.get("name", "")).strip()
             code = str(item.get("code", "")).strip()
-            match = self._match(name, customers, code)
+            match = (self._match_roll(code, customers)
+                     if structured and register_type == "MILK_REGISTER"
+                     else self._match_by_name(name, customers, code))
             field_values = item.get("extracted_fields", {})
             field_confidence = item.get("field_confidence", {})
             warnings = item.get("warnings", [])
@@ -190,7 +194,8 @@ class ExtractionService:
 
     @classmethod
     def _rows_from_structured(
-        cls, structured: dict, register_type: str, customers: list[Customer]
+        cls, structured: dict, register_type: str, customers: list[Customer],
+        verified_date: date | None = None,
     ) -> list[dict]:
         if register_type == "RATE_CHART":
             return []
@@ -205,8 +210,21 @@ class ExtractionService:
             warnings = list(extracted.get("warnings") or [])
             name = cls._field_value(fields, "customer_name")
             code = cls._field_value(fields, "customer_code")
-            match = cls._match(name or "", customers, str(code or ""))
+            match = (cls._match_roll(str(code or ""), customers)
+                     if register_type == "MILK_REGISTER"
+                     else cls._match_by_name(name or "", customers, str(code or "")))
             match_confidence = cls._customer_match_confidence(code, name, match, customers)
+            if register_type == "MILK_REGISTER" and match is None:
+                warnings.append("Farmer roll number not found in this dairy; select the farmer manually")
+            if register_type == "MILK_REGISTER" and match is not None and name:
+                # A correctly read roll with a contradictory printed name is
+                # suspicious. Do not auto-link it without human review.
+                scanned_name = re.sub(r"\W+", "", str(name).casefold())
+                registered_name = re.sub(r"\W+", "", match.name.casefold())
+                if scanned_name and registered_name and not (
+                    scanned_name in registered_name or registered_name in scanned_name
+                ):
+                    warnings.append("Farmer name conflicts with the registered roll; review")
             confidence_map: dict[str, float] = {}
             confidence_map["customer_match"] = match_confidence
             important: list[float] = []
@@ -220,7 +238,8 @@ class ExtractionService:
                 confidence_map[field_name] = score
                 if field_name in cls._important_fields(register_type):
                     important.append(score)
-                if score < threshold:
+                if score < threshold and not (field_name == "date" and verified_date and
+                                               (field.get("value") is None or field.get("value") == "")):
                     warnings.append(f"Uncertain {field_name.replace('_', ' ')}")
             for field_name in cls._important_fields(register_type):
                 if field_name not in fields:
@@ -244,7 +263,8 @@ class ExtractionService:
             if code:
                 seen_codes.add(str(code).casefold())
             required = cls._required_fields(register_type)
-            missing = [field for field in required if cls._field_value(fields, field) is None]
+            missing = [field for field in required if cls._field_value(fields, field) is None
+                       and not (field == "date" and verified_date is not None)]
             if missing:
                 warnings.append("Missing required fields: " + ", ".join(missing))
             if not important:
@@ -278,6 +298,9 @@ class ExtractionService:
                     confidence_map[field_name] = min(confidence_map.get(field_name, 0), 0.25)
                     validated = min(validated, 0.25)
             date_value = cls._date_field(fields, "date")
+            if register_type == "MILK_REGISTER" and date_value is None and verified_date is not None:
+                # Explicitly owner-confirmed scan date, never an AI-guessed date.
+                date_value = verified_date
             if register_type == "MILK_REGISTER" and date_value is None:
                 warnings.append("Collection date is missing or unreadable")
                 validated = min(validated, 0.49)
@@ -306,7 +329,11 @@ class ExtractionService:
                 if extracted.get("row_confidence") is not None else None,
                 "field_confidence": confidence_map,
                 "extracted_fields": {
-                    key: {
+                    **({"date": {"value": verified_date.isoformat(), "raw_text": None,
+                                   "source": "owner_selected", "corrected_value": verified_date.isoformat()}}
+                       if register_type == "MILK_REGISTER" and verified_date and
+                       cls._date_field(fields, "date") is None else {}),
+                    **{key: {
                         "value": value.get("value"),
                         "raw_text": value.get("raw_text"),
                         "model_confidence": value.get("confidence"),
@@ -316,6 +343,8 @@ class ExtractionService:
                         "corrected_value": value.get("value"),
                     }
                     for key, value in fields.items()
+                      if not (key == "date" and verified_date and
+                              cls._date_field(fields, "date") is None)}
                 },
                 "warnings": list(dict.fromkeys(warnings)),
             })
@@ -404,11 +433,11 @@ class ExtractionService:
             return ("customer_code", "quantity")
         return ("customer_code", "amount")
 
-    @staticmethod
-    def _customer_match_confidence(code, name, matched, customers) -> float:
+    @classmethod
+    def _customer_match_confidence(cls, code, name, matched, customers) -> float:
         if matched is None:
             return 0.0
-        if code and str(code).casefold() == matched.code.casefold():
+        if code and cls._match_roll(str(code), [matched]) is matched:
             return 1.0
         if name and str(name).strip().casefold() == matched.name.casefold():
             return 0.9
@@ -516,11 +545,34 @@ class ExtractionService:
         return rows
 
     @staticmethod
+    def _match_roll(code: str, customers: list[Customer]) -> Customer | None:
+        """Only an exact registered roll may be linked automatically to a milk row.
+
+        Preserve leading zeros. Transliterate Marathi/Gujarati digits but do not
+        strip zeros, strip internal spaces or fall back to a name/similar roll.
+        """
+        digits = str.maketrans("०१२३४५६७८९૦૧૨૩૪૫૬૭૮૯", "01234567890123456789")
+        roll = str(code or "").strip().translate(digits).casefold()
+        if not roll:
+            return None
+        matches = [c for c in customers if c.code.strip().translate(digits).casefold() == roll]
+        return matches[0] if len(matches) == 1 else None
+
+    @staticmethod
     def _match(name, customers, code=""):
+        # Strict matching for AI milk register and external callers. Missing or
+        # unrecognized roll numbers must NEVER fall back to a similar name.
+        return ExtractionService._match_roll(code, customers)
+
+    @staticmethod
+    def _match_by_name(name, customers, code=""):
+        # Preserve the previous name-assisted legacy feed/advance/Tesseract
+        # matching, which is separately reviewed and is not auto-queued.
         if code:
-            for customer in customers:
-                if code.casefold() == customer.code.casefold():
-                    return customer
+            match = ExtractionService._match_roll(code, customers)
+            if match is not None:
+                return match
+            return None
         if not name:
             return None
         normalized = name.casefold()

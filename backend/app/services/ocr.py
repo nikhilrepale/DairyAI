@@ -451,8 +451,9 @@ class GeminiVisionOCRProvider(OCRProvider):
     name = "gemini"
 
     def __init__(self):
-        self.api_key = os.getenv("GEMINI_API_KEY")
+        self.api_key = os.getenv("GEMINI_API_KEY", "").strip()
         self.model = os.getenv("GEMINI_MODEL", "").strip()
+        self._ready_until = 0.0
         try:
             self.timeout = max(1, int(os.getenv("AI_EXTRACTION_TIMEOUT", "90")))
         except ValueError as exc:
@@ -471,41 +472,93 @@ class GeminiVisionOCRProvider(OCRProvider):
         }
 
     def connection_health(self) -> dict[str, Any]:
+        """Verify a *real* small generation call, not a model metadata GET.
+
+        Used only when explicitly opening the UI health widget; scan itself
+        never performs this network preflight before the photograph POST.
+        """
         if not self.api_key or not self.model:
             return {
                 "provider": self.name, "configured": False, "connected": False,
-                "model": self.model,
-                "message": "Set GEMINI_API_KEY and GEMINI_MODEL to enable Gemini.",
+                "model": self.model, "message": "Set GEMINI_API_KEY and GEMINI_MODEL.",
             }
         try:
-            timeout = max(1, int(os.getenv("AI_EXTRACTION_TIMEOUT", "90")))
-            response = requests.get(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}",
+            response = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
                 headers={"x-goog-api-key": self.api_key},
-                timeout=min(timeout, 10),
+                json={"contents": [{"parts": [{"text": "Reply with OK"}]}],
+                      "generationConfig": {"maxOutputTokens": 32}},
+                timeout=(5, 12),
             )
             if response.status_code in (401, 403):
-                message = "Gemini rejected the API key or permissions."
+                msg = "Gemini rejected the API key or its permissions"
             elif response.status_code == 404:
-                message = "Configured Gemini model was not found."
-            elif not response.ok:
-                message = f"Gemini returned HTTP {response.status_code}."
+                msg = "Gemini model was not found for this key"
+            elif response.status_code == 429:
+                msg = "Gemini quota or rate limit exceeded"
+            elif response.status_code >= 400:
+                msg = f"Gemini generateContent returned HTTP {response.status_code}"
             else:
-                message = None
-            return {
-                "provider": self.name, "configured": True, "connected": response.ok,
-                "model": self.model, "message": message,
-            }
-        except requests.Timeout:
-            return {
-                "provider": self.name, "configured": True, "connected": False,
-                "model": self.model, "message": "Gemini health check timed out.",
-            }
+                try:
+                    content = response.json()
+                    ok = bool(content.get("candidates"))
+                except (ValueError, AttributeError, TypeError):
+                    ok = False
+                msg = None if ok else "Gemini returned no generation candidates"
+            return {"provider": self.name, "configured": True,
+                    "connected": response.ok and msg is None,
+                    "model": self.model, "message": msg}
         except requests.RequestException as exc:
-            return {
-                "provider": self.name, "configured": True, "connected": False,
-                "model": self.model, "message": f"Gemini network check failed: {exc}",
-            }
+            return {"provider": self.name, "configured": True,
+                    "connected": False, "model": self.model,
+                    "message": f"Gemini connectivity failure ({type(exc).__name__})"}
+
+    @staticmethod
+    def _trace(stage: str, **fields: Any) -> None:
+        """Opt-in, metadata-only trace. Never emit keys, prompts, images or farmer data."""
+        if os.getenv("GEMINI_DIAGNOSTICS", "").strip() != "1":
+            return
+        allowed = {
+            "model", "register_type", "mime", "image_bytes", "prompt_chars",
+            "schema_bytes", "payload_bytes", "attempt", "max_attempts",
+            "timeout_seconds", "status", "elapsed_ms", "response_bytes",
+            "error_type", "row_count", "candidate_count", "finish_reason", "connected",
+        }
+        safe = {k: v for k, v in fields.items()
+                if k in allowed and isinstance(v, (str, int, float, bool))}
+        logger.warning("GEMINI_DIAG stage=%s %s", stage, json.dumps(safe, ensure_ascii=False))
+
+    def _ensure_live_model(self) -> None:
+        """Check the configured key and model using a read-only request before sending images.
+
+        Cached briefly for a single provider instance to avoid an extra network call
+        for each image. Never include the API key in logs or the HTTP response.
+        """
+        if time.monotonic() < self._ready_until:
+            self._trace("preflight_cached", model=self.model)
+            return
+        self._trace("preflight_start", model=self.model)
+        health = self.connection_health()
+        self._trace("preflight_result", model=self.model, connected=bool(health.get("connected")))
+        if not health.get("connected"):
+            raise OCRProviderUnavailable(
+                "Gemini preflight failed: " +
+                (health.get("message") or "Check GEMINI_API_KEY and GEMINI_MODEL.")
+            )
+        self._ready_until = time.monotonic() + 60
+
+    @staticmethod
+    def _json_schema(value):
+        """Convert legacy Gemini schema type names to REST responseJsonSchema types."""
+        if isinstance(value, list):
+            return [GeminiVisionOCRProvider._json_schema(x) for x in value]
+        if isinstance(value, dict):
+            return {k: GeminiVisionOCRProvider._json_schema(v) for k, v in value.items()}
+        if isinstance(value, str) and value in {
+            "OBJECT", "ARRAY", "STRING", "NUMBER", "INTEGER", "NULL", "BOOLEAN"
+        }:
+            return value.lower()
+        return value
 
     def recognize(self, image_bytes: bytes, field_hint: str | None = None) -> OCRDocument:
         return self.recognize_register(image_bytes, "MILK_REGISTER", field_hint)
@@ -520,9 +573,18 @@ class GeminiVisionOCRProvider(OCRProvider):
             raise OCRProviderUnavailable("Gemini Vision is not configured; set GEMINI_API_KEY.")
         if not self.model:
             raise OCRProviderUnavailable("Set GEMINI_MODEL to select a Gemini vision model.")
+        self._trace("recognition_start", model=self.model, register_type=register_type,
+                    image_bytes=len(image_bytes))
+        if (register_type == "MILK_REGISTER" and
+                os.getenv("GEMINI_REGISTER_MODE", "compact").strip().lower() != "legacy"):
+            # The successful generateContent POST is authoritative; a separate
+            # metadata GET must never block an otherwise functional model.
+            return self._recognize_compact_milk(image_bytes)
+        self._ensure_live_model()
         try:
             with Image.open(io.BytesIO(image_bytes)) as image:
                 mime = image.get_format_mimetype() or "image/png"
+            self._trace("image_ready", mime=mime, image_bytes=len(image_bytes))
             prompt = self._prompt(register_type, field_hint)
             payload = {
                 "contents": [{
@@ -534,19 +596,35 @@ class GeminiVisionOCRProvider(OCRProvider):
                         }},
                     ]
                 }],
-                "generationConfig": {"responseMimeType": "application/json"},
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "responseJsonSchema": self._json_schema(self._response_schema(register_type)),
+                    "temperature": 0,
+                },
             }
             url = (
                 f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:"
                 "generateContent"
             )
+            if os.getenv("GEMINI_DIAGNOSTICS", "").strip() == "1":
+                cfg = payload["generationConfig"]
+                self._trace(
+                    "payload_ready", model=self.model, register_type=register_type,
+                    image_bytes=len(image_bytes), prompt_chars=len(prompt),
+                    schema_bytes=len(json.dumps(cfg.get("responseJsonSchema", {}))),
+                    payload_bytes=len(json.dumps(payload, ensure_ascii=False).encode("utf-8")),
+                )
             response = self._request_with_retry(url, payload)
+            self._trace("http_completed", status=response.status_code)
             content = self._response_content(response)
+            self._trace("text_received", response_bytes=len(content.encode("utf-8")))
             try:
                 result = json.loads(content)
             except json.JSONDecodeError as exc:
                 raise OCRProviderError("Gemini returned malformed JSON for the register.") from exc
             structured = self._validate_structured_result(result, register_type)
+            self._trace("structured_validated", register_type=register_type,
+                        row_count=len(structured.get("extracted_rows", [])))
             text = structured["raw_text"]
             return OCRDocument(
                 text=text,
@@ -566,6 +644,43 @@ class GeminiVisionOCRProvider(OCRProvider):
             logger.exception("Gemini Vision OCR request failed")
             message = self._gemini_error_message(exc)
             raise OCRProviderError(message) from exc
+
+    def _recognize_compact_milk(self, image_bytes: bytes) -> OCRDocument:
+        """One bounded Gemini request, adapted into the existing scan-review shape."""
+        from .gemini_scan_v318 import build_payload, normalize_result
+
+        try:
+            payload, reduced_bytes = build_payload(image_bytes, self.model)
+        except (OSError, ValueError, TypeError) as exc:
+            raise OCRProviderError(f"Unable to prepare milk photograph: {exc}") from exc
+        self._trace("payload_ready", model=self.model, register_type="MILK_REGISTER",
+                    image_bytes=reduced_bytes,
+                    prompt_chars=len(payload["contents"][0]["parts"][0]["text"]),
+                    schema_bytes=len(json.dumps(payload["generationConfig"]["responseJsonSchema"])))
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
+        response = self._request_with_retry(url, payload)
+        content = self._response_content(response)
+        try:
+            data = json.loads(content)
+        except (ValueError, TypeError) as exc:
+            raise OCRProviderError("Gemini completed but returned malformed JSON; try a smaller image") from exc
+        try:
+            structured = (self._validate_structured_result(data, "MILK_REGISTER")
+                          if isinstance(data, dict) and "extracted_rows" in data
+                          else normalize_result(data))
+        except (ValueError, TypeError, KeyError) as exc:
+            raise OCRProviderError(f"Gemini JSON did not match milk register format: {exc}") from exc
+        self._trace("structured_validated", register_type="MILK_REGISTER",
+                    row_count=len(structured["extracted_rows"]))
+        return OCRDocument(
+            text=structured["raw_text"], words=[], provider=self.name,
+            metadata={
+                "model": self.model, "confidence_available": False,
+                "bounding_boxes_available": False,
+                "structured_extraction": structured,
+                "cell_text": self._cell_text_map(structured),
+            },
+        )
 
     @staticmethod
     def _prompt(register_type: str, field_hint: str | None) -> str:
@@ -610,7 +725,10 @@ class GeminiVisionOCRProvider(OCRProvider):
                 "for this register plus field_confidence, row_confidence, and warnings."
             )
         return (
-            "Faithfully transcribe this dairy document. Preserve Marathi and other source text. "
+            "Faithfully transcribe ALL visible rows in this dairy document, including Marathi "
+            "handwriting and Marathi numerals. Preserve source text. "
+            "The farmer roll number is customer_code; transcribe it exactly, including leading zeros. "
+            "Do not use a person's name to guess a missing roll number. "
             "Never invent, complete, or infer absent/unreadable values. Return only JSON. "
             + response_shape
             + " For each extracted scalar field return an object with value "
@@ -694,6 +812,15 @@ class GeminiVisionOCRProvider(OCRProvider):
         if selected is None:
             raise OCRProviderError(f"Unsupported register type '{register_type}'.")
         row_properties = {name: cls._field_schema() for name in selected}
+        if "customer_code" in row_properties:
+            # IDs must be JSON strings so e.g. "001" never becomes integer 1.
+            row_properties["customer_code"] = {
+                **row_properties["customer_code"],
+                "properties": {
+                    **row_properties["customer_code"]["properties"],
+                    "value": {"type": ["STRING", "NULL"]},
+                },
+            }
         return {
             "type": "OBJECT",
             "properties": {
@@ -738,12 +865,22 @@ class GeminiVisionOCRProvider(OCRProvider):
                 "AI_EXTRACTION_TIMEOUT must be a positive integer."
             ) from exc
         for attempt in range(max_attempts):
+            started = time.monotonic()
+            GeminiVisionOCRProvider._trace(
+                "request_started", attempt=attempt + 1, max_attempts=max_attempts,
+                timeout_seconds=timeout,
+            )
             try:
                 response = requests.post(
                     url,
                     headers={"x-goog-api-key": os.getenv("GEMINI_API_KEY", "")},
                     json=payload,
                     timeout=timeout,
+                )
+                GeminiVisionOCRProvider._trace(
+                    "http_response", attempt=attempt + 1, status=response.status_code,
+                    elapsed_ms=round((time.monotonic() - started) * 1000),
+                    response_bytes=len(response.content),
                 )
                 if response.status_code == 429 or response.status_code >= 500:
                     if attempt + 1 < max_attempts:
@@ -752,13 +889,24 @@ class GeminiVisionOCRProvider(OCRProvider):
                 response.raise_for_status()
                 return response
             except requests.Timeout as exc:
-                if attempt + 1 >= max_attempts:
-                    raise OCRProviderError("Gemini request timed out; retry the extraction.") from exc
-                time.sleep(min(2 ** attempt, 8))
-            except requests.ConnectionError as exc:
+                GeminiVisionOCRProvider._trace(
+                    "timeout", attempt=attempt + 1, error_type=type(exc).__name__,
+                    elapsed_ms=round((time.monotonic() - started) * 1000),
+                )
                 if attempt + 1 >= max_attempts:
                     raise OCRProviderError(
-                        f"Gemini network connection failed: {exc}"
+                        f"Gemini {type(exc).__name__} after {timeout}s; generation did not finish."
+                    ) from exc
+                time.sleep(min(2 ** attempt, 8))
+            except requests.ConnectionError as exc:
+                GeminiVisionOCRProvider._trace(
+                    "connection_error", attempt=attempt + 1,
+                    error_type=type(exc).__name__,
+                    elapsed_ms=round((time.monotonic() - started) * 1000),
+                )
+                if attempt + 1 >= max_attempts:
+                    raise OCRProviderError(
+                        f"Gemini network connection failed: {type(exc).__name__}"
                     ) from exc
                 time.sleep(min(2 ** attempt, 8))
             except requests.HTTPError as exc:
@@ -770,9 +918,18 @@ class GeminiVisionOCRProvider(OCRProvider):
     @staticmethod
     def _response_content(response: requests.Response) -> str:
         try:
-            candidates = response.json().get("candidates") or []
+            envelope = response.json()
+            candidates = envelope.get("candidates") or []
+            GeminiVisionOCRProvider._trace(
+                "response_envelope", candidate_count=len(candidates),
+                finish_reason=(candidates[0].get("finishReason") or "unknown") if candidates else "none",
+            )
             if not candidates:
-                raise OCRProviderError("Gemini returned an empty response.")
+                reason = str(envelope.get("promptFeedback", {}).get("blockReason") or "no candidate")
+                raise OCRProviderError(f"Gemini returned no candidate ({reason}).")
+            finish = candidates[0].get("finishReason")
+            if finish in {"MAX_TOKENS", "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT"}:
+                raise OCRProviderError(f"Gemini generation stopped early ({finish}); reduce image rows or increase output tokens")
             parts = candidates[0].get("content", {}).get("parts", [])
             content = "".join(str(part.get("text", "")) for part in parts).strip()
             if not content:
@@ -1124,76 +1281,55 @@ class OCRProviderFactory:
         return provider_type()
 
     @classmethod
-    def configured_chain(cls) -> list[OCRProvider]:
-        explicit_ai_provider = os.getenv("AI_PROVIDER", "").strip().lower()
-        if explicit_ai_provider:
-            if explicit_ai_provider not in {"gemini", "ollama", "tesseract"}:
-                raise OCRProviderUnavailable(
-                    f"Unsupported AI_PROVIDER '{explicit_ai_provider}'. "
-                    "Choose gemini, ollama, or tesseract."
-                )
-            selected = explicit_ai_provider
-            fallback = [
-                item.strip().lower()
-                for item in os.getenv("AI_FALLBACK_PROVIDERS", "").split(",")
-                if item.strip()
-            ]
-            invalid = [item for item in fallback if item not in {"gemini", "ollama"}]
-            if invalid:
-                raise OCRProviderUnavailable(
-                    "AI_FALLBACK_PROVIDERS supports only gemini and ollama."
-                )
+    def selected_names(cls) -> tuple[str, list[str], list[str]]:
+        """One source of truth for actual OCR chain and health display.
+
+        OCR_PROVIDER overrides an older AI_PROVIDER. Fallbacks are only used
+        when explicitly configured for the selected branch.
+        """
+        specific = os.getenv("OCR_PROVIDER", "").strip().lower()
+        legacy = os.getenv("AI_PROVIDER", "").strip().lower()
+        selected = specific or legacy or (
+            "gemini" if os.getenv("GEMINI_API_KEY", "").strip() else "tesseract"
+        )
+        if specific:
+            raw_fallback = os.getenv("OCR_FALLBACK_PROVIDERS", "")
+        elif legacy:
+            raw_fallback = os.getenv("AI_FALLBACK_PROVIDERS", "")
         else:
-            selected = os.getenv("OCR_PROVIDER", "").strip().lower()
-            if not selected:
-                selected = "gemini" if os.getenv("GEMINI_API_KEY") else "tesseract"
-            fallback = [
-                item.strip().lower()
-                for item in os.getenv("AI_FALLBACK_PROVIDERS", "").split(",")
-                if item.strip()
-            ] + [
-            item.strip().lower()
-            for item in os.getenv("OCR_FALLBACK_PROVIDERS", "").split(",")
-            if item.strip()
-            ]
-        names = list(dict.fromkeys([selected, *fallback]))
-        return [cls.create(name) for name in names]
+            raw_fallback = os.getenv("OCR_FALLBACK_PROVIDERS", "")
+        fallbacks = [name.strip().lower() for name in raw_fallback.split(",") if name.strip()]
+        names = list(dict.fromkeys([selected, *fallbacks]))
+        unknown = [name for name in names if name not in cls._providers]
+        if unknown:
+            raise OCRProviderUnavailable(
+                "Unknown OCR provider(s): " + ", ".join(unknown)
+            )
+        warnings = []
+        if specific and legacy and specific != legacy:
+            warnings.append(
+                f"OCR_PROVIDER={specific} differs from AI_PROVIDER={legacy}; OCR_PROVIDER overrides it for scans"
+            )
+        return selected, [n for n in names[1:] if n != selected], warnings
+
+    @classmethod
+    def configured_chain(cls) -> list[OCRProvider]:
+        selected, fallbacks, _warnings = cls.selected_names()
+        return [cls.create(name) for name in [selected, *fallbacks]]
 
     @classmethod
     def diagnostics(cls) -> dict[str, Any]:
-        explicit_ai_provider = os.getenv("AI_PROVIDER", "").strip().lower()
-        if explicit_ai_provider:
-            selected = explicit_ai_provider
-            fallback = [
-                item.strip().lower()
-                for item in os.getenv("AI_FALLBACK_PROVIDERS", "").split(",")
-                if item.strip()
-            ]
-        else:
-            selected = os.getenv("OCR_PROVIDER", "").strip().lower() or (
-                "gemini" if os.getenv("GEMINI_API_KEY") else "tesseract"
-            )
-            fallback = [
-                item.strip().lower()
-                for item in os.getenv("AI_FALLBACK_PROVIDERS", "").split(",")
-                if item.strip()
-            ] + [
-                item.strip().lower()
-                for item in os.getenv("OCR_FALLBACK_PROVIDERS", "").split(",")
-                if item.strip()
-            ]
-        unknown = [
-            name for name in [selected, *fallback] if name not in cls._providers
-        ]
+        try:
+            selected, fallback, warnings = cls.selected_names()
+            errors = []
+        except OCRProviderError as exc:
+            selected, fallback, warnings, errors = None, [], [], [str(exc)]
         return {
             "selected_provider": selected,
             "fallback_providers": fallback,
-            "configuration_errors": [
-                f"Unknown OCR provider '{name}'." for name in dict.fromkeys(unknown)
-            ],
-            "providers": [
-                cls._provider_health(name) for name in cls._providers
-            ],
+            "configuration_warnings": warnings,
+            "configuration_errors": errors,
+            "providers": [cls._provider_health(name) for name in cls._providers],
         }
 
     @classmethod

@@ -233,4 +233,4 @@ class StockAdjustmentIn(BaseModel):
 
 class MembershipIn(BaseModel):
     identifier: str = Field(min_length=3, max_length=255)
-    role: Literal["MANAGER", "OPERATOR"]
+    role: Literal["MANAGER", "OPERATOR", "COLLECTOR", "TESTER", "FARMER"]

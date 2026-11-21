@@ -1,0 +1,509 @@
+"""Keyboard-first owner milk workflow: receive -> check -> ready -> send.
+
+Finalized terms use only priced, sent V3 milk and immutable valuation snapshots.
+The outbox persists events; a separate push worker is still required.
+"""
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from typing import Annotated, Literal
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import and_, case, func, or_
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import (
+    BillingPeriod, CenterFarmer, Customer, DairyCenter, FarmerMasterProfile,
+    MilkRateChart, ScanBatch, ScanRow, V3MilkCollection, V3MilkQualityTest,
+    V3MilkValuation, V3Notification, V3OutboxEvent,
+)
+from ..security import TenantContext, require_v3_roles
+from ..services.audit import record_audit
+from ..services.rate_charts import RateChartError, RateChartService
+from .centers import farmer_center
+from .ecosystem import notify
+
+router = APIRouter(prefix='/api/v3/owner/workflow', tags=['owner milk review and delivery'])
+Staff = Annotated[TenantContext, Depends(require_v3_roles('OWNER', 'MANAGER', 'TESTER'))]
+Manager = Annotated[TenantContext, Depends(require_v3_roles('OWNER', 'MANAGER'))]
+
+
+def _center(db: Session, dairy_id: int, center_id: int | None):
+    if center_id is not None and not db.query(DairyCenter.id).filter_by(
+        dairy_id=dairy_id, id=center_id, active=True
+    ).first():
+        raise HTTPException(404, 'Collection center not found')
+
+
+def _open_term(db: Session, dairy_id: int, day: date):
+    frozen = db.query(BillingPeriod.id).filter(
+        BillingPeriod.dairy_id == dairy_id,
+        BillingPeriod.start_date <= day,
+        BillingPeriod.end_date >= day,
+        BillingPeriod.status == 'FINALIZED',
+    ).first()
+    if frozen:
+        raise HTTPException(409, 'This collection belongs to a finalized term; use an adjustment workflow')
+
+
+def _row(record, farmer, quality=None, valuation=None):
+    return {
+        'id': record.id, 'farmer_id': record.farmer_id, 'code': farmer.code,
+        'name': farmer.name, 'center_id': record.center_id,
+        'date': record.collection_date.isoformat(), 'shift': record.shift,
+        'milk_type': record.milk_type, 'litres': str(record.quantity_litres),
+        'fat': str(quality.fat) if quality else str(record.collector_fat) if record.collector_fat is not None else None,
+        'snf': str(quality.snf) if quality else str(record.collector_snf) if record.collector_snf is not None else None,
+        'quality_source': 'APPROVED' if quality else 'COLLECTOR_DRAFT' if record.collector_fat is not None or record.collector_snf is not None else 'MISSING',
+        'rate': str(valuation.rate_per_litre) if valuation else None,
+        'amount': str(valuation.amount) if valuation else None,
+        'version': record.version, 'stage': record.delivery_state,
+        'state': record.state,
+    }
+
+
+@router.get('/centers-summary')
+def center_summary(ctx: Staff, collection_date: date, shift: Literal['morning','evening'],
+                   db: Session = Depends(get_db)):
+    counts = db.query(
+        V3MilkCollection.center_id,
+        func.sum(case((V3MilkCollection.state == 'RECEIVED', 1), else_=0)).label('checking'),
+        func.sum(case((and_(V3MilkCollection.state == 'PRICED',
+                            V3MilkCollection.delivery_state == 'READY'), 1), else_=0)).label('ready'),
+        func.sum(case((and_(V3MilkCollection.state == 'PRICED',
+                            V3MilkCollection.delivery_state == 'SENT'), 1), else_=0)).label('sent'),
+    ).filter(
+        V3MilkCollection.dairy_id == ctx.dairy.id,
+        V3MilkCollection.collection_date == collection_date,
+        V3MilkCollection.shift == shift,
+    ).group_by(V3MilkCollection.center_id).all()
+    lookup = {cid: {'check': int(ch or 0), 'ready': int(rd or 0), 'sent': int(st or 0)}
+              for cid, ch, rd, st in counts}
+    centers = db.query(DairyCenter).filter_by(dairy_id=ctx.dairy.id, active=True).order_by(DairyCenter.name).all()
+    return {'centers': [dict(id=c.id, name=c.name, code=c.code,
+                             **lookup.get(c.id, {'check':0,'ready':0,'sent':0})) for c in centers],
+            'unassigned': lookup.get(None, {'check':0,'ready':0,'sent':0})}
+
+
+@router.get('/register')
+def workflow_register(ctx: Staff, stage: Literal['CHECK','READY','SENT'] = 'CHECK',
+                      collection_date: date | None = None,
+                      shift: Literal['morning','evening'] | None = None,
+                      center_id: int | None = Query(None, ge=1),
+                      q: str = Query('', max_length=40),
+                      cursor: int | None = Query(None, ge=1),
+                      limit: int = Query(80, ge=1, le=100),
+                      db: Session = Depends(get_db)):
+    day = collection_date or date.today()
+    _center(db, ctx.dairy.id, center_id)
+    qry = db.query(V3MilkCollection, Customer, V3MilkQualityTest, V3MilkValuation).join(
+        Customer, and_(Customer.id == V3MilkCollection.farmer_id,
+                       Customer.dairy_id == ctx.dairy.id)
+    ).outerjoin(V3MilkQualityTest, and_(
+        V3MilkQualityTest.collection_id == V3MilkCollection.id,
+        V3MilkQualityTest.dairy_id == ctx.dairy.id
+    )).outerjoin(V3MilkValuation, and_(
+        V3MilkValuation.collection_id == V3MilkCollection.id,
+        V3MilkValuation.dairy_id == ctx.dairy.id
+    )).filter(V3MilkCollection.dairy_id == ctx.dairy.id,
+              V3MilkCollection.collection_date == day)
+    if stage == 'CHECK':
+        qry = qry.filter(V3MilkCollection.state == 'RECEIVED')
+    else:
+        qry = qry.filter(V3MilkCollection.state == 'PRICED',
+                         V3MilkCollection.delivery_state == stage)
+    if center_id is not None: qry = qry.filter(V3MilkCollection.center_id == center_id)
+    if shift: qry = qry.filter(V3MilkCollection.shift == shift)
+    term = q.strip()
+    if term:
+        if term.isascii() and term.isdigit():
+            # Roll codes usually start with digits; avoid case-insensitive casts.
+            qry = qry.filter(Customer.code.like(term + '%'))
+        else:
+            qry = qry.filter(or_(Customer.code.ilike(term + '%'),
+                                 Customer.name.ilike(term + '%')))
+    if cursor is not None: qry = qry.filter(V3MilkCollection.id < cursor)
+    matched = qry.order_by(V3MilkCollection.id.desc()).limit(limit + 1).all()
+    has_more = len(matched) > limit
+    matched = matched[:limit]
+    rows = [_row(*pair) for pair in matched]
+
+    # Prefetch at most three previous collections for EVERY visible farmer using
+    # one windowed query (never one history request for each focused row).
+    history = {}
+    ids = list({r['farmer_id'] for r in rows})
+    if ids:
+        rank = func.row_number().over(
+            partition_by=V3MilkCollection.farmer_id,
+            order_by=(V3MilkCollection.collection_date.desc(),
+                      V3MilkCollection.id.desc()),
+        ).label('rank')
+        recent = db.query(
+            V3MilkCollection.id.label('id'), V3MilkCollection.farmer_id.label('fid'),
+            V3MilkCollection.collection_date.label('day'), V3MilkCollection.shift.label('shift'),
+            V3MilkCollection.quantity_litres.label('litres'),
+            V3MilkQualityTest.fat.label('fat'), V3MilkQualityTest.snf.label('snf'), rank,
+        ).outerjoin(V3MilkQualityTest, and_(
+            V3MilkQualityTest.collection_id == V3MilkCollection.id,
+            V3MilkQualityTest.dairy_id == ctx.dairy.id,
+        )).filter(
+            V3MilkCollection.dairy_id == ctx.dairy.id,
+            V3MilkCollection.farmer_id.in_(ids),
+            V3MilkCollection.collection_date <= day,
+        ).subquery()
+        past = db.query(recent).filter(recent.c.rank <= 5).order_by(
+            recent.c.fid, recent.c.day.desc(), recent.c.id.desc()).all()
+        active_ids = {r['id'] for r in rows}
+        for p in past:
+            if p.id in active_ids: continue
+            slot = history.setdefault(str(p.fid), [])
+            if len(slot) < 3:
+                slot.append(dict(date=p.day.isoformat(), shift=p.shift,
+                                 litres=str(p.litres), fat=str(p.fat) if p.fat else None,
+                                 snf=str(p.snf) if p.snf else None))
+    return {'rows': rows, 'history': history, 'stage': stage,
+            'next_cursor': rows[-1]['id'] if has_more else None,
+            'collection_date': day.isoformat()}
+
+
+class PrepareIn(BaseModel):
+    expected_version: int = Field(ge=1)
+    quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
+    fat: Decimal = Field(gt=0, le=15, max_digits=6, decimal_places=3)
+    snf: Decimal = Field(gt=0, le=20, max_digits=6, decimal_places=3)
+    correction_reason: str = Field('', max_length=200)
+
+
+@router.post('/collections/{collection_id}/prepare')
+@router.post('/collections/{collection_id}/prepare')
+def prepare_collection(collection_id: int, body: PrepareIn, ctx: Staff,
+                       db: Session = Depends(get_db)):
+    return _prepare_impl(collection_id,body,ctx,db)
+
+
+@router.post('/collections/{collection_id}/confirm-send')
+def confirm_and_send_collection(collection_id:int,body:PrepareIn,ctx:Manager,
+                                db:Session=Depends(get_db)):
+    """Owner/manager approves, values and notifies in one atomic transaction."""
+    return _prepare_impl(collection_id,body,ctx,db,send=True)
+
+
+def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session, send: bool=False):
+    row = db.query(V3MilkCollection).filter_by(
+        dairy_id=ctx.dairy.id, id=collection_id).with_for_update().first()
+    if row is None: raise HTTPException(404, 'Collection not found')
+    if row.version != body.expected_version:
+        raise HTTPException(409, 'Record was changed elsewhere: refresh the table')
+    _open_term(db, ctx.dairy.id, row.collection_date)
+    if row.state not in ('RECEIVED', 'PRICED'):
+        raise HTTPException(409, 'Unsupported collection status')
+    was_sent = row.delivery_state == 'SENT'
+    test = db.query(V3MilkQualityTest).filter_by(
+        dairy_id=ctx.dairy.id, collection_id=row.id).first()
+    valuation = db.query(V3MilkValuation).filter_by(
+        dairy_id=ctx.dairy.id, collection_id=row.id).first()
+    if row.state == 'PRICED' and (test is None or valuation is None):
+        raise HTTPException(409, 'Incomplete valuation: ask administrator to repair the record')
+    changed = (test is None or test.fat != body.fat or test.snf != body.snf
+               or row.quantity_litres != body.quantity_litres)
+    if was_sent and changed and not body.correction_reason.strip():
+        raise HTTPException(422, 'A reason is required for changing a previously sent entry')
+    if not changed and row.delivery_state == 'READY' and not send:
+        farmer = db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
+        return _row(row, farmer, test, valuation)
+    if not changed and was_sent:
+        raise HTTPException(409, 'Already sent; no change to prepare')
+    if not changed and row.delivery_state == 'READY' and send:
+        notify(db,ctx,row,f'EARNINGS_SENT_V{row.version}','दुधाची नोंद पुष्टी झाली',
+               f'{row.collection_date} · {row.shift} · {row.quantity_litres} L | FAT {test.fat} | SNF {test.snf} | ₹{valuation.amount}')
+        row.delivery_state='SENT'
+        record_audit(db,ctx.dairy.id,ctx.user.id,'v3_confirmed_and_sent','v3_milk_collection',row.id,
+                     {'amount':str(valuation.amount),'revision':row.version})
+        db.commit()
+        farmer=db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
+        return _row(row,farmer,test,valuation)
+    try:
+        chart = RateChartService(db, ctx.dairy.id, ctx.user.id).get_active_chart(
+            row.milk_type, row.collection_date)
+        rate, amount = RateChartService(db, ctx.dairy.id, ctx.user.id).calculate(
+            chart, body.quantity_litres, body.fat, body.snf)
+    except RateChartError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    before = {'litres': str(row.quantity_litres), 'fat': str(test.fat) if test else None,
+              'snf': str(test.snf) if test else None,
+              'amount': str(valuation.amount) if valuation else None}
+    if test is None:
+        test = V3MilkQualityTest(dairy_id=ctx.dairy.id, collection_id=row.id,
+                                 tested_by=ctx.user.id, fat=body.fat, snf=body.snf)
+        db.add(test); db.flush()
+    else:
+        test.fat = body.fat; test.snf = body.snf; test.tested_by = ctx.user.id
+        test.approved_at = datetime.now(timezone.utc)
+    if valuation is None:
+        valuation = V3MilkValuation(dairy_id=ctx.dairy.id, collection_id=row.id,
+                                   quality_test_id=test.id, rate_chart_id=chart.id,
+                                   rate_per_litre=rate, amount=amount)
+        db.add(valuation)
+    else:
+        valuation.rate_chart_id = chart.id
+        valuation.rate_per_litre = rate
+        valuation.amount = amount
+        valuation.calculated_at = datetime.now(timezone.utc)
+    row.quantity_litres = body.quantity_litres
+    row.state = 'PRICED'
+    row.delivery_state = 'SENT' if send else 'READY'
+    row.version += 1
+    record_audit(db, ctx.dairy.id, ctx.user.id, 'v3_quality_prepared',
+                 'v3_milk_collection', row.id,
+                 {'previous': before, 'new': {'litres': str(body.quantity_litres),
+                  'fat': str(body.fat), 'snf': str(body.snf), 'amount': str(amount)},
+                  'sent_correction': was_sent,
+                  'reason': body.correction_reason.strip()})
+    if send:
+        notify(db,ctx,row,f'EARNINGS_SENT_V{row.version}','दुधाची नोंद पुष्टी झाली',
+               f'{row.collection_date} · {row.shift} · {row.quantity_litres} L | FAT {body.fat} | SNF {body.snf} | ₹{amount}')
+        record_audit(db,ctx.dairy.id,ctx.user.id,'v3_confirmed_and_sent','v3_milk_collection',row.id,
+                     {'amount':str(amount),'revision':row.version})
+    db.commit()
+    farmer = db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
+    return _row(row, farmer, test, valuation)
+
+
+class SendIn(BaseModel):
+    collection_date: date
+    shift: Literal['morning','evening'] | None = None
+    center_id: int | None = Field(None, ge=1)
+
+
+@router.post('/send')
+def send_ready(body: SendIn, ctx: Manager, db: Session = Depends(get_db)):
+    _center(db, ctx.dairy.id, body.center_id)
+    _open_term(db, ctx.dairy.id, body.collection_date)
+    qry = db.query(V3MilkCollection, V3MilkQualityTest, V3MilkValuation).join(
+        V3MilkQualityTest, and_(V3MilkQualityTest.collection_id == V3MilkCollection.id,
+                                V3MilkQualityTest.dairy_id == ctx.dairy.id)
+    ).join(V3MilkValuation, and_(V3MilkValuation.collection_id == V3MilkCollection.id,
+                                 V3MilkValuation.dairy_id == ctx.dairy.id)
+    ).filter(V3MilkCollection.dairy_id == ctx.dairy.id,
+             V3MilkCollection.collection_date == body.collection_date,
+             V3MilkCollection.state == 'PRICED',
+             V3MilkCollection.delivery_state == 'READY')
+    if body.shift: qry = qry.filter(V3MilkCollection.shift == body.shift)
+    if body.center_id is not None: qry = qry.filter(V3MilkCollection.center_id == body.center_id)
+    records = qry.order_by(V3MilkCollection.id).limit(501).with_for_update(of=V3MilkCollection).all()
+    if len(records) > 500:
+        raise HTTPException(409, 'More than 500 ready entries; send one center or shift at a time')
+    for col, test, value in records:
+        kind = f'EARNINGS_SENT_V{col.version}'
+        notify(db, ctx, col, kind, 'दुधाची कमाई निश्चित झाली',
+               f'{col.collection_date} · {col.shift} · {col.quantity_litres} L | FAT {test.fat} | SNF {test.snf} | ₹{value.amount}')
+        col.delivery_state = 'SENT'
+        record_audit(db, ctx.dairy.id, ctx.user.id, 'v3_earnings_queued',
+                     'v3_milk_collection', col.id, {'revision': col.version, 'amount':str(value.amount)})
+    db.commit()
+    return {'sent': len(records), 'queued_outbox': len(records),
+            'push_delivered': False,
+            'message': 'Farmer inbox updated. Device push requires the FCM worker.'}
+
+
+@router.get('/term')
+def sent_term(ctx: Staff, start: date, end: date,
+              center_id: int | None = Query(None, ge=1), db: Session = Depends(get_db)):
+    if start > end or (end-start).days > 34:
+        raise HTTPException(422, 'Choose a date range no longer than 35 days')
+    _center(db, ctx.dairy.id, center_id)
+    qry = db.query(
+        Customer.id, Customer.code, Customer.name,
+        V3MilkCollection.collection_date,
+        func.sum(V3MilkCollection.quantity_litres).label('litres'),
+        func.sum(V3MilkValuation.amount).label('amount'),
+        func.count(V3MilkCollection.id).label('entries'),
+    ).join(Customer, and_(Customer.id == V3MilkCollection.farmer_id,
+                           Customer.dairy_id == ctx.dairy.id)).join(
+        V3MilkValuation, and_(V3MilkValuation.collection_id == V3MilkCollection.id,
+                              V3MilkValuation.dairy_id == ctx.dairy.id)
+    ).filter(V3MilkCollection.dairy_id == ctx.dairy.id,
+             V3MilkCollection.delivery_state == 'SENT',
+             V3MilkCollection.collection_date.between(start,end))
+    if center_id: qry = qry.filter(V3MilkCollection.center_id == center_id)
+    groups = qry.group_by(Customer.id, Customer.code, Customer.name,
+                          V3MilkCollection.collection_date).order_by(Customer.code).all()
+    farmers = {}
+    total_litres=Decimal('0'); total_amount=Decimal('0'); total_entries=0
+    for fid, code, name, day, litres, amount, entries in groups:
+        p = farmers.setdefault(fid, {'farmer_id':fid,'code':code,'name':name,
+                                      'litres':'0','amount':'0','entries':0,'days':{}})
+        p['days'][day.isoformat()] = {'litres':str(litres),'amount':str(amount),'entries':entries}
+        p['litres'] = str(Decimal(p['litres'])+litres)
+        p['amount'] = str(Decimal(p['amount'])+amount)
+        p['entries'] += entries
+        total_litres += litres;total_amount+=amount;total_entries+=entries
+    return {'start':start.isoformat(),'end':end.isoformat(),
+            'farmers':list(farmers.values()),'total_litres':str(total_litres),
+            'total_amount':str(total_amount),'total_entries':total_entries,
+            'notice':'Priced and sent V3 earnings can enter completed-term billing after all pending and duplicate rows are resolved.'}
+
+
+@router.get('/term/farmer/{farmer_id}')
+def farmer_term_details(farmer_id:int,ctx:Staff,start:date,end:date,
+                        db:Session=Depends(get_db)):
+    if end<start or (end-start).days>34:raise HTTPException(422,'Invalid date range')
+    farmer=db.query(Customer).filter_by(id=farmer_id,dairy_id=ctx.dairy.id,active=True).first()
+    if farmer is None:raise HTTPException(404,'Farmer not found')
+    rows=db.query(V3MilkCollection,V3MilkQualityTest,V3MilkValuation).join(
+        V3MilkQualityTest,V3MilkQualityTest.collection_id==V3MilkCollection.id
+    ).join(V3MilkValuation,V3MilkValuation.collection_id==V3MilkCollection.id).filter(
+        V3MilkCollection.dairy_id==ctx.dairy.id,
+        V3MilkCollection.farmer_id==farmer_id,
+        V3MilkCollection.delivery_state=='SENT',
+        V3MilkCollection.collection_date.between(start,end)
+    ).order_by(V3MilkCollection.collection_date,V3MilkCollection.shift).all()
+    return {'farmer':{'id':farmer.id,'name':farmer.name,'code':farmer.code},
+            'rows':[_row(c,farmer,q,v) for c,q,v in rows]}
+
+
+class ScanToCheckIn(BaseModel):
+    row_ids: list[int] = Field(min_length=1,max_length=250)
+    # Only explicitly confirmed roll+litre rows may bypass low OCR confidence.
+    # This does not override unknown farmers, duplicates, date, or quantity checks.
+    reviewed_row_ids: list[int] = Field(default_factory=list, max_length=250)
+    collection_date: date
+    shift: Literal['morning','evening']
+
+
+@router.post('/scans/{batch_id}/to-check')
+def scan_to_check(batch_id:int,body:ScanToCheckIn,ctx:Manager,db:Session=Depends(get_db)):
+    """Enqueue reviewed milk scan quantities; never post ledger / rate / farmer earnings."""
+    batch=db.query(ScanBatch).filter_by(id=batch_id,dairy_id=ctx.dairy.id).first()
+    if batch is None or batch.kind not in ('milk','MILK_REGISTER'):
+        raise HTTPException(404,'Milk scan batch not found')
+    _open_term(db,ctx.dairy.id,body.collection_date)
+    if len(set(body.row_ids)) != len(body.row_ids):
+        raise HTTPException(422,'Duplicate row IDs in request')
+    if (len(set(body.reviewed_row_ids)) != len(body.reviewed_row_ids) or
+            not set(body.reviewed_row_ids).issubset(set(body.row_ids))):
+        raise HTTPException(422,'Reviewed rows must be unique and part of the selected scan rows')
+    reviewed_ids = set(body.reviewed_row_ids)
+    rows=db.query(ScanRow).filter(ScanRow.batch_id==batch_id,
+         ScanRow.dairy_id==ctx.dairy.id,ScanRow.id.in_(body.row_ids)).all()
+    if len(rows)!=len(body.row_ids):raise HTTPException(404,'Scan row not found')
+    fid_set=[x.customer_id for x in rows if x.customer_id]
+    profiles={p.farmer_id:p for p in db.query(FarmerMasterProfile).filter(
+        FarmerMasterProfile.dairy_id==ctx.dairy.id,
+        FarmerMasterProfile.farmer_id.in_(fid_set)).all()}
+    valid_farmers={f.id for f in db.query(Customer).filter(
+        Customer.dairy_id==ctx.dairy.id,Customer.active.is_(True),
+        Customer.id.in_(fid_set)).all()}
+    assigned={loc.farmer_id:loc.center_id for loc in db.query(CenterFarmer).filter(
+        CenterFarmer.dairy_id==ctx.dairy.id,CenterFarmer.farmer_id.in_(fid_set)).all()}
+    # Guard against double-entry across the legacy approved ledger and new V3 stream.
+    legacy_rows = db.query(ScanRow.customer_id, ScanRow.session, ScanRow.milk_type).join(
+        ScanBatch, ScanBatch.id == ScanRow.batch_id
+    ).filter(ScanRow.dairy_id == ctx.dairy.id, ScanRow.approved.is_(True),
+             ScanBatch.kind.in_(['milk','MILK_REGISTER']),
+             ScanRow.collection_date == body.collection_date,
+             ScanRow.customer_id.in_(fid_set)).all()
+    legacy_keys = {(fid, session, milk_type) for fid, session, milk_type in legacy_rows}
+    converted = []
+    try:
+        for scan in rows:
+            if scan.approved or scan.approval_status=='deleted':
+                raise HTTPException(409,f'Scan row {scan.id} already approved/deleted')
+            if scan.customer_id not in valid_farmers or scan.customer_id not in assigned:
+                raise HTTPException(422,f'Scan row {scan.id} needs a registered center-assigned farmer')
+            if not 0 < Decimal(str(scan.quantity or '0')) <= 200:
+                raise HTTPException(422,f'Scan row {scan.id} needs litres between 0 and 200')
+            if (scan.confidence or 0)<0.9 and not scan.corrected_by and scan.id not in reviewed_ids:
+                raise HTTPException(422,f'Low-confidence row {scan.id} must be manually reviewed')
+            if scan.duplicate_warning and not scan.corrected_by:
+                raise HTTPException(422,f'Duplicate warning in scan row {scan.id}; review it')
+            if scan.collection_date and scan.collection_date != body.collection_date:
+                raise HTTPException(422,f'Date mismatch in row {scan.id}; fix it before import')
+            if scan.session and scan.session != body.shift:
+                raise HTTPException(422,f'Shift mismatch in row {scan.id}; fix it before import')
+            category=profiles.get(scan.customer_id)
+            milk_type='buffalo' if category and category.milk_category=='BUFFALO' else 'cow'
+            if (scan.customer_id, body.shift, milk_type) in legacy_keys:
+                raise HTTPException(409, f'Farmer {scan.customer_id} already has an approved legacy milk entry for this shift')
+            req_key=f'scan-{batch_id}-{scan.id}'
+            existing=db.query(V3MilkCollection).filter_by(
+                dairy_id=ctx.dairy.id,client_request_id=req_key).first()
+            if existing:
+                converted.append(existing.id);continue
+            record=V3MilkCollection(
+                dairy_id=ctx.dairy.id,center_id=assigned[scan.customer_id],
+                farmer_id=scan.customer_id,collector_id=ctx.user.id,
+                collection_date=body.collection_date,shift=body.shift,
+                milk_type=milk_type,quantity_litres=Decimal(str(scan.quantity)),
+                client_request_id=req_key,state='RECEIVED',delivery_state='CHECK')
+            db.add(record);db.flush()
+            scan.approval_status='queued_to_check'
+            converted.append(record.id)
+        record_audit(db,ctx.dairy.id,ctx.user.id,'milk_scan_to_check',
+                     'scan_batch',batch_id,{'rows':body.row_ids,
+                     'manually_reviewed_row_ids':sorted(reviewed_ids),
+                     'collections':converted})
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409,'Milk entry already exists for farmer, date, shift and milk type') from exc
+    return {'queued':len(converted),'collection_ids':converted,
+            'message':'Milk quantities queued for FAT/SNF review; no milk earnings posted.'}
+
+
+class ManualCreateIn(BaseModel):
+    roll: str = Field(min_length=1, max_length=30)
+    quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
+    collection_date: date
+    shift: Literal['morning','evening']
+    client_request_id: str = Field(min_length=16,max_length=64)
+    fat: Decimal | None = Field(None, gt=0, le=15, max_digits=6, decimal_places=3)
+    snf: Decimal | None = Field(None, gt=0, le=20, max_digits=6, decimal_places=3)
+
+
+@router.post('/manual', status_code=201)
+def add_manual_to_check(body: ManualCreateIn, ctx: Manager, db: Session = Depends(get_db)):
+    """One request from the original entry form; resolve center and milk category server-side."""
+    _open_term(db,ctx.dairy.id,body.collection_date)
+    farmer=db.query(Customer,FarmerMasterProfile,CenterFarmer).outerjoin(
+        FarmerMasterProfile,and_(FarmerMasterProfile.farmer_id==Customer.id,
+                                 FarmerMasterProfile.dairy_id==ctx.dairy.id)
+    ).outerjoin(CenterFarmer,and_(CenterFarmer.farmer_id==Customer.id,
+                                  CenterFarmer.dairy_id==ctx.dairy.id)
+    ).filter(Customer.dairy_id==ctx.dairy.id,Customer.code==body.roll.strip(),
+             Customer.active.is_(True)).first()
+    if not farmer:raise HTTPException(404,'Farmer roll number not found')
+    c,p,loc=farmer
+    if loc is None:raise HTTPException(422,'Assign this farmer to a collection center first')
+    milk_type='buffalo' if p and p.milk_category=='BUFFALO' else 'cow'
+    already_legacy=db.query(ScanRow.id).join(ScanBatch,ScanBatch.id==ScanRow.batch_id).filter(
+        ScanRow.dairy_id==ctx.dairy.id,ScanRow.customer_id==c.id,
+        ScanRow.collection_date==body.collection_date,ScanRow.session==body.shift,
+        ScanRow.milk_type==milk_type,ScanRow.approved.is_(True),
+        ScanBatch.kind.in_(['milk','MILK_REGISTER'])).first()
+    if already_legacy:
+        raise HTTPException(409,'An approved legacy milk record already exists for this farmer and shift')
+    prior=db.query(V3MilkCollection).filter_by(
+        dairy_id=ctx.dairy.id,client_request_id=body.client_request_id).first()
+    if prior:
+        if (prior.farmer_id,prior.collection_date,prior.shift,prior.milk_type,prior.quantity_litres,prior.collector_fat,prior.collector_snf)!=(
+            c.id,body.collection_date,body.shift,milk_type,body.quantity_litres,body.fat,body.snf):
+            raise HTTPException(409,'Request ID used for different data')
+        return {'id':prior.id,'version':prior.version,'stage':prior.delivery_state,'created':False}
+    row=V3MilkCollection(dairy_id=ctx.dairy.id,center_id=loc.center_id,
+         farmer_id=c.id,collector_id=ctx.user.id,collection_date=body.collection_date,
+         shift=body.shift,milk_type=milk_type,quantity_litres=body.quantity_litres,
+         collector_fat=body.fat,collector_snf=body.snf,client_request_id=body.client_request_id,state='RECEIVED',delivery_state='CHECK')
+    try:
+        db.add(row);db.flush()
+        record_audit(db,ctx.dairy.id,ctx.user.id,'v3_owner_manual_to_check',
+                     'v3_milk_collection',row.id,{'roll':c.code,'quantity':str(row.quantity_litres),
+                      'fat':str(body.fat) if body.fat is not None else None,
+                      'snf':str(body.snf) if body.snf is not None else None})
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback();raise HTTPException(409,'This milk entry already exists for that date and shift') from exc
+    return {'id':row.id,'version':row.version,'stage':'CHECK','created':True}

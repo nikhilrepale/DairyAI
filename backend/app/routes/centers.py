@@ -1,0 +1,845 @@
+"""V3.1 collection-center security and farmer master data.
+
+Cow IDs here mean an official cattle identifier, not the COW1/COW2 milk
+saving categories. IFSC autocomplete is scoped to the dairy and branch.
+"""
+from datetime import date
+import secrets
+from decimal import Decimal
+import re
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, File, UploadFile
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import or_, and_, func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..schemas import FeedSaleIn
+from ..models import (Customer, User, DairyMembership, DairyCenter, CenterCollector,
+                      CenterFarmer, FarmerMasterProfile, FarmerCowId, DairyBankBranch,
+                      Advance, AnamatEntry, LedgerEntry)
+from ..security import EcosystemDep, TenantContext, hash_password, require_v3_roles
+from ..services.audit import record_audit
+from ..services.banking import BankConfigurationError, encrypt_details, decrypt_details, masked_details, validate_details
+
+router = APIRouter(prefix='/api/v3', tags=['centers and farmer profiles'])
+Manage = Annotated[TenantContext, Depends(require_v3_roles('OWNER', 'MANAGER'))]
+
+
+def assigned_center(db: Session, ctx: TenantContext) -> int:
+    assignment = db.query(CenterCollector).filter_by(dairy_id=ctx.dairy.id, user_id=ctx.user.id).first()
+    if not assignment or not db.query(DairyCenter.id).filter_by(id=assignment.center_id,
+            dairy_id=ctx.dairy.id, active=True).first():
+        raise HTTPException(403, 'Collector must be assigned to an active center')
+    return assignment.center_id
+
+
+def farmer_center(db: Session, dairy_id: int, farmer_id: int) -> int | None:
+    row = db.query(CenterFarmer).filter_by(dairy_id=dairy_id, farmer_id=farmer_id).first()
+    return row.center_id if row else None
+
+
+def require_farmer_access(db: Session, ctx: TenantContext, farmer_id: int):
+    farmer = db.query(Customer).filter_by(dairy_id=ctx.dairy.id, id=farmer_id, active=True).first()
+    if not farmer:
+        raise HTTPException(404, 'Farmer not found in this dairy')
+    if ctx.membership.role == 'COLLECTOR' and farmer_center(db, ctx.dairy.id, farmer_id) != assigned_center(db, ctx):
+        raise HTTPException(404, 'Farmer not found in your center')
+    return farmer
+
+
+class CenterIn(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=2, max_length=120)
+
+
+@router.get('/centers')
+def centers(ctx: EcosystemDep, db: Session = Depends(get_db)):
+    if ctx.membership.role == 'COLLECTOR':
+        center_id = assigned_center(db, ctx)
+        rows = db.query(DairyCenter).filter_by(dairy_id=ctx.dairy.id, id=center_id).all()
+    elif ctx.membership.role in ('OWNER','MANAGER','TESTER','OPERATOR'):
+        rows = db.query(DairyCenter).filter_by(dairy_id=ctx.dairy.id, active=True).order_by(DairyCenter.name).all()
+    else:
+        raise HTTPException(403, 'Staff only')
+    return {'centers':[{'id': x.id,'code': x.code,'name': x.name} for x in rows]}
+
+
+@router.post('/centers', status_code=201)
+def create_center(body: CenterIn, ctx: Manage, db: Session = Depends(get_db)):
+    row = DairyCenter(dairy_id=ctx.dairy.id, code=body.code.strip(),name=body.name.strip())
+    try:
+        db.add(row); db.flush()
+        record_audit(db,ctx.dairy.id,ctx.user.id,'center_created','dairy_center',row.id,{'code':row.code})
+        db.commit(); db.refresh(row)
+    except IntegrityError as exc:
+        db.rollback(); raise HTTPException(409,'Center code already exists') from exc
+    return {'id': row.id, 'code': row.code, 'name': row.name}
+
+
+class OwnerCollectorIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    phone: str = Field(pattern=r'^[6-9][0-9]{9}$')
+    center_id: int = Field(gt=0)
+
+
+@router.get('/owner/collectors')
+def owner_collectors(ctx: Manage, db: Session = Depends(get_db)):
+    """Only show collectors attached to the signed-in owner's dairy."""
+    rows = (db.query(User, CenterCollector, DairyCenter)
+        .join(DairyMembership, (DairyMembership.user_id == User.id) &
+              (DairyMembership.dairy_id == ctx.dairy.id))
+        .outerjoin(CenterCollector, (CenterCollector.user_id == User.id) &
+                   (CenterCollector.dairy_id == ctx.dairy.id))
+        .outerjoin(DairyCenter, (DairyCenter.id == CenterCollector.center_id) &
+                   (DairyCenter.dairy_id == ctx.dairy.id))
+        .filter(DairyMembership.role == 'COLLECTOR', DairyMembership.active.is_(True),
+                User.active.is_(True)).order_by(User.name).all())
+    return {'collectors': [{'user_id': user.id, 'name': user.name, 'phone': user.phone or '',
+                            'center_id': assign.center_id if assign else None,
+                            'center_name': center.name if center else None}
+                           for user, assign, center in rows]}
+
+
+@router.post('/owner/collectors', status_code=201)
+def owner_create_collector(body: OwnerCollectorIn, ctx: Manage, db: Session = Depends(get_db)):
+    """Owner creates or reassigns a phone-OTP collector, no platform admin needed.
+
+    Never take over an existing farmer, staff or another dairy's phone number.
+    """
+    center = db.query(DairyCenter).filter_by(id=body.center_id,
+                        dairy_id=ctx.dairy.id, active=True).first()
+    if center is None:
+        raise HTTPException(404, 'Active center not found in your dairy')
+    phone = body.phone.strip()
+    user = db.query(User).filter_by(phone=phone).first()
+    if user is not None:
+        membership = db.query(DairyMembership).filter_by(
+            dairy_id=ctx.dairy.id, user_id=user.id, role='COLLECTOR', active=True).first()
+        if not user.active or membership is None:
+            raise HTTPException(409, 'Phone already belongs to another account; use a different number')
+        created = False
+    else:
+        user = User(name=body.name.strip(), phone=phone,
+                    password_hash=hash_password(secrets.token_urlsafe(40)), active=True)
+        db.add(user)
+        db.flush()
+        db.add(DairyMembership(dairy_id=ctx.dairy.id, user_id=user.id, role='COLLECTOR', active=True))
+        created = True
+    assign = db.query(CenterCollector).filter_by(dairy_id=ctx.dairy.id, user_id=user.id).first()
+    if assign:
+        assign.center_id = center.id
+    else:
+        db.add(CenterCollector(dairy_id=ctx.dairy.id, center_id=center.id, user_id=user.id))
+    record_audit(db, ctx.dairy.id, ctx.user.id, 'collector_created' if created else 'collector_reassigned',
+                 'user', user.id, {'center_id': center.id})
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'Collector already exists or assignment changed; refresh') from exc
+    return {'user_id': user.id, 'name': user.name, 'phone': phone, 'created': created,
+            'center_id': center.id, 'center_name': center.name,
+            'login_url': '/ecosystem/collector.html', 'login_method': 'MOBILE_OTP'}
+
+
+class CollectorAssign(BaseModel):
+    user_id: int = Field(gt=0)
+
+
+@router.put('/centers/{center_id}/collector')
+def assign_collector(center_id: int, body: CollectorAssign, ctx: Manage, db: Session=Depends(get_db)):
+    center=db.query(DairyCenter).filter_by(dairy_id=ctx.dairy.id,id=center_id,active=True).first()
+    if not center: raise HTTPException(404,'Center not found')
+    member=db.query(DairyMembership).filter_by(dairy_id=ctx.dairy.id,user_id=body.user_id,role='COLLECTOR',active=True).first()
+    if not member: raise HTTPException(404,'Active collector not found in this dairy')
+    existing=db.query(CenterCollector).filter_by(dairy_id=ctx.dairy.id,user_id=body.user_id).first()
+    if existing: existing.center_id=center.id
+    else: db.add(CenterCollector(dairy_id=ctx.dairy.id,center_id=center.id,user_id=body.user_id))
+    db.commit()
+    return {'user_id':body.user_id, 'center_id':center_id}
+
+
+@router.put('/centers/{center_id}/farmers/{farmer_id}')
+def assign_farmer(center_id:int,farmer_id:int,ctx:Manage,db:Session=Depends(get_db)):
+    if not db.query(DairyCenter.id).filter_by(dairy_id=ctx.dairy.id,id=center_id,active=True).first():
+        raise HTTPException(404,'Center not found')
+    require_farmer_access(db,ctx,farmer_id)
+    existing=db.query(CenterFarmer).filter_by(dairy_id=ctx.dairy.id,farmer_id=farmer_id).first()
+    if existing: existing.center_id=center_id
+    else: db.add(CenterFarmer(dairy_id=ctx.dairy.id,center_id=center_id,farmer_id=farmer_id))
+    db.commit()
+    return {'farmer_id':farmer_id,'center_id':center_id}
+
+
+class QuickFarmer(BaseModel):
+    code: str = Field(min_length=1,max_length=30)
+    name: str = Field(min_length=2,max_length=120)
+    phone: str = Field(default='',max_length=20)
+    village: str = Field(default='',max_length=100)
+    milk_category: Literal['COW1','COW2','BUFFALO'] = 'COW1'
+
+
+@router.post('/collector/farmers',status_code=201)
+def collector_add_farmer(body:QuickFarmer,ctx:EcosystemDep,db:Session=Depends(get_db)):
+    if ctx.membership.role!='COLLECTOR': raise HTTPException(403,'Collector role required')
+    center_id=assigned_center(db,ctx)
+    farmer=Customer(dairy_id=ctx.dairy.id,code=body.code.strip(),name=body.name.strip(),
+                    phone=body.phone.strip(),village=body.village.strip(),active=True)
+    try:
+        db.add(farmer);db.flush()
+        db.add(CenterFarmer(dairy_id=ctx.dairy.id,center_id=center_id,farmer_id=farmer.id))
+        db.add(FarmerMasterProfile(dairy_id=ctx.dairy.id,farmer_id=farmer.id,
+                                   milk_category=body.milk_category,verified=False))
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback();raise HTTPException(409,'Roll number already exists in dairy') from exc
+    return {'id':farmer.id,'code':farmer.code,'name':farmer.name,
+            'center_id':center_id,'verified':False}
+
+
+def _masked_pan(profile):
+    return 'Saved (encrypted)' if profile and profile.pan_encrypted else ''
+
+
+@router.get('/farmer-profiles/{farmer_id}')
+def farmer_profile(farmer_id:int,ctx:Manage,db:Session=Depends(get_db)):
+    farmer=require_farmer_access(db,ctx,farmer_id)
+    profile=db.query(FarmerMasterProfile).filter_by(dairy_id=ctx.dairy.id,farmer_id=farmer_id).first()
+    cows=db.query(FarmerCowId.cow_id).filter_by(dairy_id=ctx.dairy.id,farmer_id=farmer_id).order_by(FarmerCowId.cow_id).all()
+    return {'id':farmer.id,'code':farmer.code,'name':farmer.name,'phone':farmer.phone,'village':farmer.village,
+            'center_id':farmer_center(db,ctx.dairy.id,farmer_id),
+            'government_farmer_id':profile.govt_farmer_id if profile else '',
+            'milk_category':profile.milk_category if profile else 'COW1',
+            'bachat_per_litre':str(profile.bachat_per_litre) if profile else '0',
+            'annual_interest_rate': str(profile.annual_interest_rate) if profile and profile.annual_interest_rate is not None else None,
+            'term_interest_rate': str(profile.term_interest_rate) if profile and profile.term_interest_rate is not None else None,
+            'financial_effective_from': str(profile.financial_effective_from) if profile and profile.financial_effective_from else None,
+            'version': profile.version if profile else 1,
+            'aadhaar_last4':profile.aadhaar_last4 if profile else None,
+            'pan_status':_masked_pan(profile), 'verified':bool(profile.verified) if profile else False,
+            'cow_ids':[c[0] for c in cows]}
+
+
+class FarmerProfileUpdate(BaseModel):
+    government_farmer_id: str = Field(default='',max_length=70)
+    milk_category: Literal['COW1','COW2','BUFFALO']
+    bachat_per_litre: Decimal = Field(ge=0,le=100,decimal_places=3)
+    # These previously missing fields caused owner_create_farmer to raise AttributeError.
+    annual_interest_rate: Decimal | None = Field(default=None, ge=0, le=100, max_digits=8, decimal_places=4)
+    term_interest_rate: Decimal | None = Field(default=None, ge=0, le=100, max_digits=8, decimal_places=4)
+    financial_effective_from: date | None = None
+    cow_ids: list[str] = Field(default_factory=list,max_length=30)
+    pan: str | None = None
+    aadhaar_last4: str | None = None
+    verified: bool = False
+
+    @field_validator('cow_ids')
+    @classmethod
+    def validate_cows(cls,value):
+        cleaned=[x.strip().upper() for x in value if x.strip()]
+        if len(cleaned)!=len(set(cleaned)) or any(len(x)>70 for x in cleaned):
+            raise ValueError('Cow IDs must be unique and at most 70 characters')
+        return cleaned
+
+    @field_validator('pan')
+    @classmethod
+    def validate_pan(cls, value):
+        if value is None or value.strip()=='': return None
+        value=value.strip().upper()
+        if not re.fullmatch(r'[A-Z]{5}[0-9]{4}[A-Z]',value):
+            raise ValueError('PAN format invalid')
+        return value
+
+    @field_validator('aadhaar_last4')
+    @classmethod
+    def validate_aadhaar(cls,value):
+        if value is None or value=='': return None
+        if not re.fullmatch(r'[0-9]{4}',value):
+            raise ValueError('Use only Aadhaar last 4 digits')
+        return value
+
+
+
+
+class OwnerFarmerCreate(FarmerProfileUpdate):
+    code: str = Field(min_length=1,max_length=30)
+    name: str = Field(min_length=2,max_length=120)
+    phone: str = Field(default='',max_length=20)
+    whatsapp_phone: str | None = Field(default=None,max_length=20)
+    village: str = Field(default='',max_length=100)
+    center_id: int | None = Field(default=None,ge=1)
+    bank_details: dict | None = None
+
+
+@router.post('/owner/farmers',status_code=201)
+def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get_db)):
+    """One transaction for farmer, center, verified identity metadata and optional encrypted bank data."""
+    if db.query(Customer.id).filter_by(dairy_id=ctx.dairy.id,code=body.code.strip()).first():
+        raise HTTPException(409,'Farmer roll number already exists')
+    has_centers=db.query(DairyCenter.id).filter_by(dairy_id=ctx.dairy.id,active=True).first()
+    if has_centers and body.center_id is None:
+        raise HTTPException(422,'Choose collection center before adding farmer')
+    if body.center_id and not db.query(DairyCenter.id).filter_by(
+        dairy_id=ctx.dairy.id,id=body.center_id,active=True).first():
+        raise HTTPException(404,'Center not found')
+    if body.pan or body.bank_details:
+        try:
+            pan_encrypted=encrypt_details({'pan':body.pan}) if body.pan else None
+            bank_encrypted=encrypt_details(validate_details(body.bank_details)) if body.bank_details else None
+        except BankConfigurationError as exc:
+            raise HTTPException(422,str(exc)) from exc
+    else:
+        pan_encrypted=bank_encrypted=None
+    farmer=Customer(dairy_id=ctx.dairy.id,code=body.code.strip(),name=body.name.strip(),
+                    phone=body.phone.strip(),whatsapp_phone=(body.whatsapp_phone or "").strip() or None,
+                    village=body.village.strip(),bank_details_encrypted=bank_encrypted,active=True)
+    try:
+        db.add(farmer);db.flush()
+        if body.center_id:
+            db.add(CenterFarmer(dairy_id=ctx.dairy.id,center_id=body.center_id,farmer_id=farmer.id))
+        db.add(FarmerMasterProfile(dairy_id=ctx.dairy.id,farmer_id=farmer.id,
+            govt_farmer_id=body.government_farmer_id.strip(),milk_category=body.milk_category,
+            bachat_per_litre=body.bachat_per_litre,annual_interest_rate=body.annual_interest_rate,
+            term_interest_rate=body.term_interest_rate,
+            financial_effective_from=body.financial_effective_from,verified=body.verified,
+            pan_encrypted=pan_encrypted,aadhaar_last4=body.aadhaar_last4))
+        for cow_id in body.cow_ids:
+            db.add(FarmerCowId(dairy_id=ctx.dairy.id,farmer_id=farmer.id,cow_id=cow_id))
+        if body.bank_details and body.bank_details.get('bank_name'):
+            normalized=validate_details(body.bank_details)
+            preset=db.query(DairyBankBranch).filter_by(dairy_id=ctx.dairy.id,ifsc=normalized['ifsc']).first()
+            if not preset:
+                preset=DairyBankBranch(dairy_id=ctx.dairy.id,ifsc=normalized['ifsc']);db.add(preset)
+            preset.bank_name=normalized['bank_name'];preset.branch_name=normalized.get('branch_name','')
+        record_audit(db,ctx.dairy.id,ctx.user.id,'owner_farmer_created','customer',farmer.id,
+                     {'center_id':body.center_id,'milk_category':body.milk_category,
+                      'cow_id_count':len(body.cow_ids),'bank_configured':bool(bank_encrypted)})
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409,'Roll number or bank branch already exists') from exc
+    return {'id':farmer.id,'code':farmer.code,'name':farmer.name,
+            'center_id':body.center_id,'verified':body.verified}
+
+
+
+# Dense owner register: one page query plus four grouped queries, not one API/SQL
+# request per farmer. Sensitive fields stay masked and OWNER/MANAGER-only.
+@router.get('/owner/farmer-register')
+def owner_farmer_register(
+    ctx: Manage, db: Session = Depends(get_db),
+    q: str = Query(default='', max_length=90),
+    center_id: int | None = Query(default=None, ge=1),
+    offset: int = Query(default=0, ge=0, le=100000),
+    limit: int = Query(default=250, ge=1, le=250),
+):
+    did = ctx.dairy.id
+    query = (db.query(Customer, FarmerMasterProfile, CenterFarmer, DairyCenter)
+        .outerjoin(FarmerMasterProfile, and_(FarmerMasterProfile.farmer_id == Customer.id,
+                                           FarmerMasterProfile.dairy_id == did))
+        .outerjoin(CenterFarmer, and_(CenterFarmer.farmer_id == Customer.id,
+                                    CenterFarmer.dairy_id == did))
+        .outerjoin(DairyCenter, and_(DairyCenter.id == CenterFarmer.center_id,
+                                    DairyCenter.dairy_id == did))
+        .filter(Customer.dairy_id == did, Customer.active.is_(True)))
+    if center_id is not None:
+        query = query.filter(CenterFarmer.center_id == center_id)
+    term = q.strip()
+    if term:
+        # Prefix matching avoids an expensive unbounded substring scan.
+        safe = term.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+        query = query.filter(or_(Customer.code.ilike(safe + '%', escape='\\'),
+                                 Customer.name.ilike(safe + '%', escape='\\'),
+                                 Customer.village.ilike(safe + '%', escape='\\')))
+    total = query.with_entities(func.count(Customer.id)).scalar() or 0
+    joined = query.order_by(Customer.code, Customer.id).offset(offset).limit(limit).all()
+    ids = [farmer.id for farmer, _, _, _ in joined]
+    if not ids:
+        return {'rows': [], 'total': total, 'offset': offset, 'limit': limit, 'next_offset': None}
+
+    cow_rows = (db.query(FarmerCowId.farmer_id, FarmerCowId.cow_id)
+                .filter(FarmerCowId.dairy_id == did, FarmerCowId.farmer_id.in_(ids))
+                .order_by(FarmerCowId.farmer_id, FarmerCowId.cow_id).all())
+    cows = {}
+    for fid, cid in cow_rows:
+        cows.setdefault(fid, []).append(cid)
+    advance_rows = (db.query(Advance.customer_id, func.sum(Advance.outstanding), func.sum(Advance.installment))
+                    .filter(Advance.dairy_id == did, Advance.customer_id.in_(ids),
+                            Advance.outstanding > 0)
+                    .group_by(Advance.customer_id).all())
+    advances = {fid: (balance, installment) for fid, balance, installment in advance_rows}
+    saved_rows = (db.query(AnamatEntry.customer_id, func.sum(AnamatEntry.amount))
+                  .filter(AnamatEntry.dairy_id == did, AnamatEntry.customer_id.in_(ids))
+                  .group_by(AnamatEntry.customer_id).all())
+    saved = dict(saved_rows)
+    ledger_rows = (db.query(LedgerEntry.customer_id, func.sum(LedgerEntry.amount))
+                   .filter(LedgerEntry.dairy_id == did, LedgerEntry.customer_id.in_(ids),
+                           LedgerEntry.entry_type.notin_(['advance_disbursed',
+                                                          'advance_repayment', 'anamat_payout']))
+                   .group_by(LedgerEntry.customer_id).all())
+    ledger = dict(ledger_rows)
+
+    result = []
+    for farmer, profile, assignment, center in joined:
+        bank = {'configured': False}
+        if farmer.bank_details_encrypted:
+            try:
+                bank = masked_details(decrypt_details(farmer.bank_details_encrypted))
+            except BankConfigurationError:
+                # Do not expose key material or ciphertext if the key is missing.
+                bank = {'configured': True, 'unavailable': True}
+        outstanding, installment = advances.get(farmer.id, (0, 0))
+        result.append({
+            'id': farmer.id, 'code': farmer.code, 'name': farmer.name,
+            'phone': farmer.phone or '', 'whatsapp_phone': farmer.whatsapp_phone or '',
+            'village': farmer.village or '',
+            'center_id': assignment.center_id if assignment else None,
+            'center_name': center.name if center else '',
+            'government_farmer_id': profile.govt_farmer_id if profile else '',
+            'milk_category': profile.milk_category if profile else 'COW1',
+            'bachat_per_litre': str(profile.bachat_per_litre) if profile else '0',
+            'annual_interest_rate': (str(profile.annual_interest_rate)
+                                     if profile and profile.annual_interest_rate is not None else None),
+            'term_interest_rate': (str(profile.term_interest_rate)
+                                   if profile and profile.term_interest_rate is not None else None),
+            'financial_effective_from': (str(profile.financial_effective_from)
+                                         if profile and profile.financial_effective_from else None),
+            'cow_ids': cows.get(farmer.id, []),
+            'aadhaar_last4': profile.aadhaar_last4 if profile else None,
+            'pan_configured': bool(profile.pan_encrypted) if profile else False,
+            'verified': bool(profile.verified) if profile else False,
+            'bank_configured': bool(bank.get('configured')),
+            'bank_unavailable': bool(bank.get('unavailable')),
+            'masked_account': bank.get('masked_account', ''),
+            'bank_name': bank.get('bank_name', ''),
+            'branch_name': bank.get('branch_name', ''),
+            'ifsc': bank.get('ifsc', ''),
+            'beneficiary_name': bank.get('beneficiary_name', ''),
+            'account_type': bank.get('account_type', ''),
+            'payment_mode': bank.get('payment_mode', ''),
+            'advance_outstanding': str(outstanding or 0),
+            'advance_installment': str(installment or 0),
+            'anamat_balance': str(saved.get(farmer.id) or 0),
+            'ledger_balance': str(ledger.get(farmer.id) or 0),
+        })
+    return {'rows': result, 'total': total, 'offset': offset, 'limit': limit,
+            'next_offset': offset + len(result) if offset + len(result) < total else None}
+
+
+class OwnerFarmerCompleteEdit(FarmerProfileUpdate):
+    """One atomic save for the farmer master; bank secrets are edited separately."""
+    name: str = Field(min_length=2, max_length=120)
+    phone: str = Field(default='', max_length=20)
+    whatsapp_phone: str | None = Field(default=None, max_length=20)
+    village: str = Field(default='', max_length=100)
+    center_id: int | None = Field(default=None, ge=1)
+    expected_version: int = Field(ge=1)
+
+
+@router.put('/owner/farmers/{farmer_id}/complete')
+def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
+                           ctx: Manage, db: Session = Depends(get_db)):
+    """Update contact, center, savings, and identity together (no partial saves).
+
+    Account numbers remain on the existing encrypted bank API. PAN is write-only;
+    Aadhaar stores only the last four digits. Role and tenant are checked here.
+    """
+    did = ctx.dairy.id
+    farmer = (db.query(Customer).filter_by(dairy_id=did, id=farmer_id, active=True)
+              .with_for_update().first())
+    if farmer is None:
+        raise HTTPException(404, 'Farmer not found in this dairy')
+    profile = (db.query(FarmerMasterProfile)
+               .filter_by(dairy_id=did, farmer_id=farmer_id)
+               .with_for_update().first())
+    version = profile.version if profile else 1
+    if body.expected_version != version:
+        raise HTTPException(409, 'Farmer details changed. Reload before saving.')
+    if body.center_id is not None and not db.query(DairyCenter.id).filter_by(
+        dairy_id=did, id=body.center_id, active=True).first():
+        raise HTTPException(404, 'Collection center not found')
+    encrypted_pan = None
+    if body.pan:
+        try:
+            encrypted_pan = encrypt_details({'pan': body.pan})
+        except BankConfigurationError as exc:
+            raise HTTPException(503, str(exc)) from exc
+    old = {'center_id': farmer_center(db, did, farmer_id),
+           'name': farmer.name, 'milk_category': profile.milk_category if profile else 'COW1',
+           'version': version}
+    farmer.name = body.name.strip()
+    farmer.phone = body.phone.strip()
+    farmer.whatsapp_phone = (body.whatsapp_phone or '').strip() or None
+    farmer.village = body.village.strip()
+    if body.center_id is not None:
+        assignment = db.query(CenterFarmer).filter_by(dairy_id=did, farmer_id=farmer_id).first()
+        if assignment:
+            assignment.center_id = body.center_id
+        else:
+            db.add(CenterFarmer(dairy_id=did, center_id=body.center_id, farmer_id=farmer_id))
+    if profile is None:
+        profile = FarmerMasterProfile(dairy_id=did, farmer_id=farmer_id, version=version)
+        db.add(profile)
+    profile.govt_farmer_id = body.government_farmer_id.strip()
+    profile.milk_category = body.milk_category
+    profile.bachat_per_litre = body.bachat_per_litre
+    if 'annual_interest_rate' in body.model_fields_set:
+        profile.annual_interest_rate = body.annual_interest_rate
+    if 'term_interest_rate' in body.model_fields_set:
+        profile.term_interest_rate = body.term_interest_rate
+    if 'financial_effective_from' in body.model_fields_set:
+        profile.financial_effective_from = body.financial_effective_from
+    profile.verified = body.verified
+    profile.version = version + 1
+    if body.aadhaar_last4 is not None:
+        profile.aadhaar_last4 = body.aadhaar_last4
+    if encrypted_pan is not None:
+        profile.pan_encrypted = encrypted_pan
+    db.query(FarmerCowId).filter_by(dairy_id=did, farmer_id=farmer_id).delete(synchronize_session=False)
+    db.flush()
+    db.add_all(FarmerCowId(dairy_id=did, farmer_id=farmer_id, cow_id=cow_id)
+               for cow_id in body.cow_ids)
+    record_audit(db, did, ctx.user.id, 'owner_farmer_complete_updated', 'customer', farmer_id,
+                 {'before': old, 'center_id': body.center_id,
+                  'category': body.milk_category, 'verified': body.verified,
+                  'version': profile.version, 'cow_id_count': len(body.cow_ids),
+                  'pan_changed': encrypted_pan is not None})
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'Farmer update conflicts with an existing record') from exc
+    return {'id': farmer_id, 'code': farmer.code, 'name': farmer.name,
+            'center_id': farmer_center(db, did, farmer_id), 'version': profile.version}
+
+
+class FarmerContactUpdate(BaseModel):
+    phone: str = Field(default='', max_length=20)
+    whatsapp_phone: str | None = Field(default=None, max_length=20)
+    village: str = Field(default='', max_length=100)
+
+
+@router.put('/owner/farmers/{farmer_id}/contact')
+def update_owner_farmer_contact(
+    farmer_id: int, body: FarmerContactUpdate, ctx: Manage, db: Session = Depends(get_db)
+):
+    farmer = require_farmer_access(db, ctx, farmer_id)
+    original = {'phone': farmer.phone or '', 'whatsapp_phone': farmer.whatsapp_phone or '',
+                'village': farmer.village or ''}
+    farmer.phone = body.phone.strip()
+    farmer.whatsapp_phone = (body.whatsapp_phone or '').strip() or None
+    farmer.village = body.village.strip()
+    record_audit(db, ctx.dairy.id, ctx.user.id, 'farmer_contact_updated', 'customer', farmer_id,
+                 {'old': original, 'new': {'phone': farmer.phone,
+                  'whatsapp_phone': farmer.whatsapp_phone or '', 'village': farmer.village}})
+    db.commit()
+    return {'id': farmer.id, 'phone': farmer.phone,
+            'whatsapp_phone': farmer.whatsapp_phone or '', 'village': farmer.village}
+
+
+@router.put('/farmer-profiles/{farmer_id}')
+def update_farmer_profile(farmer_id:int,body:FarmerProfileUpdate,ctx:Manage,db:Session=Depends(get_db)):
+    require_farmer_access(db,ctx,farmer_id)
+    profile=db.query(FarmerMasterProfile).filter_by(dairy_id=ctx.dairy.id,farmer_id=farmer_id).first()
+    if profile is None:
+        profile=FarmerMasterProfile(dairy_id=ctx.dairy.id,farmer_id=farmer_id)
+        db.add(profile)
+    profile.govt_farmer_id=body.government_farmer_id.strip()
+    profile.milk_category=body.milk_category
+    profile.bachat_per_litre=body.bachat_per_litre
+    if 'annual_interest_rate' in body.model_fields_set:
+        profile.annual_interest_rate=body.annual_interest_rate
+    if 'term_interest_rate' in body.model_fields_set:
+        profile.term_interest_rate=body.term_interest_rate
+    if 'financial_effective_from' in body.model_fields_set:
+        profile.financial_effective_from=body.financial_effective_from
+    profile.verified=body.verified
+    if body.aadhaar_last4 is not None: profile.aadhaar_last4=body.aadhaar_last4
+    if body.pan:
+        try: profile.pan_encrypted=encrypt_details({'pan':body.pan})
+        except BankConfigurationError as exc: raise HTTPException(503,str(exc)) from exc
+    db.query(FarmerCowId).filter_by(dairy_id=ctx.dairy.id,farmer_id=farmer_id).delete(synchronize_session=False)
+    db.flush()
+    for id_value in body.cow_ids:
+        db.add(FarmerCowId(dairy_id=ctx.dairy.id,farmer_id=farmer_id,cow_id=id_value))
+    record_audit(db,ctx.dairy.id,ctx.user.id,'farmer_profile_updated','customer',farmer_id,
+                 {'category':body.milk_category,'verified':body.verified,'cow_id_count':len(body.cow_ids)})
+    db.commit()
+    return farmer_profile(farmer_id,ctx,db)
+
+
+@router.get('/banks/suggest')
+def bank_suggestions(ctx:Manage,q:str=Query('',max_length=60),db:Session=Depends(get_db)):
+    query=db.query(DairyBankBranch).filter_by(dairy_id=ctx.dairy.id)
+    term=q.strip()
+    if term:
+        query=query.filter(or_(DairyBankBranch.bank_name.ilike(term+'%'),
+                               DairyBankBranch.branch_name.ilike(term+'%'),
+                               DairyBankBranch.ifsc.ilike(term+'%')))
+    rows=query.order_by(DairyBankBranch.bank_name,DairyBankBranch.branch_name).limit(20).all()
+    return {'suggestions':[{'bank_name':x.bank_name,'branch_name':x.branch_name,'ifsc':x.ifsc} for x in rows]}
+
+
+class BankBranchIn(BaseModel):
+    bank_name: str=Field(min_length=2,max_length=120)
+    branch_name: str=Field(default='',max_length=120)
+    ifsc: str=Field(pattern=r'^[A-Z]{4}0[A-Z0-9]{6}$')
+
+
+@router.post('/banks/suggest',status_code=201)
+def save_bank_branch(body:BankBranchIn,ctx:Manage,db:Session=Depends(get_db)):
+    row=db.query(DairyBankBranch).filter_by(dairy_id=ctx.dairy.id,ifsc=body.ifsc).first()
+    if row is None:
+        row=DairyBankBranch(dairy_id=ctx.dairy.id,ifsc=body.ifsc)
+        db.add(row)
+    row.bank_name=body.bank_name.strip();row.branch_name=body.branch_name.strip()
+    db.commit()
+    return {'bank_name':row.bank_name,'branch_name':row.branch_name,'ifsc':row.ifsc}
+
+
+@router.get('/collector/register')
+def collector_register(ctx: EcosystemDep,
+                       collection_date: date,
+                       shift: Literal['morning','evening'],
+                       q: str = Query('',max_length=40),
+                       cursor: str | None = Query(None,max_length=30),
+                       limit: int = Query(50,ge=1,le=100),
+                       db:Session=Depends(get_db)):
+    """One bounded query for the mobile register, not N per-farmer requests."""
+    if ctx.membership.role != 'COLLECTOR': raise HTTPException(403,'Collector only')
+    center_id = assigned_center(db,ctx)
+    from sqlalchemy import and_
+    from ..models import V3MilkCollection
+    query = db.query(Customer, V3MilkCollection, FarmerMasterProfile).join(
+        CenterFarmer, and_(CenterFarmer.farmer_id==Customer.id,
+                           CenterFarmer.dairy_id==ctx.dairy.id,
+                           CenterFarmer.center_id==center_id)).outerjoin(
+        FarmerMasterProfile, and_(FarmerMasterProfile.farmer_id==Customer.id,
+                                  FarmerMasterProfile.dairy_id==ctx.dairy.id)).outerjoin(
+        V3MilkCollection,and_(V3MilkCollection.dairy_id==ctx.dairy.id,
+                              V3MilkCollection.farmer_id==Customer.id,
+                              V3MilkCollection.collection_date==collection_date,
+                              V3MilkCollection.shift==shift)).filter(
+        Customer.dairy_id==ctx.dairy.id,Customer.active.is_(True))
+    term=q.strip()
+    if term:
+        if term.isascii() and term.isdigit():
+            query=query.filter(Customer.code.like(term+'%'))
+        else:
+            query=query.filter(or_(Customer.code.ilike(term+'%'), Customer.name.ilike(term+'%')))
+    if cursor: query=query.filter(Customer.code>cursor)
+    rows=query.order_by(Customer.code).limit(limit+1).all()
+    more=len(rows)>limit; rows=rows[:limit]
+    return {'center_id':center_id,'shift':shift,'collection_date':str(collection_date),
+            'rows':[{'id':f.id,'code':f.code,'name':f.name,
+                     'milk_category':p.milk_category if p else 'COW1',
+                     'collection_id':c.id if c else None,
+                     'litres':str(c.quantity_litres) if c else None,
+                     'collector_fat':str(c.collector_fat) if c and c.collector_fat is not None else None,
+                     'collector_snf':str(c.collector_snf) if c and c.collector_snf is not None else None,
+                     'version':c.version if c else None,
+                     'status':c.state if c else 'EMPTY'} for f,c,p in rows],
+            'next_cursor':rows[-1][0].code if more else None}
+
+
+@router.get('/collector/feed-products')
+def collector_feed_products(ctx:EcosystemDep,db:Session=Depends(get_db)):
+    if ctx.membership.role!='COLLECTOR': raise HTTPException(403,'Collector role required')
+    assigned_center(db,ctx)
+    from ..models import FeedProduct
+    rows=db.query(FeedProduct).filter_by(dairy_id=ctx.dairy.id,active=True).order_by(FeedProduct.product_name).limit(100).all()
+    return {'products':[{'id':x.id,'name':x.product_name,'unit':x.unit,
+                         'price':str(x.selling_price),'available':str(x.stock_quantity)} for x in rows]}
+
+
+@router.post('/collector/feed-sales',status_code=201)
+def collector_feed_sale(body:FeedSaleIn,
+                        ctx:EcosystemDep,db:Session=Depends(get_db)):
+    if ctx.membership.role!='COLLECTOR': raise HTTPException(403,'Collector role required')
+    require_farmer_access(db,ctx,body.customer_id)
+    from ..services.feed_inventory import FeedInventoryService,FeedInventoryError,payload_fingerprint
+    values=body.model_dump()
+    try:
+        sale, created=FeedInventoryService(db,ctx.dairy.id,ctx.user.id).sell(
+            values,payload_fingerprint(body.model_dump(mode='json')),allow_price_override=False)
+        db.commit()
+    except FeedInventoryError as exc:
+        db.rollback();raise HTTPException(exc.status_code,str(exc)) from exc
+    except IntegrityError as exc:
+        db.rollback();raise HTTPException(409,'Feed sale conflicts with existing transaction') from exc
+    return {'created':created,'sale_id':sale.id,'total_amount':str(sale.total_amount)}
+
+
+@router.get('/owner/quality-grid')
+def owner_quality_grid(
+    ctx: EcosystemDep,
+    collection_date: date,
+    shift: Literal['morning', 'evening'],
+    center_id: int | None = Query(default=None, ge=1),
+    q: str = Query('', max_length=40),
+    only_pending: bool = False,
+    cursor: int | None = Query(None, ge=1),
+    limit: int = Query(80, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """A bounded, center-scoped owner grid in one query; no per-row API calls."""
+    if ctx.membership.role not in ('OWNER', 'MANAGER', 'TESTER'):
+        raise HTTPException(403, 'Quality testing role required')
+    from sqlalchemy import and_
+    from ..models import V3MilkCollection, V3MilkQualityTest, V3MilkValuation
+    if center_id is not None and not db.query(DairyCenter.id).filter_by(
+        dairy_id=ctx.dairy.id, id=center_id, active=True
+    ).first():
+        raise HTTPException(404, 'Center not found')
+    qry = db.query(V3MilkCollection, Customer, V3MilkQualityTest, V3MilkValuation).join(
+        Customer, and_(Customer.id == V3MilkCollection.farmer_id,
+                       Customer.dairy_id == ctx.dairy.id)
+    ).outerjoin(
+        V3MilkQualityTest,
+        and_(V3MilkQualityTest.collection_id == V3MilkCollection.id,
+             V3MilkQualityTest.dairy_id == ctx.dairy.id)
+    ).outerjoin(
+        V3MilkValuation,
+        and_(V3MilkValuation.collection_id == V3MilkCollection.id,
+             V3MilkValuation.dairy_id == ctx.dairy.id)
+    ).filter(
+        V3MilkCollection.dairy_id == ctx.dairy.id,
+        V3MilkCollection.collection_date == collection_date,
+        V3MilkCollection.shift == shift,
+    )
+    if center_id is not None:
+        qry = qry.filter(V3MilkCollection.center_id == center_id)
+    if only_pending:
+        qry = qry.filter(V3MilkCollection.state == 'RECEIVED')
+    term = q.strip()
+    if term:
+        qry = qry.filter(or_(Customer.code.ilike(term + '%'), Customer.name.ilike(term + '%')))
+    if cursor:
+        qry = qry.filter(V3MilkCollection.id < cursor)
+    result = qry.order_by(V3MilkCollection.id.desc()).limit(limit + 1).all()
+    has_more = len(result) > limit
+    result = result[:limit]
+    return {
+        'rows': [{
+            'id': col.id, 'farmer_id': farmer.id, 'code': farmer.code,
+            'name': farmer.name, 'center_id': col.center_id,
+            'litres': str(col.quantity_litres), 'status': col.state,
+            'version': col.version, 'milk_type': col.milk_type,
+            'fat': str(test.fat) if test else None,
+            'snf': str(test.snf) if test else None,
+            'rate': str(value.rate_per_litre) if value else None,
+            'amount': str(value.amount) if value else None,
+        } for col, farmer, test, value in result],
+        'next_cursor': result[-1][0].id if has_more else None,
+    }
+
+
+@router.post('/collector/scan-preview')
+async def collector_scan_preview(
+    ctx: EcosystemDep,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    """Extract a milk photo into *review-only* suggestions for this collector's center.
+
+    Nothing here creates a collection or posts a financial amount. No cross-center
+    farmer data is returned. The UI must explicitly review and save each row.
+    """
+    from starlette.concurrency import run_in_threadpool
+    from ..services.ocr import OCRService, OCRProviderError
+    if ctx.membership.role != 'COLLECTOR':
+        raise HTTPException(403, 'Collector only')
+    center_id = assigned_center(db, ctx)
+    if (file.content_type not in ('image/png', 'image/jpeg') or
+            not (file.filename or '').lower().endswith(('.png', '.jpg', '.jpeg'))):
+        raise HTTPException(400, 'JPG or PNG required')
+    image = await file.read(8 * 1024 * 1024 + 1)
+    if not image or len(image) > 8 * 1024 * 1024:
+        raise HTTPException(413, 'Image must be under 8 MB')
+    try:
+        service = OCRService()
+        result = await run_in_threadpool(service.recognize, image, [], 'MILK_REGISTER')
+    except OCRProviderError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    structured = result.get('structured_extraction') or {}
+    entries = structured.get('extracted_rows') or []
+    if not isinstance(entries, list):
+        raise HTTPException(422, 'OCR did not produce milk register rows')
+    center_farmers = db.query(Customer.code, Customer.id).join(
+        CenterFarmer, CenterFarmer.farmer_id == Customer.id
+    ).filter(
+        Customer.dairy_id == ctx.dairy.id,
+        CenterFarmer.dairy_id == ctx.dairy.id,
+        CenterFarmer.center_id == center_id,
+        Customer.active.is_(True),
+    ).all()
+    permitted = {str(code).strip(): farmer_id for code, farmer_id in center_farmers}
+
+    def scalar(value):
+        if isinstance(value, dict):
+            return value.get('value')
+        return value
+
+    def confidence(value):
+        if isinstance(value, dict) and value.get('confidence') is not None:
+            return float(value['confidence'])
+        return None
+
+    preview = []
+    unmatched = 0
+    for raw in entries[:200]:
+        if not isinstance(raw, dict):
+            continue
+        code = str(scalar(raw.get('customer_code')) or '').strip()
+        if code not in permitted:
+            unmatched += 1
+            continue
+        quantity_obj = raw.get('quantity_litres')
+        if quantity_obj is None:
+            quantity_obj = raw.get('quantity')
+        amount = scalar(quantity_obj)
+        try:
+            val = Decimal(str(amount))
+            valid = Decimal('0') < val <= Decimal('200')
+        except (ValueError, TypeError, ArithmeticError):
+            val, valid = None, False
+        score = confidence(quantity_obj)
+        preview.append({
+            'farmer_id': permitted[code], 'code': code,
+            'litres': str(val) if valid else None,
+            'needs_review': not valid or score is None or score < 0.9,
+            'confidence': score,
+        })
+    return {
+        'provider': result.get('provider'), 'rows': preview,
+        'unmatched_count': unmatched,
+        'total_extracted': len(entries),
+        'note': 'Review every suggestion. No entries have been saved.',
+    }
+
+
+@router.get('/farmer/profile-summary')
+def farmer_self_profile(ctx: EcosystemDep, db: Session = Depends(get_db)):
+    """Limited public-to-self profile: never return Aadhaar, PAN, or bank numbers."""
+    from ..models import V3FarmerLogin
+    if ctx.membership.role != 'FARMER':
+        raise HTTPException(403, 'Farmer only')
+    link = db.query(V3FarmerLogin).filter_by(dairy_id=ctx.dairy.id, user_id=ctx.user.id).first()
+    if not link:
+        raise HTTPException(403, 'Farmer account not linked')
+    farmer = db.query(Customer).filter_by(dairy_id=ctx.dairy.id, id=link.farmer_id, active=True).first()
+    if not farmer:
+        raise HTTPException(404, 'Farmer not found')
+    profile = db.query(FarmerMasterProfile).filter_by(dairy_id=ctx.dairy.id, farmer_id=farmer.id).first()
+    cows = db.query(FarmerCowId.cow_id).filter_by(dairy_id=ctx.dairy.id, farmer_id=farmer.id).all()
+    return {
+        'code': farmer.code, 'name': farmer.name,
+        'government_farmer_id': profile.govt_farmer_id if profile else '',
+        'milk_category': profile.milk_category if profile else 'COW1',
+        'bachat_per_litre': str(profile.bachat_per_litre) if profile else '0',
+        'cow_ids': [c[0] for c in cows],
+        'verified': bool(profile.verified) if profile else False,
+    }

@@ -34,7 +34,7 @@ def masked_details(details):
     account=details['account_number']
     return {'configured':True,'masked_account':'•'*max(0,len(account)-4)+account[-4:],
         'beneficiary_name':details['beneficiary_name'],'ifsc':details['ifsc'],
-        'bank_name':details.get('bank_name',''),'account_type':details.get('account_type',''),'payment_mode':details.get('payment_mode','NEFT')}
+        'bank_name':details.get('bank_name',''),'branch_name':details.get('branch_name',''),'account_type':details.get('account_type',''),'payment_mode':details.get('payment_mode','NEFT')}
 
 def validate_details(details):
     account=re.sub(r'[ -]','',str(details.get('account_number','')).strip()).upper()
@@ -47,6 +47,7 @@ def validate_details(details):
     if not 2<=len(name)<=120: raise BankConfigurationError('Account holder name is required')
     return {'account_number':account,'ifsc':ifsc,'beneficiary_name':name,
             'bank_name':str(details.get('bank_name','')).strip()[:120],
+            'branch_name':str(details.get('branch_name','')).strip()[:120],
             'account_type':str(details.get('account_type','')).strip()[:30],
             'payment_mode':_validate_payment_mode(details.get('payment_mode','NEFT'))}
 

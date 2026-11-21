@@ -82,7 +82,7 @@ def create_access_token(user_id: int, dairy_id: int) -> str:
     return jwt.encode(payload, _jwt_secret(), algorithm="HS256")
 
 
-def get_tenant_context(
+def get_ecosystem_context(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     db: Annotated[Session, Depends(get_db)],
 ) -> TenantContext:
@@ -113,10 +113,37 @@ def get_tenant_context(
     )
     if membership is None:
         raise HTTPException(status_code=403, detail="No active membership for this dairy")
+    if membership.role == 'FARMER':
+        from .models import Customer, V3FarmerLogin
+        link = db.query(V3FarmerLogin).filter_by(dairy_id=dairy_id, user_id=user_id).first()
+        customer = db.query(Customer).filter_by(dairy_id=dairy_id, id=link.farmer_id, active=True).first() if link else None
+        # Changing a farmer's phone or deactivating their record immediately blocks old sessions.
+        if customer is None or (customer.phone or '') != (user.phone or ''):
+            raise HTTPException(status_code=403, detail='Farmer access must be reverified')
     dairy = db.query(Dairy).filter_by(id=dairy_id, active=True).first()
     if dairy is None:
         raise HTTPException(status_code=403, detail="Dairy is inactive")
     return TenantContext(user=user, dairy=dairy, membership=membership)
+
+
+def get_tenant_context(
+    context: Annotated[TenantContext, Depends(get_ecosystem_context)],
+) -> TenantContext:
+    """Legacy V1/V2 APIs are never exposed to new collector/farmer/tester roles."""
+    if context.membership.role not in ('OWNER', 'MANAGER', 'OPERATOR'):
+        raise HTTPException(status_code=403, detail='Not permitted on management API')
+    return context
+
+
+def require_v3_roles(*allowed_roles: str):
+    def dependency(context: Annotated[TenantContext, Depends(get_ecosystem_context)]) -> TenantContext:
+        if context.membership.role not in allowed_roles:
+            raise HTTPException(403, 'Role not permitted')
+        return context
+    return dependency
+
+
+EcosystemDep = Annotated[TenantContext, Depends(get_ecosystem_context)]
 
 
 def require_roles(*allowed_roles: str):

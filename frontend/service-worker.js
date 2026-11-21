@@ -1,12 +1,23 @@
-const CACHE_NAME = "dairyai-shell-v2";
+const CACHE_NAME = "dairyai-shell-v333-milk-tabs-payroll-month";
 const SHELL_ASSETS = [
   "/",
   "/app.js",
   "/i18n.js",
   "/styles.css",
+  "/scan-review-v328.css",
   "/manifest.json",
+  "/farmer-manifest.json",
+  "/ecosystem/farmer.html",
+  "/ecosystem/app.js",
+  "/ecosystem/marathi-typing.js",
+  "/ecosystem/styles.css",
   "/icons/icon-192.png",
-  "/icons/icon-512.png"
+  "/icons/icon-512.png",
+  "/ecosystem/collector.html",
+  "/ecosystem/collector-manifest.json",
+  "/ecosystem/collector-fast.css",
+  "/ecosystem/collector-offline.js",
+  "/ecosystem/collector-fast.js"
 ];
 
 self.addEventListener("install", event => {

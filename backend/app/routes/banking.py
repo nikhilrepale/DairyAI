@@ -8,7 +8,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from ..database import get_db
-from ..models import Customer, CustomerBill, BillingPeriod, BankPaymentExport
+from ..models import Customer, CustomerBill, BillingPeriod, BankPaymentExport, DairyBankBranch, PlatformFeeAllocation, PlatformConfiguration
 from ..security import OwnerManagerDep, OwnerDep
 from ..services.audit import record_audit
 from ..services.banking import (BankConfigurationError,build_payment_xlsx,
@@ -22,6 +22,7 @@ class AccountIn(BaseModel):
     confirm_account_number:str=Field(min_length=6,max_length=30)
     ifsc:str=Field(min_length=11,max_length=11)
     bank_name:str=Field(default='',max_length=120)
+    branch_name:str=Field(default='',max_length=120)
     account_type:str=Field(default='',max_length=30)
     payment_mode:str=Field(default='NEFT',pattern='^(NEFT|FT|RTGS)$')
 
@@ -55,9 +56,33 @@ def set_customer_bank(customer_id:int,body:AccountIn,context:OwnerManagerDep,db:
     farmer=db.query(Customer).filter_by(id=customer_id,dairy_id=context.dairy.id,active=True).first()
     if farmer is None:raise HTTPException(404,'Farmer not found')
     farmer.bank_details_encrypted=_store(body)
+    # Remember previously verified bank+branch+IFSC, never the farmer's account.
+    if body.bank_name.strip():
+        saved=db.query(DairyBankBranch).filter_by(dairy_id=context.dairy.id,ifsc=body.ifsc.upper()).first()
+        if saved is None:
+            saved=DairyBankBranch(dairy_id=context.dairy.id,ifsc=body.ifsc.upper())
+            db.add(saved)
+        saved.bank_name=body.bank_name.strip()
+        saved.branch_name=body.branch_name.strip()
     record_audit(db,context.dairy.id,context.user.id,'farmer_bank_updated','customer',customer_id,{'has_bank_account':True})
     db.commit()
     return masked_details(_decode(farmer.bank_details_encrypted))
+
+def _mask(value, visible=4):
+    """Payment previews must never disclose full account or mobile numbers."""
+    raw = str(value or '')
+    if not raw:
+        return ''
+    return '•' * max(0, len(raw) - visible) + raw[-visible:]
+
+
+def _bill_payout(bill):
+    """The finalized snapshot is authoritative for bank payment amounts."""
+    amount = Decimal(str((bill.snapshot or {}).get('payout', max(Decimal('0'), bill.payable))))
+    if not amount.is_finite():
+        raise HTTPException(409, 'Invalid finalized payout amount')
+    return amount
+
 
 def _mobile(value):
     digits=re.sub(r'\D','',value or '')
@@ -75,7 +100,7 @@ def _prepare(db,dairy,period_id):
     missing=[];rows=[]
     source=_decode(dairy.bank_details_encrypted)
     for bill,customer in bills:
-        amount=Decimal(str((bill.snapshot or {}).get('payout',max(Decimal('0'),bill.payable))))
+        amount=_bill_payout(bill)
         if amount <= 0:continue
         dest=_decode(customer.bank_details_encrypted)
         if not dest:
@@ -86,21 +111,54 @@ def _prepare(db,dairy,period_id):
         rows.append({'debit_account':source['account_number'],'name':dest['beneficiary_name'],
             'account':dest['account_number'],'ifsc':dest['ifsc'],'amount':amount,
             'payment_mode':dest.get('payment_mode','NEFT'),
-            'mobile':_mobile(customer.phone), 'code':customer.code,'bill_id':bill.id})
+            'mobile':_mobile(customer.phone), 'code':customer.code,'bill_id':bill.id,
+            'customer_id':customer.id})
+    # A single additional beneficiary row represents fees ACTUALLY withheld,
+    # never the fee quoted to farmers or the dairy's separate subscription.
+    allocations=db.query(PlatformFeeAllocation).filter_by(dairy_id=dairy.id,period_id=period.id).all()
+    fee_total=sum((Decimal(str(a.amount)) for a in allocations),Decimal('0.00'))
+    billed_fee=sum((Decimal(str((bill.snapshot or {}).get('platform_fee_collected',0)))
+                   for bill,_ in bills),Decimal('0.00'))
+    if fee_total != billed_fee:
+        raise HTTPException(409,'Fee ledger and finalized farmer bills do not reconcile')
+    if fee_total:
+        config=db.get(PlatformConfiguration,1)
+        if not config or not config.bank_details_encrypted:
+            missing.append({'customer_id':None,'code':'PLATFORM','name':'Platform management',
+                            'reason':'Platform beneficiary account missing'})
+        elif source:
+            dest=_decode(config.bank_details_encrypted)
+            rows.append({'debit_account':source['account_number'],'name':dest['beneficiary_name'],
+                'account':dest['account_number'],'ifsc':dest['ifsc'],'amount':fee_total,
+                'payment_mode':dest.get('payment_mode','NEFT'), 'mobile':'',
+                'code':'PLATFORM','bill_id':None,'customer_id':None})
     if not source:
         missing.insert(0,{'customer_id':None,'code':'DAIRY','name':dairy.name,'reason':'Set dairy debit account'})
     return period,rows,missing
 
 @router.get('/billing/{period_id}/preview')
-def payment_preview(period_id:int,context:OwnerDep,payment_date:date|None=Query(None),db:Session=Depends(get_db)):
+def payment_preview(period_id:int,context:OwnerDep,response:Response,payment_date:date|None=Query(None),db:Session=Depends(get_db)):
+    response.headers['Cache-Control']='no-store'
+    response.headers['Pragma']='no-cache'
     period,rows,missing=_prepare(db,context.dairy,period_id)
     total=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=period.id).all()
-    eligible=sum(1 for x in total if Decimal(str((x.snapshot or {}).get('payout',0)))>0)
+    eligible=sum(1 for x in total if _bill_payout(x)>0)
+    platform_fee_total=sum((Decimal(str((x.snapshot or {}).get('platform_fee_collected',0))) for x in total),Decimal('0.00'))
     last=db.query(BankPaymentExport).filter_by(dairy_id=context.dairy.id,period_id=period.id).order_by(BankPaymentExport.id.desc()).first()
     return {'period_id':period.id,'start':str(period.start_date),'end':str(period.end_date),
         'eligible':eligible,'ready':len(rows),'missing':missing,
+        'platform_fee_total':str(platform_fee_total),
         'total':str(sum((r['amount'] for r in rows),Decimal('0.00'))),
         'exported_before':last is not None,
+        # This is a read-only rendering of the actual export rows. Never reveal the
+        # full source or beneficiary account number through JSON or the browser UI.
+        'preview_rows':[{'customer_id':r['customer_id'], 'code':r['code'],
+            'name':r['name'], 'mode':r['payment_mode'],
+            'debit_account_masked':_mask(r['debit_account']),
+            'beneficiary_account_masked':_mask(r['account']),
+            'ifsc':r['ifsc'], 'amount':str(r['amount']),
+            'mobile_masked':_mask(r['mobile'])} for r in rows[:100]],
+        'preview_limit':100,'can_export':bool(rows) and not missing,
         'format':'ICICI_PAB_VENDOR_19_COLUMNS_SAMPLE_MATCH','payment_date':str(payment_date or date.today())}
 
 @router.post('/billing/{period_id}/export')

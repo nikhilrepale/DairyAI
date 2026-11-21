@@ -1,0 +1,130 @@
+/* IndexedDB is the local source of truth for *pending* collector work.
+   Server confirmation is authoritative for posted collections.
+   No tokens, OTPs, or bank details are written here. */
+(function (global) {
+  'use strict';
+  const NAME = 'dairyai-collector-offline-v312';
+  const PREFIX = 'dairyai-offline-v312';
+  let opened;
+  function open() {
+    if (!global.indexedDB) return Promise.reject(Error('या फोनमध्ये सुरक्षित ऑफलाइन नोंदवही उपलब्ध नाही'));
+    if (opened) return opened;
+    opened = new Promise((resolve, reject) => {
+      const request = indexedDB.open(NAME, 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        ['meta', 'snapshots', 'drafts', 'pending'].forEach(name => {
+          if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'key' });
+        });
+        const pending = request.transaction.objectStore('pending');
+        // A partially-created older store may already contain this index.
+        if (!pending.indexNames.contains('scope')) {
+          pending.createIndex('scope', 'scope', { unique: false });
+        }
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => { db.close(); opened = null; };
+        db.onclose = () => { opened = null; };
+        resolve(db);
+      };
+      request.onblocked = () => { opened = null; reject(Error('दुसऱ्या टॅबमधील जुनी DairyAI नोंदवही बंद करून पुन्हा उघडा')); };
+      request.onerror = () => { opened = null; reject(request.error || Error('डिव्हाइस स्टोरेज उघडता आले नाही')); };
+      request.onabort = () => { opened = null; reject(request.error || Error('डेटाबेस अद्ययावत करणे रद्द झाले')); };
+    });
+    return opened.catch(error => { opened = null; throw error; });
+  }
+  async function transaction(name, mode, run) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(name, mode);
+      const store = tx.objectStore(name);
+      let answer;
+      tx.oncomplete = () => resolve(answer);
+      tx.onerror = () => reject(tx.error || Error('फोनमध्ये नोंद जतन करता आली नाही'));
+      tx.onabort = () => reject(tx.error || Error('फोनमध्ये नोंद जतन रद्द झाली'));
+      try { run(store, value => { answer = value; }); } catch (e) { tx.abort(); reject(e); }
+    });
+  }
+  const get = (name, key) => transaction(name, 'readonly', (s, done) => { const r = s.get(key); r.onsuccess = () => done(r.result || null); });
+  const put = (name, record) => transaction(name, 'readwrite', s => { s.put(record); });
+  const remove = (name, key) => transaction(name, 'readwrite', s => { s.delete(key); });
+  function getPrefix(name, prefix) {
+    return transaction(name, 'readonly', (s, done) => {
+      const r = s.getAll(IDBKeyRange.bound(prefix, prefix + '\uffff'));
+      r.onsuccess = () => done(r.result || []);
+    });
+  }
+  function scopeId(device) { return `${device.dairy_id}:${device.user_id}:${device.center.id}`; }
+  function rowKey(scope, day, shift, farmerId) { return `${scope}|${day}|${shift}|${farmerId}`; }
+  function baseKey(scope, day, shift) { return `${scope}|${day}|${shift}|`; }
+  function cleanRow(row) {
+    return { id: row.id, code: row.code, name: row.name, milk_category: row.milk_category,
+      collection_id: row.collection_id || null, version: row.version || null,
+      litres: row.litres ?? null, collector_fat:row.collector_fat??null, collector_snf:row.collector_snf??null, status: row.status || 'EMPTY' };
+  }
+  async function saveRows(scope, day, shift, rows) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('snapshots', 'readwrite'), store = tx.objectStore('snapshots');
+      for (const row of rows) store.put({ key: rowKey(scope, day, shift, row.id), ...cleanRow(row) });
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error || Error('नोंदी फोनमध्ये संग्रहित झाल्या नाहीत'));
+      tx.onabort = () => reject(tx.error || Error('नोंदी फोनमध्ये संग्रहित झाल्या नाहीत'));
+    });
+  }
+  const snapshots = (scope, day, shift) => getPrefix('snapshots', baseKey(scope, day, shift));
+  const drafts = (scope, day, shift) => getPrefix('drafts', baseKey(scope, day, shift));
+  const allDrafts = (scope) => transaction('drafts', 'readonly', (s, done) => {
+    const r = s.getAll(); r.onsuccess = () => done((r.result || []).filter(x => x.scope === scope));
+  });
+  const pending = (scope) => transaction('pending', 'readonly', (s, done) => {
+    const r = s.index('scope').getAll(scope); r.onsuccess = () => done(r.result || []);
+  });
+  async function enqueue(record) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['pending', 'drafts'], 'readwrite');
+      tx.objectStore('pending').put(record);
+      tx.objectStore('drafts').delete(record.key);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error || Error('फोनवर सुरक्षित जतन झाले नाही'));
+      tx.onabort = () => reject(tx.error || Error('फोनवर सुरक्षित जतन झाले नाही'));
+    });
+  }
+  function backupCell(value) {
+    let text = String(value ?? '');
+    // Spreadsheet formula injection mitigation for exported farmer names/rolls.
+    if (/^[\s\t\r\n]*[=+@-]/.test(text)) text = "'" + text;
+    return '"' + text.replace(/"/g, '""') + '"';
+  }
+  async function exportBackup(scope) {
+    const queue = await pending(scope);
+    const dirty = await allDrafts(scope);
+    const newest = new Map(queue.map(r => [r.key, r]));
+    for (const draft of dirty) newest.set(draft.key, draft);
+    const ids = scope.split(':');
+    const rows = [...newest.values()].map(r => [
+      ...ids, r.status || 'DRAFT', r.code || '', r.name || '', r.farmer_id,
+      r.collection_date, r.shift, r.milk_type, r.quantity_litres,
+      r.client_request_id || '', r.collection_id || '', r.expected_version || '', r.collector_fat ?? '', r.collector_snf ?? ''
+    ]);
+    if (!rows.length) throw Error('बॅकअपसाठी प्रलंबित नोंदी नाहीत');
+    const columns = ['dairy_id', 'collector_user_id', 'center_id', 'sync_status', 'roll', 'name', 'farmer_id', 'collection_date', 'shift',
+      'milk_type', 'litres', 'client_request_id', 'collection_id', 'expected_version', 'collector_fat', 'collector_snf'];
+    const csv = [columns, ...rows].map(line => line.map(backupCell).join(',')).join('\r\n');
+    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url; anchor.download = `DairyAI-${scope.replace(/[:]/g, '-')}-pending-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.append(anchor); anchor.click(); anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    return rows.length;
+  }
+  async function askForDurableStorage() {
+    if (!navigator.storage?.persist) return false;
+    return !!(await navigator.storage.persist());
+  }
+  global.DairyAICollectorOffline = Object.freeze({ open, get, put, remove, scopeId, rowKey, baseKey,
+    saveRows, snapshots, drafts, allDrafts, pending, enqueue, exportBackup, askForDurableStorage });
+})(window);

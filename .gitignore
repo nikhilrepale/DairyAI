@@ -9,3 +9,19 @@ __pycache__/
 *.db
 .dbsnapshots/
 .DS_Store
+
+# Local performance fixture metadata (never commit actual test credentials)
+dev/load/fixture.json
+
+# IDE and editor metadata
+.idea/
+.vscode/
+
+# Local archives, patches, backups, and diagnostic output
+*.zip
+*.patch
+*.bak
+*.backup
+*.backup-*
+*backup-*
+gemini_test_response.json
