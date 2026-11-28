@@ -369,49 +369,12 @@
     switchTab(state.farmerTab);
   }
   function showError(error){state.error=String(error.message||error);state.message='';if(role==='collector')collectorPage();else if(role==='owner')ownerPage();else farmerPage()}
-  function farmerOtpLogin(){
-    root.innerHTML=`<div class="panel login"><div class="logo"><i>◒</i><span>माझी डेअरी</span></div>
-       <h2>तुमचा दूध हिशोब</h2><p class="sub">मोबाईल नंबर टाका. ईमेल किंवा पासवर्ड लागत नाही.</p>
-       <p class="sub">नवीन खाते असेल तर डेअरीकडून आलेली संपूर्ण WhatsApp आमंत्रण लिंक उघडा. फक्त या लॉगिन पानावर आल्यास आमंत्रण सुरू होत नाही.</p>
-       <form id="mobileLogin"><div class="field"><label>मोबाईल नंबर</label><input name="phone" type="tel" pattern="[6-9][0-9]{9}" maxlength="10" autocomplete="tel" inputmode="numeric" required></div>
-       <details class="field"><summary>अनेक डेअरी असल्यास डेअरी कोड टाका</summary><input name="dairy_code" type="text" maxlength="40" placeholder="डेअरी कोड (ऐच्छिक)"></details>
-       <button class="primary" type="submit">कोड पाठवा →</button></form>
-       <form id="mobileCode" hidden><div class="field"><label>६ अंकी OTP कोड</label><input name="code" type="text" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" inputmode="numeric" required></div>
-       <button class="primary" type="submit">माझा हिशोब पाहा →</button></form><p id="otpError" class="sub" role="status"></p></div>`;
-    let challenge=null;
-    const error=msg=>{root.querySelector('#otpError').textContent=msg};
-    root.querySelector('#mobileLogin').onsubmit=async e=>{
-      e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;
-      try{const r=await fetch('/api/v3/onboarding/otp/start',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({phone:e.target.elements.phone.value,dairy_code:e.target.elements.dairy_code.value||null})});
-        const data=await r.json();if(!r.ok)throw Error(data.detail||'मोबाईल तपासा');
-        challenge=data.challenge_id;root.querySelector('#mobileLogin').hidden=true;root.querySelector('#mobileCode').hidden=false;
-        error(data.dev_otp?'Development OTP: '+data.dev_otp:'कोड पाठवला आहे. कोड टाका.');
-      }catch(ex){error(ex.message)}finally{btn.disabled=false}
-    };
-    root.querySelector('#mobileCode').onsubmit=async e=>{
-      e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;
-      try{const r=await fetch('/api/v3/onboarding/otp/verify',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({challenge_id:challenge,code:e.target.elements.code.value})});
-        const data=await r.json();if(!r.ok)throw Error(data.detail||'कोड चुकीचा आहे');
-        state.token=data.access_token;sessionStorage.setItem('dairyai-farmer-token',state.token);await loadRole();
-      }catch(ex){error(ex.message)}finally{btn.disabled=false}
-    };
-  }
   function loginPage(){if(role==='farmer'&&!demo){
-    root.innerHTML='<div class="panel login"><h2>माझी डेअरी</h2><p>खाते तपासत आहे…</p></div>';
-    fetch('/api/v3/onboarding/login-mode',{cache:'no-store'}).then(async response=>{
-      if(!response.ok)throw Error('लॉगिन प्रकार तपासता आला नाही');return response.json();
-    }).then(config=>{
-      if(state.token)return;
-      if(config.mode!=='invite'){farmerOtpLogin();return;}
-      root.innerHTML=`<div class="panel login"><div class="logo"><i>◒</i><span>माझी डेअरी</span></div>
+    root.innerHTML=`<div class="panel login"><div class="logo"><i>◒</i><span>माझी डेअरी</span></div>
         <h2>तुमचा दूध हिशोब</h2>
-        <p class="sub">OTP किंवा पासवर्ड टाकायची गरज नाही.</p>
-        <p>तुमच्या डेअरीकडून मिळालेली खासगी WhatsApp निमंत्रण लिंक उघडा आणि “खाते सुरू करा” दाबा.</p>
-        <p class="sub">लिंक आधी वापरली, हरवली किंवा नवीन फोन घेतला असल्यास डेअरी व्यवस्थापकाकडून नवीन निमंत्रण मागा.</p>
-        <p class="sub">आवृत्ती: authlog-v2</p></div>`;
-    }).catch(()=>{if(!state.token)root.innerHTML='<div class="panel login"><h2>कनेक्शन उपलब्ध नाही</h2><p>डेअरीची लॉगिन माहिती उघडता आली नाही. इंटरनेट चालू असल्यावर पान पुन्हा उघडा.</p></div>';});
+        <p class="sub">OTP, पासवर्ड किंवा डेअरी कोड लागत नाही.</p>
+        <p>पहिल्यांदा अ‍ॅप सुरू करण्यासाठी डेअरीकडून आलेली वैयक्तिक WhatsApp लिंक उघडा आणि <b>खाते सुरू करा</b> दाबा.</p>
+        <p class="sub">त्याच फोनवर पुढे अ‍ॅप आपोआप उघडेल. नवीन फोन किंवा मुदत संपलेले सत्र असल्यास डेअरीकडून नवीन लिंक मागा.</p></div>`;
     return;}root.innerHTML=`<div class="panel login"><div class="logo"><i>◒</i><span>DairyAI</span></div><h2 style="margin-top:32px">${role==='collector'?'Collector':role==='owner'?'Dairy owner / Tester':'Farmer'} login</h2><p class="sub">Use a pilot account created by the dairy owner.</p>${state.error?`<div class="alert error">${esc(state.error)}</div>`:""}<form id="login"><div class="field"><label>Email</label><input name="identifier" required type="email" autocomplete="username"></div><div class="field"><label>Password</label><input name="password" required type="password" autocomplete="current-password"></div><button type="submit" class="primary">Sign in</button><div class="alert error" id="login-error" hidden></div></form><div class="sep"></div><a class="link" href="${role}.html?demo=1">Preview sample interface →</a></div>`;
     root.querySelector('#login').onsubmit=async e=>{
       e.preventDefault();const data=Object.fromEntries(new FormData(e.target));try{

@@ -69,12 +69,13 @@ def otp_digest(challenge_id: str, code: str) -> str:
 
 
 def allow_farmer_magic_link() -> bool:
-    """Explicit opt-in: possessing a secret, one-use WhatsApp link authenticates.
+    """Use one-time WhatsApp links by default on configured HTTPS deployments.
 
-    This proves control of the *invitation*, not the phone/SIM identity. Admins
-    must confirm recipients before sharing links. Public URLs must be HTTPS.
+    This proves control of the *invitation*, not the phone/SIM identity. Owners
+    must verify the recipient. A deployment can explicitly disable this with
+    FARMER_MAGIC_LINK_ENABLED=0. Public URLs must use HTTPS.
     """
-    if os.getenv('FARMER_MAGIC_LINK_ENABLED','0')!='1':
+    if os.getenv('FARMER_MAGIC_LINK_ENABLED','1')!='1':
         return False
     try:
         origin,_=invitation_origin()
@@ -508,9 +509,9 @@ def staff_invite_farmer(farmer_id:int, ctx:EcosystemDep, db:Session=Depends(get_
 
 @router.get('/login-mode', include_in_schema=False)
 def farmer_login_mode():
-    # The fallback OTP form must not appear when an admin has chosen link-only
-    # farmer onboarding. No sensitive account information is returned.
-    return {'mode': 'invite' if (allow_farmer_magic_link() or allow_local_link_claim()) else 'otp'}
+    # Never ask farmers for an SMS code on the hosted PWA. The one-time
+    # invitation plus the renewable device session are the supported flows.
+    return {'mode': 'invite', 'available':allow_farmer_magic_link() or allow_local_link_claim()}
 
 
 @router.get('/invite/preview')
@@ -538,6 +539,8 @@ class OtpStart(BaseModel):
 
 @router.post('/otp/start')
 def otp_start(body:OtpStart,db:Session=Depends(get_db)):
+    if os.getenv('FARMER_SMS_OTP_ENABLED','0') != '1':
+        raise HTTPException(410, 'SMS codes are disabled. Open your private dairy invitation link instead')
     phone = safe_phone(body.phone)
     if body.invite:
         item=db.query(FarmerInvite).filter_by(token_hash=token_digest(body.invite),used_at=None).first()

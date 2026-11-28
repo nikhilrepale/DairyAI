@@ -72,8 +72,11 @@ from .routes.finance_v39 import router as finance_v39_router
 from .routes.platform_v39 import router as platform_v39_router
 app.include_router(finance_v39_router)
 app.include_router(platform_v39_router)
-from .routes.staff_activation import admin_router as staff_activation_admin, join_router as staff_activation_join
+from .routes.staff_activation import (admin_router as staff_activation_admin,
+                                      owner_router as staff_activation_owner,
+                                      join_router as staff_activation_join)
 app.include_router(staff_activation_admin)
+app.include_router(staff_activation_owner)
 app.include_router(staff_activation_join)
 from .routes.onboarding import router as onboarding_router
 app.include_router(onboarding_router)

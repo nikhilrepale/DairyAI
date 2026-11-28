@@ -18,14 +18,25 @@
  async function assignCollector(){
   let collectors=[];try{collectors=(await api('/api/v3/owner/collectors')).collectors||[]}catch(ex){return message(ex.message,true)}
   const existing=collectors.length?`<label>विद्यमान संकलक (पर्यायी)<select name="existing_id"><option value="">नवीन संकलक तयार करा</option>${collectors.map(c=>`<option value="${c.user_id}">${esc(c.name)} · ${esc(c.phone||'ई-मेल खाते')} · ${esc(c.center_name||'केंद्र नाही')}</option>`).join('')}</select></label>`:'';
-  adminModal(`<h3>संकलक नेमणूक · मालक</h3><p class="muted">नवीन संकलकासाठी फक्त नाव आणि मोबाईल द्या. संकलक OTP ने लॉगिन करेल.</p>${existing}<label>नवीन संकलकाचे पूर्ण नाव<input name="name" maxlength="120"></label><label>मोबाईल नंबर (१० अंक)<input name="phone" type="tel" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10"></label><label>संकलन केंद्र<select name="center_id" required>${state.centers.map(c=>`<option value="${c.id}" ${String(c.id)===state.center?'selected':''}>${esc(c.code)} · ${esc(c.name)}</option>`).join('')}</select></label>`,async data=>{
+  adminModal(`<h3>संकलक नेमणूक · मालक</h3><p class="muted">संकलकाचे नाव व मोबाईल द्या. त्यानंतर मुख्य ॲपच्या कर्मचारी पानावरून WhatsApp निमंत्रण पाठवा; PIN संकलक स्वतः तयार करेल.</p>${existing}<label>नवीन संकलकाचे पूर्ण नाव<input name="name" maxlength="120"></label><label>मोबाईल नंबर (१० अंक)<input name="phone" type="tel" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10"></label><label>संकलन केंद्र<select name="center_id" required>${state.centers.map(c=>`<option value="${c.id}" ${String(c.id)===state.center?'selected':''}>${esc(c.code)} · ${esc(c.name)}</option>`).join('')}</select></label>`,async data=>{
     if(data.existing_id){await api(`/api/v3/centers/${Number(data.center_id)}/collector`,'PUT',{user_id:Number(data.existing_id)});message('विद्यमान संकलकाची नेमणूक बदलली');return}
     if(!data.name?.trim()||!data.phone||!/^[6-9][0-9]{9}$/.test(data.phone))throw Error('नाव आणि योग्य १० अंकी मोबाईल नंबर आवश्यक आहेत');
     const out=await api('/api/v3/owner/collectors','POST',{name:data.name.trim(),phone:data.phone,center_id:Number(data.center_id)});
-    message(`${out.name} यांना केंद्रात नेमले. मोबाईल OTP लॉगिन: /ecosystem/collector.html`);
+    message(`${out.name} यांना केंद्रात नेमले. कर्मचारी पानावरून त्यांना खासगी WhatsApp PIN लिंक पाठवा.`);
   });
  }
- function farmerAccess(){if(!state.profile)return;adminModal(`<h3>शेतकरी अॅप लॉगिन</h3><p class="muted">रोल ${esc(state.profile.code)} · ${esc(state.profile.name)}. शेतकरी खाते आधी नसेल तेव्हाच तयार करा. ही पायलट पद्धत आहे; उत्पादनासाठी OTP/निमंत्रण आवश्यक आहे.</p><label>लॉगिन ई-मेल<input name="email" type="email" required></label><label>तात्पुरता पासवर्ड<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>`,async data=>{await api('/api/v3/admin/accounts','POST',{name:state.profile.name,email:data.email,password:data.password,role:'FARMER',farmer_id:state.profile.id});message('शेतकरी अॅप खाते तयार झाले. लॉगिन माहिती सुरक्षितपणे द्या.')})}
+ async function farmerAccess(){
+  if(!state.profile)return;
+  try{
+   const out=await api(`/api/v3/onboarding/admin/farmers/${state.profile.id}/invite`,'POST');
+   if(!/^[6-9]\d{9}$/.test(out.phone||'')||!/^https:\/\//.test(out.url||''))throw Error('शेतकऱ्याचा फोन आणि सार्वजनिक HTTPS लिंक तपासा');
+   const text=`नमस्कार ${out.name},\nDairyAI दूध हिशोब अ‍ॅप सुरू करण्यासाठी खासगी लिंक उघडा:\n${out.url}\n२४ तास वैध · एकदाच वापरता येईल · OTP लागत नाही.`;
+   const share=`https://wa.me/91${out.phone}?text=${encodeURIComponent(text)}`;
+   const dialog=document.getElementById('adminDialog'),form=document.getElementById('adminForm');
+   form.innerHTML=`<h3>शेतकरी WhatsApp निमंत्रण</h3><p class="muted">${esc(out.name)} · ${esc(out.phone)}. WhatsApp वर योग्य प्राप्तकर्ता तपासून Send दाबा.</p><a class="green" style="display:block;text-align:center;padding:12px;text-decoration:none" href="${esc(share)}" target="_blank" rel="noopener noreferrer">◉ WhatsApp लिंक पाठवा</a><div class="dialogActions"><button type="button" id="adminCancel">बंद करा</button></div>`;
+   document.getElementById('adminCancel').onclick=()=>dialog.close();dialog.showModal();
+  }catch(ex){message(ex.message,true)}
+ }
 
  start();
 })();

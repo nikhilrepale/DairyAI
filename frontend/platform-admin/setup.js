@@ -73,7 +73,7 @@
       normalizePhone(f.phone); // Farmer identity maps to the registered number; admins verify WhatsApp recipient.
       normalizePhone(f.whatsapp_phone||f.phone);
       const result=await call(`/farmers/${f.id}/invite`,'POST');
-      const message=`नमस्कार ${f.name},\nDairyAI अ‍ॅपवर खाते सुरू करण्यासाठी ही लिंक उघडा:\n${result.url}\nही लिंक ${result.expires_in_hours} तास वैध आहे आणि एकदाच वापरता येते.\nWhatsApp मधील लिंक Chrome/Safari ब्राउझरमध्ये उघडा. अ‍ॅपमध्ये 'अ‍ॅप जोडा' हा पर्याय दिसेल.\n${result.magic_link_activation?'कोड/OTP लागत नाही. ही खासगी लिंक इतरांना फॉरवर्ड करू नका.':result.local_link_activation?'फक्त स्थानिक चाचणी — मोबाईल आणि संगणक एकाच Wi-Fi वर असणे आवश्यक. लिंक दुसऱ्याला पाठवू नका.':'खाते उघडताना मोबाइल OTP पडताळणी आवश्यक आहे.'}`;
+      const message=`नमस्कार ${f.name},\nDairyAI अ‍ॅपवर खाते सुरू करण्यासाठी ही लिंक उघडा:\n${result.url}\nही लिंक ${result.expires_in_hours} तास वैध आहे आणि एकदाच वापरता येते.\nWhatsApp मधील लिंक Chrome/Safari ब्राउझरमध्ये उघडा. अ‍ॅपमध्ये 'अ‍ॅप जोडा' हा पर्याय दिसेल.\n${result.magic_link_activation?'कोड/OTP लागत नाही. ही खासगी लिंक इतरांना फॉरवर्ड करू नका.':result.local_link_activation?'फक्त स्थानिक चाचणी — मोबाईल आणि संगणक एकाच Wi-Fi वर असणे आवश्यक. लिंक दुसऱ्याला पाठवू नका.':'सर्व्हरवर PUBLIC_APP_BASE_URL HTTPS आणि FARMER_MAGIC_LINK_ENABLED=1 तपासा. OTP हा पर्याय नाही.'}`;
       whatsappComposer(f,message,Boolean(result.local_only),Boolean(result.lan_only));
       if(result.local_only)notice('localhost लिंक फोनवर चालणार नाही. स्थानिक चाचणीसाठी LAN IP वापरा; त्यानंतर नवीन निमंत्रण तयार करा.',true);
       else notice('निमंत्रण तयार आहे. आपल्या WhatsApp मधून संदेश पाठवा; आपोआप पाठवलेला नाही.');

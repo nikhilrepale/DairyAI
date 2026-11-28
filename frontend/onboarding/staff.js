@@ -4,7 +4,7 @@
  const raw=new URLSearchParams(location.hash.slice(1));
  const invite=raw.get('invite')||'';
  if(location.hash)history.replaceState(null,'',location.pathname);
- const fields=['staffPhone','staffCode','staffPin','staffPinConfirm'];
+ const fields=['staffPin','staffPinConfirm'];
  function clearErrors(){
    $('staffError').hidden=true;$('staffError').textContent='';
    fields.forEach(id=>$(id).removeAttribute('aria-invalid'));
@@ -41,13 +41,11 @@
  $('staffActivateForm').addEventListener('submit',async event=>{
    event.preventDefault();clearErrors();
    const button=$('staffSubmit');if(button.disabled)return;
-   const phone=$('staffPhone').value.trim(),code=$('staffCode').value.trim(),pin=$('staffPin').value,confirm_pin=$('staffPinConfirm').value;
-   if(!/^[6-9]\d{9}$/.test(phone))return fail('नोंदणीकृत १० अंकी मोबाईल क्रमांक तपासा.',['staffPhone']);
-   if(!/^\d{8}$/.test(code))return fail('WhatsApp संदेशातील आठ अंकी सक्रियता कोड टाका.',['staffCode']);
+   const pin=$('staffPin').value,confirm_pin=$('staffPinConfirm').value;
    if(!/^(?:\d{4}|\d{6})$/.test(pin))return fail('PIN फक्त ४ किंवा ६ अंकांचा असावा.',['staffPin']);
    if(pin!==confirm_pin)return fail('पुन्हा टाकलेला PIN जुळत नाही.',['staffPinConfirm']);
    button.disabled=true;button.textContent='खाते सक्रिय करत आहे…';
-   try{const result=await api('/api/staff-activation/activate',{invite,phone,code,pin,confirm_pin});
+   try{const result=await api('/api/staff-activation/activate',{invite,pin,confirm_pin});
      $('staffActivateForm').reset();$('staffActivateForm').hidden=true;
      $('staffWelcome').textContent='तुमचे खाते तयार आहे';$('staffDone').hidden=false;
      const destination=new URL(result.login_url,location.origin);
@@ -58,11 +56,10 @@
      $('staffInstallLink').href=destination.pathname+destination.search;
    }catch(error){
      const reference=error.requestId?' · Ref '+error.requestId:'';
-     if(error.status===401)fail('नोंदणीकृत मोबाईल क्रमांक किंवा WhatsApp सक्रियता कोड जुळत नाही. दोन्ही तपासा.'+reference,['staffPhone','staffCode']);
+     if(error.status===401)fail('ही खासगी निमंत्रण लिंक वैध नाही. नवीन लिंक मागा.'+reference);
      else if(error.status===410)fail('ही लिंक वापरली गेली आहे किंवा मुदत संपली आहे. प्रशासकाकडून नवीन लिंक मागा.'+reference);
      else if(error.status===429)fail('खूप चुकीचे प्रयत्न झाले. प्रशासकाकडून नवीन लिंक मागा.'+reference);
      else if(error.status===422)fail('PIN किंवा भरलेली माहिती ग्राह्य नाही. सलग किंवा खूप सोपा PIN वापरू नका.'+reference,['staffPin']);
-     else if(error.status===404)fail('सक्रियता API उपलब्ध नाही. backend चे नवीन version deploy करणे आवश्यक आहे.'+reference);
      else if(error.status===404)fail('सक्रियता API उपलब्ध नाही. backend चे नवीन version deploy करणे आवश्यक आहे.'+reference);
      else if(error.status>=500)fail('सर्व्हरवर त्रुटी आहे. प्रशासकाने migration आणि backend logs तपासावेत.'+reference);
      else fail(error.message+reference);

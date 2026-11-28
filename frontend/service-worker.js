@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v362-three-independent-apps";
+const CACHE_NAME = "dairyai-shell-v365-no-otp-collector-invites";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
@@ -9,6 +9,9 @@ const SHELL_ASSETS = [
   "/collector/manifest.webmanifest",
   "/farmer/manifest.webmanifest",
   "/app.js",
+  "/remembered-login.js",
+  "/remembered-login.css",
+  "/owner-mobile-v364.css",
   "/print-bills.js",
   "/i18n.js",
   "/styles.css",
@@ -18,6 +21,8 @@ const SHELL_ASSETS = [
   "/ecosystem/farmer.html",
   "/ecosystem/farmer-experience.css",
   "/ecosystem/app.js",
+  "/onboarding/join.js",
+  "/onboarding/staff.js",
   "/ecosystem/marathi-typing.js",
   "/ecosystem/styles.css",
   "/icons/icon-192.png",

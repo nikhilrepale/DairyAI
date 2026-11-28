@@ -1,0 +1,74 @@
+/* Owner-only mobile layer: keep the daily actions visible and make every
+   management tool reachable without exposing the desktop sidebar. */
+.owner-more-head{display:none}
+
+@media (max-width:720px){
+  .owner-more-head{display:inline-grid;place-items:center}
+  .workspace,.view,.panel,.card,.hero,.two,.home-actions,.unified-workspace-nav{min-width:0;max-width:100%}
+  .workspace{padding-inline:clamp(10px,3vw,16px)}
+  .topbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;padding-block:9px 11px}
+  .topbar>div:first-child{min-width:0}
+  .topbar h1{font-size:clamp(17px,4.7vw,21px);line-height:1.25;overflow-wrap:anywhere}
+  .topbar .eyebrow{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px}
+  .header-actions{flex-shrink:0;gap:4px}
+  .header-actions .iconbutton{height:39px;width:39px;min-width:39px;padding:6px}
+  .mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr));padding-inline:5px}
+  .mobile-nav button{min-width:0;gap:3px;line-height:1.2;overflow-wrap:anywhere}
+  .mobile-nav button .symbol{font-size:20px}
+  .hero,.panel,.card,.unified-workspace-nav{overflow-wrap:anywhere}
+  .panelhead,.sectionline{flex-wrap:wrap;align-items:flex-start}
+  .panelhead>.actions,.sectionline>.actions{width:100%}
+  .actions{max-width:100%}
+  .actions>.btn{flex:1 1 auto;white-space:normal}
+  .filterbar,.formgrid,.toolbar-inline,.toolbar-inline>*,.field{min-width:0;max-width:100%}
+  .toolbar-inline input.search{min-width:0;max-width:none;width:100%}
+  .tabs{width:100%;max-width:100%;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin}
+  .tabs .tab{flex:0 0 auto;white-space:normal}
+  .workspace-tabbar{gap:4px;padding:4px}
+  .workspace-tab{padding:8px 4px;min-height:60px}
+  .workspace-tab b{font-size:clamp(10px,2.7vw,12px);line-height:1.3;overflow-wrap:anywhere}
+  .workspace-tab small{font-size:10px}
+  .home-action-grid{gap:8px}
+  .home-action{min-width:0;padding:12px;overflow-wrap:anywhere}
+  .scrolltable,.matrixwrap,.ledger-scroll,.payroll-scroll,.rebate-scroll,
+  .people-worker-table,.term-sheet-wrap,.farmer-register-scroll,.studio-scroll{
+    min-width:0;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;
+    overscroll-behavior-x:contain;
+  }
+  .scrolltable table{width:max-content;min-width:100%}
+  .studio-savebar,.farmer-editor-save{bottom:calc(68px + env(safe-area-inset-bottom))}
+  .studio-savebar{padding:10px;gap:8px}
+  .studio-savebar .btn{flex:1 1 auto;white-space:normal}
+}
+
+@media (max-width:720px){
+  dialog.owner-mobile-menu{
+    position:fixed!important;inset:auto 0 0!important;margin:0!important;
+    width:100%!important;max-width:none!important;max-height:min(85dvh,740px)!important;
+    padding:17px 17px calc(22px + env(safe-area-inset-bottom))!important;
+    border:0!important;border-radius:22px 22px 0 0!important;
+    background:#f9fcfa;color:#183e2a;overflow-y:auto;overscroll-behavior:contain;
+    box-shadow:0 -15px 55px #112f2040;
+  }
+  .owner-mobile-menu-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:18px}
+  .owner-mobile-menu-head h2{font-size:21px;margin:0 0 3px}
+  .owner-mobile-menu-head p{color:#728577;font-size:12px;margin:0}
+  .owner-mobile-menu-close{width:41px;height:41px;flex-shrink:0;border-radius:12px;border:1px solid #d5e6d9;background:white;color:#2c6646}
+  .owner-mobile-menu-items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .owner-mobile-tool{min-width:0;min-height:87px;display:flex;align-items:flex-start;gap:9px;text-align:left;
+    border:1px solid #dbeadd;border-radius:13px;background:white;color:#1b5136;padding:13px 10px}
+  .owner-mobile-tool:active,.owner-mobile-tool.is-current{background:#e9f6ed;border-color:#6aab84}
+  .owner-mobile-tool-icon{font-size:21px;flex:0 0 26px;line-height:1.3}
+  .owner-mobile-tool-copy{min-width:0;display:grid;gap:5px}
+  .owner-mobile-tool-copy b{font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+  .owner-mobile-tool-copy small{font-size:10px;line-height:1.45;color:#698374;overflow-wrap:anywhere}
+  .owner-mobile-tool:focus-visible{outline:3px solid #83cba1;outline-offset:2px}
+}
+
+@media (max-width:355px){
+  .header-actions .iconbutton{width:35px;min-width:35px}
+  .owner-mobile-menu-items{grid-template-columns:1fr}
+  .owner-mobile-tool{min-height:60px;align-items:center}
+}
+
+@media print{.owner-more-head,.owner-mobile-menu{display:none!important}}

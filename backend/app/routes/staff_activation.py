@@ -1,13 +1,11 @@
-"""Existing dairy owner/collector invite flow without SMS OTP.
+"""Owner/collector setup through private, single-use WhatsApp links.
 
-A *phone number by itself* is not an authentication credential. Activation
-requires the one-use invitation token AND the separately entered invite code.
-Both arrive in the administrator's WhatsApp message, so a forwarded message can
-activate an account: administrators must verify the WhatsApp recipient.
+The invitation token itself is the setup credential. There are no SMS OTPs,
+activation codes, or public phone-number-only account claims. Invite issuers
+must verify the WhatsApp recipient before sharing the one-use link.
 """
 from datetime import datetime, timedelta, timezone
 import hashlib
-import hmac
 import secrets
 from urllib.parse import quote
 
@@ -21,12 +19,13 @@ from ..models import (
     CenterCollector, Dairy, DairyMembership, PlatformAdministrator,
     StaffActivationInvite, StaffPinState, User,
 )
-from ..security import _jwt_secret, hash_password
+from ..security import OwnerManagerDep, hash_password
 from ..services.audit import record_audit
 from .onboarding import invitation_origin, safe_phone
 from .platform_v39 import PlatformDep
 
 admin_router = APIRouter(prefix='/api/platform', tags=['admin staff invitations'])
+owner_router = APIRouter(prefix='/api/v3/owner', tags=['owner collector invitations'])
 join_router = APIRouter(prefix='/api/staff-activation', tags=['staff activation'])
 ROLES = ('OWNER', 'COLLECTOR')
 LIFETIME = timedelta(hours=24)
@@ -46,15 +45,12 @@ def digest(token):
     return hashlib.sha256(token.encode('ascii')).hexdigest()
 
 
-def code_digest(invite_token_hash, code):
-    return hmac.new(_jwt_secret().encode('utf-8'),
-                    f'{invite_token_hash}:{code}'.encode('ascii'), hashlib.sha256).hexdigest()
-
-
-def member_for(db, dairy_id, user_id, lock=False):
+def member_for(db, dairy_id, user_id, lock=False, role=None):
     q = db.query(DairyMembership, User).join(User, User.id == DairyMembership.user_id).filter(
         DairyMembership.dairy_id == dairy_id, DairyMembership.user_id == user_id,
         DairyMembership.role.in_(ROLES), DairyMembership.active.is_(True), User.active.is_(True))
+    if role:
+        q = q.filter(DairyMembership.role == role)
     if lock:
         q = q.with_for_update(of=User)
     row = q.first()
@@ -133,11 +129,10 @@ def update_staff_phone(dairy_id: int, user_id: int, body: PhoneEdit,
     return {'ok': True, 'phone': phone}
 
 
-@admin_router.post('/dairies/{dairy_id}/staff/{user_id}/invite')
-def create_staff_invite(dairy_id: int, user_id: int, admin: PlatformDep,
-                        response: Response, db: Session = Depends(get_db)):
+def issue_staff_invite(dairy_id: int, user_id: int, actor_id: int,
+                       response: Response, db: Session, required_role: str | None = None):
     response.headers['Cache-Control'] = 'no-store'
-    member, user = member_for(db, dairy_id, user_id, lock=True)
+    member, user = member_for(db, dairy_id, user_id, lock=True, role=required_role)
     dairy = db.query(Dairy).filter_by(id=dairy_id, active=True).first()
     if not dairy:
         raise HTTPException(404, 'Dairy not found')
@@ -152,37 +147,51 @@ def create_staff_invite(dairy_id: int, user_id: int, admin: PlatformDep,
     db.query(StaffActivationInvite).filter_by(dairy_id=dairy_id, user_id=user_id).filter(
         StaffActivationInvite.used_at.is_(None)).update({'used_at': instant()}, synchronize_session=False)
     token = secrets.token_urlsafe(36)  # 288 bits
-    code = f'{secrets.randbelow(10**8):08d}'
     token_hash = digest(token)
+    # Keep the existing non-null database column without sending/using a code.
+    legacy_hash = digest(secrets.token_urlsafe(32))
     row = StaffActivationInvite(dairy_id=dairy_id, user_id=user_id, role=member.role,
-                                token_hash=token_hash, code_hash=code_digest(token_hash, code),
-                                expires_at=instant() + LIFETIME, attempts=0, created_by=admin.id)
+                                token_hash=token_hash, code_hash=legacy_hash,
+                                expires_at=instant() + LIFETIME, attempts=0, created_by=actor_id)
     db.add(row)
     db.flush()
-    record_audit(db, dairy_id, admin.id, 'staff_activation_link_created', 'staff_activation_invite', row.id,
+    record_audit(db, dairy_id, actor_id, 'staff_activation_link_created', 'staff_activation_invite', row.id,
                  {'user_id': user.id, 'role': member.role, 'expires_hours': 24})
     db.commit()
     url = f'{origin}/onboarding/staff.html#invite={token}'
     role_mr = 'डेअरी मालक' if member.role == 'OWNER' else 'दूध संकलक'
     message = (f'नमस्कार {user.name},\n{dairy.name} · DairyAI ({role_mr}) खाते सुरू करण्यासाठी:\n'
-               f'{url}\n\nसक्रियता कोड: {code}\nनोंदणीकृत मोबाइल: {phone}\n'
-               'लिंक २४ तास वैध आहे आणि एकदाच वापरता येते. मोबाईल क्रमांक व कोड भरून '
-               '४ किंवा ६ अंकी PIN तयार करा. कृपया हा मेसेज दुसऱ्याला पाठवू नका.')
+               f'{url}\n\nनोंदणीकृत मोबाइल: {phone}\n'
+               'लिंक २४ तास वैध आहे आणि एकदाच वापरता येते. लिंक उघडून '
+               '४ किंवा ६ अंकी PIN तयार करा. OTP किंवा कोड लागत नाही. '
+               'कृपया हा खासगी मेसेज दुसऱ्याला पाठवू नका.')
     return {'phone': phone, 'name': user.name, 'role': member.role, 'url': url,
-            'activation_code': code, 'message': message, 'expires_in_hours': 24,
+            'message': message, 'expires_in_hours': 24,
             'local_only': local_only}
+
+
+@admin_router.post('/dairies/{dairy_id}/staff/{user_id}/invite')
+def create_staff_invite(dairy_id: int, user_id: int, admin: PlatformDep,
+                        response: Response, db: Session = Depends(get_db)):
+    return issue_staff_invite(dairy_id, user_id, admin.id, response, db)
+
+
+@owner_router.post('/collectors/{user_id}/invite')
+def owner_collector_invite(user_id: int, response: Response,
+                           context: OwnerManagerDep, db: Session = Depends(get_db)):
+    """Owners may invite only collectors belonging to their own dairy."""
+    return issue_staff_invite(context.dairy.id, user_id, context.user.id,
+                              response, db, required_role='COLLECTOR')
 
 
 class ActivateIn(BaseModel):
     invite: str = Field(min_length=40, max_length=150)
-    phone: str
-    code: str = Field(pattern=r'^\d{8}$')
     pin: str = Field(pattern=r'^(?:\d{4}|\d{6})$')
     confirm_pin: str = Field(pattern=r'^(?:\d{4}|\d{6})$')
 
 
-def valid_pin(pin, phone, code):
-    if pin != pin[::-1] and (len(set(pin)) > 2) and pin != phone[-len(pin):] and pin != code[:len(pin)]:
+def valid_pin(pin, phone):
+    if pin != pin[::-1] and (len(set(pin)) > 2) and pin != phone[-len(pin):]:
         sequential = ['0123456789', '9876543210', '1234567890', '0987654321']
         if not any(pin in seq for seq in sequential):
             return True
@@ -217,20 +226,9 @@ def activate_staff(body: ActivateIn, response: Response, db: Session = Depends(g
     dairy = db.get(Dairy, invite.dairy_id)
     if not dairy or not dairy.active:
         raise HTTPException(410, 'Dairy inactive')
-    if invite.attempts >= 5:
-        raise HTTPException(429, 'Too many incorrect attempts. Request a new invitation.')
-    phone = safe_phone(body.phone)
-    matches = hmac.compare_digest(str(user.phone or ''), phone) and hmac.compare_digest(
-        invite.code_hash, code_digest(invite.token_hash, body.code))
-    if not matches:
-        invite.attempts += 1
-        if invite.attempts >= 5:
-            invite.used_at = instant()
-        db.commit()
-        raise HTTPException(401, 'Incorrect phone number or activation code')
     if body.pin != body.confirm_pin:
         raise HTTPException(422, 'PIN confirmation does not match')
-    if not valid_pin(body.pin, phone, body.code):
+    if not valid_pin(body.pin, safe_phone(user.phone or '')):
         raise HTTPException(422, 'Use a less predictable 4- or 6-digit PIN')
     # One-time redemption under a row lock: concurrent reuse cannot change PIN.
     user.password_hash = hash_password(body.pin)

@@ -49,7 +49,7 @@
   function openShare(user,data){
     const panel=$('staffShare');panel.hidden=false;panel.replaceChildren();
     const heading=document.createElement('strong');heading.textContent=`${user.name} · WhatsApp निमंत्रण`;
-    const desc=document.createElement('p');desc.className='hint';desc.textContent='लिंक व कोड दोन्ही एकाच संदेशात आहेत. केवळ योग्य WhatsApp क्रमांकावर पाठवा. WhatsApp मध्ये Send स्वतः दाबावे लागेल.';
+    const desc=document.createElement('p');desc.className='hint';desc.textContent='फक्त वैयक्तिक, एकदाच वापरता येणारी लिंक पाठवा. कोणताही OTP किंवा सक्रियता कोड लागत नाही. WhatsApp मध्ये Send स्वतः दाबावे लागेल.';
     const textarea=document.createElement('textarea');textarea.readOnly=true;textarea.rows=9;textarea.value=data.message;
     const controls=document.createElement('div');controls.className='staff-actions';
     const a=document.createElement('a');a.className='staff-wa';a.target='_blank';a.rel='noopener noreferrer';
@@ -61,13 +61,13 @@
   async function invite(user){
     if(!confirm(`${user.name} (${user.phone}) यांना WhatsApp निमंत्रण तयार करायचे? आधीचा न वापरलेला दुवा रद्द होईल.`))return;
     try{const data=await api(`/api/platform/dairies/${current}/staff/${user.user_id}/invite`,'POST');
-      openShare(user,data);notice('नवीन एक-वेळ लिंक व कोड तयार झाला. WhatsApp उघडून Send दाबा.');await reload(current);
+      openShare(user,data);notice('नवीन एक-वेळ लिंक तयार झाली. WhatsApp उघडून Send दाबा.');await reload(current);
     }catch(ex){notice(ex.message,true)}
   }
   function render(dairyId){
     current=dairyId;seq++;const root=$('platformStaff');if(!root)return;
     root.innerHTML=`<div class="staff-head"><div><h2>मालक व संकलक · WhatsApp निमंत्रणे</h2><p class="hint" id="staffDairyTitle">निवडलेली डेअरी</p></div><button type="button" class="secondary" id="staffRefresh">↻ यादी ताजी करा</button></div>
-      <p class="hint">नवीन खाते तयार करायचे नाही. खाली नोंदणीकृत मालक किंवा संकलकासमोरचे बटण दाबा. एकदाच मोबाइल, संदेशातील कोड आणि नवीन PIN भरून खाते सुरू होते.</p>
+      <p class="hint">नोंदणीकृत मालक किंवा संकलकासमोरचे बटण दाबा. WhatsApp लिंक उघडून फक्त नवीन PIN तयार करावा लागतो. OTP किंवा अतिरिक्त कोड नाही.</p>
       <div id="staffInviteNotice" class="hint" role="status" aria-live="polite" hidden></div>
       <section class="staff-group"><h3>डेअरी मालक <span class="staff-count" id="ownerCount">—</span></h3><div id="ownerInviteRows">लोड होत आहे…</div></section>
       <section class="staff-group"><h3>दूध संकलक <span class="staff-count" id="collectorCount">—</span></h3><div id="collectorInviteRows">लोड होत आहे…</div></section>
