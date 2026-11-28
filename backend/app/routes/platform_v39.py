@@ -1,6 +1,8 @@
 """Standalone platform administration: NEVER authenticated by a dairy membership token."""
 from datetime import date,datetime,timedelta,timezone
 from decimal import Decimal
+import re
+import secrets
 from typing import Annotated
 
 import jwt
@@ -8,13 +10,14 @@ from fastapi import APIRouter,Depends,HTTPException
 from fastapi.security import HTTPAuthorizationCredentials,HTTPBearer
 from pydantic import BaseModel,Field
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import (Customer,Dairy,DairyMembership,PlatformAdministrator,PlatformConfiguration,
                       PlatformDairyPricing,PlatformFarmerFee,PlatformFeeAllocation,
                       PlatformSubscriptionInvoice,User,BillingPeriod)
-from ..security import _jwt_secret,verify_password
+from ..security import _jwt_secret,hash_password,verify_password
 from ..services.audit import record_audit
 from ..services.banking import encrypt_details,validate_details,decrypt_details,masked_details,BankConfigurationError
 
@@ -54,6 +57,94 @@ def platform_user(credentials:Annotated[HTTPAuthorizationCredentials|None,Depend
     return user
 
 PlatformDep=Annotated[User,Depends(platform_user)]
+
+
+class NewDairyIn(BaseModel):
+    dairy_name: str = Field(min_length=2,max_length=160)
+    dairy_code: str = Field(min_length=3,max_length=40,pattern=r'^[A-Za-z0-9][A-Za-z0-9_-]*$')
+    owner_name: str = Field(min_length=2,max_length=120)
+    owner_phone: str
+    owner_email: str | None = None
+
+
+class NewOwnerIn(BaseModel):
+    owner_name: str = Field(min_length=2,max_length=120)
+    owner_phone: str
+    owner_email: str | None = None
+
+
+def _new_owner(db:Session,body:NewOwnerIn):
+    """Create an invitation-only owner; no reusable/default password is issued."""
+    name=body.owner_name.strip()
+    phone=body.owner_phone.strip()
+    email=(body.owner_email or '').strip().lower() or None
+    if len(name)<2 or not re.fullmatch(r'[6-9]\d{9}',phone):
+        raise HTTPException(422,'Enter an owner name and a valid 10-digit Indian mobile number')
+    if email and (len(email)>255 or not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email)):
+        raise HTTPException(422,'Enter a valid owner email address or leave it blank')
+    if db.query(User.id).filter(User.phone==phone).first():
+        raise HTTPException(409,'This mobile number already belongs to a user. No new owner was created.')
+    if email and db.query(User.id).filter(func.lower(User.email)==email).first():
+        raise HTTPException(409,'This email already belongs to a user. No new owner was created.')
+    # The owner must activate via a short-lived, single-use WhatsApp invitation.
+    # The random placeholder credential is never shown, stored in plain text, or reusable.
+    owner=User(name=name,phone=phone,email=email,
+               password_hash=hash_password(secrets.token_urlsafe(32)),active=True)
+    db.add(owner)
+    db.flush()
+    return owner
+
+
+@router.post('/dairies',status_code=201)
+def create_dairy_with_owner(body:NewDairyIn,admin:PlatformDep,db:Session=Depends(get_db)):
+    """Bootstrap a dairy and its initial OWNER from a completely empty database."""
+    name=body.dairy_name.strip()
+    code=body.dairy_code.strip().upper()
+    if len(name)<2:
+        raise HTTPException(422,'Enter a dairy name (at least two characters)')
+    if db.query(Dairy.id).filter(func.lower(Dairy.dairy_code)==code.lower()).first():
+        raise HTTPException(409,'Dairy code already exists. Choose a different code.')
+    try:
+        dairy=Dairy(name=name,dairy_code=code,preferred_language='mr',active=True)
+        db.add(dairy)
+        db.flush()
+        owner=_new_owner(db,NewOwnerIn(owner_name=body.owner_name,owner_phone=body.owner_phone,
+                                       owner_email=body.owner_email))
+        db.add(DairyMembership(dairy_id=dairy.id,user_id=owner.id,role='OWNER',active=True))
+        record_audit(db,dairy.id,admin.id,'dairy_created','dairy',dairy.id,
+                     {'code':code,'initial_owner_user_id':owner.id})
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409,'Dairy code, owner mobile, or email already exists. Refresh and retry.')
+    except Exception:
+        db.rollback()
+        raise
+    return {'dairy':{'id':dairy.id,'name':dairy.name,'code':dairy.dairy_code},
+            'owner':{'user_id':owner.id,'name':owner.name,'phone':owner.phone},
+            'next_step':'Send the owner a WhatsApp activation link from the staff list.'}
+
+
+@router.post('/dairies/{dairy_id}/owners',status_code=201)
+def add_dairy_owner(dairy_id:int,body:NewOwnerIn,admin:PlatformDep,db:Session=Depends(get_db)):
+    """Let a platform administrator invite another owner to an existing dairy."""
+    dairy=db.query(Dairy).filter_by(id=dairy_id,active=True).first()
+    if dairy is None:
+        raise HTTPException(404,'Active dairy not found')
+    try:
+        owner=_new_owner(db,body)
+        db.add(DairyMembership(dairy_id=dairy_id,user_id=owner.id,role='OWNER',active=True))
+        record_audit(db,dairy_id,admin.id,'dairy_owner_created','user',owner.id,
+                     {'role':'OWNER'})
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409,'Owner mobile or email already exists. Refresh and retry.')
+    except Exception:
+        db.rollback()
+        raise
+    return {'dairy_id':dairy_id,'owner':{'user_id':owner.id,'name':owner.name,'phone':owner.phone},
+            'next_step':'Send the owner a WhatsApp activation link from the staff list.'}
 
 
 @router.get('/dairies')

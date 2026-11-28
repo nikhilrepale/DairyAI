@@ -108,6 +108,11 @@ def platform_staff_invites_script():
     return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'platform-admin' / 'staff-invites.js',
         media_type='application/javascript', headers={'Cache-Control': 'no-store'})
 
+@app.get('/platform-admin/dairy-onboarding.js', include_in_schema=False)
+def platform_dairy_onboarding_script():
+    return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'platform-admin' / 'dairy-onboarding.js',
+        media_type='application/javascript', headers={'Cache-Control': 'no-store'})
+
 @app.get('/platform-admin/setup.js',include_in_schema=False)
 def platform_admin_setup_js():
     return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'platform-admin' / 'setup.js',
