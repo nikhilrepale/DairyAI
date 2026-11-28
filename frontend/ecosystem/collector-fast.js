@@ -24,23 +24,34 @@
    }finally{clearTimeout(timeout);if(signal)signal.removeEventListener('abort',external);}
  }
  function notification(message,err=false){state.message=message;state.error=err?message:'';const box=$('#flash');if(box){box.textContent=message;box.className='flash '+(err?'bad':'ok');box.hidden=false;} }
+ let collectorUseFullLogin=false;
  function login(){
-   const rememberedPhone=sessionStorage.getItem('dairyai-collector-phone')||'';
-   const dairyCode=new URLSearchParams(location.search).get('dairy_code')||sessionStorage.getItem('dairyai-collector-dairy')||'';
+   const remembered=window.DairyAIRememberedLogin?.get('collector');
+   const requestedDairy=(new URLSearchParams(location.search).get('dairy_code')||'').trim().toUpperCase();
+   const quickLogin=!collectorUseFullLogin&&!!remembered&&(!requestedDairy||requestedDairy===remembered.dairy_code);
+   const rememberedPhone=remembered?.identifier||sessionStorage.getItem('dairyai-collector-phone')||'';
+   const dairyCode=requestedDairy||remembered?.dairy_code||sessionStorage.getItem('dairyai-collector-dairy')||'';
    root.innerHTML=`<div class="loginShell"><h1>DairyAI <small>दूध संकलक</small></h1>
-     <p>नोंदणीकृत मोबाइल, डेअरी कोड आणि तुमचा PIN वापरून लॉगिन करा.</p>
+     <p>${quickLogin?'या फोनवर खाते ओळखले आहे. पुढे जाण्यासाठी PIN टाका.':'नोंदणीकृत मोबाइल, डेअरी कोड आणि तुमचा PIN वापरून लॉगिन करा.'}</p>
+     ${quickLogin?`<div class="login-remembered"><strong>तुमचे संकलक खाते</strong><small>${esc(window.DairyAIRememberedLogin.hint(remembered.identifier))} · ${esc(remembered.dairy_name||remembered.dairy_code)}</small></div>`:''}
      <form id="collectorPassword" novalidate>
-     <label for="collectorPhone">मोबाईल नंबर<input id="collectorPhone" name="phone" type="tel" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" autocomplete="tel" value="${esc(rememberedPhone)}" aria-describedby="collectorPhoneError" required></label><span class="auth-field-error" id="collectorPhoneError" hidden></span>
-     <label for="collectorDairy">डेअरी कोड<input id="collectorDairy" name="dairy_code" maxlength="40" autocomplete="organization" placeholder="उदा. PILOT01" value="${esc(dairyCode)}" aria-describedby="collectorDairyError" required></label><span class="auth-field-error" id="collectorDairyError" hidden></span>
-     <label for="collectorPin">४/६ अंकी PIN किंवा जुना पासवर्ड<input id="collectorPin" name="password" type="password" autocomplete="current-password" aria-describedby="collectorPinError" required></label><span class="auth-field-error" id="collectorPinError" hidden></span>
+     ${quickLogin?'':`<label for="collectorPhone">मोबाईल नंबर<input id="collectorPhone" name="phone" type="tel" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" autocomplete="tel" value="${esc(rememberedPhone)}" aria-describedby="collectorPhoneError" required></label><span class="auth-field-error" id="collectorPhoneError" hidden></span>
+     <label for="collectorDairy">डेअरी कोड<input id="collectorDairy" name="dairy_code" maxlength="40" autocomplete="organization" placeholder="उदा. PILOT01" value="${esc(dairyCode)}" aria-describedby="collectorDairyError" required></label><span class="auth-field-error" id="collectorDairyError" hidden></span>`}
+     <label for="collectorPin">${quickLogin?'तुमचा PIN':'४/६ अंकी PIN किंवा जुना पासवर्ड'}<input id="collectorPin" name="password" type="password" inputmode="numeric" autocomplete="current-password" aria-describedby="collectorPinError" required></label><span class="auth-field-error" id="collectorPinError" hidden></span>
      <button type="submit" id="collectorLoginSubmit" class="saveBtn">लॉगिन करा</button>
      <p id="authError" class="auth-login-error" role="alert" aria-live="assertive" hidden></p>
      <p id="authReference" class="auth-request-ref" hidden></p></form>
+     ${quickLogin?'<button type="button" id="collectorSwitchAccount" class="login-switch">दुसरे खाते / डेअरी वापरा</button>':''}
      <button type="button" id="openOffline" class="outline">फोनवरील जतन नोंदवही उघडा (ऑफलाइन)</button>
      <p class="smallWarn">पहिल्यांदा लॉगिन करत आहात? प्रशासकाने पाठवलेल्या WhatsApp लिंकवर PIN तयार करा. PIN विसरलात तर प्रशासकाकडून नवीन लिंक मागा. फोनवरील ऑफलाइन नोंदी हटवू नका.</p><p class="smallWarn">आवृत्ती: loginfix-v355</p></div>`;
    $('#openOffline').onclick=()=>startOffline();
+   if(quickLogin)$('#collectorSwitchAccount').onclick=()=>{
+     window.DairyAIRememberedLogin?.forget('collector');
+     sessionStorage.removeItem('dairyai-collector-phone');sessionStorage.removeItem('dairyai-collector-dairy');
+     collectorUseFullLogin=true;login();$('#collectorPhone')?.focus();
+   };
    const form=$('#collectorPassword'), button=$('#collectorLoginSubmit');
-   const ids={phone:'collectorPhone',dairy_code:'collectorDairy',password:'collectorPin'};
+   const ids=quickLogin?{password:'collectorPin'}:{phone:'collectorPhone',dairy_code:'collectorDairy',password:'collectorPin'};
    function clearErrors(){
      $('#authError').hidden=true;$('#authError').textContent='';$('#authReference').hidden=true;
      Object.values(ids).forEach(id=>{const input=$('#'+id),hint=$('#'+id+'Error');input.removeAttribute('aria-invalid');hint.hidden=true;hint.textContent='';});
@@ -58,11 +69,13 @@
    form.addEventListener('submit',async event=>{
      event.preventDefault();if(button.disabled)return;
      clearErrors();
-     const phone=$('#collectorPhone').value.trim(),dairy_code=$('#collectorDairy').value.trim().toUpperCase(),password=$('#collectorPin').value;
-     $('#collectorPhone').value=phone;$('#collectorDairy').value=dairy_code;
+     const phone=quickLogin?remembered.identifier:$('#collectorPhone').value.trim();
+     const dairy_code=quickLogin?remembered.dairy_code:$('#collectorDairy').value.trim().toUpperCase();
+     const password=$('#collectorPin').value;
+     if(!quickLogin){$('#collectorPhone').value=phone;$('#collectorDairy').value=dairy_code;}
      let focus=null;
-     if(!/^[6-9]\d{9}$/.test(phone)){fieldError('collectorPhone','१० अंकी भारतीय मोबाईल नंबर टाका.');focus||=$('#collectorPhone');}
-     if(!dairy_code){fieldError('collectorDairy','डेअरी कोड आवश्यक आहे (उदा. PILOT01).');focus||=$('#collectorDairy');}
+     if(!quickLogin&&!/^[6-9]\d{9}$/.test(phone)){fieldError('collectorPhone','१० अंकी भारतीय मोबाईल नंबर टाका.');focus||=$('#collectorPhone');}
+     if(!quickLogin&&!dairy_code){fieldError('collectorDairy','डेअरी कोड आवश्यक आहे (उदा. PILOT01).');focus||=$('#collectorDairy');}
      if(!password){fieldError('collectorPin','तुमचा PIN किंवा जुना पासवर्ड टाका.');focus||=$('#collectorPin');}
      else if(/^\d+$/.test(password)&&password.length<8&&![4,6].includes(password.length)){
        fieldError('collectorPin','नवीन PIN फक्त ४ किंवा ६ अंकी असतो.');focus||=$('#collectorPin');
@@ -99,6 +112,9 @@
        if(!out.access_token)throw Error('सर्व्हरने लॉगिन टोकन पाठवले नाही.');
        sessionStorage.setItem('dairyai-collector-phone',phone);
        sessionStorage.setItem('dairyai-collector-dairy',dairy_code);
+       window.DairyAIRememberedLogin?.remember('collector',{identifier:phone,dairy_code,
+         dairy_name:remembered?.identifier===phone&&remembered?.dairy_code===dairy_code?remembered.dairy_name:dairy_code});
+       collectorUseFullLogin=false;
        state.token=out.access_token;sessionStorage.setItem('dairyai-collector-token',state.token);
        await start();
      }catch(error){

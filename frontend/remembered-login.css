@@ -1,0 +1,5 @@
+.login-remembered{background:#eff8f1;border:1px solid #c9e4d1;border-radius:14px;padding:15px 17px;margin:12px 0 16px;color:#164a30}
+.login-remembered strong{display:block;font-size:16px;font-weight:800;overflow-wrap:anywhere}
+.login-remembered small{display:block;margin-top:6px;font-size:12px;color:#526b59;overflow-wrap:anywhere}
+.login-switch{display:block;margin:12px auto 0;padding:8px 12px;background:transparent;border:0;color:#0b7047;font-weight:750;text-decoration:underline;text-underline-offset:3px}
+.login-switch:focus-visible{outline:2px solid #0b7047;outline-offset:3px;border-radius:6px}

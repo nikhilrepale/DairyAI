@@ -140,18 +140,22 @@ async function init(){
  }
  refreshCustomers().catch(()=>{});
 }
-let registering=false;
+let registering=false, ownerUseFullLogin=false;
 function authPage(){state.session=null;$('#shell').hidden=true;$('#auth').hidden=false;
+ const remembered=window.DairyAIRememberedLogin?.get('owner');
+ const requestedDairy=(new URLSearchParams(location.search).get('dairy_code')||'').trim().toUpperCase();
+ const quickLogin=!registering&&!ownerUseFullLogin&&!!remembered&&(!requestedDairy||requestedDairy===remembered.dairy_code);
  $('#auth').innerHTML=`<section class="auth-card"><div class="auth-head"><div class="brandmark">✦</div><div><b style="font-size:23px">DairyAI</b><small style="display:block;color:#788b7c">${t('तुमची डेअरी · तुमचा सोपा हिशोब','Your dairy · simplified')}</small></div></div>
- <h1>${registering?t('नवीन डेअरी तयार करा','Create dairy account'):t('डेअरीमध्ये स्वागत आहे','Welcome back')}</h1>
- <p>${registering?t('तुमची माहिती सुरक्षित डेअरी खात्यात जतन होईल.','Create your private dairy workspace.'):t('दूध, पशुखाद्य आणि १० दिवसांचा हिशोब — एकाच ठिकाणी.','Milk, feed and settlements in one place.')}</p>
+ <h1>${registering?t('नवीन डेअरी तयार करा','Create dairy account'):quickLogin?t('तुमचा PIN टाका','Enter your PIN'):t('डेअरीमध्ये स्वागत आहे','Welcome back')}</h1>
+ <p>${registering?t('तुमची माहिती सुरक्षित डेअरी खात्यात जतन होईल.','Create your private dairy workspace.'):quickLogin?t('या उपकरणावर तुमचे खाते आधीच ओळखले आहे.','Your account is remembered on this device.'):t('दूध, पशुखाद्य आणि १० दिवसांचा हिशोब — एकाच ठिकाणी.','Milk, feed and settlements in one place.')}</p>
+ ${quickLogin?`<div class="login-remembered"><strong>${clean(remembered.display_name||t('तुमचे खाते','Your account'))}</strong><small>${clean(window.DairyAIRememberedLogin.hint(remembered.identifier))} · ${clean(remembered.dairy_name||remembered.dairy_code)}</small></div>`:''}
  <form id="authForm" class="stack">${registering?`${input('dairyTitle',t('डेअरीचे नाव','Dairy name'),'','','required minlength="2"')}${input('dairyCode',t('डेअरी कोड','Dairy code'),'','','required minlength="3"')}${input('ownerName',t('तुमचे नाव','Your name'),'','','required minlength="2"')}`:''}
- ${input('identifier',registering?t('ईमेल','Email'):t('ईमेल किंवा मोबाईल','Email or mobile'),'','text',registering?'':'required')}
- ${registering?input('phone',t('मोबाईल (ऐच्छिक)','Mobile (optional)'),'','tel'):input('loginDairy',t('डेअरी कोड (अनेक डेअरी असल्यास)','Dairy code (if multiple)'),new URLSearchParams(location.search).get('dairy_code')||'','text')}
- ${input('password',registering?t('पासवर्ड','Password'):t('PIN किंवा जुना पासवर्ड','PIN or existing password'),'','password',registering?'required minlength="8"':'required autocomplete="current-password"')}
+ ${quickLogin?'':input('identifier',registering?t('ईमेल','Email'):t('ईमेल किंवा मोबाईल','Email or mobile'),'','text',registering?'':'required')}
+ ${registering?input('phone',t('मोबाईल (ऐच्छिक)','Mobile (optional)'),'','tel'):quickLogin?'':input('loginDairy',t('डेअरी कोड (अनेक डेअरी असल्यास)','Dairy code (if multiple)'),requestedDairy,'text')}
+ ${input('password',registering?t('पासवर्ड','Password'):quickLogin?t('PIN','PIN'):t('PIN किंवा जुना पासवर्ड','PIN or existing password'),'','password',registering?'required minlength="8"':quickLogin?'required autocomplete="current-password" inputmode="numeric"':'required autocomplete="current-password"')}
  <p id="ownerLoginError" class="auth-login-error" role="alert" aria-live="assertive" hidden></p>
- <button type="submit" class="btn primary">${registering?t('खाते तयार करा','Create account'):t('लॉग इन करा','Sign in')} →</button></form>
- <button class="auth-switch" data-action="authMode">${registering?t('खाते आहे? लॉग इन करा','Already have an account? Sign in'):t('नवीन डेअरी नोंदवा','Create a dairy account')}</button>
+ <button type="submit" class="btn primary">${registering?t('खाते तयार करा','Create account'):quickLogin?t('PIN वापरून पुढे','Continue with PIN'):t('लॉग इन करा','Sign in')} →</button></form>
+ ${quickLogin?`<button type="button" class="login-switch" data-action="ownerSwitchAccount">${t('दुसरे खाते / डेअरी वापरा','Change account / dairy')}</button>`:`<button class="auth-switch" data-action="authMode">${registering?t('खाते आहे? लॉग इन करा','Already have an account? Sign in'):t('नवीन डेअरी नोंदवा','Create a dairy account')}</button>`}
  ${registering?'':'<p class="small-muted">PIN विसरलात? प्रशासकाकडून नवीन WhatsApp सक्रियता लिंक मागा.</p>'}
  <button class="auth-switch" data-action="language">${state.lang==='mr'?'English':'मराठी'}</button></section>`;
  $('#authForm').onsubmit=async e=>{
@@ -159,39 +163,39 @@ function authPage(){state.session=null;$('#shell').hidden=true;$('#auth').hidden
    const errorNode=$('#ownerLoginError');errorNode.hidden=true;errorNode.textContent='';
    for(const id of ['identifier','password','loginDairy'])$('#'+id)?.removeAttribute('aria-invalid');
    if(!registering){
-     const identifier=value('identifier').trim(),password=value('password'),code=value('loginDairy').trim().toUpperCase();
-     if(!identifier){$('#identifier').setAttribute('aria-invalid','true');errorNode.textContent='नोंदणीकृत मोबाईल किंवा ईमेल टाका.';errorNode.hidden=false;$('#identifier').focus();return;}
-     if(/^\d+$/.test(identifier)&&!/^\d{10}$/.test(identifier)){$('#identifier').setAttribute('aria-invalid','true');errorNode.textContent='१० अंकी नोंदणीकृत मोबाईल नंबर टाका.';errorNode.hidden=false;$('#identifier').focus();return;}
+     const identifier=quickLogin?remembered.identifier:value('identifier').trim(),password=value('password'),code=quickLogin?remembered.dairy_code:value('loginDairy').trim().toUpperCase();
+     if(!identifier){$('#identifier')?.setAttribute('aria-invalid','true');errorNode.textContent='नोंदणीकृत मोबाईल किंवा ईमेल टाका.';errorNode.hidden=false;$('#identifier')?.focus();return;}
+     if(/^\d+$/.test(identifier)&&!/^\d{10}$/.test(identifier)){$('#identifier')?.setAttribute('aria-invalid','true');errorNode.textContent='१० अंकी नोंदणीकृत मोबाईल नंबर टाका.';errorNode.hidden=false;$('#identifier')?.focus();return;}
      if(!password){$('#password').setAttribute('aria-invalid','true');errorNode.textContent='PIN किंवा जुना पासवर्ड टाका.';errorNode.hidden=false;$('#password').focus();return;}
-     if(code)$('#loginDairy').value=code;
+     if(code&&!quickLogin)$('#loginDairy').value=code;
    }
    submit.disabled=true;submit.textContent=t('तपासत आहे…','Checking…');
    try{
      let result;if(registering){result=await post('/api/auth/register',{dairy_name:value('dairyTitle'),dairy_code:value('dairyCode'),name:value('ownerName'),email:value('identifier')||null,phone:value('phone')||null,password:value('password'),preferred_language:state.lang})}
-     else{result=await post('/api/auth/login',{identifier:value('identifier').trim(),password:value('password'),dairy_code:value('loginDairy').trim()||null})}
+     else{result=await post('/api/auth/login',{identifier:quickLogin?remembered.identifier:value('identifier').trim(),password:value('password'),dairy_code:(quickLogin?remembered.dairy_code:value('loginDairy').trim())||null})}
+     if(!result.access_token)throw Error('लॉगिन टोकन मिळाले नाही.');
+     const enteredIdentifier=value('identifier').trim()||(quickLogin?remembered.identifier:'');
+     if(['OWNER','MANAGER'].includes(result.role))window.DairyAIRememberedLogin?.remember('owner',{
+       identifier:enteredIdentifier,dairy_code:result.dairy?.dairy_code||value(registering?'dairyCode':'loginDairy'),
+       dairy_name:result.dairy?.name,display_name:result.user?.name});
+     ownerUseFullLogin=false;
      state.token=result.access_token;sessionStorage.setItem('dairyai_token',state.token);sessionStorage.setItem('dairyai-v3-token',state.token);await init();
    }catch(error){
      if(registering){errorNode.textContent=error.message||'नोंदणी अयशस्वी';}
      else if(error.status===401){
-       errorNode.textContent='मोबाईल/ईमेल, डेअरी कोड किंवा PIN जुळत नाही. PIN सक्रिय केला नसेल तर प्रशासकाने पाठवलेली WhatsApp लिंक उघडा.';
-       $('#identifier').setAttribute('aria-invalid','true');$('#password').setAttribute('aria-invalid','true');
+       errorNode.textContent=quickLogin?'PIN जुळत नाही. PIN सक्रिय केला नसेल तर प्रशासकाने पाठवलेली WhatsApp लिंक उघडा.':'मोबाईल/ईमेल, डेअरी कोड किंवा PIN जुळत नाही. PIN सक्रिय केला नसेल तर प्रशासकाने पाठवलेली WhatsApp लिंक उघडा.';
+       $('#identifier')?.setAttribute('aria-invalid','true');$('#password').setAttribute('aria-invalid','true');
      }else if(error.status===429)errorNode.textContent='खूप चुकीचे PIN प्रयत्न झाले. १५ मिनिटांनी पुन्हा प्रयत्न करा.';
      else if(error.status===400)errorNode.textContent='या खात्यासाठी योग्य डेअरी कोड आवश्यक आहे. तुमच्या डेअरीचा कोड टाका.';
      else if(error.status===403)errorNode.textContent='डेअरी सदस्यत्व सक्रिय नाही. प्रशासकाशी संपर्क साधा.';
      else if(error.status===404)errorNode.textContent='लॉगिन API उपलब्ध नाही. backend पुन्हा deploy करा.';
      else if(error.status===422)errorNode.textContent='मोबाईल/ईमेल, डेअरी कोड किंवा PIN चा प्रकार तपासा.';
-     else if(error.status===404)errorNode.textContent='लॉगिन API उपलब्ध नाही. backend पुन्हा deploy करा.';
-     else if(error.status===422)errorNode.textContent='मोबाईल/ईमेल, डेअरी कोड किंवा PIN चा प्रकार तपासा.';
-     else if(error.status===404)errorNode.textContent='लॉगिन API उपलब्ध नाही. backend पुन्हा deploy करा.';
-     else if(error.status===422)errorNode.textContent='मोबाईल/ईमेल, डेअरी कोड किंवा PIN चा प्रकार तपासा.';
      else if(error.status>=500)errorNode.textContent='सर्व्हरवर त्रुटी आहे. backend logs आणि PIN database migration तपासा.';
-     else if(error instanceof TypeError)errorNode.textContent='सर्व्हरशी संपर्क होत नाही. इंटरनेट आणि HTTPS पत्ता तपासा.';
-     else if(error instanceof TypeError)errorNode.textContent='सर्व्हरशी संपर्क होत नाही. इंटरनेट आणि HTTPS पत्ता तपासा.';
      else if(error instanceof TypeError)errorNode.textContent='सर्व्हरशी संपर्क होत नाही. इंटरनेट आणि HTTPS पत्ता तपासा.';
      else errorNode.textContent=error.message||'लॉगिन पूर्ण झाले नाही. पुन्हा प्रयत्न करा.';
      if(error.requestId)errorNode.textContent+=' · Ref '+error.requestId;
      errorNode.hidden=false;
-   }finally{submit.disabled=false;submit.textContent=registering?t('खाते तयार करा','Create account')+' →':t('लॉग इन करा','Sign in')+' →';}
+   }finally{submit.disabled=false;submit.textContent=(registering?t('खाते तयार करा','Create account'):quickLogin?t('PIN वापरून पुढे','Continue with PIN'):t('लॉग इन करा','Sign in'))+' →';}
  };
 }
 // Previous completed dairy settlement is always safe to inspect (and may be finalized).
@@ -2445,9 +2449,10 @@ state.feedStart=termFor(today()).start; state.feedEnd=termFor(today()).end; stat
 state.feedSort='desc'; state.feedOffset=0; state.feedRows=[]; state.feedNext=null;state.feedShowVoided=false;
 Object.assign(state,termFor(today()));return go(state.page)},
  changeTerm:()=>{const start=value('periodStart'),end=value('periodEnd');if(!start||!end||end<start)throw Error(t('योग्य कालावधी निवडा','Choose a valid date range'));state.start=start;state.end=end;return go(state.page)},
- close:closeModal,authMode:()=>{registering=!registering;authPage()},
+ close:closeModal,authMode:()=>{registering=!registering;ownerUseFullLogin=false;authPage()},
+ ownerSwitchAccount:()=>{window.DairyAIRememberedLogin?.forget('owner');ownerUseFullLogin=true;authPage();$('#identifier')?.focus()},
  language:()=>{state.lang=state.lang==='mr'?'en':'mr';localStorage.setItem('dairyai_language',state.lang);document.documentElement.lang=state.lang;return state.session?go(state.page):authPage()},
- logout:()=>{recentOwnerCache.clear();if(state.scanPhotoCache){URL.revokeObjectURL(state.scanPhotoCache.url);state.scanPhotoCache=null;}state.token='';sessionStorage.removeItem('dairyai_token');sessionStorage.removeItem('dairyai-v3-token');registering=false;authPage()}
+ logout:()=>{recentOwnerCache.clear();if(state.scanPhotoCache){URL.revokeObjectURL(state.scanPhotoCache.url);state.scanPhotoCache=null;}state.token='';sessionStorage.removeItem('dairyai_token');sessionStorage.removeItem('dairyai-v3-token');registering=false;ownerUseFullLogin=false;authPage()}
 };
 document.addEventListener('click',event=>{const page=event.target.closest('[data-page]');if(page){if(!ledgerConfirmDiscard()||!studioConfirmDiscard())return;go(page.dataset.page);return}
  const target=event.target.closest('[data-action]');if(!target)return;event.preventDefault();const action=handlers[target.dataset.action];if(!action)return;
