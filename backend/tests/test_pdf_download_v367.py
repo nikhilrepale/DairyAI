@@ -1,0 +1,88 @@
+"""PDF exports must use finalized, dairy-scoped snapshots and never bank details."""
+import os
+os.environ.setdefault('DATABASE_URL', 'sqlite:///:memory:')
+
+from datetime import date
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.database import Base
+from app.models import (Dairy, User, Customer, BillingPeriod, CustomerBill,
+                        V3FarmerLogin)
+from app.routes.experience import download_finalized_bills_pdf
+from app.routes.ecosystem import download_farmer_bills_pdf, farmer_advance_request_pdf
+from app.services.pdf_statements import build_farmer_bills_pdf
+
+
+def test_pdf_builder_marathi_and_multi_farmer():
+    snapshot={'code':'009','name':'सारिका पाटील','has_activity':True,
+              'litres':'10','milk_amount':'400','feed_amount':'20','payable':'380',
+              'milk_lines':[{'date':'2026-11-01','session':'morning','litres':'10',
+                             'fat':'4','snf':'8.5','rate':'40','amount':'400'}]}
+    result=build_farmer_bills_pdf('चाचणी डेअरी',[
+        {'start':'2026-11-01','end':'2026-11-10','snapshot':snapshot},
+        {'start':'2026-11-01','end':'2026-11-10','snapshot':dict(snapshot,code='010')}])
+    assert result.startswith(b'%PDF-') and result.rstrip().endswith(b'%%EOF')
+    assert len(result)>10_000
+
+
+def test_owner_and_farmer_pdf_endpoints_are_scoped_and_finalized_only():
+    engine=create_engine('sqlite://',connect_args={'check_same_thread':False},poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        dairy=Dairy(name='चाचणी डेअरी',dairy_code='PDF1')
+        other=Dairy(name='Different',dairy_code='PDF2')
+        user=User(name='सारिका पाटील',email='farmer-pdf@test.invalid',password_hash='x')
+        db.add_all([dairy,other,user]);db.flush()
+        farmer=Customer(dairy_id=dairy.id,code='009',name='सारिका पाटील')
+        db.add(farmer);db.flush()
+        db.add(V3FarmerLogin(dairy_id=dairy.id,user_id=user.id,farmer_id=farmer.id))
+        term=BillingPeriod(dairy_id=dairy.id,start_date=date(2026,11,1),
+                           end_date=date(2026,11,10),status='FINALIZED')
+        draft=BillingPeriod(dairy_id=dairy.id,start_date=date(2026,11,11),
+                            end_date=date(2026,11,20),status='DRAFT')
+        db.add_all([term,draft]);db.flush()
+        snapshot={'customer_id':farmer.id,'code':farmer.code,'name':farmer.name,
+                  'has_activity':True,'litres':'10','milk_amount':'400',
+                  'feed_amount':'20','payable':'380'}
+        db.add(CustomerBill(dairy_id=dairy.id,customer_id=farmer.id,period_id=term.id,
+                            milk_amount=Decimal('400'),feed_amount=Decimal('20'),
+                            advance_principal=Decimal('0'),advance_interest=Decimal('0'),
+                            anamat_amount=Decimal('0'),payable=Decimal('380'),
+                            snapshot=snapshot,created_by=user.id))
+        db.commit()
+        owner=SimpleNamespace(dairy=dairy)
+        own=download_finalized_bills_pdf(term.id,owner,None,db)
+        assert own.media_type=='application/pdf'
+        assert own.body.startswith(b'%PDF-')
+        assert 'All_Farmers' in own.headers['content-disposition']
+        assert download_finalized_bills_pdf(term.id,owner,farmer.id,db).body.startswith(b'%PDF-')
+        for p,ctx in [(draft.id,owner),(term.id,SimpleNamespace(dairy=other))]:
+            with pytest.raises(HTTPException) as failure:
+                download_finalized_bills_pdf(p,ctx,None,db)
+            assert failure.value.status_code==404
+        with pytest.raises(HTTPException) as failure:
+            download_finalized_bills_pdf(term.id,owner,farmer.id+1,db)
+        assert failure.value.status_code==404
+
+        member=SimpleNamespace(role='FARMER')
+        farmer_context=SimpleNamespace(dairy=dairy,user=user,membership=member)
+        result=download_farmer_bills_pdf(farmer_context,date(2026,11,1),date(2026,11,10),db)
+        assert result.media_type=='application/pdf' and result.body.startswith(b'%PDF-')
+        advance=farmer_advance_request_pdf(farmer_context,Decimal('20000'),db)
+        assert advance.media_type=='application/pdf'
+        assert advance.body.startswith(b'%PDF-')
+        with pytest.raises(HTTPException) as failure:
+            download_farmer_bills_pdf(farmer_context,date(2026,11,11),date(2026,11,20),db)
+        assert failure.value.status_code==404
+        with pytest.raises(HTTPException) as failure:
+            farmer_advance_request_pdf(SimpleNamespace(dairy=dairy,membership=SimpleNamespace(role='COLLECTOR')),
+                                       Decimal('500'),db)
+        assert failure.value.status_code==403
+    engine.dispose()

@@ -420,6 +420,40 @@ def finalized_bills(period_id:int,context:OwnerManagerDep,db:Session=Depends(get
     return {'period_id':period.id,'start':str(period.start_date),'end':str(period.end_date),
             'bills':[{'id':b.id,**b.snapshot} for b in bills]}
 
+
+@router.get('/billing/{period_id}/bills.pdf')
+def download_finalized_bills_pdf(period_id:int,
+                                 context:OwnerManagerDep,
+                                 customer_id:int|None=Query(default=None,gt=0),
+                                 db:Session=Depends(get_db)):
+    """One downloadable PDF containing every active farmer's finalized term bill.
+
+    Optional customer_id is used for an owner-requested individual copy. No bank
+    account is required, and draft/unfinalized values are never exported.
+    """
+    from ..services.pdf_statements import build_farmer_bills_pdf
+    period=db.query(BillingPeriod).filter_by(
+        id=period_id,dairy_id=context.dairy.id,status='FINALIZED').first()
+    if period is None:raise HTTPException(404,'Finalized billing period not found')
+    rows=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=period.id).all()
+    if customer_id is not None:
+        rows=[b for b in rows if b.customer_id==customer_id]
+        if not rows:raise HTTPException(404,'Farmer has no finalized bill in this term')
+    snapshots=[{'start':str(period.start_date),'end':str(period.end_date),'snapshot':b.snapshot}
+               for b in sorted(rows,key=lambda b:str((b.snapshot or {}).get('code','')))
+               if (b.snapshot or {}).get('has_activity',False)]
+    if not snapshots:raise HTTPException(409,'No finalized farmer bills with activity in this term')
+    try:
+        payload=build_farmer_bills_pdf(context.dairy.name,snapshots)
+    except (ValueError, ArithmeticError) as exc:
+        import logging
+        logging.getLogger(__name__).exception('Failed to generate finalized bill PDF for term %s',period.id)
+        raise HTTPException(422,'Invalid finalized bill data; review backend logs') from exc
+    suffix=f'_{customer_id}' if customer_id is not None else '_All_Farmers'
+    return Response(payload,media_type='application/pdf',headers={
+        'Content-Disposition':f'attachment; filename="DairyAI_Bills_{period.start_date}_{period.end_date}{suffix}.pdf"',
+        'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
+
 @router.get('/billing/{period_id}/settlement.xlsx')
 def download_settlement_excel(period_id:int, context:OwnerManagerDep, db:Session=Depends(get_db)):
     """Export audited finalized snapshots, NOT a bank payment instruction."""

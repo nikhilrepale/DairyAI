@@ -125,17 +125,17 @@
    });
  }
  function changeCollectorPassword(){
-   if(demo)return notification('नमुना मोडमध्ये पासवर्ड बदल होत नाही');
-   if(!navigator.onLine)return notification('पासवर्ड बदलण्यासाठी इंटरनेट आवश्यक',true);
-   overlay(`<header><strong>पासवर्ड बदला</strong><button data-close>✕</button></header>
-     <form id="changePwForm"><label>सध्याचा पासवर्ड<input type="password" name="current_password" autocomplete="current-password" required></label>
-     <label>नवीन पासवर्ड (८+ अक्षर आणि अंक)<input type="password" name="new_password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
-     <button class="saveBtn">पासवर्ड जतन करा</button></form>`);
+   if(demo)return notification('नमुना मोडमध्ये PIN बदल होत नाही');
+   if(!navigator.onLine)return notification('PIN बदलण्यासाठी इंटरनेट आवश्यक',true);
+   overlay(`<header><strong>PIN बदला</strong><button data-close>✕</button></header>
+     <form id="changePwForm"><label>सध्याचा PIN<input type="password" name="current_password" inputmode="numeric" autocomplete="current-password" required></label>
+     <label>नवीन PIN (४ किंवा ६ अंक)<input type="password" name="new_password" inputmode="numeric" pattern="[0-9]{4}|[0-9]{6}" minlength="4" maxlength="6" autocomplete="new-password" required></label>
+     <button class="saveBtn">नवीन PIN जतन करा</button></form>`);
    $('#changePwForm').onsubmit=async e=>{
      e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;
      try{const out=await api('/api/auth/collector-otp/change-password','POST',Object.fromEntries(new FormData(e.target)));
        state.token=out.access_token;sessionStorage.setItem('dairyai-collector-token',state.token);
-       closeOverlay();notification('पासवर्ड बदलला. तुमचे सत्र सुरक्षितपणे सुरू आहे.');
+       closeOverlay();notification('PIN बदलला. तुमचे सत्र सुरक्षितपणे सुरू आहे.');
      }catch(ex){notification(ex.message,true)}finally{btn.disabled=false}
    };
  }
@@ -166,7 +166,7 @@
       <button type="button" id="receiptButton" class="outline" hidden>स्थिती पहा</button>
     </section>
     <div id="advancedTools" class="collectorAdvanced" hidden><h3>अधिक साधने</h3>
-      <div class="collectorAdvancedActions"><button type="button" id="changeCollectorPassword" class="outline">PIN / पासवर्ड</button><button id="backupCsv" class="outline" type="button">CSV बॅकअप</button><button id="restoreCsv" class="outline" type="button">बॅकअप परत</button><button id="reviewIssues" class="outline" type="button">संघर्ष तपासा</button><button id="machineHelp" class="outline" type="button">CSV आयात</button></div>
+      <div class="collectorAdvancedActions"><button type="button" id="changeCollectorPassword" class="outline">PIN बदला</button><button type="button" id="collectorCheckUpdate" class="outline">↻ अ‍ॅप अपडेट तपासा</button><button id="backupCsv" class="outline" type="button">CSV बॅकअप</button><button id="restoreCsv" class="outline" type="button">बॅकअप परत</button><button id="reviewIssues" class="outline" type="button">संघर्ष तपासा</button><button id="machineHelp" class="outline" type="button">CSV आयात</button></div>
       <input id="restoreFile" type="file" accept=".csv,text/csv" hidden><input id="csvFile" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" hidden>
     </div>
     <div id="feedPanel" hidden><div class="todayHeader"><div><h2>पशुखाद्य विक्री</h2><p>नवीन विक्री · बदल फक्त मालक करेल</p></div></div>
@@ -178,6 +178,7 @@
   <div id="dialog" class="overlay" hidden><div id="dialogBody" class="sheet" role="dialog" aria-modal="true"></div></div></div>`;
  document.querySelectorAll('[data-collector-view]').forEach(b=>b.onclick=()=>setCollectorView(b.dataset.collectorView));
  $('#receiptButton').onclick=showReceipt;$('#changeCollectorPassword').onclick=changeCollectorPassword;
+ $('#collectorCheckUpdate').onclick=()=>window.DairyAIUpdate?.check(true);
  $('#advancedToggle').onclick=()=>{const el=$('#advancedTools');el.hidden=!el.hidden;$('#advancedToggle').setAttribute('aria-expanded',String(!el.hidden));};
  $('#feedFarmerSearch').oninput=e=>{state.feedTerm=e.target.value.trim();renderFeedFarmers();};
  $('#collectDate').onchange=e=>{if(!canDiscard()){e.target.value=state.date;return;}state.date=e.target.value;state.todayProgress=null;state.todayKey='';state.todayExpanded.clear();state.todayExpansionInitialized=false;void load();void refreshToday();void loadBaselines();};
@@ -1070,7 +1071,7 @@
    }catch(ex){notification('पशुखाद्य साठा/दर मिळाले नाहीत: '+ex.message,true);}
  }
  async function recent(){if(state.active<0)return notification('प्रथम शेतकरी निवडा',true);const row=state.rows[state.active];try{const r=demo?{rows:[]}:await api('/api/v3/recent/'+row.id+'?days=3');$('#recent').hidden=false;$('#recent').innerHTML=`<strong>रोल ${esc(row.code)} · मागील ३ दिवस</strong>${r.rows.map(x=>`<div>${esc(x.collection_date)} · ${x.shift==='morning'?'सकाळ':'संध्याकाळ'} · ${esc(x.litres)} L</div>`).join('')||'<div>नोंदी नाहीत</div>'}`;}catch(ex){notification(ex.message,true)}}
- if('serviceWorker' in navigator)navigator.serviceWorker.register('/service-worker.js').catch(()=>{});
+ if('serviceWorker' in navigator)navigator.serviceWorker.register('/service-worker.js',{updateViaCache:'none'}).catch(()=>{});
  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&!e.defaultPrevented){e.preventDefault();saveAll();}});
  start();
 })();

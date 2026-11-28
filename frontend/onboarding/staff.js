@@ -46,6 +46,13 @@
    if(pin!==confirm_pin)return fail('पुन्हा टाकलेला PIN जुळत नाही.',['staffPinConfirm']);
    button.disabled=true;button.textContent='खाते सक्रिय करत आहे…';
    try{const result=await api('/api/staff-activation/activate',{invite,pin,confirm_pin});
+     // The private invitation has authenticated this account for initial PIN
+     // setup. Remember only the account identity, never its PIN or invite token.
+     const role=result.role==='COLLECTOR'?'collector':'owner';
+     const remembered=window.DairyAIRememberedLogin?.remember(role,{
+       identifier:result.phone,dairy_code:result.dairy_code,
+       dairy_name:result.dairy_name,display_name:result.name
+     });
      $('staffActivateForm').reset();$('staffActivateForm').hidden=true;
      $('staffWelcome').textContent='तुमचे खाते तयार आहे';$('staffDone').hidden=false;
      const destination=new URL(result.login_url,location.origin);
@@ -54,6 +61,7 @@
      link.textContent=result.role==='OWNER'?'डेअरी मालक अ‍ॅप उघडा':'दूध संकलक अ‍ॅप उघडा';
      destination.searchParams.delete('welcome');destination.searchParams.set('install','1');
      $('staffInstallLink').href=destination.pathname+destination.search;
+     if(!remembered){const note=$('staffRememberWarning');if(note){note.hidden=false;note.textContent='या ब्राउझरमध्ये खाते लक्षात ठेवता आले नाही. Chrome/Edge मध्ये लिंक उघडून PIN सक्रिय करा; आवश्यक असल्यास नवीन WhatsApp लिंक मागा.';}}
    }catch(error){
      const reference=error.requestId?' · Ref '+error.requestId:'';
      if(error.status===401)fail('ही खासगी निमंत्रण लिंक वैध नाही. नवीन लिंक मागा.'+reference);

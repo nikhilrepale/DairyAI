@@ -19,7 +19,8 @@ from sqlalchemy.exc import IntegrityError
 from ..database import get_db
 from ..models import (Customer, ScanBatch, ScanRow, AnnualMilkRebate, V3MilkCollection,
                       MilkBonusAward, MilkBonusAllocation, MilkBonusV3Allocation, V3MilkValuation,
-                      DairyBroadcast, DairyBroadcastRecipient, DairyCenter, CenterFarmer)
+                      DairyBroadcast, DairyBroadcastRecipient, DairyCenter, CenterFarmer,
+                      V3Notification, V3OutboxEvent)
 from ..security import OwnerDep, OwnerManagerDep, EcosystemDep
 from ..services.audit import record_audit
 from ..services.settlements import cash, dec, term_for
@@ -288,11 +289,19 @@ def send_message(body:BroadcastIn,ctx:OwnerManagerDep,db:Session=Depends(get_db)
     db.add(event);db.flush()
     db.add_all(DairyBroadcastRecipient(dairy_id=ctx.dairy.id,broadcast_id=event.id,
                                       farmer_id=fid) for fid in farmer_ids)
+    # The broadcast remains the single in-app record. Create delivery-only
+    # notification/outbox rows so the same message reaches registered FCM devices.
+    preview=text if len(text)<=300 else text[:297]+'…'
+    notices=[V3Notification(dairy_id=ctx.dairy.id,farmer_id=fid,kind='OWNER_MESSAGE',
+                            title='डेअरीचा संदेश',message=preview) for fid in farmer_ids]
+    db.add_all(notices);db.flush()
+    db.add_all(V3OutboxEvent(dairy_id=ctx.dairy.id,notification_id=notice.id,
+                             event_type='OWNER_MESSAGE') for notice in notices)
     record_audit(db,ctx.dairy.id,ctx.user.id,'farmer_message_created','dairy_broadcast',event.id,
                  {'center_id':body.center_id,'recipients':len(farmer_ids)})
     db.commit()
-    return {'id':event.id,'recipients':len(farmer_ids),'delivery':'IN_APP',
-            'note':'Available when farmer opens app; WhatsApp messages are not auto-sent'}
+    return {'id':event.id,'recipients':len(farmer_ids),'delivery':'IN_APP_AND_PUSH_QUEUED',
+            'note':'In-app messages are saved; FCM push is queued for registered devices. WhatsApp is not auto-sent.'}
 
 
 @message_router.get('/mine')

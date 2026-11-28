@@ -1,10 +1,11 @@
-const CACHE_NAME = "dairyai-shell-v365-no-otp-collector-invites";
+const CACHE_NAME = "dairyai-shell-v367-bills-push-mobile";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
   "/collector/",
   "/farmer/",
   "/pwa-install.js",
+  "/pwa-update.js",
   "/owner/manifest.webmanifest",
   "/collector/manifest.webmanifest",
   "/farmer/manifest.webmanifest",

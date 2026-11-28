@@ -41,14 +41,20 @@ test('mobile owner navigation has four daily tools plus a visible More button', 
   assert.match(nav, /aria-controls="mobileMoreDialog"/);
 });
 
-test('More menu exposes every desktop-only management tool', () => {
-  const nodes = ownerNavigation('OWNER', 'rates');
-  const menu = nodes.get('#mobileMoreItems').innerHTML;
-  for (const page of ['customers','messages','rates','advances','reports','settings','assistant'])
-    assert.match(menu, new RegExp(`data-page="${page}"`));
-  assert.match(menu, /aria-current="page"/);
-  assert.match(nodes.get('#mobileNav').innerHTML, /id="ownerMoreBottom"[^>]+class="active"/);
-  assert.doesNotMatch(menu, /data-page="payroll"/); // Payroll remains inside Bills tabs.
+test('mobile More groups related tools instead of showing one cluttered menu', () => {
+  const people = ownerNavigation('OWNER');
+  for (const page of ['customers','peopleWorkers','centers','messages'])
+    assert.match(people.get('#mobileMoreItems').innerHTML, new RegExp(`data-page="${page}"`));
+  assert.doesNotMatch(people.get('#mobileMoreItems').innerHTML, /data-page="rates"/);
+  const business=ownerNavigation('OWNER','rates',`handlers.mobileMoreCategory({dataset:{category:'business'}})`);
+  for(const page of ['rates','advances','reports','assistant'])
+    assert.match(business.get('#mobileMoreItems').innerHTML,new RegExp(`data-page="${page}"`));
+  assert.match(business.get('#mobileMoreItems').innerHTML,/aria-current="page"/);
+  assert.match(business.get('#mobileNav').innerHTML,/id="ownerMoreBottom"[^>]+class="active"/);
+  const system=ownerNavigation('OWNER','home',`handlers.mobileMoreCategory({dataset:{category:'system'}})`);
+  assert.match(system.get('#mobileMoreItems').innerHTML,/data-page="settings"/);
+  assert.match(system.get('#mobileMoreItems').innerHTML,/data-action="checkAppUpdate"/);
+  assert.doesNotMatch(system.get('#mobileMoreItems').innerHTML,/data-page="payroll"/);
 });
 
 test('mobile More menu respects role-dependent access to owner messages', () => {
@@ -69,12 +75,13 @@ test('mobile layout protects smaller screens, table scrolling and sticky actions
   const sw = read('service-worker.js');
   assert.match(html, /id="mobileMoreDialog"[^>]+aria-labelledby="ownerMoreTitle"/);
   assert.match(html, /id="ownerMoreTop"[^>]+data-action="mobileMenu"/);
-  assert.match(html, /owner-mobile-v364\.css\?v=364/);
+  assert.match(html, /owner-mobile-v364\.css\?v=367/);
+  assert.match(html, /id="mobileMoreCategories"/);
   assert.match(css, /@media \(max-width:720px\)/);
   assert.match(css, /\.scrolltable/);
   assert.match(css, /overflow-x:auto/);
   assert.match(css, /\.studio-savebar,\.farmer-editor-save\{bottom:calc\(68px/);
-  assert.match(sw, /dairyai-shell-v365-no-otp-collector-invites/);
+  assert.match(sw, /dairyai-shell-v367-bills-push-mobile/);
   assert.match(sw, /"\/owner-mobile-v364\.css"/);
   assert.match(sw, /"\/remembered-login\.js"/);
 });

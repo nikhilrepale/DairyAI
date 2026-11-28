@@ -51,17 +51,38 @@ def register_push_token(db: Session, dairy_id: int, farmer_id: int, user_id: int
     db.commit()
 
 
+def service_credentials_available() -> bool:
+    """Check secret presence without exposing it to the browser or logs."""
+    path = os.getenv('FIREBASE_SERVICE_ACCOUNT_PATH', '').strip()
+    if path and os.path.isfile(path):
+        return True
+    raw = os.getenv('FIREBASE_SERVICE_ACCOUNT_JSON', '').strip()
+    if not raw:
+        return False
+    try:
+        parsed = json.loads(raw)
+        return isinstance(parsed, dict) and all(parsed.get(k) for k in
+            ('project_id', 'client_email', 'private_key'))
+    except (ValueError, TypeError):
+        return False
+
+
 def _firebase():
     import firebase_admin
     from firebase_admin import credentials, messaging
     if not firebase_admin._apps:
-        key_path = os.getenv('FIREBASE_SERVICE_ACCOUNT_PATH')
-        if not key_path or not os.path.isfile(key_path):
-            raise RuntimeError('FIREBASE_SERVICE_ACCOUNT_PATH must point to a readable credentials file')
-        firebase_admin.initialize_app(credentials.Certificate(key_path))
-    public_url = os.getenv('DAIRYAI_PUBLIC_URL', '').rstrip('/')
+        key_path = os.getenv('FIREBASE_SERVICE_ACCOUNT_PATH', '').strip()
+        if key_path and os.path.isfile(key_path):
+            firebase_admin.initialize_app(credentials.Certificate(key_path))
+        elif service_credentials_available():
+            firebase_admin.initialize_app(credentials.Certificate(
+                json.loads(os.environ['FIREBASE_SERVICE_ACCOUNT_JSON'])))
+        else:
+            raise RuntimeError('Configure FIREBASE_SERVICE_ACCOUNT_PATH or FIREBASE_SERVICE_ACCOUNT_JSON')
+    public_url = (os.getenv('DAIRYAI_PUBLIC_URL') or
+                  os.getenv('PUBLIC_APP_BASE_URL') or '').rstrip('/')
     if not public_url.startswith('https://'):
-        raise RuntimeError('DAIRYAI_PUBLIC_URL must be the public HTTPS origin of the deployed app')
+        raise RuntimeError('DAIRYAI_PUBLIC_URL or PUBLIC_APP_BASE_URL must be the public HTTPS origin')
     return messaging, public_url
 
 
@@ -99,7 +120,8 @@ def send_outbox_batch(limit=100):
                 if sent:
                     continue
                 try:
-                    link = public_url + '/ecosystem/farmer.html?' + urlencode({'inbox': '1', 'notice': note.id})
+                    # Stay inside the installable farmer PWA's /farmer/ scope.
+                    link = public_url + '/farmer/?' + urlencode({'inbox': '1', 'notice': note.id})
                     messaging.send(messaging.Message(
                         token=token.token,
                         notification=messaging.Notification(title=note.title, body=note.message),

@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, and_, or_, Integer, case
 from sqlalchemy.exc import IntegrityError
@@ -439,7 +439,7 @@ def push_worker_config_script():
 
 
 @router.get('/push/status')
-def farmer_push_status(context: EcosystemDep, db: Session = Depends(get_db)):
+def farmer_push_status(request: Request, context: EcosystemDep, db: Session = Depends(get_db)):
     """Diagnose missing permissions, token registration and worker delivery."""
     if context.membership.role != 'FARMER':
         raise HTTPException(403, 'Farmer role required')
@@ -454,13 +454,68 @@ def farmer_push_status(context: EcosystemDep, db: Session = Depends(get_db)):
               .filter(V3Notification.dairy_id == context.dairy.id,
                       V3Notification.farmer_id == farmer_id)
               .order_by(V3OutboxEvent.id.desc()).first())
-    credentials_path = os.getenv('FIREBASE_SERVICE_ACCOUNT_PATH', '')
+    from ..services.fcm_push import service_credentials_available
+    inline_enabled = os.getenv('DAIRYAI_FCM_INLINE_DISPATCH', '0') == '1'
+    task = getattr(request.app.state, 'inline_fcm_task', None)
     return {'web_configured': config['enabled'],
-            'service_credentials_available': bool(credentials_path and os.path.isfile(credentials_path)),
+            'service_credentials_available': service_credentials_available(),
             'registered_devices': int(tokens),
             'last_notification_attempts': int(latest.attempts or 0) if latest else None,
             'last_notification_delivered': bool(latest.delivered_at) if latest else None,
-            'note': 'A separate FCM delivery worker must be running; browser permission is checked on the phone.'}
+            'delivery_mode': 'inline' if inline_enabled else 'external-worker',
+            'inline_running': bool(task and not task.done()),
+            'note': ('Inline delivery enabled for a single FastAPI worker. Free Render service may sleep.'
+                     if inline_enabled else 'Start one separate FCM delivery worker to send queued notifications.')}
+
+
+@router.get('/owner/push/status')
+def owner_push_status(request:Request,context:OwnerOnly,db:Session=Depends(get_db)):
+    """Dairy-scoped, secret-free operational diagnostics for the dairy owner."""
+    from ..models import DairyPushToken
+    from ..services.fcm_push import service_credentials_available
+    import os
+    task=getattr(request.app.state,'inline_fcm_task',None)
+    registered=db.query(func.count(DairyPushToken.id)).filter_by(dairy_id=context.dairy.id).scalar() or 0
+    queue=(db.query(func.count(V3OutboxEvent.id))
+           .join(V3Notification,V3OutboxEvent.notification_id==V3Notification.id)
+           .filter(V3OutboxEvent.dairy_id==context.dairy.id,
+                   V3OutboxEvent.delivered_at.is_(None)).scalar() or 0)
+    last_sent=(db.query(func.max(V3OutboxEvent.delivered_at))
+               .filter(V3OutboxEvent.dairy_id==context.dairy.id).scalar())
+    return {'web_configured':push_config()['enabled'],
+            'service_credentials_available':service_credentials_available(),
+            'delivery_mode':'inline' if os.getenv('DAIRYAI_FCM_INLINE_DISPATCH','0')=='1' else 'external-worker',
+            'inline_running':bool(task and not task.done()),
+            'registered_devices':int(registered),'pending_outbox':int(queue),
+            'last_delivered_at':last_sent.isoformat() if last_sent else None}
+
+
+@router.post('/push/test')
+def farmer_test_push(context:EcosystemDep,db:Session=Depends(get_db)):
+    """Queue at most one diagnostic notification every 3 minutes per farmer."""
+    from ..models import DairyPushToken
+    from ..services.fcm_push import service_credentials_available
+    if context.membership.role!='FARMER':raise HTTPException(403,'Farmer role required')
+    farmer_id=farmer_scope(context,db)
+    if not push_config()['enabled'] or not service_credentials_available():
+        raise HTTPException(503,'Firebase server setup incomplete; check Render Environment')
+    has_token=db.query(DairyPushToken.id).filter_by(
+        dairy_id=context.dairy.id,farmer_id=farmer_id).first()
+    if not has_token:raise HTTPException(409,'Enable phone notifications first')
+    recent=(db.query(V3Notification.id).filter(
+        V3Notification.dairy_id==context.dairy.id,
+        V3Notification.farmer_id==farmer_id,
+        V3Notification.kind=='FCM_TEST',
+        V3Notification.created_at>=datetime.now(timezone.utc)-timedelta(minutes=3)).first())
+    if recent:raise HTTPException(429,'Test notification already requested; wait 3 minutes')
+    note=V3Notification(dairy_id=context.dairy.id,farmer_id=farmer_id,
+                        kind='FCM_TEST',title='DairyAI सूचना चाचणी',
+                        message='Firebase चाचणी संदेश. फोनवरील सूचना यशस्वी असल्यास येथे दिसेल.')
+    db.add(note);db.flush()
+    db.add(V3OutboxEvent(dairy_id=context.dairy.id,notification_id=note.id,event_type='FCM_TEST'))
+    db.commit()
+    return {'queued':True,'notification_id':note.id,
+            'message':'Test is queued. Background the app and wait for Firebase delivery.'}
 
 
 @router.post('/push/token')
@@ -572,6 +627,45 @@ def farmer_bills(context: EcosystemDep, start: date = Query(...),
                        'anamat_amount': str(b.anamat_amount),
                        'payable': str(b.payable), 'snapshot': b.snapshot}
                       for b, p in records]}
+
+
+@router.get('/farmer/bills.pdf')
+def download_farmer_bills_pdf(context:EcosystemDep,start:date=Query(...),
+                              end:date=Query(...),db:Session=Depends(get_db)):
+    """The logged-in farmer may download only their own finalized bills."""
+    from fastapi.responses import Response
+    from ..services.pdf_statements import build_farmer_bills_pdf
+    result=farmer_bills(context,start,end,db)
+    entries=[{'start':b['start'],'end':b['end'],'snapshot':b['snapshot']}
+             for b in result['bills'] if (b.get('snapshot') or {}).get('has_activity',False)]
+    if not entries:raise HTTPException(404,'No finalized farmer bills in this date range')
+    try:payload=build_farmer_bills_pdf(context.dairy.name,entries)
+    except (ValueError,ArithmeticError) as exc:
+        import logging
+        logging.getLogger(__name__).exception('Farmer statement PDF generation failed')
+        raise HTTPException(422,'Finalized bill data could not be exported') from exc
+    return Response(payload,media_type='application/pdf',headers={
+        'Content-Disposition':f'attachment; filename="DairyAI_My_Bills_{start}_{end}.pdf"',
+        'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
+
+
+@router.get('/farmer/advance-request.pdf')
+def farmer_advance_request_pdf(context:EcosystemDep,
+                               amount:Decimal=Query(...,gt=0,le=100000000),
+                               db:Session=Depends(get_db)):
+    """Printable request only; does not create, approve or modify an advance."""
+    from fastapi.responses import Response
+    from zoneinfo import ZoneInfo
+    from ..services.pdf_statements import build_advance_request_pdf
+    if context.membership.role != 'FARMER':raise HTTPException(403,'Farmer role required')
+    farmer_id=farmer_scope(context,db)
+    customer=db.query(Customer).filter_by(id=farmer_id,dairy_id=context.dairy.id,active=True).first()
+    if not customer:raise HTTPException(404,'Farmer not available')
+    today=datetime.now(ZoneInfo('Asia/Kolkata')).date()
+    payload=build_advance_request_pdf(context.dairy.name,customer.name,customer.code,amount,today)
+    return Response(payload,media_type='application/pdf',headers={
+        'Content-Disposition':f'attachment; filename="DairyAI_Advance_Request_{today}.pdf"',
+        'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
 
 
 @router.get('/farmer/summary')

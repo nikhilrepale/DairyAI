@@ -1,5 +1,6 @@
 """Collector authentication and platform provisioning. Password login is the default; OTP is optional legacy."""
 import hmac
+import re
 import os
 import time
 from collections import defaultdict
@@ -12,12 +13,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from ..database import get_db
-from ..models import User, Dairy, DairyMembership, DairyCenter, CenterCollector, CollectorOtpChallenge
+from ..models import User, Dairy, DairyMembership, DairyCenter, CenterCollector, CollectorOtpChallenge, StaffPinState
 from ..security import create_access_token, verify_password, validate_regular_password, get_ecosystem_context
 from .onboarding import (safe_phone, now, otp_digest, is_dev_echo, send_otp)
 from .platform_v39 import PlatformDep
 from ..security import hash_password
 from ..services.staff_pin_auth import verify_staff_credential
+from .staff_activation import valid_pin
 from ..services.audit import record_audit
 
 router=APIRouter(prefix='/api/auth/collector-otp',tags=['collector login'])
@@ -137,7 +139,7 @@ def collector_password_login(body:CollectorPasswordLogin,db:Session=Depends(get_
 
 class CollectorChangeOwnPassword(BaseModel):
     current_password:str=Field(min_length=1,max_length=256)
-    new_password:str=Field(min_length=8,max_length=128)
+    new_password:str=Field(min_length=4,max_length=128)
 
 
 @router.post('/change-password')
@@ -146,10 +148,15 @@ def collector_change_own_password(body:CollectorChangeOwnPassword,
                                   db:Session=Depends(get_db)):
     if credentials.membership.role!='COLLECTOR':raise HTTPException(403,'Collector account required')
     user=db.query(User).filter_by(id=credentials.user.id,active=True).with_for_update().first()
-    if not user or not verify_password(body.current_password,user.password_hash):
-        raise HTTPException(401,'Current password is incorrect')
-    try:validate_regular_password(body.new_password)
-    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    if not user or not verify_staff_credential(db,user,body.current_password):
+        raise HTTPException(401,'Current PIN is incorrect')
+    enrolled=db.query(StaffPinState).filter_by(user_id=user.id).first()
+    if enrolled and enrolled.pin_enabled_at:
+        if not re.fullmatch(r'(?:\d{4}|\d{6})',body.new_password) or not valid_pin(body.new_password,user.phone or ''):
+            raise HTTPException(422,'Choose a less predictable 4- or 6-digit PIN')
+    else:
+        try:validate_regular_password(body.new_password)
+        except ValueError as exc:raise HTTPException(422,str(exc)) from exc
     if verify_password(body.new_password,user.password_hash):
         raise HTTPException(422,'Choose a different password')
     user.password_hash=hash_password(body.new_password)

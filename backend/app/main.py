@@ -1,4 +1,6 @@
 import os
+import asyncio
+import logging
 import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -56,6 +58,50 @@ install_api_monitoring(app)
 # The optional initial-admin bootstrap runs after Render's Alembic migration.
 # It is inert once DAIRYAI_BOOTSTRAP_ADMIN_PASSWORD has been removed.
 app.add_event_handler("startup", bootstrap_platform_admin)
+
+# The free-tier demo may dispatch queued FCM messages without a second service.
+# This is deliberately opt-in and limited to a single Uvicorn worker.
+_fcm_logger = logging.getLogger('dairyai.fcm')
+
+
+@app.on_event('startup')
+async def start_optional_inline_fcm():
+    if os.getenv('DAIRYAI_FCM_INLINE_DISPATCH', '0') != '1':
+        return
+    from .services.fcm_push import push_config, service_credentials_available, send_outbox_batch
+    if not push_config()['enabled'] or not service_credentials_available():
+        _fcm_logger.warning('Inline FCM disabled: Firebase web config, VAPID or service-account secret missing')
+        return
+    origin = os.getenv('DAIRYAI_PUBLIC_URL') or os.getenv('PUBLIC_APP_BASE_URL') or ''
+    if not origin.startswith('https://'):
+        _fcm_logger.warning('Inline FCM disabled: configure public HTTPS app URL')
+        return
+    if (os.getenv('WEB_CONCURRENCY', '1') not in ('', '1') or
+            os.getenv('UVICORN_WORKERS', '1') not in ('', '1')):
+        _fcm_logger.warning('Inline FCM disabled: separate delivery worker required with multiple API workers')
+        return
+
+    async def dispatch_loop():
+        while True:
+            try:
+                await run_in_threadpool(send_outbox_batch, 50)
+            except Exception:
+                _fcm_logger.exception('FCM send failed; queued notifications remain for retry')
+            await asyncio.sleep(15)
+
+    app.state.inline_fcm_task = asyncio.create_task(dispatch_loop(), name='dairyai-inline-fcm')
+    _fcm_logger.info('Inline FCM dispatcher started')
+
+
+@app.on_event('shutdown')
+async def stop_optional_inline_fcm():
+    task = getattr(app.state, 'inline_fcm_task', None)
+    if task:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 app.include_router(auth_router)
 app.include_router(feed_inventory_router)
 app.include_router(rate_charts_router)
@@ -143,7 +189,8 @@ def deployment_version():
     def digest(relative):
         file = root / relative
         return hashlib.sha256(file.read_bytes()).hexdigest()[:12] if file.is_file() else 'MISSING'
-    return {'release': RELEASE, 'assets': {name: digest(path) for name, path in assets.items()}}
+    return {'release': RELEASE, 'pwa_release': '367',
+            'assets': {name: digest(path) for name, path in assets.items()}}
 
 
 @app.get("/api/health")

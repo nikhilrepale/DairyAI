@@ -245,4 +245,5 @@ def activate_staff(body: ActivateIn, response: Response, db: Session = Depends(g
                  {'role': invite.role, 'method': 'one_time_whatsapp_invitation'})
     db.commit()
     return {'ok': True, 'role': invite.role, 'dairy_code': dairy.dairy_code,
+            'phone': user.phone, 'name': user.name, 'dairy_name': dairy.name,
             'login_url': ('/owner/?dairy_code=' if invite.role == 'OWNER' else '/collector/?dairy_code=') + quote(dairy.dairy_code, safe='')}

@@ -9,7 +9,7 @@
     if(invited){location.replace('/onboarding/join.html?invite='+encodeURIComponent(invited));return}}
   const demo = new URLSearchParams(location.search).get('demo') === '1' || document.body.dataset.demo === '1';
   const state = { session: null, token: demo ? null : sessionStorage.getItem('dairyai-farmer-token'), shift:'morning',
-    farmerId:null, rows:[], pending:[], pendingCursor:null, daySummary:null, farmers:[], notifications:[], broadcasts:[], start:dateOffset(-9),end:dateOffset(0),profile:null,finance:null,error:'',message:'',farmerTab:'home',farmerInboxLoaded:false, inboxOpen:false, seenIds:new Set(), pushConfigured:false };
+    farmerId:null, rows:[], pending:[], pendingCursor:null, daySummary:null, farmers:[], notifications:[], broadcasts:[], start:dateOffset(-9),end:dateOffset(0),profile:null,finance:null,error:'',message:'',farmerTab:new URLSearchParams(location.search).get('inbox')==='1'?'messages':'home',farmerInboxLoaded:false, inboxOpen:false, seenIds:new Set(), pushConfigured:false };
   let pushRegistrationAttempted=false;
   let inboxPollBusy=false, inboxPrimed=false, latestBroadcast=0, latestNotification=0;
   const inboxRecent = items => (items||[]).filter(x=>{const d=Date.parse(x.created_at||'');return Number.isFinite(d)&&d>=Date.now()-10*86400000}).sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
@@ -28,9 +28,28 @@
       ${seen?'':`<span class="farmer-unread-dot" aria-label="न वाचलेला संदेश"></span>`}<span class="farmer-message-chevron" aria-hidden="true">›</span>
     </button>`;
   }).join('')||'<p class="small">गेल्या १० दिवसांत नवीन संदेश नाहीत.</p>';
-  function openPrint(title,markup){const win=window.open('','_blank');if(!win){alert('PDF साठी पॉपअप परवानगी द्या.');return}win.document.write(`<!doctype html><html lang="mr"><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:system-ui,'Noto Sans Devanagari',sans-serif;margin:30px;color:#17212c}h1{text-align:center}table{width:100%;border-collapse:collapse}td,th{border:1px solid #bbb;padding:8px}footer{margin-top:50px;display:flex;justify-content:space-between}@media print{button{display:none}}</style><h1>${esc(title)}</h1>${markup}<button onclick="print()">PDF / प्रिंट</button></html>`);win.document.close();win.focus();}
-  function farmerAdvancePrint(){const amount=Number(document.getElementById('advanceAmount')?.value||0);if(!Number.isFinite(amount)||amount<=0||amount>100000000){alert('योग्य रक्कम भरा');return}const p=state.profile||{};openPrint('अग्रिम रक्कम मागणी अर्ज',`<p>प्रति, व्यवस्थापक / अध्यक्ष, दुग्ध संस्था</p><p>विषय: ₹${amount.toLocaleString('en-IN')} अग्रिम रक्कम मिळणेबाबत विनंती.</p><p>मी, <b>${esc(p.name||'____________')}</b> (रोल क्रमांक ${esc(p.code||'—')}), आपल्या संस्थेकडे ₹${amount.toLocaleString('en-IN')} अग्रिम रकमेची विनंती करीत आहे.</p><p>अर्ज दिनांक: ${esc(new Date().toLocaleDateString('mr-IN'))}</p><p>हा अर्ज विनंती आहे; डेअरी मालकाची मंजुरी किंवा शिफारस नाही.</p><footer><span>अर्जदाराची सही: __________</span><span>कार्यालयीन वापरासाठी: __________</span></footer>`)}
-  async function farmerBillsPrint(){const start=document.getElementById('billStart')?.value,end=document.getElementById('billEnd')?.value;if(!start||!end||end<start){alert('योग्य तारीख निवडा');return}try{const data=await api(`/api/v3/farmer/bills?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);const bills=data.bills||[];if(!bills.length){alert('या कालावधीत अंतिम केलेले बिल नाही.');return}openPrint(`${data.dairy_name||'दुग्ध संस्था'} — मुदतवार दूध बिल`, `<p>शेतकरी: ${esc(state.profile?.name||'')} | ${esc(start)} ते ${esc(end)}</p><table><thead><tr><th>मुदत</th><th>दूध रक्कम</th><th>खाद्य कपात</th><th>अग्रिम</th><th>व्याज</th><th>अनामत</th><th>देय</th></tr></thead><tbody>${bills.map(b=>`<tr><td>${esc(b.start)} – ${esc(b.end)}</td><td>${currency(b.milk_amount)}</td><td>${currency(b.feed_amount)}</td><td>${currency(b.advance_principal)}</td><td>${currency(b.advance_interest)}</td><td>${currency(b.anamat_amount)}</td><td>${currency(b.payable)}</td></tr>`).join('')}</tbody></table>`)}catch(e){alert(e.message||'बिल मिळाले नाही')}}
+  async function downloadProtectedPdf(path,filename){
+    if(demo){alert('डेमोमध्ये PDF नाही; वास्तविक खात्यात लॉगिन करा.');return}
+    const response=await fetch(path,{headers:{Authorization:'Bearer '+state.token},cache:'no-store'});
+    if(!response.ok){let detail=`HTTP ${response.status}`;try{const body=await response.json();detail=body.detail||detail}catch(_e){}throw Error(typeof detail==='string'?detail:'PDF तयार झाले नाही')}
+    if(!response.headers.get('content-type')?.includes('application/pdf'))throw Error('सर्व्हरकडून PDF मिळाले नाही.');
+    const blob=await response.blob();if(!blob.size)throw Error('PDF फाइल रिकामी आहे.');
+    const address=URL.createObjectURL(blob),link=document.createElement('a');
+    link.href=address;link.download=filename;link.hidden=true;document.body.appendChild(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(address),60000);
+  }
+  async function farmerAdvancePrint(){
+    const amount=Number(document.getElementById('advanceAmount')?.value||0);
+    if(!Number.isFinite(amount)||amount<=0||amount>100000000){alert('योग्य रक्कम भरा');return}
+    try{await downloadProtectedPdf('/api/v3/farmer/advance-request.pdf?amount='+encodeURIComponent(amount),
+      `DairyAI_Advance_Request_${today()}.pdf`)}catch(e){alert('अर्ज PDF डाउनलोड झाला नाही: '+(e.message||e))}
+  }
+  async function farmerBillsPrint(){
+    const start=document.getElementById('billStart')?.value,end=document.getElementById('billEnd')?.value;
+    if(!start||!end||end<start){alert('योग्य तारीख निवडा');return}
+    try{await downloadProtectedPdf(`/api/v3/farmer/bills.pdf?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+      `DairyAI_My_Bills_${start}_${end}.pdf`)}catch(e){alert('दूध बिल PDF डाउनलोड झाला नाही: '+(e.message||e))}
+  }
   function showEntrySheet(rows){
     document.getElementById('dairyai-entry-sheet')?.remove();
     const overlay=document.createElement('div');overlay.id='dairyai-entry-sheet';overlay.className='dairyai-sheet-overlay';
@@ -91,15 +110,18 @@
       if(!cfg.enabled){if(status)status.textContent='Firebase सर्व्हरवर सेटअप बाकी आहे (Web config / VAPID). अ‍ॅपमधील संदेश सुरू आहेत.';return}
       if(!window.firebase?.messaging){if(status)status.textContent='Firebase लायब्ररी लोड झाली नाही. Chrome मध्ये इंटरनेट तपासा.';return}
       if(!firebase.apps.length)firebase.initializeApp(cfg.firebase);
-      const reg=await navigator.serviceWorker.register('/service-worker.js',{scope:'/'});await navigator.serviceWorker.ready;
+      const reg=await navigator.serviceWorker.register('/service-worker.js',{scope:'/',updateViaCache:'none'});await navigator.serviceWorker.ready;
       const token=await firebase.messaging().getToken({vapidKey:cfg.vapid_public_key,serviceWorkerRegistration:reg});
       if(!token)throw Error('FCM token unavailable');
       await api('/api/v3/push/token','POST',{token});
       if(status)status.textContent='✓ फोन Firebase ला जोडला आहे. सर्व्हर संदेश पाठवेल तेव्हा सूचना मिळेल.';
+      const testButton=document.getElementById('farmerTestPush');if(testButton)testButton.hidden=false;
       // Inform the user if server delivery is still missing even though browser registration passed.
       try{
         const health=await api('/api/v3/push/status');
-        if(status&&!health.service_credentials_available)status.textContent='फोन नोंदणी झाली; पण सर्व्हरवर Firebase पाठवण्याची की सेट केलेली नाही. डेअरीला कळवा.';
+        if(status&&!health.service_credentials_available)status.textContent='फोन नोंदणी झाली; पण Render वर Firebase सेवा की सेट केलेली नाही. डेअरीला कळवा.';
+        else if(status&&health.delivery_mode==='inline'&&!health.inline_running)status.textContent='Render वर Firebase dispatcher सुरू झाला नाही. FastAPI लॉग आणि Firebase की तपासा.';
+        else if(status&&health.delivery_mode==='external-worker')status.textContent='फोन नोंदणी झाली. सूचना पाठवण्यासाठी स्वतंत्र FCM worker चालू असणे आवश्यक आहे; Render demo साठी DAIRYAI_FCM_INLINE_DISPATCH=1 वापरा.';
       }catch(error){console.warn('FCM status check:',error)}
       firebase.messaging().onMessage(()=>{void refreshFarmerInbox()});
     }catch(e){if(status)status.textContent='Firebase सूचना सुरू झाल्या नाहीत: '+(e?.message||'अज्ञात त्रुटी')+'. अ‍ॅपमधील संदेश उपलब्ध आहेत.';console.warn('FCM registration:',e)}
@@ -109,7 +131,9 @@
     inboxPollBusy=true;
     try{
       const [notes, messages]=await Promise.all([api('/api/v3/notifications'),api('/api/v3/messages/mine')]);
-      const allNotes=notes.notifications||[], allMessages=messages.messages||[];
+      // OWNER_MESSAGE notifications exist only to drive FCM; the full broadcast
+      // is already displayed below, so do not show the same message twice.
+      const allNotes=(notes.notifications||[]).filter(n=>n.kind!=='OWNER_MESSAGE'), allMessages=messages.messages||[];
       const newNotes=allNotes.filter(n=>Number(n.id)>latestNotification);
       const newMessages=allMessages.filter(m=>Number(m.id)>latestBroadcast);
       state.notifications=inboxRecent(allNotes);state.broadcasts=inboxRecent(allMessages);
@@ -145,7 +169,7 @@
   navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='DAIRYAI_OPEN_INBOX'){state.farmerTab='messages';if(role==='farmer')void loadRole()}});
   const root = document.getElementById('app');
   if(role==='farmer' && window.isSecureContext && 'serviceWorker' in navigator){
-    navigator.serviceWorker.register('/service-worker.js').catch(()=>{});
+    navigator.serviceWorker.register('/service-worker.js',{updateViaCache:'none'}).catch(()=>{});
   }
   const today = () => new Date().toLocaleDateString('en-CA');
   function dateOffset(delta){const d=new Date();d.setDate(d.getDate()+delta);const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');return `${y}-${m}-${day}`;}
@@ -301,11 +325,11 @@
          ${values(rows)}</section><section class="farmer-section"><h2>हिशोब व कपात</h2>${deductions}</section>
        </section>
        <section class="farmer-tab-panel" data-farmer-panel="account" hidden>
-         <section class="farmer-section"><h2>शिल्लक अ‍ॅडव्हान्स</h2><p class="farmer-account-balance">${currency(advanceOutstanding)}</p></section><section class="farmer-section"><h2>मुदतवार दूध बिल</h2><p class="farmer-helper">अंतिम केलेली बिले निवडलेल्या कालावधीत मराठी PDF म्हणून मिळतील.</p><div class="farmer-range"><label>सुरुवात<input type="date" id="billStart" value="${esc(state.start)}"></label><label>शेवट<input type="date" id="billEnd" value="${esc(state.end)}"></label><button type="button" class="farmer-action" id="farmerBillsPdf">PDF / प्रिंट</button></div></section>
-         <section class="farmer-section"><h2>अग्रिम अर्ज</h2><label>मागणी रक्कम (₹)<input type="number" id="advanceAmount" min="1" max="100000000" step="1" value="100000"></label><p class="farmer-helper">हा अर्ज मालकाची मंजुरी नाही. अधिकृत प्रमाणपत्रासाठी मालकाची पडताळणी आवश्यक आहे.</p><button type="button" class="farmer-action" id="farmerAdvancePdf">अर्ज PDF / प्रिंट</button></section>
+         <section class="farmer-section"><h2>शिल्लक अ‍ॅडव्हान्स</h2><p class="farmer-account-balance">${currency(advanceOutstanding)}</p></section><section class="farmer-section"><h2>मुदतवार दूध बिल</h2><p class="farmer-helper">अंतिम केलेली बिले निवडलेल्या कालावधीत एका डाउनलोड करण्यायोग्य मराठी PDF मध्ये मिळतील.</p><div class="farmer-range"><label>सुरुवात<input type="date" id="billStart" value="${esc(dateOffset(-40))}"></label><label>शेवट<input type="date" id="billEnd" value="${esc(dateOffset(0))}"></label><button type="button" class="farmer-action" id="farmerBillsPdf">⬇ बिल PDF डाउनलोड</button></div></section>
+         <section class="farmer-section"><h2>अग्रिम अर्ज</h2><label>मागणी रक्कम (₹)<input type="number" id="advanceAmount" min="1" max="100000000" step="1" value="100000"></label><p class="farmer-helper">हा अर्ज मालकाची मंजुरी नाही. फक्त सही करण्यासाठी PDF डाउनलोड करा.</p><button type="button" class="farmer-action" id="farmerAdvancePdf">⬇ अर्ज PDF डाउनलोड</button></section>
        </section>
        <section class="farmer-tab-panel" data-farmer-panel="messages" hidden>
-         <section class="farmer-section"><h2>फोनवर सूचना</h2><p id="farmerPushStatus" class="farmer-helper">दूध नोंदीच्या सूचना सुरू करा.</p><button type="button" id="farmerEnablePush" class="farmer-action">सूचना सुरू करा</button></section>
+         <section class="farmer-section"><h2>फोनवर सूचना</h2><p id="farmerPushStatus" class="farmer-helper">दूध नोंदीच्या सूचना सुरू करा.</p><button type="button" id="farmerEnablePush" class="farmer-action">सूचना सुरू करा</button><button type="button" id="farmerTestPush" class="farmer-inline-link" hidden>↗ चाचणी सूचना पाठवा</button><button type="button" id="farmerCheckUpdate" class="farmer-inline-link">↻ अ‍ॅप अपडेट तपासा</button></section>
          <section class="farmer-section"><div class="farmer-section-head"><h2>संदेश व दूध सूचना</h2><button class="farmer-inline-link" id="farmerRefreshInbox" type="button">↻ तपासा</button></div>
            <p id="farmerInboxError" class="farmer-notice error" hidden></p>
            <div id="farmerMessagesList" hidden></div><div id="farmerNoticesList">${noticeMarkup(state.notifications,state.broadcasts)}</div></section>
@@ -350,6 +374,14 @@
     };
     root.querySelector('#farmerUnreadAction').onclick=()=>switchTab('messages');
     root.querySelector('#farmerEnablePush')?.addEventListener('click',async()=>{if('Notification' in window){const permission=await Notification.requestPermission();if(permission==='granted')void initFarmerPush();else document.getElementById('farmerPushStatus').textContent='सूचना परवानगी दिलेली नाही.'}});
+    root.querySelector('#farmerTestPush')?.addEventListener('click',async event=>{
+      event.currentTarget.disabled=true;
+      try{await api('/api/v3/push/test','POST',{});
+        document.getElementById('farmerPushStatus').textContent='✓ चाचणी सूचना रांगेत आहे. अ‍ॅप मागे ठेवा आणि थोडे थांबा; Render बंद असेल तर सूचना उशिरा येईल.';
+      }catch(e){document.getElementById('farmerPushStatus').textContent='सूचना चाचणी अयशस्वी: '+(e.message||e)}
+      finally{if(event.currentTarget.isConnected)event.currentTarget.disabled=false}
+    });
+    root.querySelector('#farmerCheckUpdate')?.addEventListener('click',()=>window.DairyAIUpdate?.check(true));
     root.querySelector('#farmerRefresh').onclick=()=>{if(!demo)void loadRole()};
     const refresh=root.querySelector('#farmerRefreshInbox');if(refresh)refresh.onclick=()=>{lastInboxCheck=Date.now();void refreshFarmerInbox()};
     const filter=root.querySelector('#farmerDateForm');if(filter)filter.onsubmit=async e=>{
