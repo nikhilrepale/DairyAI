@@ -8,7 +8,7 @@
  const uuid=()=>{if(globalThis.crypto&&typeof crypto.randomUUID==='function')return crypto.randomUUID();
     const bytes=new Uint8Array(16);if(globalThis.crypto&&typeof crypto.getRandomValues==='function')crypto.getRandomValues(bytes);else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
     const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;};
- const state={token:sessionStorage.getItem('dairyai-v3-token'),center:null,shift:localStorage.getItem('dairyai-collector-shift')||((new Date()).getHours()<14?'morning':'evening'),date:now(),rows:[],cursor:null,offlineOffset:0,term:'',active:-1,col:1,loading:false,busy:new Set(),lastLatency:null,error:'',message:'',requestKeys:new Map(),searchAbort:null,requestSeq:0,voice:null,
+ const state={token:sessionStorage.getItem('dairyai-collector-token'),center:null,shift:localStorage.getItem('dairyai-collector-shift')||((new Date()).getHours()<14?'morning':'evening'),date:now(),rows:[],cursor:null,offlineOffset:0,term:'',active:-1,col:1,loading:false,busy:new Set(),lastLatency:null,error:'',message:'',requestKeys:new Map(),searchAbort:null,requestSeq:0,voice:null,
      scope:null,device:null,directory:[],cacheAvailable:false,storageError:'',queueItems:[],queueMap:new Map(),draftMap:new Map(),writes:new Map(),syncing:false,server:'unknown',authRequired:false,reconnectWired:false,view:'milk',lastBatchReceipt:null,todayProgress:null,todayKey:'',todayFilter:'all',todayBusy:false,todayRefreshPending:false,todayError:'',localSearchSequence:0,localSearchSeq:0,feedTerm:'',baselines:new Map(),todayExpanded:new Set(),todayExpansionInitialized:false};
  const sample=[{id:11,code:'101',name:'गणेश पाटील',milk_category:'COW1',litres:'8.500',collection_id:11,version:1,status:'RECEIVED'},{id:12,code:'102',name:'सुनिता शिंदे',milk_category:'COW2',litres:'7.000',collection_id:12,version:1,status:'RECEIVED'},{id:13,code:'103',name:'विठ्ठल जाधव',milk_category:'BUFFALO',litres:null,collection_id:null,version:null,status:'EMPTY'},{id:14,code:'104',name:'मंगला कदम',milk_category:'COW1',litres:'6.500',collection_id:14,version:1,status:'RECEIVED'},{id:15,code:'105',name:'राहुल मोरे',milk_category:'COW2',litres:null,collection_id:null,version:null,status:'EMPTY'}];
  async function api(path,method='GET',body,signal){
@@ -99,7 +99,7 @@
        if(!out.access_token)throw Error('सर्व्हरने लॉगिन टोकन पाठवले नाही.');
        sessionStorage.setItem('dairyai-collector-phone',phone);
        sessionStorage.setItem('dairyai-collector-dairy',dairy_code);
-       state.token=out.access_token;sessionStorage.setItem('dairyai-v3-token',state.token);
+       state.token=out.access_token;sessionStorage.setItem('dairyai-collector-token',state.token);
        await start();
      }catch(error){
        displayError(error.name==='AbortError'?'सर्व्हरकडून १५ सेकंदांत प्रतिसाद आला नाही. इंटरनेट आणि सर्व्हर तपासा.':
@@ -118,7 +118,7 @@
    $('#changePwForm').onsubmit=async e=>{
      e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;
      try{const out=await api('/api/auth/collector-otp/change-password','POST',Object.fromEntries(new FormData(e.target)));
-       state.token=out.access_token;sessionStorage.setItem('dairyai-v3-token',state.token);
+       state.token=out.access_token;sessionStorage.setItem('dairyai-collector-token',state.token);
        closeOverlay();notification('पासवर्ड बदलला. तुमचे सत्र सुरक्षितपणे सुरू आहे.');
      }catch(ex){notification(ex.message,true)}finally{btn.disabled=false}
    };
@@ -214,7 +214,7 @@
      if(state.cacheAvailable)store.askForDurableStorage().catch(()=>{});
      syncQueue();
    }catch(e){
-     if(e.status===401||e.status===403){state.token=null;sessionStorage.removeItem('dairyai-v3-token');sessionStorage.removeItem('dairyai-v312-approved-scope');login();$('#authError').hidden=false;$('#authError').textContent=e.status===401?'सत्र संपले. PIN टाकून पुन्हा लॉगिन करा.':e.message;return;}
+     if(e.status===401||e.status===403){state.token=null;sessionStorage.removeItem('dairyai-collector-token');sessionStorage.removeItem('dairyai-v312-approved-scope');login();$('#authError').hidden=false;$('#authError').textContent=e.status===401?'सत्र संपले. PIN टाकून पुन्हा लॉगिन करा.':e.message;return;}
      const approved=verified ? (cached && verified.user_id===cached.user_id && verified.dairy_id===cached.dairy_id)
        : (cached && store.scopeId(cached)===sessionStorage.getItem('dairyai-v312-approved-scope'));
      if(approved&&state.cacheAvailable){loadDevice(cached);state.server='unreachable';shell();void loadBaselines();await load();notification('सर्व्हर बंद आहे. फोनवर ऑफलाइन काम सुरू ठेवता येईल.');}
@@ -656,7 +656,7 @@
        down?`${saved} नोंदी फोनवर सुरक्षित आहेत; सर्व्हर बंद/इंटरनेट नाही. काम चालू ठेवा.`:
        conflicts?`⚠ ${conflicts} नोंदी तपासाव्या लागतील. बाकीच्या नोंदी सुरक्षित आहेत.`:
        `${saved} नोंदी पाठवायच्या बाकी आहेत. Sync Now दाबा.`;
-     if(state.authRequired){banner.hidden=false;banner.textContent='सत्र संपले. नोंदी फोनवर सुरक्षित आहेत. ';const b=document.createElement('button');b.textContent='पुन्हा लॉगिन';b.className='reauthButton';b.onclick=()=>{state.token=null;sessionStorage.removeItem('dairyai-v3-token');login()};banner.append(b);}
+     if(state.authRequired){banner.hidden=false;banner.textContent='सत्र संपले. नोंदी फोनवर सुरक्षित आहेत. ';const b=document.createElement('button');b.textContent='पुन्हा लॉगिन';b.className='reauthButton';b.onclick=()=>{state.token=null;sessionStorage.removeItem('dairyai-collector-token');login()};banner.append(b);}
    }
  }
  async function saveAll() {

@@ -1,6 +1,13 @@
-const CACHE_NAME = "dairyai-shell-v361-invite-resend";
+const CACHE_NAME = "dairyai-shell-v362-three-independent-apps";
 const SHELL_ASSETS = [
   "/",
+  "/owner/",
+  "/collector/",
+  "/farmer/",
+  "/pwa-install.js",
+  "/owner/manifest.webmanifest",
+  "/collector/manifest.webmanifest",
+  "/farmer/manifest.webmanifest",
   "/app.js",
   "/print-bills.js",
   "/i18n.js",
@@ -82,9 +89,9 @@ try {
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(windows=>{
-    const existing=windows.find(w=>w.url.includes('/ecosystem/farmer.html'));
+    const existing=windows.find(w=>w.url.includes('/farmer/')||w.url.includes('/ecosystem/farmer.html'));
     if(existing){existing.focus();existing.postMessage({type:'DAIRYAI_OPEN_INBOX'});return;}
-    return clients.openWindow('/ecosystem/farmer.html?inbox=1');
+    return clients.openWindow('/farmer/?inbox=1');
   }));
 });
 

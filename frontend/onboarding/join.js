@@ -12,10 +12,10 @@
   };
   if(!invite){message('डेअरीकडून आलेली लिंक उघडा. ही लिंक उपलब्ध नाही.',true);el('phoneForm').hidden=true;return}
   function signedIn(result){
-    sessionStorage.setItem('dairyai-v3-token',result.access_token);
+    sessionStorage.setItem('dairyai-farmer-token',result.access_token);
     // Drop the one-use secret from browser history before entering the app.
     history.replaceState(null,'','/onboarding/join.html');
-    location.replace('/ecosystem/farmer.html?welcome=1');
+    location.replace('/farmer/?welcome=1');
   }
   fetch('/api/v3/onboarding/invite/preview?invite='+encodeURIComponent(invite),{cache:'no-store'})
     .then(async r=>{if(!r.ok)throw Error('ही लिंक बंद किंवा जुनी आहे. डेअरीकडून नवीन लिंक मागा.'+(r.headers.get('x-request-id')?' · Ref '+r.headers.get('x-request-id'):''));return r.json()})

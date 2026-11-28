@@ -1096,6 +1096,23 @@ def home():
     return FileResponse(FRONTEND / "index.html")
 
 
+# Dedicated paths give each installable role its own non-overlapping PWA scope.
+# Legacy /, /ecosystem/collector.html and /ecosystem/farmer.html remain accessible.
+@app.get('/owner/', include_in_schema=False)
+def owner_app():
+    return FileResponse(FRONTEND / 'index.html', headers={'Cache-Control': 'no-cache'})
+
+
+@app.get('/collector/', include_in_schema=False)
+def collector_app():
+    return FileResponse(FRONTEND / 'ecosystem' / 'collector.html', headers={'Cache-Control': 'no-cache'})
+
+
+@app.get('/farmer/', include_in_schema=False)
+def farmer_app():
+    return FileResponse(FRONTEND / 'ecosystem' / 'farmer.html', headers={'Cache-Control': 'no-cache'})
+
+
 @app.get("/prototype")
 def ui_prototype():
     return FileResponse(FRONTEND / "prototype.html")
@@ -1141,6 +1158,29 @@ def pwa_manifest():
     return FileResponse(FRONTEND / "manifest.json", media_type="application/manifest+json")
 
 
+@app.get('/owner/manifest.webmanifest', include_in_schema=False)
+def owner_install_manifest():
+    return pwa_manifest()
+
+
+@app.get('/collector/manifest.webmanifest', include_in_schema=False)
+def collector_install_manifest():
+    return FileResponse(FRONTEND / 'ecosystem' / 'collector-manifest.json',
+                        media_type='application/manifest+json', headers={'Cache-Control': 'no-cache'})
+
+
+@app.get('/farmer/manifest.webmanifest', include_in_schema=False)
+def farmer_install_manifest():
+    return FileResponse(FRONTEND / 'ecosystem' / 'farmer-manifest.json',
+                        media_type='application/manifest+json', headers={'Cache-Control': 'no-cache'})
+
+
+@app.get('/pwa-install.js', include_in_schema=False)
+def role_install_script():
+    return FileResponse(FRONTEND / 'pwa-install.js', media_type='application/javascript',
+                        headers={'Cache-Control': 'no-cache'})
+
+
 @app.get("/service-worker.js")
 def service_worker():
     return FileResponse(
@@ -1181,10 +1221,4 @@ if _onboarding_ui.exists():
 
 @app.get('/farmer-manifest.json', include_in_schema=False)
 def farmer_manifest():
-    from fastapi.responses import JSONResponse
-    return JSONResponse({"name":"माझी डेअरी · शेतकरी", "short_name":"माझी डेअरी",
-        "id":"/ecosystem/farmer.html", "start_url":"/ecosystem/farmer.html",
-        "display":"standalone", "scope":"/", "theme_color":"#12683e",
-        "background_color":"#ffffff", "icons":[
-            {"src":"/icons/icon-192.png","sizes":"192x192","type":"image/png"},
-            {"src":"/icons/icon-512.png","sizes":"512x512","type":"image/png"}]})
+    return farmer_install_manifest()

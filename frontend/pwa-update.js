@@ -5,7 +5,7 @@
   let pending = null;
   let activating = false;
   let lastCheck = 0;
-  const collector = location.pathname.includes('/collector.html');
+  const collector = location.pathname === '/collector/' || location.pathname.includes('/collector.html');
   function show(worker) {
     if (!worker || !navigator.serviceWorker.controller) return;
     pending = worker;

@@ -8,7 +8,7 @@
   if(role==='farmer'){const invited=new URLSearchParams(location.search).get('invite');
     if(invited){location.replace('/onboarding/join.html?invite='+encodeURIComponent(invited));return}}
   const demo = new URLSearchParams(location.search).get('demo') === '1' || document.body.dataset.demo === '1';
-  const state = { session: null, token: demo ? null : sessionStorage.getItem('dairyai-v3-token'), shift:'morning',
+  const state = { session: null, token: demo ? null : sessionStorage.getItem('dairyai-farmer-token'), shift:'morning',
     farmerId:null, rows:[], pending:[], pendingCursor:null, daySummary:null, farmers:[], notifications:[], broadcasts:[], start:dateOffset(-9),end:dateOffset(0),profile:null,finance:null,error:'',message:'',farmerTab:'home',farmerInboxLoaded:false, inboxOpen:false, seenIds:new Set(), pushConfigured:false };
   let pushRegistrationAttempted=false;
   let inboxPollBusy=false, inboxPrimed=false, latestBroadcast=0, latestNotification=0;
@@ -141,11 +141,7 @@
       lastInboxCheck=Date.now();void refreshFarmerInbox();
     }
   });
-  let farmerInstallPrompt=null;
-  if(role==='farmer')window.addEventListener('beforeinstallprompt',event=>{
-    event.preventDefault();farmerInstallPrompt=event;
-    const button=document.getElementById('farmerInstall');if(button)button.hidden=false;
-  });
+  // The shared role-aware install invitation is provided by /pwa-install.js.
   navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='DAIRYAI_OPEN_INBOX'){state.farmerTab='messages';if(role==='farmer')void loadRole()}});
   const root = document.getElementById('app');
   if(role==='farmer' && window.isSecureContext && 'serviceWorker' in navigator){
@@ -251,10 +247,9 @@
     const isFinal=state.finance?.status==='FINALIZED' && !!state.finance.bill;
     const bill=isFinal?state.finance.bill:null;
     const category=({COW1:'गाय',COW2:'गाय',BUFFALO:'म्हैस'})[p.milk_category]||'—';
-    const standalone=window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone===true;
     const welcome=new URLSearchParams(location.search).has('welcome');
-    if(new URLSearchParams(location.search).has('inbox')){state.farmerTab='messages';history.replaceState(null,'','/ecosystem/farmer.html')}
-    if(welcome)history.replaceState(null,'','/ecosystem/farmer.html');
+    if(new URLSearchParams(location.search).has('inbox')){state.farmerTab='messages';history.replaceState(null,'',location.pathname)}
+    if(welcome)history.replaceState(null,'',location.pathname);
     const values=(items)=>items.map(r=>`<article class="farmer-milk-row">
       <div class="farmer-row-symbol" aria-hidden="true">${r.shift==='morning'?'☀':'☾'}</div>
       <div class="farmer-row-text"><strong>${r.shift==='morning'?'सकाळ':'संध्याकाळ'} · ${esc(r.collection_date)}</strong>
@@ -263,13 +258,7 @@
     </article>`).join('')||'<div class="farmer-empty">या कालावधीत दूध नोंदी नाहीत.</div>';
     const alertMessage=state.error?`<p class="farmer-notice error" role="alert">${esc(state.error)}</p>`:'';
     const messageMessage=state.message?`<p class="farmer-notice success" role="status">${esc(state.message)}</p>`:'';
-    const installCard=standalone||localStorage.getItem('dairyai-farmer-install-dismissed')==='1'?'':`<section class="farmer-install">
-        <div class="farmer-install-icon" aria-hidden="true">📱</div><div class="farmer-install-body">
-          <strong>माझी डेअरी फोनवर ठेवा</strong><p>पुन्हा WhatsApp लिंक शोधण्याची गरज नाही.</p>
-          <div class="farmer-install-actions"><button class="farmer-action" id="farmerInstall" type="button">अ‍ॅप जोडा</button>
-          <button class="farmer-link-button" id="farmerDismissInstall" type="button">नंतर</button></div>
-          <p class="farmer-install-help" id="farmerInstallHelp" hidden role="status"></p>
-        </div></section>`;
+    const installCard=''; // /pwa-install.js keeps the offer visible even when the role view redraws.
     const summaryCard=`<section class="farmer-hero" aria-label="दूध कमाईचा सारांश">
        <div class="farmer-hero-heading"><span>${isFinal?'अंतिम देय रक्कम':'या कालावधीतील दूध कमाई'}</span><span class="farmer-hero-icon">₹</span></div>
        <div class="farmer-hero-amount">${currency(isFinal?bill.payable:totalMilk)}</div>
@@ -375,20 +364,7 @@
     const print=root.querySelector('#printStatement');if(print)print.onclick=printStatement;
     const logout=root.querySelector('#farmerLogout');if(logout)logout.onclick=async()=>{
       if(!demo)await fetch('/api/v3/onboarding/session/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});
-      state.token=null;sessionStorage.removeItem('dairyai-v3-token');state.farmerInboxLoaded=false;loginPage();
-    };
-    const install=root.querySelector('#farmerInstall');if(install)install.onclick=async()=>{
-      if(farmerInstallPrompt){const prompt=farmerInstallPrompt;farmerInstallPrompt=null;await prompt.prompt();return;}
-      const help=root.querySelector('#farmerInstallHelp');if(!help)return;
-      help.hidden=false;
-      help.textContent=!window.isSecureContext
-        ? 'हा स्थानिक HTTP पत्ता आहे. अ‍ॅप म्हणून जोडण्यासाठी HTTPS लिंक वापरा. तोपर्यंत Chrome/Safari मध्ये हिशोब पाहता येईल.'
-        : /iPhone|iPad|iPod/i.test(navigator.userAgent)
-          ? 'iPhone: Safari मध्ये उघडा → Share (↑) → Add to Home Screen. WhatsApp मधील ब्राउझरऐवजी Safari वापरा.'
-          : 'Chrome मध्ये उघडा → मेनू (⋮) → Install app / Add to Home screen. WhatsApp मधील ब्राउझरऐवजी Chrome वापरा.';
-    };
-    const dismiss=root.querySelector('#farmerDismissInstall');if(dismiss)dismiss.onclick=()=>{
-      localStorage.setItem('dairyai-farmer-install-dismissed','1');root.querySelector('.farmer-install')?.remove();
+      state.token=null;sessionStorage.removeItem('dairyai-farmer-token');state.farmerInboxLoaded=false;loginPage();
     };
     switchTab(state.farmerTab);
   }
@@ -418,7 +394,7 @@
       try{const r=await fetch('/api/v3/onboarding/otp/verify',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({challenge_id:challenge,code:e.target.elements.code.value})});
         const data=await r.json();if(!r.ok)throw Error(data.detail||'कोड चुकीचा आहे');
-        state.token=data.access_token;sessionStorage.setItem('dairyai-v3-token',state.token);await loadRole();
+        state.token=data.access_token;sessionStorage.setItem('dairyai-farmer-token',state.token);await loadRole();
       }catch(ex){error(ex.message)}finally{btn.disabled=false}
     };
   }
@@ -441,7 +417,7 @@
       e.preventDefault();const data=Object.fromEntries(new FormData(e.target));try{
         const resp=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
         const val=await resp.json();if(!resp.ok)throw new Error(typeof val.detail==='string'?val.detail:'Login failed');
-        state.token=val.access_token;sessionStorage.setItem('dairyai-v3-token',state.token);
+        state.token=val.access_token;sessionStorage.setItem('dairyai-farmer-token',state.token);
         await loadRole();
       }catch(err){const el=root.querySelector('#login-error');el.hidden=false;el.textContent=err.message}
     };
@@ -451,7 +427,7 @@
     } else {
       if(!state.token && role==='farmer'){
         try{const r=await fetch('/api/v3/onboarding/session/refresh',{method:'POST',credentials:'same-origin',cache:'no-store'});
-          if(r.ok){const data=await r.json();state.token=data.access_token;sessionStorage.setItem('dairyai-v3-token',state.token)}
+          if(r.ok){const data=await r.json();state.token=data.access_token;sessionStorage.setItem('dairyai-farmer-token',state.token)}
         }catch(_ignored){} // Offline or expired session: show a real sign-in form.
       }
       if(!state.token){loginPage();return}
@@ -460,8 +436,8 @@
         catch(err){
           if(role!=='farmer')throw err;
           const r=await fetch('/api/v3/onboarding/session/refresh',{method:'POST',credentials:'same-origin',cache:'no-store'});
-          if(!r.ok){state.token=null;sessionStorage.removeItem('dairyai-v3-token');loginPage();return}
-          const data=await r.json();state.token=data.access_token;sessionStorage.setItem('dairyai-v3-token',state.token);
+          if(!r.ok){state.token=null;sessionStorage.removeItem('dairyai-farmer-token');loginPage();return}
+          const data=await r.json();state.token=data.access_token;sessionStorage.setItem('dairyai-farmer-token',state.token);
           state.session=await api('/api/v3/me');
         }
         const allowed=role==='collector'?['COLLECTOR','OWNER','MANAGER']:role==='owner'?['OWNER','MANAGER','TESTER']:['FARMER'];
@@ -495,7 +471,7 @@
         state.error='';
       }catch(err){
         if(String(err.message||err).includes('cannot open')){
-          state.token=null;sessionStorage.removeItem('dairyai-v3-token');
+          state.token=null;sessionStorage.removeItem('dairyai-farmer-token');
           state.error=String(err.message||err);loginPage();return;
         }
         showError(err);return

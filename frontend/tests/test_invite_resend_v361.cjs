@@ -13,5 +13,6 @@ assert.match(collector, /if\(!navigator\.onLine\)return notification\('WhatsApp/
 assert.match(collector, /'POST',\{\}\)/);
 assert.match(owner, /try\{await refreshCustomers\(\);await go\('customers'\);\}/);
 assert.match(owner, /try\{await ownerInviteFarmerById\(created\.id\)\}/);
-assert.match(sw,/dairyai-shell-v361-invite-resend/);
+assert.match(sw,/dairyai-shell-v\d+/);
+assert.match(sw,/"\/collector\/"/);
 console.log('V361 collector invitation resend / owner refresh recovery passed');

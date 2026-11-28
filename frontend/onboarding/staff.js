@@ -50,8 +50,12 @@
    try{const result=await api('/api/staff-activation/activate',{invite,phone,code,pin,confirm_pin});
      $('staffActivateForm').reset();$('staffActivateForm').hidden=true;
      $('staffWelcome').textContent='तुमचे खाते तयार आहे';$('staffDone').hidden=false;
-     const link=$('staffLoginLink');link.href=result.login_url;
+     const destination=new URL(result.login_url,location.origin);
+     destination.searchParams.set('welcome','1');
+     const link=$('staffLoginLink');link.href=destination.pathname+destination.search;
      link.textContent=result.role==='OWNER'?'डेअरी मालक अ‍ॅप उघडा':'दूध संकलक अ‍ॅप उघडा';
+     destination.searchParams.delete('welcome');destination.searchParams.set('install','1');
+     $('staffInstallLink').href=destination.pathname+destination.search;
    }catch(error){
      const reference=error.requestId?' · Ref '+error.requestId:'';
      if(error.status===401)fail('नोंदणीकृत मोबाईल क्रमांक किंवा WhatsApp सक्रियता कोड जुळत नाही. दोन्ही तपासा.'+reference,['staffPhone','staffCode']);
