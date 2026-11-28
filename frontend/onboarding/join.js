@@ -24,12 +24,28 @@
         throw Error('WhatsApp लिंक सक्रियता सर्व्हरवर उपलब्ध नाही. PUBLIC_APP_BASE_URL हा HTTPS पत्ता आहे का ते डेअरीला तपासायला सांगा.');
       el('localActivate').hidden=false;
       el('claimLink').dataset.endpoint=data.magic_link_activation?'/invite/activate':'/invite/local-claim';
-      el('description').textContent=`${data.dairy} · ${data.farmer_name} यांचे खाते एका क्लिकमध्ये उघडा.`;
+      el('description').textContent=`${data.dairy} · ${data.farmer_name} यांचे खाते एका क्लिकमध्ये उघडा. दूध नोंदींच्या फोनवरील सूचनांसाठी Android एकदाच परवानगी विचारेल.`;
     })
     .catch(err=>{message(err.message,true);el('localActivate').hidden=true});
   el('claimLink').addEventListener('click',async e=>{
     const btn=e.currentTarget;btn.disabled=true;
-    try{signedIn(await api(btn.dataset.endpoint||'/invite/activate',{invite}));}
+    // Android/Chrome only permits a notification prompt from a real user gesture.
+    // The existing "activate account" tap is that gesture: no separate push button.
+    // Installing a PWA never grants notification permission automatically.
+    let notificationPermission=Promise.resolve('unavailable');
+    if(window.isSecureContext&&'Notification' in window&&Notification.permission==='default'){
+      try{notificationPermission=Promise.resolve(Notification.requestPermission()).catch(()=> 'default')}
+      catch(_error){notificationPermission=Promise.resolve('default')}
+    }
+    try{
+      const result=await api(btn.dataset.endpoint||'/invite/activate',{invite});
+      // Give the one-time Android prompt a chance to finish before navigating.
+      // A dismissed prompt must never stop the farmer from activating the account.
+      let waitTimer;
+      try{await Promise.race([notificationPermission,new Promise(resolve=>{waitTimer=setTimeout(resolve,12000)})]);}
+      finally{clearTimeout(waitTimer)}
+      signedIn(result);
+    }
     catch(err){message(err.message,true);btn.disabled=false;}
   });
   if('serviceWorker' in navigator)navigator.serviceWorker.register('/service-worker.js').catch(()=>{});

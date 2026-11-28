@@ -10,7 +10,9 @@
   const demo = new URLSearchParams(location.search).get('demo') === '1' || document.body.dataset.demo === '1';
   const state = { session: null, token: demo ? null : sessionStorage.getItem('dairyai-farmer-token'), shift:'morning',
     farmerId:null, rows:[], pending:[], pendingCursor:null, daySummary:null, farmers:[], notifications:[], broadcasts:[], start:dateOffset(-9),end:dateOffset(0),profile:null,finance:null,error:'',message:'',farmerTab:new URLSearchParams(location.search).get('inbox')==='1'?'messages':'home',farmerInboxLoaded:false, inboxOpen:false, seenIds:new Set(), pushConfigured:false };
-  let pushRegistrationAttempted=false;
+  // A granted browser permission is enough to register automatically on every
+  // new app session. Deduplicate concurrent attempts and refresh periodically.
+  let pushRegistrationPromise=null, pushLastRegisteredAt=0, pushMessageUnsubscribe=null;
   let inboxPollBusy=false, inboxPrimed=false, latestBroadcast=0, latestNotification=0;
   const inboxRecent = items => (items||[]).filter(x=>{const d=Date.parse(x.created_at||'');return Number.isFinite(d)&&d>=Date.now()-10*86400000}).sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
   const broadcastMarkup=items=>''; // All messages render in the same latest-first inbox.
@@ -100,31 +102,61 @@
     document.querySelectorAll('[data-unread-count]').forEach(el=>{el.textContent=unread>99?'99+':String(unread);el.hidden=!unread});
     const banner=document.getElementById('farmerUnreadAction');if(banner){banner.hidden=!unread;banner.textContent=`${unread} नवीन संदेश — वाचण्यासाठी उघडा ›`}
   }
+  const pushStatus=message=>{const node=document.getElementById('farmerPushStatus');if(node)node.textContent=message};
+  function pushTimeout(operation,milliseconds,error){
+    let timer;
+    return Promise.race([Promise.resolve(operation),new Promise((_resolve,reject)=>{
+      timer=setTimeout(()=>reject(Error(error)),milliseconds);
+    })]).finally(()=>clearTimeout(timer));
+  }
   async function initFarmerPush(){
-    if(demo||role!=='farmer'||!state.token||!window.isSecureContext||!('Notification' in window)||!('serviceWorker' in navigator))return;
-    const status=document.getElementById('farmerPushStatus');
-    if(Notification.permission==='denied'){if(status)status.textContent='फोनच्या सेटिंगमध्ये सूचना परवानगी सुरू करा. ॲपमधील संदेश तरीही दिसतील.';return}
-    if(Notification.permission!=='granted'){if(status)status.textContent='दूध नोंदींच्या सूचना मिळवण्यासाठी परवानगी द्या.';return}
-    try{
-      const cfg=await api('/api/v3/push/config');
-      if(!cfg.enabled){if(status)status.textContent='Firebase सर्व्हरवर सेटअप बाकी आहे (Web config / VAPID). अ‍ॅपमधील संदेश सुरू आहेत.';return}
-      if(!window.firebase?.messaging){if(status)status.textContent='Firebase लायब्ररी लोड झाली नाही. Chrome मध्ये इंटरनेट तपासा.';return}
-      if(!firebase.apps.length)firebase.initializeApp(cfg.firebase);
-      const reg=await navigator.serviceWorker.register('/service-worker.js',{scope:'/',updateViaCache:'none'});await navigator.serviceWorker.ready;
-      const token=await firebase.messaging().getToken({vapidKey:cfg.vapid_public_key,serviceWorkerRegistration:reg});
-      if(!token)throw Error('FCM token unavailable');
-      await api('/api/v3/push/token','POST',{token});
-      if(status)status.textContent='✓ फोन Firebase ला जोडला आहे. सर्व्हर संदेश पाठवेल तेव्हा सूचना मिळेल.';
+    if(pushRegistrationPromise)return pushRegistrationPromise;
+    if(demo||role!=='farmer'||!state.token)return false;
+    if(!window.isSecureContext){pushStatus('HTTPS पत्ता आवश्यक आहे. Chrome मध्ये डेअरीची HTTPS लिंक उघडा.');return false}
+    if(!('Notification' in window)){pushStatus('या ब्राउझरमध्ये फोन सूचना उपलब्ध नाहीत. Android Chrome मधील स्थापित ॲप उघडा.');return false}
+    if(!('serviceWorker' in navigator)){pushStatus('ब्राउझर Service Worker वापरू शकत नाही. Chrome अपडेट करून पुन्हा उघडा.');return false}
+    if(Notification.permission==='denied'){
+      pushStatus('सूचना फोनने बंद केल्या आहेत. Android Settings → Apps → DairyAI / Chrome → Notifications येथे परवानगी द्या.');return false;
+    }
+    if(Notification.permission!=='granted'){
+      pushStatus('पहिल्या सक्रियतेवेळी Android ची परवानगी आवश्यक आहे. ती दिली नसेल तर वरची घंटा एकदा उघडा; त्यानंतर नोंदणी आपोआप होईल.');return false;
+    }
+    if(pushLastRegisteredAt&&Date.now()-pushLastRegisteredAt<15*60*1000){
+      pushStatus('✓ Firebase सूचना चालू आहेत. फोन नोंदणीकृत आहे.');return true;
+    }
+    pushStatus('Firebase शी फोन जोडत आहे…');
+    pushRegistrationPromise=(async()=>{
+      const cfg=await pushTimeout(api('/api/v3/push/config'),15000,'Firebase सेटिंग्ज मिळाल्या नाहीत. इंटरनेट तपासा.');
+      if(!cfg.enabled)throw Error('सर्व्हरवर Web config / VAPID सेट केलेले नाहीत.');
+      if(!window.firebase?.messaging)throw Error('Firebase लायब्ररी डाउनलोड झाली नाही. Chrome मध्ये इंटरनेट तपासा.');
+      if(!window.firebase.apps.length)window.firebase.initializeApp(cfg.firebase);
+      const reg=await pushTimeout(navigator.serviceWorker.register('/service-worker.js',
+        {scope:'/',updateViaCache:'none'}),15000,'ऑफलाइन सेवा सुरू झाली नाही. अ‍ॅप अपडेट करून पुन्हा उघडा.');
+      await pushTimeout(navigator.serviceWorker.ready,15000,'Service Worker तयार नाही. Chrome मध्ये पान अपडेट करा.');
+      const token=await pushTimeout(window.firebase.messaging().getToken({
+        vapidKey:cfg.vapid_public_key,serviceWorkerRegistration:reg
+      }),30000,'Firebase टोकन मिळण्यास उशीर होतो आहे. इंटरनेट / Chrome सेटिंग्ज तपासा.');
+      if(!token)throw Error('Firebase कडून फोन टोकन मिळाले नाही.');
+      await pushTimeout(api('/api/v3/push/token','POST',{token}),15000,
+        'फोन नोंदणी सर्व्हरवर जतन झाली नाही. इंटरनेट तपासा.');
+      pushLastRegisteredAt=Date.now();
+      pushStatus('✓ Firebase सूचना चालू आहेत. फोन नोंदणीकृत आहे.');
       const testButton=document.getElementById('farmerTestPush');if(testButton)testButton.hidden=false;
-      // Inform the user if server delivery is still missing even though browser registration passed.
+      if(typeof pushMessageUnsubscribe==='function')pushMessageUnsubscribe();
+      pushMessageUnsubscribe=window.firebase.messaging().onMessage(()=>{void refreshFarmerInbox()});
       try{
         const health=await api('/api/v3/push/status');
-        if(status&&!health.service_credentials_available)status.textContent='फोन नोंदणी झाली; पण Render वर Firebase सेवा की सेट केलेली नाही. डेअरीला कळवा.';
-        else if(status&&health.delivery_mode==='inline'&&!health.inline_running)status.textContent='Render वर Firebase dispatcher सुरू झाला नाही. FastAPI लॉग आणि Firebase की तपासा.';
-        else if(status&&health.delivery_mode==='external-worker')status.textContent='फोन नोंदणी झाली. सूचना पाठवण्यासाठी स्वतंत्र FCM worker चालू असणे आवश्यक आहे; Render demo साठी DAIRYAI_FCM_INLINE_DISPATCH=1 वापरा.';
+        if(!health.service_credentials_available)pushStatus('फोन नोंदणीकृत आहे; पण Render वर Firebase सेवा की उपलब्ध नाही. डेअरीला कळवा.');
+        else if(health.delivery_mode==='inline'&&!health.inline_running)pushStatus('फोन नोंदणीकृत आहे; पण Firebase पाठवणारा सर्व्हरवर चालू नाही. डेअरीला कळवा.');
+        else if(health.delivery_mode==='external-worker')pushStatus('फोन नोंदणीकृत आहे; पण संदेश पाठवणारा worker अजून सुरू नाही.');
       }catch(error){console.warn('FCM status check:',error)}
-      firebase.messaging().onMessage(()=>{void refreshFarmerInbox()});
-    }catch(e){if(status)status.textContent='Firebase सूचना सुरू झाल्या नाहीत: '+(e?.message||'अज्ञात त्रुटी')+'. अ‍ॅपमधील संदेश उपलब्ध आहेत.';console.warn('FCM registration:',e)}
+      return true;
+    })().catch(error=>{
+      pushStatus('सूचना नोंदणी अयशस्वी: '+(error?.message||'अज्ञात त्रुटी')+'. फोनवरील संदेश ॲपमध्ये दिसतील.');
+      console.warn('FCM registration:',error);
+      return false;
+    }).finally(()=>{pushRegistrationPromise=null});
+    return pushRegistrationPromise;
   }
   async function refreshFarmerInbox(){
     if(demo||role!=='farmer'||!state.token||inboxPollBusy||document.visibilityState==='hidden')return;
@@ -160,6 +192,11 @@
   // not Firebase/FCM; it avoids two API calls every eight seconds per farmer.
   let lastInboxCheck=Date.now();
   document.addEventListener('visibilitychange',()=>{
+    // Android may grant notification permission from Settings while the PWA is
+    // in the background. Synchronize the token when the farmer comes back.
+    if(role==='farmer'&&!document.hidden&&state.token&&'Notification' in window&&Notification.permission==='granted'){
+      void initFarmerPush();
+    }
     if(role==='farmer' && state.farmerInboxLoaded && state.farmerTab==='messages' && document.visibilityState==='visible' &&
         Date.now()-lastInboxCheck>=300_000){
       lastInboxCheck=Date.now();void refreshFarmerInbox();
@@ -329,7 +366,8 @@
          <section class="farmer-section"><h2>अग्रिम अर्ज</h2><label>मागणी रक्कम (₹)<input type="number" id="advanceAmount" min="1" max="100000000" step="1" value="100000"></label><p class="farmer-helper">हा अर्ज मालकाची मंजुरी नाही. फक्त सही करण्यासाठी PDF डाउनलोड करा.</p><button type="button" class="farmer-action" id="farmerAdvancePdf">⬇ अर्ज PDF डाउनलोड</button></section>
        </section>
        <section class="farmer-tab-panel" data-farmer-panel="messages" hidden>
-         <section class="farmer-section"><h2>फोनवर सूचना</h2><p id="farmerPushStatus" class="farmer-helper">दूध नोंदीच्या सूचना सुरू करा.</p><button type="button" id="farmerEnablePush" class="farmer-action">सूचना सुरू करा</button><button type="button" id="farmerTestPush" class="farmer-inline-link" hidden>↗ चाचणी सूचना पाठवा</button><button type="button" id="farmerCheckUpdate" class="farmer-inline-link">↻ अ‍ॅप अपडेट तपासा</button></section>
+         <section class="farmer-section"><h2>फोनवर सूचना</h2><p id="farmerPushStatus" class="farmer-helper" role="status">दूध नोंदीच्या सूचना आपोआप सुरू होतील. Android ची परवानगी एकदाच आवश्यक आहे.</p>
+           <details class="farmer-push-diagnostics"><summary>सूचना तपासणी</summary><button type="button" id="farmerTestPush" class="farmer-inline-link" hidden>↗ चाचणी सूचना पाठवा</button><button type="button" id="farmerCheckUpdate" class="farmer-inline-link">↻ अ‍ॅप अपडेट तपासा</button></details></section>
          <section class="farmer-section"><div class="farmer-section-head"><h2>संदेश व दूध सूचना</h2><button class="farmer-inline-link" id="farmerRefreshInbox" type="button">↻ तपासा</button></div>
            <p id="farmerInboxError" class="farmer-notice error" hidden></p>
            <div id="farmerMessagesList" hidden></div><div id="farmerNoticesList">${noticeMarkup(state.notifications,state.broadcasts)}</div></section>
@@ -351,7 +389,7 @@
          `<button data-farmer-tab="${id}" type="button" role="tab" aria-selected="false"><span aria-hidden="true">${icon}</span><small>${label}</small></button>`).join('')}
        </nav></div>`;
     updateUnreadBadge();
-    if(!demo && !pushRegistrationAttempted && 'Notification' in window && Notification.permission==='granted'){pushRegistrationAttempted=true;void initFarmerPush()}
+    if(!demo)void initFarmerPush();
     function switchTab(next){
       state.farmerTab=next;
       root.querySelectorAll('[data-farmer-panel]').forEach(node=>{node.hidden=node.dataset.farmerPanel!==next});
@@ -365,15 +403,17 @@
     root.querySelectorAll('[data-go-tab]').forEach(el=>el.onclick=()=>switchTab(el.dataset.goTab));
     root.querySelector('#farmerBell').onclick=()=>{
       switchTab('messages');
-      // This is a user gesture; browsers do not allow silent compulsory permission.
-      if(!demo&&'Notification' in window&&Notification.permission==='default'&&!sessionStorage.getItem('dairyai-fcm-asked')){
-        sessionStorage.setItem('dairyai-fcm-asked','1');
-        void Notification.requestPermission().then(permission=>{if(permission==='granted')void initFarmerPush();
-          else{const status=document.getElementById('farmerPushStatus');if(status)status.textContent='फोनच्या सेटिंगमध्ये सूचना परवानगी दिल्यास push मिळेल. अ‍ॅपमधील संदेश कायम दिसतील.';}});
-      }
+      // Returning users who installed before notifications were configured can
+      // grant permission with an existing app gesture, never a separate toggle.
+      if(!demo&&'Notification' in window&&Notification.permission==='default'){
+        try{void Promise.resolve(Notification.requestPermission()).then(permission=>{
+          if(permission==='granted')void initFarmerPush();
+          else pushStatus('Android ची सूचना परवानगी मिळाली नाही. Chrome / DairyAI च्या Settings मध्ये ती सुरू करा.');
+        }).catch(error=>pushStatus('Android सूचना परवानगी: '+(error.message||error)))}
+        catch(error){pushStatus('सूचना परवानगी मागता आली नाही: '+(error.message||error))}
+      }else if(!demo){void initFarmerPush()}
     };
     root.querySelector('#farmerUnreadAction').onclick=()=>switchTab('messages');
-    root.querySelector('#farmerEnablePush')?.addEventListener('click',async()=>{if('Notification' in window){const permission=await Notification.requestPermission();if(permission==='granted')void initFarmerPush();else document.getElementById('farmerPushStatus').textContent='सूचना परवानगी दिलेली नाही.'}});
     root.querySelector('#farmerTestPush')?.addEventListener('click',async event=>{
       event.currentTarget.disabled=true;
       try{await api('/api/v3/push/test','POST',{});

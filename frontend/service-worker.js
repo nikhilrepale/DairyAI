@@ -36,7 +36,19 @@ const SHELL_ASSETS = [
 ];
 
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL_ASSETS)));
+  // One missing optional file must not abort service-worker installation;
+  // otherwise navigator.serviceWorker.ready never resolves and Firebase cannot
+  // obtain a device token. Keep the other verified shell assets offline.
+  event.waitUntil(caches.open(CACHE_NAME).then(cache => Promise.all(
+    SHELL_ASSETS.map(async url => {
+      try {
+        const response = await fetch(url, {cache: 'reload'});
+        if (response.ok) await cache.put(url, response);
+      } catch (error) {
+        console.warn('DairyAI optional offline asset unavailable:', url, error);
+      }
+    })
+  )));
   // Wait for an explicit update request; do not interrupt an active collection.
 });
 

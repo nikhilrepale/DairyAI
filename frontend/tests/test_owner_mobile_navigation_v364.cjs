@@ -81,7 +81,7 @@ test('mobile layout protects smaller screens, table scrolling and sticky actions
   assert.match(css, /\.scrolltable/);
   assert.match(css, /overflow-x:auto/);
   assert.match(css, /\.studio-savebar,\.farmer-editor-save\{bottom:calc\(68px/);
-  assert.match(sw, /dairyai-shell-v367-bills-push-mobile/);
+  assert.match(sw, /dairyai-shell-v369-farmer-auto-push/);
   assert.match(sw, /"\/owner-mobile-v364\.css"/);
   assert.match(sw, /"\/remembered-login\.js"/);
 });
