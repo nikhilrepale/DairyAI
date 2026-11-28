@@ -1,0 +1,68 @@
+/* WhatsApp invite token stays in memory only. No PIN, code or token in logs. */
+(()=>{'use strict';
+ const $=id=>document.getElementById(id);
+ const raw=new URLSearchParams(location.hash.slice(1));
+ const invite=raw.get('invite')||'';
+ if(location.hash)history.replaceState(null,'',location.pathname);
+ const fields=['staffPhone','staffCode','staffPin','staffPinConfirm'];
+ function clearErrors(){
+   $('staffError').hidden=true;$('staffError').textContent='';
+   fields.forEach(id=>$(id).removeAttribute('aria-invalid'));
+ }
+ function fail(message,fieldIds=[]){
+   $('staffError').hidden=false;$('staffError').textContent=message;
+   fieldIds.forEach(id=>$(id).setAttribute('aria-invalid','true'));
+   if(fieldIds.length)$(fieldIds[0]).focus();
+ }
+ async function api(path,body){
+   let response;
+   const controller=new AbortController();const deadline=setTimeout(()=>controller.abort(),15000);
+   try{response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify(body),cache:'no-store',signal:controller.signal});}
+   catch(error){const err=Error(error.name==='AbortError'?
+     'सर्व्हरने १५ सेकंदांत प्रतिसाद दिला नाही. नेटवर्क किंवा backend तपासा.':
+     'सर्व्हरशी संपर्क होत नाही. इंटरनेट किंवा HTTPS लिंक तपासा.');err.status=0;throw err;}
+   finally{clearTimeout(deadline);}
+   const out=await response.json().catch(()=>({detail:'HTTP '+response.status}));
+   if(!response.ok){const err=Error(typeof out.detail==='string'?out.detail:'HTTP '+response.status);
+     err.status=response.status;err.requestId=response.headers.get('x-request-id')||out.request_id||'';throw err;}
+   return out;
+ }
+ async function start(){
+   if(!invite||invite.length<40){$('staffWelcome').textContent='निमंत्रण उपलब्ध नाही';fail('योग्य WhatsApp निमंत्रण लिंक उघडा.');return;}
+   try{const result=await api('/api/staff-activation/info',{invite});
+     $('staffWelcome').textContent='नमस्कार '+result.name;
+     $('staffDairy').textContent=result.dairy_name+' · '+(result.role==='OWNER'?'डेअरी मालक':'दूध संकलक');
+     $('staffActivateForm').hidden=false;
+   }catch(error){$('staffWelcome').textContent='निमंत्रण सक्रिय नाही';
+     fail(error.status===410?'ही लिंक वापरली गेली आहे किंवा २४ तासांची मुदत संपली आहे. प्रशासकाकडून नवीन WhatsApp लिंक मागा.':error.message);}
+ }
+ fields.forEach(id=>$(id).addEventListener('input',clearErrors));
+ $('staffActivateForm').addEventListener('submit',async event=>{
+   event.preventDefault();clearErrors();
+   const button=$('staffSubmit');if(button.disabled)return;
+   const phone=$('staffPhone').value.trim(),code=$('staffCode').value.trim(),pin=$('staffPin').value,confirm_pin=$('staffPinConfirm').value;
+   if(!/^[6-9]\d{9}$/.test(phone))return fail('नोंदणीकृत १० अंकी मोबाईल क्रमांक तपासा.',['staffPhone']);
+   if(!/^\d{8}$/.test(code))return fail('WhatsApp संदेशातील आठ अंकी सक्रियता कोड टाका.',['staffCode']);
+   if(!/^(?:\d{4}|\d{6})$/.test(pin))return fail('PIN फक्त ४ किंवा ६ अंकांचा असावा.',['staffPin']);
+   if(pin!==confirm_pin)return fail('पुन्हा टाकलेला PIN जुळत नाही.',['staffPinConfirm']);
+   button.disabled=true;button.textContent='खाते सक्रिय करत आहे…';
+   try{const result=await api('/api/staff-activation/activate',{invite,phone,code,pin,confirm_pin});
+     $('staffActivateForm').reset();$('staffActivateForm').hidden=true;
+     $('staffWelcome').textContent='तुमचे खाते तयार आहे';$('staffDone').hidden=false;
+     const link=$('staffLoginLink');link.href=result.login_url;
+     link.textContent=result.role==='OWNER'?'डेअरी मालक अ‍ॅप उघडा':'दूध संकलक अ‍ॅप उघडा';
+   }catch(error){
+     const reference=error.requestId?' · Ref '+error.requestId:'';
+     if(error.status===401)fail('नोंदणीकृत मोबाईल क्रमांक किंवा WhatsApp सक्रियता कोड जुळत नाही. दोन्ही तपासा.'+reference,['staffPhone','staffCode']);
+     else if(error.status===410)fail('ही लिंक वापरली गेली आहे किंवा मुदत संपली आहे. प्रशासकाकडून नवीन लिंक मागा.'+reference);
+     else if(error.status===429)fail('खूप चुकीचे प्रयत्न झाले. प्रशासकाकडून नवीन लिंक मागा.'+reference);
+     else if(error.status===422)fail('PIN किंवा भरलेली माहिती ग्राह्य नाही. सलग किंवा खूप सोपा PIN वापरू नका.'+reference,['staffPin']);
+     else if(error.status===404)fail('सक्रियता API उपलब्ध नाही. backend चे नवीन version deploy करणे आवश्यक आहे.'+reference);
+     else if(error.status===404)fail('सक्रियता API उपलब्ध नाही. backend चे नवीन version deploy करणे आवश्यक आहे.'+reference);
+     else if(error.status>=500)fail('सर्व्हरवर त्रुटी आहे. प्रशासकाने migration आणि backend logs तपासावेत.'+reference);
+     else fail(error.message+reference);
+   }finally{button.disabled=false;button.textContent='✓ PIN तयार करा आणि खाते सक्रिय करा';}
+ });
+ start();
+})();

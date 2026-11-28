@@ -1,5 +1,9 @@
-"""SMS-OTP sign in for platform-provisioned collectors; no owner-selected password."""
+"""Collector authentication and platform provisioning. Password login is the default; OTP is optional legacy."""
 import hmac
+import os
+import time
+from collections import defaultdict
+from threading import Lock
 import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -9,13 +13,14 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 from ..database import get_db
 from ..models import User, Dairy, DairyMembership, DairyCenter, CenterCollector, CollectorOtpChallenge
-from ..security import create_access_token
+from ..security import create_access_token, verify_password, validate_regular_password, get_ecosystem_context
 from .onboarding import (safe_phone, now, otp_digest, is_dev_echo, send_otp)
 from .platform_v39 import PlatformDep
 from ..security import hash_password
+from ..services.staff_pin_auth import verify_staff_credential
 from ..services.audit import record_audit
 
-router=APIRouter(prefix='/api/auth/collector-otp',tags=['collector OTP login'])
+router=APIRouter(prefix='/api/auth/collector-otp',tags=['collector login'])
 setup_router=APIRouter(prefix='/api/platform',tags=['platform center and collector setup'])
 
 
@@ -36,6 +41,7 @@ class CollectorVerify(BaseModel):
 
 @router.post('/start')
 def collector_start(body:CollectorStart,db:Session=Depends(get_db)):
+    if os.getenv('COLLECTOR_OTP_ENABLED','0')!='1':raise HTTPException(404,'Collector password login is enabled')
     phone=safe_phone(body.phone)
     dairy=db.query(Dairy).filter(func.lower(Dairy.dairy_code)==body.dairy_code.strip().lower(),Dairy.active.is_(True)).first()
     if not dairy:raise HTTPException(401,'Collector not registered for this dairy')
@@ -67,6 +73,7 @@ def collector_start(body:CollectorStart,db:Session=Depends(get_db)):
 
 @router.post('/verify')
 def collector_verify(body:CollectorVerify,db:Session=Depends(get_db)):
+    if os.getenv('COLLECTOR_OTP_ENABLED','0')!='1':raise HTTPException(404,'Collector password login is enabled')
     challenge=db.query(CollectorOtpChallenge).filter_by(id=body.challenge_id).with_for_update().first()
     if not challenge or challenge.used_at or _utc(challenge.expires_at)<datetime.now(timezone.utc) or challenge.attempts>=5:
         raise HTTPException(401,'OTP invalid or expired')
@@ -84,7 +91,72 @@ def collector_verify(body:CollectorVerify,db:Session=Depends(get_db)):
             id=assignment.center_id,dairy_id=dairy.id,active=True).first():
         challenge.used_at=now();db.commit();raise HTTPException(403,'Collector not active')
     challenge.used_at=now();db.commit()
-    return {'access_token':create_access_token(user.id,dairy.id),'token_type':'bearer','role':'COLLECTOR'}
+    return {'access_token':create_access_token(user.id,dairy.id,password_hash=user.password_hash),'token_type':'bearer','role':'COLLECTOR'}
+
+
+# Single-instance pilot login throttle; upgrade to distributed rate limiting when
+# more than one backend replica is used. Avoid revealing whether a phone exists.
+_LOGIN_ATTEMPTS = defaultdict(list)
+_LOGIN_LOCK = Lock()
+
+
+class CollectorPasswordLogin(BaseModel):
+    phone:str
+    dairy_code:str=Field(min_length=1,max_length=40)
+    password:str=Field(min_length=1,max_length=256)
+
+
+@router.post('/password-login')
+def collector_password_login(body:CollectorPasswordLogin,db:Session=Depends(get_db)):
+    phone=safe_phone(body.phone)
+    key=(phone,body.dairy_code.strip().casefold())
+    with _LOGIN_LOCK:
+        # Keep a bounded map on a single-worker pilot server.
+        if len(_LOGIN_ATTEMPTS)>5000:
+            current=time.monotonic()
+            for k in list(_LOGIN_ATTEMPTS):
+                _LOGIN_ATTEMPTS[k]=[v for v in _LOGIN_ATTEMPTS[k] if current-v<900]
+                if not _LOGIN_ATTEMPTS[k]:del _LOGIN_ATTEMPTS[k]
+        recent=[t for t in _LOGIN_ATTEMPTS[key] if time.monotonic()-t<900]
+        _LOGIN_ATTEMPTS[key]=recent
+        if len(recent)>=8:raise HTTPException(429,'Too many attempts. Try after 15 minutes')
+        _LOGIN_ATTEMPTS[key].append(time.monotonic())
+    dairy=db.query(Dairy).filter(func.lower(Dairy.dairy_code)==key[1],Dairy.active.is_(True)).first()
+    user=(db.query(User).join(DairyMembership,DairyMembership.user_id==User.id).filter(
+         User.phone==phone,User.active.is_(True),DairyMembership.dairy_id==dairy.id,
+         DairyMembership.role=='COLLECTOR',DairyMembership.active.is_(True)).first() if dairy else None)
+    if not user or not verify_staff_credential(db,user,body.password):
+        raise HTTPException(401,'Invalid collector credentials')
+    active_center=db.query(CenterCollector.id).join(DairyCenter,DairyCenter.id==CenterCollector.center_id).filter(
+        CenterCollector.dairy_id==dairy.id,CenterCollector.user_id==user.id,
+        DairyCenter.dairy_id==dairy.id,DairyCenter.active.is_(True)).first()
+    if not active_center:raise HTTPException(403,'Collector not assigned to an active center')
+    with _LOGIN_LOCK:_LOGIN_ATTEMPTS.pop(key,None)
+    return {'access_token':create_access_token(user.id,dairy.id,password_hash=user.password_hash),'token_type':'bearer','role':'COLLECTOR'}
+
+
+class CollectorChangeOwnPassword(BaseModel):
+    current_password:str=Field(min_length=1,max_length=256)
+    new_password:str=Field(min_length=8,max_length=128)
+
+
+@router.post('/change-password')
+def collector_change_own_password(body:CollectorChangeOwnPassword,
+                                  credentials=Depends(get_ecosystem_context),
+                                  db:Session=Depends(get_db)):
+    if credentials.membership.role!='COLLECTOR':raise HTTPException(403,'Collector account required')
+    user=db.query(User).filter_by(id=credentials.user.id,active=True).with_for_update().first()
+    if not user or not verify_password(body.current_password,user.password_hash):
+        raise HTTPException(401,'Current password is incorrect')
+    try:validate_regular_password(body.new_password)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    if verify_password(body.new_password,user.password_hash):
+        raise HTTPException(422,'Choose a different password')
+    user.password_hash=hash_password(body.new_password)
+    record_audit(db,credentials.dairy.id,user.id,'collector_password_self_changed','user',user.id,{})
+    db.commit()
+    return {'access_token':create_access_token(user.id,credentials.dairy.id,
+        password_hash=user.password_hash),'token_type':'bearer'}
 
 
 class CenterCreate(BaseModel):
@@ -96,6 +168,7 @@ class CollectorCreate(BaseModel):
     name:str=Field(min_length=2,max_length=120)
     phone:str
     center_id:int=Field(gt=0)
+    password:str=Field(min_length=8,max_length=128)
 
 
 @setup_router.post('/dairies/{dairy_id}/setup/centers',status_code=201)
@@ -124,14 +197,36 @@ def platform_collectors(dairy_id:int,admin:PlatformDep,db:Session=Depends(get_db
 @setup_router.post('/dairies/{dairy_id}/setup/collectors',status_code=201)
 def platform_create_collector(dairy_id:int,body:CollectorCreate,admin:PlatformDep,db:Session=Depends(get_db)):
     phone=safe_phone(body.phone)
+    try:validate_regular_password(body.password)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
     center=db.query(DairyCenter).filter_by(dairy_id=dairy_id,id=body.center_id,active=True).first()
     if not center:raise HTTPException(404,'Center not found in this dairy')
     if db.query(User.id).filter_by(phone=phone).first():raise HTTPException(409,'Mobile already belongs to an account; review before linking')
-    user=User(name=body.name.strip(),phone=phone,password_hash=hash_password(secrets.token_urlsafe(48)))
+    user=User(name=body.name.strip(),phone=phone,password_hash=hash_password(body.password))
     db.add(user);db.flush()
     db.add(DairyMembership(dairy_id=dairy_id,user_id=user.id,role='COLLECTOR'))
     db.add(CenterCollector(dairy_id=dairy_id,center_id=center.id,user_id=user.id))
     record_audit(db,dairy_id,admin.id,'collector_created','user',user.id,{'center_id':center.id})
     db.commit()
     return {'user_id':user.id,'name':user.name,'center_name':center.name,
-            'login_url':'/ecosystem/collector.html','login_method':'MOBILE_OTP'}
+            'login_url':'/ecosystem/collector.html','login_method':'PASSWORD'}
+
+
+class AdminCollectorPassword(BaseModel):
+    password:str=Field(min_length=8,max_length=128)
+
+
+@setup_router.put('/dairies/{dairy_id}/setup/collectors/{user_id}/password')
+def platform_reset_collector_password(dairy_id:int,user_id:int,body:AdminCollectorPassword,
+                                      admin:PlatformDep,db:Session=Depends(get_db)):
+    try:validate_regular_password(body.password)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    member=db.query(DairyMembership).filter_by(dairy_id=dairy_id,user_id=user_id,
+        role='COLLECTOR',active=True).first()
+    assignment=db.query(CenterCollector).filter_by(dairy_id=dairy_id,user_id=user_id).first()
+    user=db.query(User).filter_by(id=user_id,active=True).with_for_update().first()
+    if not member or not assignment or not user:raise HTTPException(404,'Collector not found in dairy')
+    user.password_hash=hash_password(body.password)
+    record_audit(db,dairy_id,admin.id,'collector_password_reset','user',user.id,{})
+    db.commit()
+    return {'ok':True}

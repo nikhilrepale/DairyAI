@@ -100,9 +100,9 @@ class ExtractionService:
         if store is not None:
             image_layout['image_storage_key'] = store.store(
                 self.dairy_id, batch.id, image_bytes, media_type or 'image/jpeg')
-        customers = self.db.query(Customer).filter_by(
+        customers = (self.db.query(Customer).filter_by(
             dairy_id=self.dairy_id, active=True
-        ).all()
+        ).all() if register_type != "RATE_CHART" else [])
         structured = result.get("structured_extraction")
         if structured:
             structured = {
@@ -116,15 +116,18 @@ class ExtractionService:
         else:
             items = self._rows_from_cells(result["cells"])
         duplicate_keys = set()
+        customer_rolls = self._roll_index(customers)
         calculation_service = (
             MilkRateCalculationService(self.db, self.dairy_id)
             if register_type == "MILK_REGISTER" else None
         )
+        if calculation_service is not None:
+            calculation_service.trust_preloaded_customers(c.id for c in customers)
         for item in items:
             name = str(item.get("name", "")).strip()
             code = str(item.get("code", "")).strip()
-            match = (self._match_roll(code, customers)
-                     if structured and register_type == "MILK_REGISTER"
+            match = (self._match_roll(code, customer_rolls)
+                     if structured and register_type in ("MILK_REGISTER", "CATTLE_FEED_PURCHASE")
                      else self._match_by_name(name, customers, code))
             field_values = item.get("extracted_fields", {})
             field_confidence = item.get("field_confidence", {})
@@ -132,8 +135,9 @@ class ExtractionService:
             duplicate_key = (
                 (match.id if match else code.casefold()),
                 item.get("collection_date"),
-                item.get("session"),
-                item.get("product_code") or item.get("product_name"),
+                item.get("session") if register_type == "MILK_REGISTER" else
+                    (item.get("product_code") or item.get("product_name")),
+                item.get("quantity") if register_type == "CATTLE_FEED_PURCHASE" else None,
             )
             duplicate_warning = None
             if duplicate_key in duplicate_keys:
@@ -200,7 +204,8 @@ class ExtractionService:
         if register_type == "RATE_CHART":
             return []
         output = []
-        seen_codes: set[str] = set()
+        customer_rolls = cls._roll_index(customers)
+        seen_codes: set[tuple] = set()
         threshold = cls._confidence_threshold()
         for extracted in structured.get("extracted_rows", []):
             fields = {
@@ -210,11 +215,11 @@ class ExtractionService:
             warnings = list(extracted.get("warnings") or [])
             name = cls._field_value(fields, "customer_name")
             code = cls._field_value(fields, "customer_code")
-            match = (cls._match_roll(str(code or ""), customers)
-                     if register_type == "MILK_REGISTER"
+            match = (cls._match_roll(str(code or ""), customer_rolls)
+                     if register_type in ("MILK_REGISTER", "CATTLE_FEED_PURCHASE")
                      else cls._match_by_name(name or "", customers, str(code or "")))
             match_confidence = cls._customer_match_confidence(code, name, match, customers)
-            if register_type == "MILK_REGISTER" and match is None:
+            if register_type in ("MILK_REGISTER", "CATTLE_FEED_PURCHASE") and match is None:
                 warnings.append("Farmer roll number not found in this dairy; select the farmer manually")
             if register_type == "MILK_REGISTER" and match is not None and name:
                 # A correctly read roll with a contradictory printed name is
@@ -258,10 +263,18 @@ class ExtractionService:
                     warnings.append("Missing product code/name")
             if match_confidence < threshold:
                 warnings.append("Customer could not be confidently matched")
-            if code and str(code).casefold() in seen_codes:
-                warnings.append("Duplicate customer code in register")
+            duplicate_marker = (
+                str(code or "").casefold(),
+                cls._field_value(fields, "product_code") or cls._field_value(fields, "product_name"),
+                cls._field_value(fields, "quantity"),
+            ) if register_type == "CATTLE_FEED_PURCHASE" else (
+                str(code or "").casefold(), cls._field_value(fields, "date"),
+                cls._field_value(fields, "session"),
+            )
+            if code and duplicate_marker in seen_codes:
+                warnings.append("Possible repeated register row; review before posting")
             if code:
-                seen_codes.add(str(code).casefold())
+                seen_codes.add(duplicate_marker)
             required = cls._required_fields(register_type)
             missing = [field for field in required if cls._field_value(fields, field) is None
                        and not (field == "date" and verified_date is not None)]
@@ -545,6 +558,18 @@ class ExtractionService:
         return rows
 
     @staticmethod
+    def _roll_index(customers):
+        digits = str.maketrans("०१२३४५६७८९૦૧૨૩૪૫૬૭૮૯", "01234567890123456789")
+        index = {}
+        for customer in customers:
+            key = str(customer.code or "").strip().translate(digits).casefold()
+            if key in index:
+                index[key] = None  # Ambiguous roll: never attach automatically.
+            else:
+                index[key] = customer
+        return index
+
+    @staticmethod
     def _match_roll(code: str, customers: list[Customer]) -> Customer | None:
         """Only an exact registered roll may be linked automatically to a milk row.
 
@@ -555,6 +580,8 @@ class ExtractionService:
         roll = str(code or "").strip().translate(digits).casefold()
         if not roll:
             return None
+        if isinstance(customers, dict):
+            return customers.get(roll)
         matches = [c for c in customers if c.code.strip().translate(digits).casefold() == roll]
         return matches[0] if len(matches) == 1 else None
 

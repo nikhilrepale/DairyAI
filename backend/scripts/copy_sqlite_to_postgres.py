@@ -1,69 +1,118 @@
-"""One-time copy from a CURRENT DairyAI SQLite v0.2 schema to empty PostgreSQL.
+"""Conservative migration of a current-schema DairyAI SQLite database to EMPTY PostgreSQL.
 
-Usage:
-  python -m scripts.copy_sqlite_to_postgres --sqlite ./dairyai.db --dry-run
-  DATABASE_URL='postgresql://...' python -m scripts.copy_sqlite_to_postgres --sqlite ./dairyai.db --execute
-
-Before execution back up BOTH databases. Never run against a nonempty destination.
-This is a guarded data-copy, not a conversion tool for obsolete pre-tenant schemas.
+Run only after backing up the source and creating the *same* target schema.
+The entire data copy runs in one target transaction. No schema changes are made.
+Dry-run: python -m scripts.copy_sqlite_to_postgres --sqlite /path/to/dairyai.db
+Execute: python -m scripts.copy_sqlite_to_postgres --sqlite /path/to/dairyai.db \\
+    --execute --confirm EMPTY_DESTINATION
 """
+from __future__ import annotations
+
 import argparse
-import os
 from pathlib import Path
-from sqlalchemy import create_engine, inspect, select, text
-from app.database import Base
-from app import models  # noqa
+from sqlalchemy import Integer, create_engine, inspect, select, text
+from app.database import Base, engine
+import app.models  # registers model metadata
+
+
+def serial_integer_pk(table) -> str | None:
+    """Only generated, single-column integer PKs can own PostgreSQL sequences."""
+    keys = list(table.primary_key.columns)
+    if len(keys) != 1 or not isinstance(keys[0].type, Integer):
+        return None
+    if keys[0].autoincrement is False:
+        return None
+    return keys[0].name
+
+
+def execute_copy(sqlite_path: Path, *, execute: bool, confirm: str) -> dict[str, int]:
+    if engine.url.get_backend_name() != 'postgresql':
+        raise ValueError('DATABASE_URL must be PostgreSQL, not SQLite')
+    if execute and confirm != 'EMPTY_DESTINATION':
+        raise ValueError('Must explicitly pass --confirm EMPTY_DESTINATION')
+    path = sqlite_path.expanduser().resolve()
+    if not path.is_file() or not path.stat().st_size:
+        raise ValueError('Source SQLite database not found or is empty')
+    source = create_engine('sqlite:///' + str(path))
+    try:
+        s_inspector, d_inspector = inspect(source), inspect(engine)
+        tables = list(Base.metadata.sorted_tables)
+        expected = {t.name for t in tables}
+        src_tables = set(s_inspector.get_table_names())
+        dst_tables = set(d_inspector.get_table_names())
+        if expected - src_tables:
+            raise ValueError('SQLite schema is missing tables: ' + ', '.join(sorted(expected-src_tables)))
+        if expected - dst_tables:
+            raise ValueError('PostgreSQL schema is missing tables: ' + ', '.join(sorted(expected-dst_tables)))
+        # Never silently omit a financial column introduced after the source schema.
+        for table in tables:
+            src_cols = {c['name'] for c in s_inspector.get_columns(table.name)}
+            dst_cols = {c['name'] for c in d_inspector.get_columns(table.name)}
+            model_cols = {c.name for c in table.columns}
+            if src_cols != model_cols or dst_cols != model_cols:
+                raise ValueError(f'{table.name}: source, destination and current model column sets differ; migrate schema first')
+
+        with source.connect() as s, engine.connect() as d:
+            counts = {}
+            for table in tables:
+                src_count = s.execute(select(text('COUNT(*)')).select_from(table)).scalar_one()
+                dst_count = d.execute(select(text('COUNT(*)')).select_from(table)).scalar_one()
+                if dst_count:
+                    raise ValueError(f'Destination table {table.name} contains {dst_count} rows; refusing overwrite')
+                counts[table.name] = src_count
+        if not execute:
+            return counts
+
+        with source.connect() as s, engine.begin() as d:
+            # Check again *inside* the transaction. Use only on a database with no writers.
+            for table in tables:
+                if d.execute(select(text('COUNT(*)')).select_from(table)).scalar_one():
+                    raise ValueError(f'Destination became nonempty: {table.name}')
+            for table in tables:
+                records = s.execute(select(table))
+                while True:
+                    chunk = records.fetchmany(250)
+                    if not chunk:
+                        break
+                    d.execute(table.insert(), [dict(r._mapping) for r in chunk])
+            # pg_get_serial_sequence returns NULL for non-serial IDs. Avoid setval(NULL).
+            for table in tables:
+                pk = serial_integer_pk(table)
+                if not pk:
+                    continue
+                seq = d.execute(text('SELECT pg_get_serial_sequence(:table_name, :col)'),
+                                {'table_name': 'public."' + table.name + '"', 'col': pk}).scalar_one()
+                if seq:
+                    maximum = d.execute(select(table.c[pk]).order_by(table.c[pk].desc()).limit(1)).scalar_one_or_none()
+                    d.execute(text('SELECT setval(CAST(:seq AS regclass), :next_value, :called)'),
+                              {'seq': seq, 'next_value': int(maximum) if maximum is not None else 1,
+                               'called': maximum is not None})
+            for table in tables:
+                copied_count = d.execute(select(text('COUNT(*)')).select_from(table)).scalar_one()
+                if copied_count != counts[table.name]:
+                    raise ValueError(f'Copy verification failed for {table.name}')
+        return counts
+    finally:
+        source.dispose()
 
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--sqlite',required=True,help='Path to existing SQLite database')
-    parser.add_argument('--execute',action='store_true',help='Copy to PostgreSQL; dry-run by default')
-    args=parser.parse_args()
-    path=Path(args.sqlite).resolve()
-    if not path.is_file():parser.error(f'SQLite file not found: {path}')
-    source=create_engine('sqlite:///'+str(path))
-    url=os.environ.get('DATABASE_URL','')
-    if not url.startswith(('postgresql://','postgresql+psycopg://','postgres://')):
-        parser.error('DATABASE_URL must be a PostgreSQL connection URL')
-    url=url.replace('postgres://','postgresql+psycopg://',1).replace('postgresql://','postgresql+psycopg://',1)
-    dest=create_engine(url,pool_pre_ping=True)
-    src_tables=set(inspect(source).get_table_names());dst_tables=set(inspect(dest).get_table_names())
-    desired={table.name for table in Base.metadata.sorted_tables}
-    if not desired.issubset(dst_tables):parser.error('Destination schema is incomplete: run alembic upgrade head first')
-    missing=desired-src_tables
-    if missing:parser.error('Source SQLite is missing current tables: '+', '.join(sorted(missing))+'; migrate old SQLite schema first')
-    counts={}
-    with source.connect() as s, dest.connect() as d:
-        for table in Base.metadata.sorted_tables:
-            source_cols={c['name'] for c in inspect(source).get_columns(table.name)}
-            required={c.name for c in table.columns if not c.nullable and c.default is None and c.server_default is None and not c.primary_key}
-            if required-source_cols:parser.error(f'{table.name} missing required columns: {required-source_cols}')
-            source_count=s.execute(text(f'SELECT COUNT(*) FROM "{table.name}"')).scalar_one()
-            dest_count=d.execute(text(f'SELECT COUNT(*) FROM "{table.name}"')).scalar_one()
-            if dest_count:parser.error(f'Destination {table.name} already contains {dest_count} rows; refusing to overwrite')
-            counts[table.name]=source_count
-    print('Source rows:',counts)
-    if not args.execute:
-        print('DRY RUN ONLY. Re-run with --execute after a verified backup.')
-        return
-    with source.connect() as s, dest.begin() as d:
-        for table in Base.metadata.sorted_tables:
-            src_cols={c['name'] for c in inspect(source).get_columns(table.name)}
-            columns=[c for c in table.columns if c.name in src_cols]
-            rows=s.execute(select(*columns))
-            copied=0
-            while True:
-                chunk=rows.fetchmany(250)
-                if not chunk:break
-                d.execute(table.insert(),[dict(r._mapping) for r in chunk])
-                copied+=len(chunk)
-            print(f'{table.name}: {copied}')
-        for table in Base.metadata.sorted_tables:
-            if 'id' in table.c:
-                d.exec_driver_sql(f'SELECT setval(pg_get_serial_sequence(\'{table.name}\', \'id\'), '
-                                  f'GREATEST(COALESCE((SELECT MAX(id) FROM "{table.name}"), 1),1), '
-                                  f'(SELECT COUNT(*)>0 FROM "{table.name}"))')
-    print('Data copied. Compare row counts and validate on a staging app before switching production.')
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--sqlite', type=Path, required=True)
+    p.add_argument('--execute', action='store_true')
+    p.add_argument('--confirm', default='')
+    a = p.parse_args()
+    try:
+        result = execute_copy(a.sqlite, execute=a.execute, confirm=a.confirm)
+    except ValueError as e:
+        p.error(str(e))
+    print('Current-schema source rows:')
+    for table, count in result.items():
+        if count:
+            print(f'  {table}: {count}')
+    print('Migration completed; verify per-dairy balances and logins before go-live.'
+          if a.execute else 'DRY RUN: no data copied. Back up both databases before --execute.')
 
-if __name__=='__main__':main()
+
+if __name__ == '__main__':
+    main()

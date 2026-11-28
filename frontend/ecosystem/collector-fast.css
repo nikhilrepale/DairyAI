@@ -86,3 +86,147 @@
 .emergencyActions{opacity:.85}.collectorApp.feed-view .bulkActions,.collectorApp.feed-view .recoveryActions,.collectorApp.feed-view #saveSummary,.collectorApp.feed-view #syncReceipt,.collectorApp.feed-view #receiptButton,.collectorApp.feed-view #syncProgress,.collectorApp.feed-view .keypadArea,.collectorApp.feed-view .actions{display:none!important}
 .collectorApp.feed-view .rhead{display:none}
 @media(max-width:520px){.entryEditor.qualityEditor{gap:6px}.entryEditor.qualityEditor input.litres{font-size:16px;padding:6px 2px}.collectorTabs button{font-size:12px}}
+
+/* Visible, accessible collector login diagnostics. Do not display credentials. */
+.loginShell [aria-invalid="true"],.loginShell .auth-credential-rejected input {border-color:#ba3030!important;background:#fff7f6!important;box-shadow:0 0 0 2px #fbe0dc}
+.auth-field-error{display:block;color:#a62a29;font-size:12px;line-height:1.5;margin:4px 0 10px;font-weight:650}
+.auth-field-error[hidden],.auth-login-error[hidden],.auth-request-ref[hidden]{display:none}
+.auth-login-error{background:#fff0ed;border:1px solid #f1c2ba;color:#902820;padding:12px 14px;border-radius:10px;line-height:1.65;font-size:13px;font-weight:650;margin:12px 0}
+.auth-request-ref{font-size:11px;color:#606c63;overflow-wrap:anywhere;margin:5px 0}
+#collectorLoginSubmit:disabled{opacity:.65;cursor:progress}
+
+/* Collector V3.56: two-tab register, durable local acknowledgement and owner review. */
+.collectorApp{background:#f8faf8;max-width:620px}
+.collectorApp .mobileHead{padding:15px 18px;background:#07583c}
+.collectorApp .mobileHead .logo{font-size:21px}
+.collectorMain{padding:18px 15px 80px!important}
+.collectorDayHead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.collectorDayHead h1{margin:0;font-size:25px;letter-spacing:-.02em}
+.collectorDayHead p,.todayHeader p{color:#688172;margin:3px 0 0;font-size:12px}
+.collectorMore{background:#fff;border:1px solid #d6e6da;color:#165c3b;min-width:44px;min-height:42px;border-radius:12px;font-size:24px}
+.collectorApp .collectorTabs{position:sticky;top:0;z-index:3;background:#e9f3eb;padding:5px;margin:18px 0 17px;box-shadow:0 3px 14px #0c3f1910}
+.collectorApp .collectorTabs button{min-height:54px;font-size:14px}
+.collectorTabs [id=pendingTabCount]{display:inline-flex;min-width:19px;height:19px;align-items:center;justify-content:center;border-radius:18px;background:#fff0cc;color:#7b470a;margin-left:4px;font-size:11px}
+.collectorTabs [id=pendingTabCount][hidden]{display:none}
+.collectorApp .controls{background:#fff;padding:8px;border:1px solid #e1eae2;border-radius:15px;margin:0 0 14px}
+.collectorApp .controls input{height:44px}
+.collectorApp .searchbar{background:#fff;min-height:56px;border-radius:15px;border-color:#bdd7c7;margin-top:10px}
+.collectorApp .searchbar:focus-within{outline:2px solid #137f52}
+.collectorApp .searchbar input{font-size:17px}
+.collectorApp .register{border:1px solid #dfebe1;border-radius:15px;background:#fff}
+.collectorApp .register .rrow{border-top:1px solid #edf3ef}
+.collectorApp .register .farmerPick{min-height:66px}
+.collectorApp .register .farmer-number{font-size:13px}
+.collectorApp .register .selectedFarmerHeader{padding:12px}
+.collectorApp .register .entryEditor{padding:13px 10px}
+.collectorApp .register .saveFarmer{min-height:54px}
+.collectorHint{font-size:12px;line-height:1.65;color:#6a8073;padding:10px 2px;margin-top:18px}
+.collectorAdvanced{border:1px solid #e0eae2;background:white;border-radius:13px;padding:15px;margin-top:20px}
+.collectorAdvanced h3{margin:0 0 12px;font-size:15px}
+.collectorAdvancedActions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.collectorAdvancedActions .outline{min-height:44px;font-size:12px}
+.collectorApp :is(#milkPanel,#todayPanel,#feedPanel,#advancedTools)[hidden]{display:none!important}
+.collectorApp.today-view .keypadArea,.collectorApp.feed-view .keypadArea{display:none!important}
+.collectorApp.today-view #more,.collectorApp.feed-view #more{display:none}
+.collectorApp #saveSummary{font-size:12px;font-weight:750;margin-bottom:8px}
+.todayHeader{display:flex;align-items:start;justify-content:space-between;gap:12px;margin:12px 0}
+.todayHeader h2{margin:0;font-size:22px}
+.todayHeader .outline{min-width:86px}
+.todayTotals{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:14px 0}
+.todayTotals div{min-width:0;background:#fff;border:1px solid #e0ebe4;border-radius:12px;padding:13px 4px;text-align:center}
+.todayTotals strong{display:block;color:#0b6541;font-size:19px;font-variant-numeric:tabular-nums}
+.todayTotals span{color:#748579;font-size:11px;font-weight:750}
+.todayFilters{display:flex;gap:8px;margin:13px 0}
+.todayFilters button{background:#fff;border:1px solid #d1e4d6;border-radius:20px;padding:10px 15px;color:#376147;font-weight:750;flex:1;min-height:44px}
+.todayFilters button.active{color:#fff;background:#0b7950;border-color:#0b7950}
+.todaySearch{display:flex;gap:10px;align-items:center;font-size:12px;font-weight:800;color:#5c7463;margin:13px 0}
+.todaySearch input{flex:1;min-width:0;border:1px solid #d0e0d5;border-radius:10px;min-height:45px;padding:10px 12px;font-size:15px}
+.todayRecords{background:#fff;border:1px solid #e0ebe3;border-radius:15px;overflow:hidden}
+.todayRecord{width:100%;display:flex;align-items:center;gap:9px;text-align:left;padding:14px 11px;background:#fff;border:0;border-bottom:1px solid #edf0ed;color:#163d2b;min-height:73px}
+.todayRecord:last-child{border-bottom:0}
+.todayRecordIdentity{flex:1;min-width:0}
+.todayRecordIdentity strong{display:block;font-size:13px;overflow-wrap:anywhere}
+.todayRecordIdentity small{display:block;font-size:11px;color:#708074;line-height:1.55;margin-top:5px}
+.todayStatus{font-size:10px;font-weight:800;white-space:normal;border-radius:9px;padding:7px 8px;text-align:center;max-width:100px}
+.todayStatus.local,.todayStatus.draft{background:#fff2d4;color:#935617}
+.todayStatus.sent{background:#fff0d9;color:#8a561b}
+.todayStatus.final{background:#e0f3e5;color:#0d7043}
+.todayStatus.review{background:#ffebe9;color:#9f3226}
+.todayRecord.review{background:#fff8f6}
+.todaySyncActions{margin:15px 0 10px}
+.todaySyncActions button{border:0;width:100%;padding:14px;min-height:50px;border-radius:12px;font-weight:850;font-size:14px}
+.todayError{color:#aa3c28;background:#fff0ed;padding:10px;font-size:12px}
+.collectorApp .syncBanner{margin:12px 0}
+.collectorApp .saveSummary{font-size:11px}
+.collectorApp #syncReceipt[hidden]{display:none}
+@media(max-width:380px){.todayTotals{gap:4px}.todayTotals div{padding:9px 2px}.todayTotals strong{font-size:17px}.todayStatus{font-size:9px;max-width:78px;padding:5px}.collectorApp .collectorTabs button{font-size:12px}}
+
+/* Collector feed quick action and nonblocking volume warning. */
+.collectorTopActions{display:flex;gap:8px;align-items:center;}
+.collectorFeedAction{background:#e9f6ee;color:#0c6542;border:1px solid #bedbc8;border-radius:12px;min-height:44px;padding:10px 12px;font-size:13px;font-weight:850;}
+.feedNetworkTip{background:#fff8e8;color:#75581d;border-radius:12px;padding:12px;line-height:1.6;font-size:12px;}
+.feedFarmerItem{display:flex;width:100%;padding:15px;text-align:left;border:0;border-bottom:1px solid #edf1ee;background:white;align-items:center;gap:12px;}
+.feedFarmerItem:focus-visible,.feedFarmerItem:hover{background:#edf8f0;}
+.feedFarmerItem .farmer-identity{flex:1;}
+.feedEstimate{border-radius:10px;background:#e9f7ec;color:#19593b;font-weight:800;padding:12px;}
+.collectorApp .litres.vague-volume{border:2px solid #c33a30!important;background:#fff0ed!important;color:#8f2b24;}
+.vagueHint{background:#fff0ed;color:#9b2c22;border:1px solid #e7a8a2;border-radius:10px;padding:11px;font-size:12px;font-weight:800;line-height:1.6;margin:10px 12px;}
+.vagueHint[hidden]{display:none;}
+.todayRecord.vague-record{background:#fff2ef;border-left:4px solid #c64131;}
+@media(max-width:390px){.collectorFeedAction{font-size:11px;padding:8px}.collectorDayHead h1{font-size:21px;}}
+
+/* Feed-sales: show the selected farmer and a visible server error inside the sheet. */
+.feedFarmerIdentity{font-size:16px;font-weight:850;color:#155d3c;background:#edf8f0;border-radius:10px;padding:12px;}
+.feedSaleTip{font-size:12px;color:#4f6b58;line-height:1.6;}
+.feedFormError{background:#fff0ed;border:1px solid #e6b3ab;color:#9c2e24;border-radius:9px;padding:11px;line-height:1.5;}
+.feedFormError[hidden]{display:none;}
+#feedSubmit:disabled{opacity:.6;cursor:wait;}
+
+/* V359: equal-level milk, cattle-feed, and unified daily register. */
+.collectorApp .collectorTabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:5px;margin:13px 0;position:sticky;top:0;z-index:5}
+.collectorApp .collectorTabs button{display:flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap;min-width:0;min-height:55px;padding:9px 4px;font-size:12px;line-height:1.25}
+.collectorTabs button span:not(#pendingTabCount){min-width:0}
+.collectorApp .collectorDayHead h1{font-size:24px}
+.todayFarmerCard{background:white;border:1px solid #dbe9df;border-radius:15px;margin-bottom:10px;overflow:hidden}
+.todayFarmerHead{width:100%;background:#fff;border:0;padding:13px 14px;display:flex;text-align:left;align-items:center;gap:12px;color:#143e2c;min-height:66px}
+.todayFarmerHead[aria-expanded=true]{background:#f1f9f3}
+.todayFarmerIdentity{min-width:0;flex:1}
+.todayFarmerIdentity strong,.todayFarmerIdentity small{display:block;overflow-wrap:anywhere}
+.todayFarmerIdentity strong{font-size:14px}.todayFarmerIdentity small{font-size:11px;margin-top:5px;color:#6a7d70}
+.todayFarmerActivities[hidden]{display:none!important}
+.activityRow{display:flex;align-items:flex-start;gap:8px;padding:13px 10px;border-top:1px solid #edf1ee;color:#1a3c2a}
+.activityIcon{background:#eaf5ec;border-radius:10px;min-width:32px;min-height:32px;display:flex;align-items:center;justify-content:center}
+.feedActivity .activityIcon{background:#fff4e4;color:#a36718}
+.activityDetails{flex:1;min-width:0}.activityDetails strong{font-size:12px;display:block}.activityDetails small{display:block;color:#6d8072;line-height:1.55;font-size:11px;margin-top:4px;overflow-wrap:anywhere}
+.activityDetails .activityWarning{color:#ab352a;font-weight:750}
+.activityStatus{font-size:10px;line-height:1.3;white-space:normal;text-align:center;font-weight:800;padding:7px 6px;border-radius:8px;max-width:85px;align-self:flex-start}
+.activityStatus.local,.activityStatus.draft,.activityStatus.sent{background:#fff3d5;color:#875913}
+.activityStatus.review,.activityStatus.voided{background:#fbe8e6;color:#9b382b}
+.activityStatus.final,.activityStatus.feed-ok{background:#dff4e7;color:#146c42}
+.activityEdit{align-self:flex-start;min-height:40px;border:1px solid #b6d8c2;border-radius:9px;padding:7px;color:#0f6b43;background:#f4fbf5;font-weight:750;font-size:11px}
+.todayFarmerCard .vague-record{border-left:4px solid #c64131;background:#fff3f0}
+.collectorApp #todayRecords{background:transparent;border:none;overflow:visible}
+.collectorApp.feed-view .collectorTabs{margin-bottom:14px}
+@media(max-width:390px){.collectorApp .collectorTabs button{font-size:11px;padding:8px 2px;gap:2px}.activityRow{flex-wrap:wrap}.activityStatus{max-width:70px}}
+
+.feedReceipt{display:grid;gap:6px;margin:12px 0;background:#e7f6eb;color:#175f3c;border:1px solid #b9dec6;border-radius:12px;padding:12px;line-height:1.5;font-size:12px}
+.feedReceipt[hidden]{display:none!important}.feedReceipt strong{font-size:14px}.feedReceipt button{min-height:42px;background:#fff;color:#0c6942;border:1px solid #b1d3bd;border-radius:9px;font-weight:800}
+
+/* v360: one prominent Add Farmer action and a simple mobile onboarding form. */
+.collectorAddFarmer{background:#e7f6ea;color:#075d3c;border:1px solid #b3dac0;border-radius:12px;font-weight:800;padding:12px 13px;font-size:13px;min-height:44px}
+.collectorDayHead .collectorTopActions{display:flex;align-items:center;gap:8px}
+.collectorSimpleFarmer{display:flex;flex-direction:column;gap:13px;margin-top:14px}
+.collectorSimpleFarmer label{display:flex;flex-direction:column;gap:6px;font-weight:650}
+.collectorSimpleFarmer input,.collectorSimpleFarmer select{width:100%;min-height:48px}
+.collectorSimpleFarmer details{border:1px solid #deeadf;border-radius:12px;padding:10px 12px}
+.collectorSimpleFarmer summary{font-weight:750;color:#155b40;cursor:pointer}
+.collectorSimpleFarmer details label{margin-top:10px}
+.collectorInviteLink{display:block;text-align:center;text-decoration:none;line-height:25px}
+.farmerAddedName{background:#ecf7ee;padding:14px;border-radius:12px;color:#144e38;font-weight:800}
+@media(max-width:380px){.collectorAddFarmer{font-size:12px;padding:10px}.collectorDayHead h1{font-size:22px}}
+
+/* V361: a quiet, contextual resend action for the currently selected farmer. */
+.collectorFarmerSecondary{margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.collectorShareFarmer{min-height:42px;background:#fff;border:1px solid #b6d9c2;border-radius:10px;color:#126743;padding:10px 12px;font-size:12px;font-weight:800}
+.collectorShareFarmer:disabled{opacity:.65;cursor:wait}
+.collectorFarmerSecondary span{color:#6a7e70;font-size:11px;line-height:1.4}

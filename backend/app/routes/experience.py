@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -412,12 +413,32 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
     return {'period_id':period.id,'bill_count':len(preview['bills']),'already_finalized':False}
 
 @router.get('/billing/{period_id}/bills')
-def finalized_bills(period_id:int,context:TenantDep,db:Session=Depends(get_db)):
-    period=db.query(BillingPeriod).filter_by(id=period_id,dairy_id=context.dairy.id).first()
+def finalized_bills(period_id:int,context:OwnerManagerDep,db:Session=Depends(get_db)):
+    period=db.query(BillingPeriod).filter_by(id=period_id,dairy_id=context.dairy.id,status='FINALIZED').first()
     if period is None:raise HTTPException(404,'Billing period not found')
     bills=db.query(CustomerBill).filter_by(period_id=period.id,dairy_id=context.dairy.id).all()
     return {'period_id':period.id,'start':str(period.start_date),'end':str(period.end_date),
             'bills':[{'id':b.id,**b.snapshot} for b in bills]}
+
+@router.get('/billing/{period_id}/settlement.xlsx')
+def download_settlement_excel(period_id:int, context:OwnerManagerDep, db:Session=Depends(get_db)):
+    """Export audited finalized snapshots, NOT a bank payment instruction."""
+    from ..services.settlement_export import build_settlement_xlsx
+    period=db.query(BillingPeriod).filter_by(id=period_id,dairy_id=context.dairy.id,status='FINALIZED').first()
+    if period is None:raise HTTPException(404,'Finalized billing period not found')
+    bills=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=period.id).all()
+    if not bills:raise HTTPException(409,'No finalized farmer bills in this period')
+    snapshots=sorted((b.snapshot or {} for b in bills),key=lambda b:str(b.get('code','')))
+    try:
+        payload=build_settlement_xlsx(snapshots,str(period.start_date),str(period.end_date))
+    except (ValueError, ArithmeticError) as exc:
+        import logging
+        logging.getLogger(__name__).exception('Finalized settlement XLSX failed for period %s', period.id)
+        raise HTTPException(422, 'Finalized bill contains invalid numeric data; review the server log for the affected period') from exc
+    return Response(content=payload,
+      media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      headers={'Content-Disposition':f'attachment; filename="DairyAI_Settlements_{period.start_date}_{period.end_date}.xlsx"',
+               'Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'})
 
 @router.post('/dispatch',status_code=201)
 def dispatch(body:DispatchIn,context:OwnerManagerDep,db:Session=Depends(get_db)):

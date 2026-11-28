@@ -580,7 +580,10 @@ class GeminiVisionOCRProvider(OCRProvider):
             # The successful generateContent POST is authoritative; a separate
             # metadata GET must never block an otherwise functional model.
             return self._recognize_compact_milk(image_bytes)
-        self._ensure_live_model()
+        if register_type in ("RATE_CHART", "CATTLE_FEED_PURCHASE"):
+            return self._recognize_compact_document(image_bytes, register_type)
+        # Legacy advance register path only. Image scans do not need a separate
+        # generation preflight; the actual request is the definitive health check.
         try:
             with Image.open(io.BytesIO(image_bytes)) as image:
                 mime = image.get_format_mimetype() or "image/png"
@@ -644,6 +647,29 @@ class GeminiVisionOCRProvider(OCRProvider):
             logger.exception("Gemini Vision OCR request failed")
             message = self._gemini_error_message(exc)
             raise OCRProviderError(message) from exc
+
+    def _recognize_compact_document(self, image_bytes: bytes, kind: str) -> OCRDocument:
+        """Gemini rate chart/feed: one resized image POST with small bounded schema."""
+        from .vision_contracts import build_payload, normalize_result
+        try:
+            payload, size = build_payload(image_bytes, self.model, kind)
+        except (OSError, ValueError, TypeError) as exc:
+            raise OCRProviderError(f"Cannot prepare {kind} photograph: {exc}") from exc
+        self._trace("payload_ready", model=self.model, register_type=kind,
+                    image_bytes=size, prompt_chars=len(payload["contents"][0]["parts"][0]["text"]),
+                    schema_bytes=len(json.dumps(payload["generationConfig"]["responseJsonSchema"])))
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
+        response = self._request_with_retry(url, payload)
+        content = self._response_content(response)
+        try:
+            structured = normalize_result(json.loads(content), kind)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise OCRProviderError(f"Gemini {kind} JSON needs review: {exc}") from exc
+        return OCRDocument(text=structured["raw_text"], words=[], provider=self.name,
+                           metadata={"model": self.model, "confidence_available": False,
+                                     "bounding_boxes_available": False,
+                                     "structured_extraction": structured,
+                                     "cell_text": self._cell_text_map(structured)})
 
     def _recognize_compact_milk(self, image_bytes: bytes) -> OCRDocument:
         """One bounded Gemini request, adapted into the existing scan-review shape."""

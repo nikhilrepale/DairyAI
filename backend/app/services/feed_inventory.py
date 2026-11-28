@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from ..models import (
-    AuditLog, Customer, FeedProduct, FeedSale, FeedSaleItem, LedgerEntry,
+    AuditLog, BillingPeriod, Customer, FeedProduct, FeedSale, FeedSaleItem, LedgerEntry,
     StockAdjustment, StockMovement, StockPurchase,
 )
 
@@ -150,6 +150,13 @@ class FeedInventoryService:
 
         try:
             with self.db.begin_nested():
+                locked_period = self.db.query(BillingPeriod.id).filter(
+                    BillingPeriod.dairy_id == self.dairy_id,
+                    BillingPeriod.status == 'FINALIZED',
+                    BillingPeriod.start_date <= values['sale_date'],
+                    BillingPeriod.end_date >= values['sale_date']).first()
+                if locked_period:
+                    raise FeedInventoryError('This billing term is finalized; feed sales cannot be added', 409)
                 customer = self.db.query(Customer).filter_by(
                     id=values["customer_id"], dairy_id=self.dairy_id, active=True
                 ).first()

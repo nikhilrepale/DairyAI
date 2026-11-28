@@ -1,0 +1,27 @@
+// V360 owner/collector WhatsApp onboarding regression checks.
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const path=require('node:path');
+const owner=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+const collector=fs.readFileSync(path.join(__dirname,'../ecosystem/collector-fast.js'),'utf8');
+const start=owner.indexOf('function farmerWhatsappShareLink(record){');
+const end=owner.indexOf('async function ownerInviteFarmerById(id)',start);
+assert(start>=0&&end>start);
+const fn=new Function('t',`${owner.slice(start,end)};return farmerWhatsappShareLink;`)((mr,en)=>mr);
+const whatsapp=fn({phone:'9876543210',name:'नवीन शेतकरी',url:'https://dairyai.example/onboarding/join.html?invite=secret'});
+const parsed=new URL(whatsapp);
+assert.equal(parsed.hostname,'wa.me');
+assert.equal(parsed.pathname,'/919876543210');
+assert(parsed.searchParams.get('text').includes('https://dairyai.example/onboarding/join.html?invite=secret'));
+assert.throws(()=>fn({phone:'123',url:'https://dairyai.example'}));
+assert.throws(()=>fn({phone:'9876543210',url:'http://127.0.0.1:8000'}));
+assert(owner.includes('/api/v3/onboarding/staff/farmers/${Number(id)}/invite'));
+assert(owner.includes("state.justCreatedFarmerId=created.id"));
+assert(!owner.includes("workerNewCollectorPassword"));
+assert(collector.includes('id="addFarmer" type="button" class="collectorAddFarmer"'));
+assert(collector.includes("const created=await api('/api/v3/collector/farmers','POST',body)"));
+assert(collector.includes('await collectorFarmerShare({...created,phone:body.phone})'));
+assert(collector.includes('const invite=await api(`/api/v3/onboarding/staff/farmers/${farmer.id}/invite`'));
+assert(collector.includes('data-close>नंतर पाठवेन'));
+console.log('V360 WhatsApp onboarding UI checks passed');

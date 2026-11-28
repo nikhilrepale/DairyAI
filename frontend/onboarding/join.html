@@ -5,11 +5,12 @@
 <link rel="manifest" href="/farmer-manifest.json"><link rel="stylesheet" href="/onboarding/style.css">
 <title>माझी डेअरी · खाते सुरू करा</title></head>
 <body><main class="join-container"><img class="welcome-symbol" src="/icons/icon-192.png" alt="माझी डेअरी" width="84" height="84"><h1>माझी डेअरी</h1>
-<p class="sub">तुमच्या दुधाचा हिशोब मोबाईलवर</p><div class="card">
+<p class="sub">तुमच्या दुधाचा हिशोब मोबाईलवर</p><div class="card"><p class="sub" style="margin-top:0">WhatsApp मधील ही निमंत्रण लिंक उघडल्यावर फक्त एकदाच खाते सुरू करायचे आहे.</p>
 <h2 id="welcome">स्वागत आहे!</h2><p id="description">तुमचा मोबाईल नंबर टाकून खाते सुरू करा.</p>
 <div id="message" class="notice" role="status" aria-live="polite" hidden></div>
+<div id="localActivate" class="stack" hidden><p class="sub">निमंत्रण प्राप्त झाल्यावर खात्याची नोंदणी करा. वेगळा OTP आवश्यक नाही. ही खासगी लिंक इतरांना पाठवू नका.</p><button class="primary" id="claimLink" type="button">✓ खाते सुरू करा · दूध हिशोब पहा</button></div>
 <form id="phoneForm" class="stack"><label>तुमचा मोबाईल नंबर <input id="phone" required type="tel" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" placeholder="१० अंकी मोबाईल नंबर" autocomplete="tel"></label><button class="primary" type="submit">मोबाईलवर कोड पाठवा →</button></form>
 <form id="codeForm" class="stack" hidden><label>मोबाईलवर आलेला ६ अंकी कोड <input id="code" required type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="● ● ● ● ● ●"></label><button type="submit" class="primary">✓ खाते सुरू करा</button><button id="back" type="button" class="ghost">मोबाईल नंबर बदला</button></form>
 
-</div><p class="footer-note">ही लिंक फक्त तुमच्या डेअरीकडून मिळाल्यावर वापरा. OTP कोणालाही सांगू नका.</p></main>
-<script defer src="/onboarding/join.js"></script><script defer src="/ecosystem/marathi-typing.js"></script></body></html>
+</div><p class="footer-note"><a href="/ecosystem/farmer.html">खाते आधी सुरू आहे? दूध हिशोब पाहा</a></p><p class="footer-note">अ‍ॅप फोनवर जोडण्यासाठी लिंक Chrome किंवा Safari मध्ये उघडा. अ‍ॅप आपोआप इन्स्टॉल होत नाही.</p><p class="footer-note">ही खासगी लिंक फक्त अधिकृत डेअरीकडून मिळाल्यावर वापरा. ती इतरांना फॉरवर्ड करू नका.</p><p class="footer-note">आवृत्ती: authlog-v2</p></main>
+<script defer src="/onboarding/join.js?v=authlog-v2"></script><script defer src="/ecosystem/marathi-typing.js"></script></body></html>

@@ -74,6 +74,11 @@ class MilkRateChartIn(BaseModel):
     entries: list[MilkRateChartEntryIn] = Field(default_factory=list, max_length=5000)
 
 
+class SaveActiveRateChartIn(MilkRateChartIn):
+    # Required by the client even when null (first chart) for optimistic concurrency.
+    expected_active_id: Optional[int] = Field(..., ge=1)
+
+
 class DairyFinancialPolicyIn(BaseModel):
     effective_from: date
     effective_to: Optional[date] = None
@@ -137,7 +142,7 @@ class RegisterDairyIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     email: Optional[str] = Field(default=None, max_length=255)
     phone: Optional[str] = Field(default=None, max_length=30)
-    password: str = Field(min_length=12, max_length=256)
+    password: str = Field(min_length=8, max_length=128)
     address: str = Field(default="", max_length=255)
     village: str = Field(default="", max_length=100)
     preferred_language: str = Field(default="en", max_length=10)
@@ -150,6 +155,8 @@ class RegisterDairyIn(BaseModel):
             self.email = self.email.strip().lower() or None
         if self.phone:
             self.phone = self.phone.strip() or None
+        from .security import validate_regular_password
+        validate_regular_password(self.password)
         return self
 
 class LoginIn(BaseModel):

@@ -5,7 +5,20 @@
 (() => {
   'use strict';
   const dictionary = Object.freeze({
+    shivaji:'शिवाजी', shivajiirao:'शिवाजीराव', shivajirao:'शिवाजीराव',
+    tukaram:'तुकाराम', tukaraam:'तुकाराम', vitthal:'विठ्ठल', vithal:'विठ्ठल',
+    pandurang:'पांडुरंग', panduranga:'पांडुरंग', bhimrao:'भीमराव',
+    sunil:'सुनील', suneel:'सुनील', ajit:'अजित', ajeet:'अजित',
+    sachin:'सचिन', sachinrao:'सचिनराव',
     nikhil:'निखिल', repale:'रेपाळे', ganesh:'गणेश', shankar:'शंकर', patil:'पाटील',
+    sarika:'सारिका', sarikaa:'सारिका', savita:'सविता', kavita:'कविता',
+    vaishali:'वैशाली', shraddha:'श्रद्धा', pooja:'पूजा', puja:'पूजा',
+    shubhangi:'शुभांगी', sandhya:'संध्या', jyoti:'ज्योती',
+    laxmi:'लक्ष्मी', lakshmi:'लक्ष्मी', deepali:'दीपाली', dipali:'दीपाली',
+    kalpana:'कल्पना', archana:'अर्चना', priyanka:'प्रियांका',
+    prajakta:'प्राजक्ता', anjali:'अंजली', rupali:'रूपाली', roopali:'रूपाली',
+    shital:'शीतल', sheetal:'शीतल', ashlesha:'आश्लेषा',
+    dnyaneshwar:'ज्ञानेश्वर', gyaneshwar:'ज्ञानेश्वर', rajendra:'राजेंद्र',
     pawar:'पवार', jadhav:'जाधव', deshmukh:'देशमुख', shinde:'शिंदे', kadam:'कदम',
     marathi:'मराठी', maharashtra:'महाराष्ट्र', gaon:'गाव', village:'गाव',
     pimpalgaon:'पिंपळगाव', ram:'राम', ramesh:'रमेश', suresh:'सुरेश',
@@ -31,9 +44,27 @@
   function pick(word, index, keys) {
     return keys.find(key => word.startsWith(key, index));
   }
+  // Only explicitly corrected spellings are retained locally; neither farmer
+  // records nor the typed field contents are sent to a transliteration service.
+  const customKey='dairyai_marathi_custom_words_v1';
+  let custom=Object.create(null);
+  try {
+    const raw=JSON.parse(localStorage.getItem(customKey)||'{}');
+    if(raw && typeof raw==='object' && !Array.isArray(raw))
+      for(const [key,value] of Object.entries(raw))
+        if(/^[a-z]{2,40}$/.test(key) && typeof value==='string' && /^[\u0900-\u097f\s]{1,60}$/.test(value))custom[key]=value;
+  } catch(_){ /* Local storage can be blocked; typing still works. */ }
+  function learn(latin,marathi){
+    const key=String(latin||'').toLowerCase().trim(),word=String(marathi||'').trim();
+    if(!/^[a-z]{2,40}$/.test(key)|| !/^[\u0900-\u097f\s]{1,60}$/.test(word))return false;
+    custom[key]=word;
+    try{localStorage.setItem(customKey,JSON.stringify(custom));}catch(_){}
+    return true;
+  }
   function wordToMarathi(input) {
     if (!/^[a-z]+$/i.test(input)) return input;
     const original = input.toLowerCase();
+    if (custom[original]) return custom[original];
     if (dictionary[original]) return dictionary[original];
     // Natural transliteration is ambiguous. This local fallback is a convenience,
     // not a linguistic validator; the farmer/owner must be able to edit the text.
@@ -68,7 +99,7 @@
   function transliterate(text) {
     return String(text || '').replace(/[A-Za-z]+/g, wordToMarathi);
   }
-  const api = Object.freeze({transliterate, wordToMarathi});
+  const api = Object.freeze({transliterate, wordToMarathi, learn});
   if (typeof window !== 'undefined') window.DairyMarathiTyping = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document === 'undefined' || !document.addEventListener) return;
@@ -78,6 +109,10 @@
   // the AI helper. Never transliterate credentials, identifiers or bank data.
   const excluded = /(?:phone|mobile|email|password|token|code|roll|ifsc|pan|aadhaar|account|beneficiary|amount|rate|price|number|quantity|identifier|username|login|otp|salaryMonth|salaryPaymentDate|bank|serial|reference|device|otp)/i;
   function inMarathiMode() {
+    // Standalone Marathi-only screens have no language toggle, so a previous
+    // English selection on the owner dashboard must not silently disable them.
+    if (/^\/(platform-admin|onboarding|ecosystem)\//.test(location.pathname)) return true;
+
     try {
       const selected = localStorage.getItem('dairyai_language');
       if (selected) return selected === 'mr';
@@ -87,15 +122,13 @@
   function eligible(el) {
     if (!el || !el.matches || !el.matches('input,textarea') || el.disabled || el.readOnly ||
         el.dataset.marathiPhonetic === 'off') return false;
-    if (el.dataset.marathiPhonetic !== 'on') {
-      const type=(el.getAttribute('type') || 'text').toLowerCase();
-      // Text and search are descriptive by default; phone/email/bank/IDs
-      // and numeric inputs remain untouched even in Marathi UI.
-      if (!['text','search'].includes(type) && el.tagName !== 'TEXTAREA') return false;
-      if (excluded.test(el.id || '') || excluded.test(el.name || '') ||
-          ['username','one-time-code','email','tel','cc-number'].includes(el.autocomplete)) return false;
-    }
-    return inMarathiMode();
+    const type=(el.getAttribute('type') || 'text').toLowerCase();
+    // Never convert credentials or numeric/financial fields, even when toggled.
+    if (!['text','search'].includes(type) && el.tagName !== 'TEXTAREA') return false;
+    if (el.dataset.marathiPhonetic !== 'on' &&
+        (excluded.test(el.id || '') || excluded.test(el.name || '') ||
+        ['username','one-time-code','email','tel','cc-number'].includes(el.autocomplete))) return false;
+    return el.dataset.marathiPhonetic==='on' || inMarathiMode();
   }
   function replace(el, start, end, content) {
     el.setRangeText(content, start, end, 'end');
@@ -118,6 +151,7 @@
     const devanagari = wordToMarathi(latin);
     replace(el, current.start, current.end, devanagari);
     activeWords.set(el, {start:current.start,end:current.start + devanagari.length,latin});
+    if(typeof repaint==='function')repaint();
   }, true);
   document.addEventListener('keydown', event => {
     const el=event.target, item=activeWords.get(el);
@@ -168,6 +202,60 @@
     if (next>=0 && next<fields.length) {
       event.preventDefault();fields[next].focus();fields[next].select?.();
     }
+  });
+  // Small contextual toolbar: owners can switch to Latin for a single field
+  // or correct an ambiguous Marathi spelling without changing application language.
+  const toolbar=document.createElement('div');
+  toolbar.id='dairyaiMarathiToolbar';
+  toolbar.style.cssText='position:fixed;right:12px;bottom:76px;z-index:12000;display:flex;gap:5px;align-items:center;background:#fff;border:1px solid #c8dfcf;border-radius:11px;padding:5px;box-shadow:0 3px 15px #123b2b22;font:12px system-ui,sans-serif';
+  toolbar.hidden=true;toolbar.style.display='none';
+  const toggle=document.createElement('button'),correct=document.createElement('button');
+  for(const b of [toggle,correct])b.style.cssText='border:0;border-radius:7px;padding:7px 9px;background:#e7f4e9;color:#125e3b;cursor:pointer';
+  toolbar.append(toggle,correct);
+  (document.body||document.documentElement).appendChild(toolbar);
+  let focused=null;
+  function isTextCandidate(el){
+    if(!el || !el.matches?.('input,textarea') || el.disabled || el.readOnly)return false;
+    const type=(el.getAttribute('type')||'text').toLowerCase();
+    if(el.tagName!=='TEXTAREA' && !['text','search'].includes(type))return false;
+    if(excluded.test(el.id||'')||excluded.test(el.name||'')||
+       ['username','one-time-code','email','tel','cc-number'].includes(el.autocomplete))return false;
+    return true;
+  }
+  function repaint(){
+    toolbar.hidden=!focused;
+    toolbar.style.display=focused?'flex':'none';
+    if(!focused)return;
+    const mode=eligible(focused);
+    toggle.textContent=mode?'अ · मराठी':'EN · English';
+    toggle.title='Change typing mode for this field only';
+    correct.textContent='शब्द सुधारा';
+    correct.disabled=!mode || !(activeWords.get(focused)?.latin);
+    correct.title='Correct the last transliterated word and remember this spelling on this device';
+  }
+  toolbar.addEventListener('mousedown',event=>event.preventDefault());
+  toggle.addEventListener('click',()=>{
+    if(!focused)return;
+    focused.dataset.marathiPhonetic=eligible(focused)?'off':'on';
+    activeWords.delete(focused);repaint();focused.focus();
+  });
+  correct.addEventListener('click',()=>{
+    const item=focused&&activeWords.get(focused);
+    if(!item||!item.latin)return;
+    const proposed=window.prompt(`Correct Marathi spelling of ${item.latin}:`,wordToMarathi(item.latin));
+    if(proposed===null)return;
+    if(!learn(item.latin,proposed)){window.alert('Enter Marathi (Devanagari) text only.');return;}
+    replace(focused,item.start,item.end,wordToMarathi(item.latin));
+    activeWords.set(focused,{...item,end:item.start+wordToMarathi(item.latin).length});
+    focused.focus();repaint();
+  });
+  document.addEventListener('focusin',event=>{
+    if(toolbar.contains(event.target))return;
+    focused=isTextCandidate(event.target)?event.target:null;
+    repaint();
+  });
+  document.addEventListener('input',event=>{
+    if(event.target===focused)repaint();
   });
   document.addEventListener('focusin', event => {
     const el=event.target;

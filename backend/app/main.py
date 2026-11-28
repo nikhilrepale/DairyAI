@@ -5,6 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from .observability import RELEASE, install_api_monitoring
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from starlette.concurrency import run_in_threadpool
@@ -50,6 +51,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+install_api_monitoring(app)
 app.include_router(auth_router)
 app.include_router(feed_inventory_router)
 app.include_router(rate_charts_router)
@@ -66,6 +68,9 @@ from .routes.finance_v39 import router as finance_v39_router
 from .routes.platform_v39 import router as platform_v39_router
 app.include_router(finance_v39_router)
 app.include_router(platform_v39_router)
+from .routes.staff_activation import admin_router as staff_activation_admin, join_router as staff_activation_join
+app.include_router(staff_activation_admin)
+app.include_router(staff_activation_join)
 from .routes.onboarding import router as onboarding_router
 app.include_router(onboarding_router)
 from .routes.onboarding import platform_setup_router
@@ -94,6 +99,11 @@ def platform_admin_page():
     return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'platform-admin' / 'index.html',
         headers={'Cache-Control':'no-store'})
 
+@app.get('/platform-admin/staff-invites.js', include_in_schema=False)
+def platform_staff_invites_script():
+    return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'platform-admin' / 'staff-invites.js',
+        media_type='application/javascript', headers={'Cache-Control': 'no-store'})
+
 @app.get('/platform-admin/setup.js',include_in_schema=False)
 def platform_admin_setup_js():
     return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'platform-admin' / 'setup.js',
@@ -104,6 +114,25 @@ def platform_admin_setup_js():
 def platform_admin_js():
     return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'platform-admin' / 'app.js',
         media_type='application/javascript',headers={'Cache-Control':'no-store'})
+
+@app.get("/api/version", include_in_schema=False)
+def deployment_version():
+    """Verify the exact backend and frontend files served by this process."""
+    import hashlib
+    root = Path(__file__).resolve().parents[2] / 'frontend'
+    assets = {
+        'collector_login': 'ecosystem/collector-fast.js',
+        'farmer_join': 'onboarding/join.js',
+        'farmer_dashboard': 'ecosystem/app.js',
+        'owner_dashboard': 'app.js',
+        'platform_setup': 'platform-admin/setup.js',
+        'service_worker': 'service-worker.js',
+    }
+    def digest(relative):
+        file = root / relative
+        return hashlib.sha256(file.read_bytes()).hexdigest()[:12] if file.is_file() else 'MISSING'
+    return {'release': RELEASE, 'assets': {name: digest(path) for name, path in assets.items()}}
+
 
 @app.get("/api/health")
 def health():
@@ -1068,6 +1097,20 @@ def js():
     return FileResponse(FRONTEND / "app.js", media_type="application/javascript")
 
 
+@app.get("/print-bills.js", include_in_schema=False)
+def print_bills_script():
+    return FileResponse(FRONTEND / "print-bills.js", media_type="application/javascript")
+
+
+@app.get("/pwa-update.js", include_in_schema=False)
+def pwa_update_script():
+    return FileResponse(
+        FRONTEND / "pwa-update.js",
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
 @app.get("/styles.css")
 def css():
     return FileResponse(FRONTEND / "styles.css", media_type="text/css")
@@ -1111,6 +1154,12 @@ from fastapi.staticfiles import StaticFiles
 _eco_ui = Path(__file__).resolve().parents[2] / 'frontend' / 'ecosystem'
 if _eco_ui.exists():
     app.mount('/ecosystem', StaticFiles(directory=str(_eco_ui), html=True), name='ecosystem')
+@app.get('/onboarding/staff.html', include_in_schema=False)
+def staff_onboarding_page():
+    return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'onboarding' / 'staff.html',
+        headers={'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+                 'X-Content-Type-Options': 'nosniff'})
+
 @app.get('/onboarding/join.html', include_in_schema=False)
 def onboarding_join_page():
     return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'onboarding' / 'join.html',

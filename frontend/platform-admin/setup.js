@@ -12,7 +12,7 @@
       headers:{Authorization:`Bearer ${token}`,...(data && !asForm?{'Content-Type':'application/json'}:{})},
       body:data?(asForm?data:JSON.stringify(data)):undefined});
     const value = await response.json().catch(()=>({}));
-    if(!response.ok) throw Error(typeof value.detail==='string'?value.detail:'विनंती अयशस्वी');
+    if(!response.ok){const rid=response.headers.get('x-request-id');throw Error((typeof value.detail==='string'?value.detail:'विनंती अयशस्वी')+(rid?' · Ref '+rid:''));}
     return value;
   }
   function notice(msg, bad=false) {
@@ -25,38 +25,59 @@
     if(!/^[6-9]\d{9}$/.test(local))throw Error('शेतकऱ्याचा १० अंकी मोबाईल नंबर तपासा');
     return '91'+local;
   }
+  // Sending through a personal/business WhatsApp account requires an explicit
+  // click in a logged-in WhatsApp client. A wa.me URL does NOT send automatically.
+  // A browser also cannot open localhost URLs on a farmer's remote phone.
+  function whatsappComposer(f, body, localOnly=false, lanOnly=false) {
+    const host=$('setupShare');
+    if(!host)return;
+    host.replaceChildren();host.hidden=false;
+    const heading=document.createElement('h3');heading.textContent=`${f.code} · ${f.name} — WhatsApp`;
+    const info=document.createElement('p');info.className='hint';
+    info.textContent=localOnly
+      ? 'localhost लिंक फोनवर चालणार नाही. स्थानिक चाचणीसाठी PUBLIC_APP_BASE_URL मध्ये तुमचा Wi-Fi IP द्या किंवा HTTPS डिप्लॉय करा.'
+      : lanOnly
+        ? 'स्थानिक चाचणी: फोन आणि संगणक एकाच Wi-Fi वर असणे आवश्यक आहे. फक्त farmer.html नव्हे तर पूर्ण /onboarding/join.html?invite=… लिंक उघडा. आधी संगणकावर खाते सक्रिय केले असल्यास नवीन लिंक तयार करा. WhatsApp मध्ये Send स्वतः दाबा.'
+        : 'आपल्या WhatsApp Web / WhatsApp अ‍ॅपमध्ये लॉगिन करा. संदेश तयार होईल; तो पाठवण्यासाठी Send तुम्हाला दाबावा लागेल.';
+    const textarea=document.createElement('textarea');textarea.rows=5;textarea.readOnly=true;textarea.style.width='100%';
+    textarea.value=body;textarea.setAttribute('aria-label','WhatsApp निमंत्रण संदेश');
+    const actions=document.createElement('div');actions.className='setupActions';
+    actions.append(button('संदेश कॉपी','secondary',()=>{
+      // Clipboard interaction occurs on an actual user click, not after async API calls.
+      if(navigator.clipboard?.writeText)navigator.clipboard.writeText(textarea.value).then(()=>notice('संदेश कॉपी केला.')).catch(()=>{
+        textarea.focus();textarea.select();notice('कॉपीसाठी मजकूर निवडला आहे. Ctrl+C दाबा.');
+      });
+      else{textarea.focus();textarea.select();notice('कॉपीसाठी मजकूर निवडला आहे. Ctrl+C दाबा.');}
+    }));
+    if(!localOnly){
+      const number=normalizePhone(f.whatsapp_phone||f.phone);
+      const link=document.createElement('a');link.className='setupWhatsappLink';link.target='_blank';link.rel='noopener noreferrer';
+      link.href=`https://wa.me/${number}?text=${encodeURIComponent(body)}`;
+      link.textContent='WhatsApp मध्ये उघडा ↗';
+      actions.append(link);
+    }
+    const close=button('बंद करा','secondary',()=>{host.hidden=true;host.replaceChildren();});
+    actions.append(close);host.append(heading,info,textarea,actions);
+    host.scrollIntoView({block:'nearest',behavior:'smooth'});
+  }
   function openMessage(f) {
     try {
-      const number = normalizePhone(f.whatsapp_phone||f.phone);
-      const body = $('setupMessage').value.trim();
-      if(!body || body.length>1000)throw Error('१ ते १००० अक्षरांचा संदेश लिहा');
-      const message = `नमस्कार ${f.name},\n${body}`;
-      const win = window.open(`https://wa.me/${number}?text=${encodeURIComponent(message)}`,'_blank');
-      if(win)win.opener=null;
-      if(!win)notice('WhatsApp पॉपअप बंद झाला असेल तर ब्राउझरमध्ये पॉपअप सुरू करा.',true);
-      else notice('WhatsApp उघडले. संदेश पाठवण्यासाठी Send दाबा.');
-    } catch(err) {notice(err.message,true)}
+      normalizePhone(f.whatsapp_phone||f.phone);
+      const body=$('setupMessage').value.trim();
+      if(!body||body.length>1000)throw Error('१ ते १००० अक्षरांचा संदेश लिहा');
+      whatsappComposer(f,`नमस्कार ${f.name},\n${body}`);
+    } catch(err){notice(err.message,true)}
   }
   async function invite(f) {
-    // Open synchronously within the actual click so popup blockers do not break
-    // the user-initiated WhatsApp flow after awaiting the API.
-    const popup = window.open('about:blank','_blank');
-    if(popup)popup.opener=null;
     try {
-      normalizePhone(f.phone); // OTP always goes to registered mobile, not alternate WhatsApp number.
-      const result = await call(`/farmers/${f.id}/invite`,'POST');
-      const message = `${f.name}, ${result.expires_in_hours} तास वैध DairyAI लिंक:\n${result.url}\nही लिंक एकदाच वापरा. OTP कोणालाही सांगू नका.`;
-      if(result.local_only) {
-        popup?.close();
-        if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(result.url).catch(()=>{});
-        notice('ही localhost लिंक फक्त या संगणकावर चालेल. फोनसाठी सार्वजनिक HTTPS पत्ता वापरा. लिंक: '+result.url,true);
-        return;
-      }
-      const url = `https://wa.me/${normalizePhone(f.whatsapp_phone||f.phone)}?text=${encodeURIComponent(message)}`;
-      if(popup)popup.location.replace(url);
-      else if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(message).catch(()=>{});
-      notice(popup?'WhatsApp उघडले; Send दाबा. लिंक २४ तासांत एकदाच वापरता येते.':'पॉपअप बंद आहे. संदेश कॉपी करून WhatsApp वर पाठवा.',!popup);
-    }catch(err){popup?.close();notice(err.message,true)}
+      normalizePhone(f.phone); // Farmer identity maps to the registered number; admins verify WhatsApp recipient.
+      normalizePhone(f.whatsapp_phone||f.phone);
+      const result=await call(`/farmers/${f.id}/invite`,'POST');
+      const message=`नमस्कार ${f.name},\nDairyAI अ‍ॅपवर खाते सुरू करण्यासाठी ही लिंक उघडा:\n${result.url}\nही लिंक ${result.expires_in_hours} तास वैध आहे आणि एकदाच वापरता येते.\nWhatsApp मधील लिंक Chrome/Safari ब्राउझरमध्ये उघडा. अ‍ॅपमध्ये 'अ‍ॅप जोडा' हा पर्याय दिसेल.\n${result.magic_link_activation?'कोड/OTP लागत नाही. ही खासगी लिंक इतरांना फॉरवर्ड करू नका.':result.local_link_activation?'फक्त स्थानिक चाचणी — मोबाईल आणि संगणक एकाच Wi-Fi वर असणे आवश्यक. लिंक दुसऱ्याला पाठवू नका.':'खाते उघडताना मोबाइल OTP पडताळणी आवश्यक आहे.'}`;
+      whatsappComposer(f,message,Boolean(result.local_only),Boolean(result.lan_only));
+      if(result.local_only)notice('localhost लिंक फोनवर चालणार नाही. स्थानिक चाचणीसाठी LAN IP वापरा; त्यानंतर नवीन निमंत्रण तयार करा.',true);
+      else notice('निमंत्रण तयार आहे. आपल्या WhatsApp मधून संदेश पाठवा; आपोआप पाठवलेला नाही.');
+    }catch(err){notice(err.message,true)}
   }
   async function revoke(f) {
     if(!confirm(`${f.name} यांना पाठवलेल्या सर्व न वापरलेल्या लिंक रद्द करायच्या?`))return;
@@ -68,10 +89,12 @@
   }
   async function edit(f) {
     const name=prompt('शेतकऱ्याचे नाव',f.name);if(name===null)return;
-    const phone=prompt('OTP मोबाईल (१० अंक)',f.phone);if(phone===null)return;
+    const phone=prompt('नोंदणीकृत मोबाईल (१० अंक)',f.phone);if(phone===null)return;
     const village=prompt('गाव',f.village||'');if(village===null)return;
+    const whatsapp_phone=prompt('WhatsApp फोन (रिकामे = नोंदणीकृत नंबर)',f.whatsapp_phone||'');if(whatsapp_phone===null)return;
     if(!/^[6-9]\d{9}$/.test(phone.trim())){notice('मोबाईल नंबर चुकीचा',true);return}
-    try{await call(`/farmers/${f.id}`,'PUT',{name:name.trim(),phone:phone.trim(),village:village.trim()});notice('शेतकरी माहिती बदलली. नंबर बदलल्यास आधीची सत्रे रद्द होतील.');await load()}catch(err){notice(err.message,true)}
+    if(whatsapp_phone.trim()&&!/^[6-9]\d{9}$/.test(whatsapp_phone.trim())){notice('WhatsApp नंबर चुकीचा',true);return}
+    try{await call(`/farmers/${f.id}`,'PUT',{name:name.trim(),phone:phone.trim(),whatsapp_phone:whatsapp_phone.trim()||null,village:village.trim()});notice('शेतकरी माहिती बदलली. नंबर बदलल्यास आधीची सत्रे रद्द होतील.');await load()}catch(err){notice(err.message,true)}
   }
   function button(label,cls,action) {
     const b=document.createElement('button');b.type='button';b.textContent=label;
@@ -110,8 +133,13 @@
       $('setupCollectorList').replaceChildren();
       const items=data.collectors||[];
       if(!items.length){$('setupCollectorList').textContent='संकलक नाहीत';return}
-      for(const item of items){const line=document.createElement('div');line.textContent=
-        `${item.name} · ${item.phone} · ${item.center_name}`;$('setupCollectorList').append(line)}
+      for(const item of items){const line=document.createElement('div');line.textContent=`${item.name} · ${item.phone} · ${item.center_name} `;
+        line.append(button('पासवर्ड बदला','secondary',async ()=>{
+          const password=prompt(`${item.name}: नवीन पासवर्ड (किमान ८, अक्षर + अंक)`);
+          if(password===null)return;
+          try{await call(`/collectors/${item.id}/password`,'PUT',{password});notice('पासवर्ड बदलला. संकलकाला नवीन पासवर्ड द्या.')}
+          catch(err){notice(err.message,true)}
+        }));$('setupCollectorList').append(line)}
     }catch(err){notice(err.message,true)}
   }
 
@@ -126,16 +154,18 @@
        <a href="/ecosystem/farmer.html">शेतकरी अ‍ॅप</a></nav>
       <p class="hint">वरील अ‍ॅप्ससाठी त्या भूमिकेचा स्वतंत्र लॉगिन आवश्यक आहे. प्रशासक टोकन त्यांना प्रवेश देत नाही.</p>
       <div id="setupNotice" class="hint" role="status" aria-live="polite" hidden></div>
+      <section id="setupShare" class="panel" style="padding:14px; margin:12px 0" hidden></section>
       <section class="panel" style="padding:14px;margin:12px 0">
        <h3>केंद्र आणि संकलक · सोपी नोंदणी</h3>
        <p class="hint">आधी केंद्र तयार करा. मग संकलकाचे नाव, मोबाईल व केंद्र निवडा. शेतकरी वेगळे नेमण्याची गरज नाही.</p>
        <form id="setupCreateCenter" class="setupForm"><input name="name" placeholder="नवीन केंद्राचे नाव" minlength="2" maxlength="120" required><input name="code" placeholder="केंद्र कोड" maxlength="32" required><button type="submit">＋ केंद्र तयार करा</button></form>
-       <form id="setupCreateCollector" class="setupForm"><input name="name" minlength="2" maxlength="120" placeholder="संकलकाचे नाव" required><input name="phone" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" placeholder="संकलक मोबाईल (OTP)" required><select name="center_id" id="setupCollectorCenters" required><option value="">केंद्र निवडा</option></select><button type="submit">＋ संकलक जोडा</button></form>
+       <form id="setupCreateCollector" class="setupForm"><input name="name" minlength="2" maxlength="120" placeholder="संकलकाचे नाव" required><input name="phone" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" placeholder="संकलक मोबाईल" required><input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="पासवर्ड (८+ अक्षर + अंक)" data-marathi-phonetic="off" required><select name="center_id" id="setupCollectorCenters" required><option value="">केंद्र निवडा</option></select><button type="submit">＋ संकलक जोडा</button></form>
        <div id="setupCollectorList" class="hint">संकलक यादी लोड होत आहे…</div>
-       <p class="hint">संकलक स्वतःच्या मोबाईलवर OTP वापरून लॉगिन करेल. त्याने जोडलेला नवीन शेतकरी त्याच्या केंद्राला आपोआप जोडला जातो.</p>
+       <p class="hint">संकलक मोबाइल, डेअरी कोड आणि पासवर्ड वापरून लॉगिन करेल. त्याने जोडलेला नवीन शेतकरी त्याच्या केंद्राला आपोआप जोडला जातो.</p>
       </section>
       <form id="setupAdd" class="setupForm"><input name="name" required minlength="2" maxlength="120" placeholder="शेतकऱ्याचे नाव" aria-label="शेतकऱ्याचे नाव">
-       <input name="phone" required inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" placeholder="OTP मोबाईल" aria-label="OTP मोबाईल">
+       <input name="phone" required inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" placeholder="नोंदणीकृत मोबाईल" aria-label="नोंदणीकृत मोबाईल">
+       <input name="whatsapp_phone" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" placeholder="WhatsApp मोबाईल (वेगळा असल्यास)" aria-label="WhatsApp मोबाईल">
        <input name="village" maxlength="100" placeholder="गाव" aria-label="गाव">
        <select name="center_id" id="setupCenters"><option value="">केंद्र (पर्यायी)</option></select>
        <button type="submit">＋ शेतकरी जोडा</button></form>
@@ -144,7 +174,8 @@
       <label class="setupCompose">WhatsApp संदेश <textarea id="setupMessage" rows="2" maxlength="1000" placeholder="डेअरीकडून सूचना...">आपल्या डेअरीचे नवीन अ‍ॅप सुरू झाले आहे. अधिक माहितीसाठी डेअरीशी संपर्क साधा.</textarea></label>
       <div class="setupForm"><input id="setupSearch" placeholder="रोल / नाव / मोबाईल" aria-label="शेतकरी शोधा"><button id="setupReload" class="secondary" type="button">↻</button><span id="setupCount" class="hint"></span></div>
       <div id="setupRows" class="setupList"></div><div class="setupPages"><button id="setupPrev" type="button" class="secondary">मागील</button><button id="setupNext" type="button" class="secondary">पुढील</button></div>
-      <p class="hint">निमंत्रण २४ तास वैध, एका शेतकऱ्याच्या नोंदणीकृत मोबाईलशी जोडलेले आणि एकदाच वापरता येणारे आहे. दुसऱ्या फोनवर OTP जात नाही. WhatsApp मध्ये Send तुम्हालाच दाबावे लागेल.</p>`;
+      <p class="hint">WhatsApp संदेश तुमच्या लॉगिन केलेल्या WhatsApp खात्यात तयार होतो; Send स्वतः दाबावे लागेल. नोंदणीकृत नंबर आणि WhatsApp नंबर वेगळे ठेवता येतात; योग्य प्राप्तकर्ता तपासा. सार्वजनिक HTTPS URL आणि FARMER_MAGIC_LINK_ENABLED=1 वापरल्यास शेतकरी एक-वेळ WhatsApp लिंकने OTP शिवाय खाते सुरू करू शकतो.</p>
+      <p class="hint">निमंत्रण २४ तास वैध, एका शेतकऱ्याच्या नोंदणीकृत मोबाईलशी जोडलेले आणि एकदाच वापरता येणारे आहे. लिंक ज्याच्याकडे जाईल त्याला खाते उघडता येईल. योग्य WhatsApp क्रमांक पडताळा. Send स्वतः दाबा.</p>`;
     try {
       const response=await call('/centers');if(current!==dairyId)return;
       centers=response.centers;
@@ -160,7 +191,7 @@
       }catch(err){notice(err.message,true)}};
     $('setupCreateCollector').onsubmit=async e=>{e.preventDefault();const form=e.target;
       try{const data=Object.fromEntries(new FormData(form));data.center_id=Number(data.center_id);
-        await call('/collectors','POST',data);notice('संकलक जोडला. आता तो मोबाईल + डेअरी कोड वापरून OTP लॉगिन करू शकतो.');
+        await call('/collectors','POST',data);notice('संकलक तयार झाला. मोबाईल + डेअरी कोड + पासवर्ड वापरून लॉगिन होईल.');
         form.reset();await loadCollectors();
       }catch(err){notice(err.message,true)}};
     $('setupAdd').onsubmit=async e=>{

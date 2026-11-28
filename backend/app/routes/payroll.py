@@ -6,6 +6,8 @@ anyone as paid. Workers who are also farmers have two independent entitlements.
 from __future__ import annotations
 
 import html
+import secrets
+import re
 from zoneinfo import ZoneInfo
 from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
@@ -19,8 +21,8 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import (Customer, DairyBankBranch, DairyWorker, SalaryLine, SalaryRun,
-                      BillingPeriod, DairyMembership, User)
-from ..security import OwnerDep, OwnerManagerDep
+                      BillingPeriod, DairyMembership, User, DairyCenter, CenterCollector)
+from ..security import OwnerDep, OwnerManagerDep, hash_password, validate_regular_password
 from ..services.audit import record_audit
 from ..services.banking import (BankConfigurationError, build_payment_xlsx,
                                 encrypt_details, decrypt_details, masked_details,
@@ -132,6 +134,116 @@ def create_worker(body:WorkerIn,ctx:OwnerDep,db:Session=Depends(get_db)):
     except IntegrityError as exc:
         db.rollback();raise HTTPException(409,'Worker code already exists') from exc
     return {'id':worker.id,'code':worker.employee_code}
+
+
+# V3.34: one transaction provisions collector sign-in, centre assignment and
+# the separate monthly wage. No half-provisioned collector if salary fails.
+class CollectorWorkerIn(WorkerIn):
+    center_id: int = Field(gt=0)
+    password: str | None = Field(default=None, max_length=128)
+
+    @model_validator(mode='after')
+    def collector_contact(self):
+        if self.collector_user_id is None and not (self.phone and
+                re.fullmatch(r'[6-9][0-9]{9}', self.phone.strip())):
+            raise ValueError('New milk collector requires a valid 10-digit phone')
+        if self.collector_user_id is None and self.password:
+            validate_regular_password(self.password)
+        return self
+
+
+def _bind_payroll_collector(db: Session, ctx, body: CollectorWorkerIn, *, existing_worker_id=None):
+    center = db.query(DairyCenter).filter_by(
+        id=body.center_id, dairy_id=ctx.dairy.id, active=True).first()
+    if center is None:
+        raise HTTPException(404, 'Assign an active dairy collection center first')
+    user = (db.query(User).filter_by(id=body.collector_user_id).with_for_update().first()
+            if body.collector_user_id else
+            db.query(User).filter_by(phone=body.phone.strip()).with_for_update().first())
+    if user:
+        membership = db.query(DairyMembership).filter_by(
+            user_id=user.id, dairy_id=ctx.dairy.id, role='COLLECTOR', active=True).first()
+        if not user.active or membership is None:
+            raise HTTPException(409, 'Phone/account belongs to a non-collector; use an authorized collector login')
+        if body.phone and body.phone.strip() != (user.phone or ''):
+            raise HTTPException(409, 'Worker phone must match the existing collector login')
+    else:
+        # A dairy owner must not know or choose the collector's login credential.
+        # An admin-issued WhatsApp invitation is required to set their first PIN.
+        # Random placeholder credentials cannot be guessed or used to sign in.
+        user = User(name=body.full_name.strip(), phone=body.phone.strip(), active=True,
+                    password_hash=hash_password(secrets.token_urlsafe(48)))
+        db.add(user)
+        db.flush()
+        db.add(DairyMembership(dairy_id=ctx.dairy.id, user_id=user.id,
+                               role='COLLECTOR', active=True))
+    duplicate = db.query(DairyWorker.id).filter(
+        DairyWorker.dairy_id == ctx.dairy.id,
+        DairyWorker.collector_user_id == user.id)
+    if existing_worker_id:
+        duplicate = duplicate.filter(DairyWorker.id != existing_worker_id)
+    if duplicate.first():
+        raise HTTPException(409, 'Collector already linked to another payroll worker')
+    assignment = db.query(CenterCollector).filter_by(
+        dairy_id=ctx.dairy.id, user_id=user.id).first()
+    if assignment:
+        assignment.center_id = center.id
+    else:
+        db.add(CenterCollector(dairy_id=ctx.dairy.id,
+                               user_id=user.id, center_id=center.id))
+    return user, center
+
+
+@router.post('/collector-workers', status_code=201)
+def create_collector_worker(body: CollectorWorkerIn, ctx: OwnerDep,
+                            db: Session = Depends(get_db)):
+    """Provision collector and payroll together; a farmer link remains separate."""
+    _validate_link(db, ctx, body.model_copy(update={'collector_user_id': None}))
+    try:
+        user, center = _bind_payroll_collector(db, ctx, body)
+        fields = body.model_dump(exclude={'center_id', 'collector_user_id', 'role', 'password'})
+        worker = DairyWorker(dairy_id=ctx.dairy.id, **fields,
+                             collector_user_id=user.id, role='MILK_COLLECTOR')
+        # `role` is set explicitly, never accepted twice from the client.
+        db.add(worker)
+        db.flush()
+        record_audit(db, ctx.dairy.id, ctx.user.id, 'collector_payroll_provisioned',
+                     'dairy_worker', worker.id,
+                     {'collector_user_id':user.id,'center_id':center.id,
+                      'farmer_id':worker.farmer_id,'monthly_salary':str(worker.monthly_salary)})
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'Collector or payroll code already exists; no partial registration was saved') from exc
+    return {'id': worker.id, 'collector_user_id':user.id,
+            'center_id':center.id, 'code':worker.employee_code}
+
+
+@router.put('/collector-workers/{worker_id}')
+def update_collector_worker(worker_id: int, body: CollectorWorkerIn,
+                            ctx: OwnerDep, db: Session = Depends(get_db)):
+    """Update worker wage and collector centre in one commit."""
+    worker = _worker(db,ctx,worker_id,True)
+    _validate_link(db, ctx, body.model_copy(update={'collector_user_id': None}))
+    if worker.collector_user_id and body.collector_user_id and worker.collector_user_id != body.collector_user_id:
+        raise HTTPException(409, 'Cannot switch a collector login through a payroll edit')
+    if worker.collector_user_id and not body.collector_user_id:
+        body = body.model_copy(update={'collector_user_id':worker.collector_user_id})
+    try:
+        user, center = _bind_payroll_collector(db, ctx, body, existing_worker_id=worker.id)
+        for key, val in body.model_dump(exclude={'center_id','collector_user_id','role','password'}).items():
+            setattr(worker, key, val)
+        worker.role='MILK_COLLECTOR'
+        worker.collector_user_id=user.id
+        record_audit(db, ctx.dairy.id, ctx.user.id, 'collector_payroll_updated',
+                     'dairy_worker', worker.id,
+                     {'collector_user_id':user.id,'center_id':center.id,
+                      'farmer_id':worker.farmer_id,'monthly_salary':str(worker.monthly_salary)})
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409,'Collector/payroll conflict; no partial edit was saved') from exc
+    return {'id':worker.id, 'updated':True,'center_id':center.id}
 
 
 @router.put('/workers/{worker_id}')

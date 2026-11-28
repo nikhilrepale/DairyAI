@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
-from ..models import DairyFinancialPolicy, MilkRateChart, MilkRateChartEntry
+from ..models import Dairy, DairyFinancialPolicy, MilkRateChart, MilkRateChartEntry
 
 RATE_QUANTUM = Decimal("0.0001")
 MONEY_QUANTUM = Decimal("0.01")
@@ -85,6 +85,27 @@ class RateChartService:
         self.db.flush()
         return chart
 
+    def save_and_activate(self, values: dict, expected_active_id: int | None) -> MilkRateChart:
+        """One owner action, one DB transaction. The caller commits after auditing.
+
+        Lock the dairy row to serialize chart edits/version allocation per tenant in
+        PostgreSQL. No in-process locks/caches: multiple API workers see the same DB.
+        Historical priced milk stores its original chart_id/rate/amount snapshot.
+        """
+        self.db.query(Dairy).filter_by(id=self.dairy_id, active=True).with_for_update().one()
+        day = values["effective_from"]
+        current = self.db.query(MilkRateChart).filter(
+            MilkRateChart.dairy_id == self.dairy_id,
+            MilkRateChart.milk_type == values["milk_type"],
+            MilkRateChart.status == "ACTIVE",
+            MilkRateChart.effective_from <= day,
+            (MilkRateChart.effective_to.is_(None) | (MilkRateChart.effective_to >= day)),
+        ).order_by(MilkRateChart.effective_from.desc(), MilkRateChart.id.desc()).first()
+        if (current.id if current else None) != expected_active_id:
+            raise RateChartError("The active rate chart changed since it was loaded. Refresh and review before saving.")
+        chart = self.create_draft(values)
+        return self.activate(chart.id)
+
     def activate(self, chart_id: int) -> MilkRateChart:
         chart = self._chart(chart_id)
         if chart.status != "DRAFT":
@@ -104,6 +125,10 @@ class RateChartService:
             ):
                 if other.effective_to is None and other.effective_from < chart.effective_from:
                     other.effective_to = chart.effective_from - timedelta(days=1)
+                elif other.effective_from == chart.effective_from:
+                    # Same-day replacement cannot have a non-empty previous
+                    # effective range. Retire, never delete, the old snapshot.
+                    other.status = "RETIRED"
                 else:
                     raise RateChartError(
                         f"Effective dates overlap active chart version {other.version}"
@@ -122,7 +147,7 @@ class RateChartService:
             MilkRateChart.effective_from <= collection_date,
             (MilkRateChart.effective_to.is_(None)
              | (MilkRateChart.effective_to >= collection_date)),
-        ).first()
+        ).order_by(MilkRateChart.effective_from.desc(), MilkRateChart.id.desc()).first()
         if chart is None:
             raise RateChartError(
                 f"No active {milk_type} rate chart is configured for {collection_date}"
@@ -349,6 +374,14 @@ class MilkRateCalculationService:
     def __init__(self, db: Session, dairy_id: int):
         self.db = db
         self.dairy_id = dairy_id
+        # Request-local only. Never share across workers or transactions: a chart
+        # replacement commits atomically and must be seen by the next request.
+        self._chart_cache: dict[tuple, MilkRateChart | None] = {}
+        self._known_customer_ids: frozenset[int] | None = None
+
+    def trust_preloaded_customers(self, customer_ids) -> None:
+        """ExtractionService already queried active dairy customers ONCE."""
+        self._known_customer_ids = frozenset(customer_ids)
 
     def calculate(
         self,
@@ -364,9 +397,12 @@ class MilkRateCalculationService:
         if customer_id is not None:
             from ..models import Customer
 
-            if not self.db.query(Customer.id).filter_by(
-                id=customer_id, dairy_id=self.dairy_id
-            ).first():
+            found = (customer_id in self._known_customer_ids
+                     if self._known_customer_ids is not None else
+                     bool(self.db.query(Customer.id).filter_by(
+                         id=customer_id, dairy_id=self.dairy_id
+                     ).first()))
+            if not found:
                 warnings.append("Customer does not belong to this dairy")
                 return self._result("NEEDS_REVIEW", warnings)
         if collection_date is None:
@@ -390,12 +426,16 @@ class MilkRateCalculationService:
 
         try:
             chart_service = RateChartService(self.db, self.dairy_id, 0)
-            if chart_version_id is None:
-                chart = chart_service.get_active_chart(milk_type, collection_date)
-            else:
-                chart = self.db.query(MilkRateChart).options(
-                    joinedload(MilkRateChart.entries)
-                ).filter_by(id=chart_version_id, dairy_id=self.dairy_id).first()
+            key = (milk_type, collection_date, chart_version_id)
+            if key not in self._chart_cache:
+                if chart_version_id is None:
+                    self._chart_cache[key] = chart_service.get_active_chart(milk_type, collection_date)
+                else:
+                    self._chart_cache[key] = self.db.query(MilkRateChart).options(
+                        joinedload(MilkRateChart.entries)
+                    ).filter_by(id=chart_version_id, dairy_id=self.dairy_id).first()
+            chart = self._chart_cache[key]
+            if chart_version_id is not None:
                 if (
                     chart is None or chart.milk_type != milk_type
                     or chart.status not in {"ACTIVE", "RETIRED"}

@@ -1,17 +1,26 @@
+# Never commit deployment credentials or machine-specific settings.
 .env
+**/.env
 .env.*
-!.env.example
-__pycache__/
-.pytest_cache/
-.venv/
-*.pyc
-*.sqlite
-*.db
-.dbsnapshots/
-.DS_Store
+**/.env.*
+!**/.env.example
 
-# Local performance fixture metadata (never commit actual test credentials)
-dev/load/fixture.json
+# Local Python environments and caches.
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+**/.pytest_cache/
+*.py[cod]
+
+# Local databases, backups, and runtime files.
+*.db
+*.db.*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.log
 
 # IDE and editor metadata
 .idea/

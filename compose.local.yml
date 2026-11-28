@@ -1,0 +1,62 @@
+# Local-only DairyAI stack. Keep ports on loopback: development OTPs must not be exposed.
+name: dairyai-local
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: dairyai_local
+      POSTGRES_USER: dairyai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copy .env.local.example to .env and set POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - dairyai_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dairyai -d dairyai_local"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.local
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DAIRYAI_ENV: development
+      DATABASE_URL: postgresql+psycopg://dairyai:${POSTGRES_PASSWORD}@postgres:5432/dairyai_local
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in local .env}
+      OTP_HASH_PEPPER: ${OTP_HASH_PEPPER:?Set OTP_HASH_PEPPER in local .env}
+      BANK_DATA_KEY: ${BANK_DATA_KEY:?Set BANK_DATA_KEY in local .env}
+      # Developer-only OTP echo must never be enabled for real farmers.
+      OTP_DEV_ECHO: "0"
+      FARMER_MAGIC_LINK_ENABLED: ${FARMER_MAGIC_LINK_ENABLED:-0}
+      COLLECTOR_OTP_ENABLED: "0"
+      # Local network click-to-activate is an unverified demo mode, off by default.
+      LOCAL_FARMER_LINK_ACTIVATION: ${LOCAL_FARMER_LINK_ACTIVATION:-0}
+      DAIRYAI_DEMO_FIXED_OTP_ENABLED: "0"
+      PUBLIC_APP_BASE_URL: ${PUBLIC_APP_BASE_URL:-http://localhost:8000}
+      CORS_ORIGINS: ${PUBLIC_APP_BASE_URL:-http://localhost:8000}
+      DB_POOL_SIZE: "2"
+      DB_MAX_OVERFLOW: "1"
+      DB_POOL_TIMEOUT: "15"
+      OCR_PROVIDER: tesseract
+      DAIRYAI_API_LOG_REQUESTS: ${DAIRYAI_API_LOG_REQUESTS:-errors}
+      DAIRYAI_API_SLOW_MS: ${DAIRYAI_API_SLOW_MS:-1500}
+      DAIRYAI_LOG_TRACEBACKS: "0"
+    volumes:
+      - ./local-import:/mnt/local-import:ro
+    ports:
+      # Set DAIRYAI_HTTP_BIND to the host's Wi-Fi IP for local-phone testing.
+      # Never expose this development stack on the public internet.
+      - "${DAIRYAI_HTTP_BIND:-127.0.0.1}:8000:8000"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  dairyai_pgdata:

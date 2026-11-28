@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+from datetime import date
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -6,7 +7,7 @@ from ..database import get_db
 from ..models import MilkRateChart
 from ..schemas import (
     DairyFinancialPolicyIn, MilkEntryCalculationIn, MilkRateChartIn,
-    MilkRatePreviewIn,
+    MilkRatePreviewIn, SaveActiveRateChartIn,
 )
 from ..security import OwnerDep, TenantDep
 from ..services.audit import record_audit
@@ -87,6 +88,48 @@ def list_rate_charts(
         _chart_payload(chart)
         for chart in query.order_by(MilkRateChart.version.desc()).all()
     ]
+
+
+@router.get("/api/rate-charts/current")
+def current_rate_chart(
+    context: TenantDep,
+    milk_type: str = Query(..., pattern="^(cow|buffalo)$"),
+    on: date | None = None,
+    db: Session = Depends(get_db),
+):
+    # The UI sees ONE current chart per cattle type; revisions remain private
+    # financial history because previously priced milk references chart IDs.
+    from datetime import date as _date
+    try:
+        chart = _service(db, context).get_active_chart(milk_type, on or _date.today())
+    except RateChartError:
+        return {"chart": None}
+    return {"chart": _chart_payload(chart)}
+
+
+@router.put("/api/rate-charts/current")
+def save_current_rate_chart(
+    body: SaveActiveRateChartIn,
+    context: OwnerDep,
+    db: Session = Depends(get_db),
+):
+    try:
+        chart = _service(db, context).save_and_activate(
+            body.model_dump(exclude={"expected_active_id"}), body.expected_active_id,
+        )
+        record_audit(db, context.dairy.id, context.user.id,
+                     "milk_rate_chart_replaced", "milk_rate_chart", chart.id,
+                     {"milk_type": chart.milk_type, "version": chart.version,
+                      "previous_chart_id": body.expected_active_id,
+                      "effective_from": chart.effective_from.isoformat()})
+        db.commit()
+        return _chart_payload(chart)
+    except RateChartError as exc:
+        db.rollback()
+        raise HTTPException(409 if "changed since" in str(exc) else 422, str(exc)) from exc
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "Rate chart conflict. Refresh and try again") from exc
 
 
 @router.post("/api/rate-charts", status_code=201)

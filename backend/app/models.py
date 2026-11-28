@@ -652,7 +652,8 @@ class V3Notification(Base):
     id = Column(Integer, primary_key=True)
     dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
     farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
-    collection_id = Column(Integer, ForeignKey('v3_milk_collections.id'), nullable=False)
+    collection_id = Column(Integer, ForeignKey('v3_milk_collections.id'), nullable=True)
+    feed_sale_id = Column(Integer, ForeignKey('feed_sales.id'), nullable=True)
     kind = Column(String(32), nullable=False)
     title = Column(String(160), nullable=False)
     message = Column(String(300), nullable=False)
@@ -672,6 +673,28 @@ class V3OutboxEvent(Base):
     delivered_at = Column(DateTime(timezone=True), nullable=True)
     attempts = Column(Integer, nullable=False, default=0)
     __table_args__ = (Index('idx_v3_outbox_pending', 'delivered_at', 'id'),)
+
+
+# Firebase device registrations and per-device delivery receipts. Receipts make
+# retries safe when a push succeeds on one phone but fails on another.
+class DairyPushToken(Base):
+    __tablename__ = 'dairy_push_tokens'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id', ondelete='CASCADE'), nullable=False)
+    farmer_id = Column(Integer, ForeignKey('customers.id', ondelete='CASCADE'), nullable=False)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    token = Column(String(512), nullable=False, unique=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    __table_args__ = (Index('ix_dairy_push_farmer', 'dairy_id', 'farmer_id'),)
+
+
+class DairyPushReceipt(Base):
+    __tablename__ = 'dairy_push_delivery_receipts'
+    id = Column(Integer, primary_key=True)
+    notification_id = Column(Integer, ForeignKey('v3_notifications.id', ondelete='CASCADE'), nullable=False)
+    token_id = Column(Integer, ForeignKey('dairy_push_tokens.id', ondelete='CASCADE'), nullable=False)
+    sent_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    __table_args__ = (UniqueConstraint('notification_id', 'token_id', name='uq_push_notification_token'),)
 
 
 # V3.1 center assignment and farmer master data. Cow IDs identify individual
@@ -973,3 +996,29 @@ class MilkBonusV3Allocation(Base):
     litres_snapshot = Column(Numeric(14,3), nullable=False)
     __table_args__ = (UniqueConstraint('dairy_id','collection_id',name='uq_bonus_v3_milk_once'),
         CheckConstraint('litres_snapshot > 0',name='ck_bonus_v3_litres'),)
+
+
+class StaffActivationInvite(Base):
+    """One-use, short-lived WhatsApp activation tokens; never store raw token/code."""
+    __tablename__ = 'staff_activation_invites'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False, index=True)
+    role = Column(String(20), nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    code_hash = Column(String(64), nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class StaffPinState(Base):
+    """Database-backed PIN lockout shared by API workers and restarts."""
+    __tablename__ = 'staff_pin_states'
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False, unique=True, index=True)
+    pin_enabled_at = Column(DateTime(timezone=True), nullable=False)
+    failed_attempts = Column(Integer, nullable=False, default=0)
+    locked_until = Column(DateTime(timezone=True), nullable=True)

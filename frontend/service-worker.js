@@ -1,13 +1,15 @@
-const CACHE_NAME = "dairyai-shell-v333-milk-tabs-payroll-month";
+const CACHE_NAME = "dairyai-shell-v361-invite-resend";
 const SHELL_ASSETS = [
   "/",
   "/app.js",
+  "/print-bills.js",
   "/i18n.js",
   "/styles.css",
   "/scan-review-v328.css",
   "/manifest.json",
   "/farmer-manifest.json",
   "/ecosystem/farmer.html",
+  "/ecosystem/farmer-experience.css",
   "/ecosystem/app.js",
   "/ecosystem/marathi-typing.js",
   "/ecosystem/styles.css",
@@ -22,7 +24,7 @@ const SHELL_ASSETS = [
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL_ASSETS)));
-  self.skipWaiting();
+  // Wait for an explicit update request; do not interrupt an active collection.
 });
 
 self.addEventListener("activate", event => {
@@ -53,7 +55,7 @@ self.addEventListener("fetch", event => {
       }
       return response;
     }).catch(async () => {
-      const cached = await caches.match(request);
+      const cached = await caches.match(request) || await caches.match(request, {ignoreSearch: true});
       if (cached) return cached;
       return new Response("DairyAI लोड करण्यासाठी इंटरनेटशी पुन्हा जोडणी करा.", {
         status: 503,
@@ -61,4 +63,34 @@ self.addEventListener("fetch", event => {
       });
     })
   );
+});
+
+// Firebase must be configured synchronously during service-worker evaluation.
+// The previous asynchronous fetch() initialized messaging after the worker had
+// already started, which could miss background push delivery.
+try {
+  importScripts('/api/v3/push/sw-config.js');
+  if (self.DAIRYAI_FIREBASE_CONFIG && self.DAIRYAI_FIREBASE_CONFIG.appId) {
+    importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js',
+                  'https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js');
+    firebase.initializeApp(self.DAIRYAI_FIREBASE_CONFIG);
+    firebase.messaging();
+  }
+} catch (err) {
+  console.warn('Firebase web push not initialized: check config/HTTPS/SDK connection', err);
+}
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(windows=>{
+    const existing=windows.find(w=>w.url.includes('/ecosystem/farmer.html'));
+    if(existing){existing.focus();existing.postMessage({type:'DAIRYAI_OPEN_INBOX'});return;}
+    return clients.openWindow('/ecosystem/farmer.html?inbox=1');
+  }));
+});
+
+// The user explicitly accepts an update from the in-app prompt.
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'DAIRYAI_ACTIVATE_UPDATE') {
+    self.skipWaiting();
+  }
 });

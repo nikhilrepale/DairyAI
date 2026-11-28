@@ -3,7 +3,7 @@
 Finalized terms use only priced, sent V3 milk and immutable valuation snapshots.
 The outbox persists events; a separate push worker is still required.
 """
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -130,9 +130,16 @@ def workflow_register(ctx: Staff, stage: Literal['CHECK','READY','SENT'] = 'CHEC
     has_more = len(matched) > limit
     matched = matched[:limit]
     rows = [_row(*pair) for pair in matched]
+    from ..services.quantity_alerts import three_day_baselines, warning_for
+    baselines = three_day_baselines(db, ctx.dairy.id, day, [r['farmer_id'] for r in rows], shift=shift)
+    for row in rows:
+        average = baselines.get((row['farmer_id'], row['milk_type'], row['shift']))
+        row['volume_baseline'] = str(average) if average is not None else None
+        row['quantity_warning'] = warning_for(average, row['litres'])
 
-    # Prefetch at most three previous collections for EVERY visible farmer using
-    # one windowed query (never one history request for each focused row).
+    # Prefetch the last three calendar days for ALL visible farmers in one query.
+    # Date bounded BEFORE ROW_NUMBER avoids scanning entire farmer histories.
+    # Never one DB request per highlighted input cell.
     history = {}
     ids = list({r['farmer_id'] for r in rows})
     if ids:
@@ -152,21 +159,51 @@ def workflow_register(ctx: Staff, stage: Literal['CHECK','READY','SENT'] = 'CHEC
         )).filter(
             V3MilkCollection.dairy_id == ctx.dairy.id,
             V3MilkCollection.farmer_id.in_(ids),
-            V3MilkCollection.collection_date <= day,
+            V3MilkCollection.collection_date.between(day - timedelta(days=2), day),
         ).subquery()
-        past = db.query(recent).filter(recent.c.rank <= 5).order_by(
+        past = db.query(recent).filter(recent.c.rank <= 7).order_by(
             recent.c.fid, recent.c.day.desc(), recent.c.id.desc()).all()
         active_ids = {r['id'] for r in rows}
         for p in past:
             if p.id in active_ids: continue
             slot = history.setdefault(str(p.fid), [])
-            if len(slot) < 3:
+            if len(slot) < 6:
                 slot.append(dict(date=p.day.isoformat(), shift=p.shift,
                                  litres=str(p.litres), fat=str(p.fat) if p.fat else None,
                                  snf=str(p.snf) if p.snf else None))
     return {'rows': rows, 'history': history, 'stage': stage,
             'next_cursor': rows[-1]['id'] if has_more else None,
             'collection_date': day.isoformat()}
+
+
+@router.get('/farmers/{farmer_id}/recent')
+def farmer_recent_window(farmer_id: int, ctx: Staff,
+                         on: date | None = None, db: Session = Depends(get_db)):
+    """One indexed read powers both owner 3-day and 10-day panels.
+
+    This is an informational response; it is NEVER an authoritative source for
+    settlement calculation or expected_version on a write. Clients may briefly
+    memoize it and replace a row only AFTER an acknowledged DB commit.
+    """
+    day = on or date.today()
+    start = day - timedelta(days=9)
+    records = (db.query(V3MilkCollection, Customer, V3MilkQualityTest, V3MilkValuation)
+        .join(Customer, and_(Customer.id == V3MilkCollection.farmer_id,
+                             Customer.dairy_id == ctx.dairy.id))
+        .outerjoin(V3MilkQualityTest, and_(V3MilkQualityTest.collection_id == V3MilkCollection.id,
+                                          V3MilkQualityTest.dairy_id == ctx.dairy.id))
+        .outerjoin(V3MilkValuation, and_(V3MilkValuation.collection_id == V3MilkCollection.id,
+                                        V3MilkValuation.dairy_id == ctx.dairy.id))
+        .filter(V3MilkCollection.dairy_id == ctx.dairy.id,
+                V3MilkCollection.farmer_id == farmer_id,
+                Customer.active.is_(True),
+                V3MilkCollection.collection_date.between(start, day))
+        .order_by(V3MilkCollection.collection_date.desc(), V3MilkCollection.id.desc())
+        .limit(80).all())
+    rows = [_row(*record) for record in records]
+    return {'farmer_id': farmer_id, 'as_of': day.isoformat(),
+            'last_three_days': [r for r in rows if r['date'] >= (day-timedelta(days=2)).isoformat()],
+            'last_ten_days': rows}
 
 
 class PrepareIn(BaseModel):

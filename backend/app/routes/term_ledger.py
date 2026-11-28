@@ -25,6 +25,7 @@ from ..security import OwnerManagerDep, OwnerDep
 from ..services.audit import record_audit
 from ..services.rate_charts import RateChartError, RateChartService
 from .ecosystem import notify
+from ..services.feed_notifications import notify_feed
 
 router = APIRouter(prefix='/api/v3/owner/term-ledger', tags=['owner term corrections'])
 
@@ -352,12 +353,8 @@ def correct_feed(sale_id: int, item_id: int, body: FeedCorrection,
                f'{product.product_name}: {prior["quantity"]} {product.unit} (₹{prior["line_total"]}) '
                f'→ {item.quantity} {product.unit} (₹{item.line_total}). '
                f'या विक्रीवरील एकूण देय ₹{sale.total_amount}; कारण: {body.reason.strip()}')
-    broadcast=DairyBroadcast(dairy_id=ctx.dairy.id,created_by=ctx.user.id,
-                             message=message[:1000],center_id=None)
-    db.add(broadcast)
-    db.flush()
-    db.add(DairyBroadcastRecipient(dairy_id=ctx.dairy.id,broadcast_id=broadcast.id,
-                                    farmer_id=farmer.id))
+    notify_feed(db, ctx, farmer.id, sale.id, 'FEED_EDITED',
+                'पशुखाद्य नोंद सुधारली', message)
     record_audit(db,ctx.dairy.id,ctx.user.id,'term_feed_corrected','feed_sale_item',item.id,
                  {'sale_id':sale.id,'before':prior,
                   'after':{'quantity':str(item.quantity),'price':str(item.selling_price),
@@ -425,13 +422,10 @@ def _feed_post(db, ctx, sale, farmer_id, amount, detail):
                        entry_date=sale.sale_date))
 
 
-def _feed_notice(db, ctx, farmer_id: int, message: str):
-    broadcast = DairyBroadcast(dairy_id=ctx.dairy.id, created_by=ctx.user.id,
-                               message=message[:1000], center_id=None)
-    db.add(broadcast)
-    db.flush()
-    db.add(DairyBroadcastRecipient(dairy_id=ctx.dairy.id,
-                                   broadcast_id=broadcast.id, farmer_id=farmer_id))
+def _feed_notice(db, ctx, farmer_id: int, sale_id: int, message: str,
+                 kind: str = 'FEED_EDITED'):
+    notify_feed(db, ctx, farmer_id, sale_id, kind,
+                'पशुखाद्य नोंद बदलली', message)
 
 
 def _feed_summary(sale, items, products):
@@ -545,16 +539,16 @@ def revise_feed_sale(sale_id: int, item_id: int, body: FeedReassignIn,
     details = _feed_summary(sale, all_items, all_products)
     reason = body.reason.strip()
     if old_farmer.id != new_farmer.id:
-        _feed_notice(db, ctx, old_farmer.id,
+        _feed_notice(db, ctx, old_farmer.id, sale.id,
             f'पशुखाद्य विक्री #{sale.id} दुरुस्ती | दिनांक {sale.sale_date}. '
             f'चुकीने तुमच्या नावावर असलेली विक्री काढली. आधीची देय रक्कम ₹{old_total} '
             f'तुमच्या खात्यात परत जमा झाली; या विक्रीवरील आता देय ₹0. '
             f'पूर्वी: {old_info["product"]} {old_info["quantity"]} {old_product.unit}. कारण: {reason}')
-        _feed_notice(db, ctx, new_farmer.id,
+        _feed_notice(db, ctx, new_farmer.id, sale.id,
             f'पशुखाद्य विक्री #{sale.id} तुमच्या नावावर नोंदली | दिनांक {sale.sale_date}. '
             f'पशुखाद्य: {details}. या विक्रीवरील एकूण देय ₹{next_total}. कारण: {reason}')
     else:
-        _feed_notice(db, ctx, new_farmer.id,
+        _feed_notice(db, ctx, new_farmer.id, sale.id,
             f'पशुखाद्य विक्री #{sale.id} दुरुस्त | दिनांक {sale.sale_date}. '
             f'आधी: {old_info["product"]} {old_info["quantity"]} {old_product.unit} × ₹{old_info["price"]} '
             f'= ₹{old_info["line_total"]}; आधीचे एकूण देय ₹{old_total}. '
@@ -608,7 +602,7 @@ def void_feed_sale(sale_id: int, body: FeedVoidIn, ctx: OwnerDep,
     sale.voided_at = datetime.now(timezone.utc)
     sale.voided_by = ctx.user.id
     sale.void_reason = body.reason.strip()
-    _feed_notice(db, ctx, farmer.id,
+    _feed_notice(db, ctx, farmer.id, sale.id,
         f'पशुखाद्य विक्री #{sale.id} पूर्णपणे रद्द झाली | दिनांक {sale.sale_date}. '
         f'रद्द झालेले पशुखाद्य: {details}. ₹{sale.total_amount} ची पूर्वीची देय रक्कम '
         f'तुमच्या खात्यात परत जमा केली; या विक्रीवरील आता देय ₹0. कारण: {sale.void_reason}')

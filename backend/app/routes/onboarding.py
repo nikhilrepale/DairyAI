@@ -30,8 +30,9 @@ from ..database import get_db
 from ..models import (CenterFarmer, Customer, Dairy, DairyCenter, DairyMembership,
                       FarmerInvite, FarmerMasterProfile, FarmerOtpChallenge,
                       FarmerRefreshSession, User, V3FarmerLogin)
-from ..security import OwnerManagerDep, create_access_token, hash_password
+from ..security import OwnerManagerDep, EcosystemDep, create_access_token, hash_password
 from .platform_v39 import PlatformDep
+from .centers import require_farmer_access
 from ..services.audit import record_audit
 
 router = APIRouter(prefix='/api/v3/onboarding', tags=['farmer onboarding'])
@@ -65,6 +66,42 @@ def otp_digest(challenge_id: str, code: str) -> str:
     if len(pepper) < 32:
         raise HTTPException(503, 'Configure OTP_HASH_PEPPER (at least 32 characters)')
     return hmac.new(pepper.encode(), f'{challenge_id}:{code}'.encode(), hashlib.sha256).hexdigest()
+
+
+def allow_farmer_magic_link() -> bool:
+    """Explicit opt-in: possessing a secret, one-use WhatsApp link authenticates.
+
+    This proves control of the *invitation*, not the phone/SIM identity. Admins
+    must confirm recipients before sharing links. Public URLs must be HTTPS.
+    """
+    if os.getenv('FARMER_MAGIC_LINK_ENABLED','0')!='1':
+        return False
+    try:
+        origin,_=invitation_origin()
+        parsed=urlsplit(origin)
+        return parsed.scheme=='https' or (os.getenv('DAIRYAI_ENV')=='development' and
+              parsed.scheme=='http' and parsed.hostname in ('localhost','127.0.0.1'))
+    except HTTPException:
+        return False
+
+
+def allow_local_link_claim() -> bool:
+    """Explicitly enabled, LAN-only pilot alternative to an SMS provider.
+
+    This is *not* verified-phone authentication. Possession of a one-time
+    WhatsApp invitation link grants account access, so NEVER expose publicly.
+    """
+    if (os.getenv('DAIRYAI_ENV', '').strip().lower() != 'development'
+            or os.getenv('LOCAL_FARMER_LINK_ACTIVATION') != '1'):
+        return False
+    try:
+        origin, _ = invitation_origin()
+        p = urlsplit(origin)
+        return p.scheme == 'http' and (p.hostname == 'localhost' or
+            (ipaddress.ip_address(p.hostname).is_private and
+             not ipaddress.ip_address(p.hostname).is_unspecified))
+    except (ValueError, HTTPException):
+        return False
 
 
 def is_dev_echo() -> bool:
@@ -210,6 +247,7 @@ def platform_context(dairy_id: int, admin: User, db: Session):
 
 
 class FarmerQuickCreate(BaseModel):
+    whatsapp_phone: str | None = Field(default=None, max_length=20)
     name: str = Field(min_length=2, max_length=120)
     phone: str
     village: str = Field(default='', max_length=100)
@@ -218,6 +256,7 @@ class FarmerQuickCreate(BaseModel):
 
 
 class FarmerContact(BaseModel):
+    whatsapp_phone: str | None = Field(default=None, max_length=20)
     name: str = Field(min_length=2, max_length=120)
     phone: str
     village: str = Field(default='', max_length=100)
@@ -260,6 +299,7 @@ def admin_centers(context: OwnerManagerDep, db: Session = Depends(get_db)):
 def quick_create(body: FarmerQuickCreate, context: OwnerManagerDep, db: Session = Depends(get_db)):
     require_setup_manager(context)
     phone = safe_phone(body.phone)
+    whatsapp_phone = safe_phone(body.whatsapp_phone) if body.whatsapp_phone else None
     if db.query(Customer).filter_by(dairy_id=context.dairy.id, phone=phone, active=True).first():
         raise HTTPException(409, 'Another active farmer already uses this phone number')
     centers = db.query(DairyCenter.id).filter_by(dairy_id=context.dairy.id, active=True).all()
@@ -271,7 +311,7 @@ def quick_create(body: FarmerQuickCreate, context: OwnerManagerDep, db: Session 
     if code and db.query(Customer).filter_by(dairy_id=context.dairy.id, code=code).first():
         raise HTTPException(409, 'Farmer number already exists')
     farmer = Customer(dairy_id=context.dairy.id, code=code or ('NEW-' + secrets.token_hex(8)),
-                      name=body.name.strip(), phone=phone, village=body.village.strip(),active=True)
+                      name=body.name.strip(), phone=phone, whatsapp_phone=whatsapp_phone, village=body.village.strip(),active=True)
     try:
         db.add(farmer)
         db.flush()
@@ -373,6 +413,7 @@ def quick_update(farmer_id: int, body: FarmerContact, context: OwnerManagerDep,
     old_phone = farmer.phone
     farmer.name = body.name.strip()
     farmer.phone = phone
+    farmer.whatsapp_phone = safe_phone(body.whatsapp_phone) if body.whatsapp_phone else None
     farmer.village = body.village.strip()
     if old_phone != phone:
         # Old phone must never keep farmer access after a correction.
@@ -414,13 +455,15 @@ def change_status(farmer_id:int, body:StatusChange, context:OwnerManagerDep,
     return {'id':farmer_id,'active':body.active,'message':'History and financial records preserved'}
 
 
-@router.post('/admin/farmers/{farmer_id}/invite')
-def invite(farmer_id:int, request:Request, context:OwnerManagerDep, db:Session=Depends(get_db)):
-    require_setup_manager(context)
-    farmer = active_farmer(db,context.dairy.id,farmer_id)
+def _issue_farmer_invitation(farmer: Customer, context, db: Session):
+    """Single audited, short-lived invitation path for platform and dairy staff.
+
+    Inviting never bypasses the existing activation/OTP policy. It is scoped to
+    the owner/manager dairy or a collector's assigned centre by the caller.
+    """
     phone = safe_phone(farmer.phone or '')
     if db.query(Customer).filter(Customer.dairy_id==context.dairy.id, Customer.phone==phone,
-             Customer.id!=farmer_id, Customer.active.is_(True)).first():
+             Customer.id!=farmer.id, Customer.active.is_(True)).first():
         raise HTTPException(409,'Phone number is shared by multiple farmers; verify before inviting')
     public_origin, local_only = invitation_origin()
     instant = now()
@@ -436,12 +479,43 @@ def invite(farmer_id:int, request:Request, context:OwnerManagerDep, db:Session=D
                         recipient_phone=phone,expires_at=instant+INVITE_LIFETIME))
     record_audit(db,context.dairy.id,context.user.id,'farmer_invited','customer',farmer.id,{})
     db.commit()
-    return {'url':f'{public_origin}/onboarding/join.html?invite={quote(raw)}',
-            'expires_in_hours':24,'name':farmer.name,'local_only':local_only}
+    return {'phone':phone,'url':f'{public_origin}/onboarding/join.html?invite={quote(raw)}',
+            'expires_in_hours':24,'name':farmer.name,'local_only':local_only,
+            'lan_only':public_origin.startswith('http://') and not local_only,
+            'local_link_activation':allow_local_link_claim(),
+            'magic_link_activation':allow_farmer_magic_link()}
+
+
+@router.post('/admin/farmers/{farmer_id}/invite')
+def invite(farmer_id:int, request:Request, context:OwnerManagerDep, db:Session=Depends(get_db)):
+    require_setup_manager(context)
+    farmer = active_farmer(db, context.dairy.id, farmer_id)
+    return _issue_farmer_invitation(farmer, context, db)
+
+
+@router.post('/staff/farmers/{farmer_id}/invite')
+def staff_invite_farmer(farmer_id:int, ctx:EcosystemDep, db:Session=Depends(get_db)):
+    """Owner/manager may invite dairy farmers; collectors only their centre's farmers.
+
+    Only an existing, active farmer with a valid unique registered phone can be
+    invited. Reusing the existing issuer preserves link expiry and auditing.
+    """
+    if ctx.membership.role not in ('OWNER', 'MANAGER', 'COLLECTOR'):
+        raise HTTPException(403, 'Dairy staff role required')
+    farmer = require_farmer_access(db, ctx, farmer_id)
+    return _issue_farmer_invitation(farmer, ctx, db)
+
+
+@router.get('/login-mode', include_in_schema=False)
+def farmer_login_mode():
+    # The fallback OTP form must not appear when an admin has chosen link-only
+    # farmer onboarding. No sensitive account information is returned.
+    return {'mode': 'invite' if (allow_farmer_magic_link() or allow_local_link_claim()) else 'otp'}
 
 
 @router.get('/invite/preview')
-def invite_preview(invite: str, db: Session=Depends(get_db)):
+def invite_preview(invite: str, response:Response, db: Session=Depends(get_db)):
+    response.headers['Cache-Control']='no-store'
     if len(invite)>200:
         raise HTTPException(404,'Invitation not available')
     row = db.query(FarmerInvite).filter_by(token_hash=token_digest(invite),used_at=None).first()
@@ -451,7 +525,9 @@ def invite_preview(invite: str, db: Session=Depends(get_db)):
     dairy = db.get(Dairy,row.dairy_id)
     if not row.recipient_phone or row.recipient_phone != farmer.phone:
         raise HTTPException(404, 'Invitation no longer valid')
-    return {'dairy':dairy.name,'farmer_name':farmer.name,'phone_last4':row.recipient_phone[-4:]}
+    return {'dairy':dairy.name,'farmer_name':farmer.name,'phone_last4':row.recipient_phone[-4:],
+            'local_link_activation':allow_local_link_claim(),
+            'magic_link_activation':allow_farmer_magic_link()}
 
 
 class OtpStart(BaseModel):
@@ -551,7 +627,8 @@ def create_farmer_account(db:Session,challenge:FarmerOtpChallenge):
 
 def set_refresh_cookie(response:Response,value:str):
     response.set_cookie('dairyai_farmer_refresh', value,httponly=True,
-                        secure=os.getenv('DAIRYAI_ENV','production')!='development',
+                        secure=(os.getenv('DAIRYAI_ENV','production')!='development' or
+                                os.getenv('PUBLIC_APP_BASE_URL','').startswith('https://')),
                         samesite='strict',path='/api/v3/onboarding/session',
                         max_age=int(SESSION_LIFETIME.total_seconds()))
 
@@ -561,15 +638,19 @@ def otp_verify(body:OtpVerify,response:Response,db:Session=Depends(get_db)):
     challenge=db.query(FarmerOtpChallenge).filter_by(id=body.challenge_id).with_for_update().first()
     if not re.fullmatch(r'[0-9]{6}', body.code):
         raise HTTPException(401,'Invalid or expired OTP')
-    # TEMPORARY TEST MODE: accept any 6-digit code from the UI and ignore the
-    # challenge expiry / attempts lock so the mobile onboarding flow can be tested
-    # without the real SMS OTP being available.
-    if challenge is None:
-        raise HTTPException(401,'Invalid or expired OTP')
+    instant = now()
+    if (challenge is None or challenge.consumed_at is not None
+            or challenge.expires_at <= instant or challenge.attempts >= MAX_OTP_ATTEMPTS):
+        raise HTTPException(401, 'Invalid or expired OTP')
     challenge.attempts += 1
+    if not hmac.compare_digest(challenge.code_hash, otp_digest(challenge.id, body.code)):
+        if challenge.attempts >= MAX_OTP_ATTEMPTS:
+            challenge.consumed_at = instant
+        db.commit()  # Failed attempts must survive an HTTP exception.
+        raise HTTPException(401, 'Invalid or expired OTP')
     if challenge.invite_id:
         item=db.query(FarmerInvite).filter_by(id=challenge.invite_id,used_at=None).with_for_update().first()
-        if not item:
+        if not item or item.expires_at <= instant:
             raise HTTPException(401,'Invitation expired. Ask the dairy to resend it')
         farmer = active_farmer(db,item.dairy_id,item.farmer_id)
         if (item.dairy_id != challenge.dairy_id or item.farmer_id != challenge.farmer_id
@@ -610,6 +691,89 @@ def valid_refresh(request:Request,db:Session):
         db.commit()
         raise HTTPException(401,'Farmer no longer active')
     return session
+
+
+class LocalLinkClaim(BaseModel):
+    invite: str = Field(min_length=20, max_length=200)
+
+
+@router.post('/invite/activate')
+def claim_farmer_magic_link(body: LocalLinkClaim, response: Response,
+                            db: Session = Depends(get_db)):
+    """One-use link login for admin-approved WhatsApp enrollment (no SMS cost).
+
+    Token is ~256 bits, hashed in DB; the GET preview never activates because
+    messaging clients and security scanners may prefetch links. Successful
+    activation issues the existing 30-day refresh cookie.
+    """
+    if not allow_farmer_magic_link():
+        raise HTTPException(404,'WhatsApp link activation is not configured')
+    instant=now()
+    invitation=(db.query(FarmerInvite).filter_by(token_hash=token_digest(body.invite),
+        used_at=None).with_for_update().first())
+    if invitation is None or invitation.expires_at<=instant:
+        raise HTTPException(401,'Link expired or already activated. Ask admin for a new one')
+    farmer=active_farmer(db,invitation.dairy_id,invitation.farmer_id)
+    dairy=db.get(Dairy,invitation.dairy_id)
+    if not dairy or not dairy.active or invitation.recipient_phone!=farmer.phone:
+        raise HTTPException(401,'Invitation has changed; request a new link')
+    # Link possession is the deliberate alternative to receiving an SMS OTP.
+    challenge=SimpleNamespace(phone=farmer.phone,dairy_id=invitation.dairy_id,farmer_id=farmer.id)
+    user,_=create_farmer_account(db,challenge)
+    invitation.used_at=instant
+    raw=secrets.token_urlsafe(48)
+    db.add(FarmerRefreshSession(token_hash=token_digest(raw),user_id=user.id,
+        dairy_id=invitation.dairy_id,farmer_id=farmer.id,expires_at=instant+SESSION_LIFETIME))
+    db.query(FarmerOtpChallenge).filter_by(invite_id=invitation.id,consumed_at=None).update(
+        {'consumed_at':instant},synchronize_session=False)
+    record_audit(db,invitation.dairy_id,user.id,'farmer_magic_link_activated',
+                 'customer',farmer.id,{'invited_by':invitation.created_by})
+    try:db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409,'Invitation already used. Ask admin for a new link') from exc
+    set_refresh_cookie(response,raw)
+    response.headers['Cache-Control']='no-store'
+    return {'access_token':create_access_token(user.id,invitation.dairy_id),
+        'token_type':'bearer','role':'FARMER','verification':'INVITE_LINK'}
+
+
+@router.post('/invite/local-claim', include_in_schema=False)
+def claim_local_invitation(body: LocalLinkClaim, response: Response,
+                           db: Session = Depends(get_db)):
+    """Local-LAN pilot only. This is possession-of-link, NOT verified SMS login.
+
+    Disallowed by default and on every public HTTPS deployment. Single-use,
+    locked invite with short expiry; existing farmer refresh sessions are reused.
+    """
+    if not allow_local_link_claim():
+        raise HTTPException(404, 'Not available')
+    instant = now()
+    item = (db.query(FarmerInvite).filter_by(token_hash=token_digest(body.invite), used_at=None)
+            .with_for_update().first())
+    if item is None or item.expires_at <= instant:
+        raise HTTPException(401, 'Invitation expired or already used')
+    farmer = active_farmer(db, item.dairy_id, item.farmer_id)
+    if item.recipient_phone != farmer.phone:
+        raise HTTPException(401, 'Invitation recipient changed')
+    # Reuse the same account membership validation as the verified OTP flow.
+    challenge = SimpleNamespace(phone=farmer.phone, dairy_id=item.dairy_id, farmer_id=farmer.id)
+    user, farmer = create_farmer_account(db, challenge)
+    item.used_at = instant
+    raw = secrets.token_urlsafe(48)
+    db.add(FarmerRefreshSession(token_hash=token_digest(raw), user_id=user.id,
+        dairy_id=item.dairy_id, farmer_id=farmer.id,
+        expires_at=instant+SESSION_LIFETIME))
+    db.query(FarmerOtpChallenge).filter_by(invite_id=item.id,consumed_at=None).update(
+        {'consumed_at':instant},synchronize_session=False)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'Invitation already used. Request a fresh one') from exc
+    set_refresh_cookie(response, raw)
+    return {'access_token':create_access_token(user.id, item.dairy_id),
+            'token_type':'bearer','role':'FARMER', 'verification':'LOCAL_LINK_ONLY'}
 
 
 @router.post('/session/refresh')

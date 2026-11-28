@@ -3,7 +3,7 @@
 All reads/writes are scoped by authenticated dairy membership. Farmer membership
 is linked to exactly one Customer via an owner-provisioned relationship.
 """
-from datetime import date, timedelta
+from datetime import date, timedelta, datetime, timezone
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
@@ -15,13 +15,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..services.fcm_push import register_push_token, push_config
 from .centers import assigned_center, farmer_center, require_farmer_access
 from ..models import (
-    Customer, DairyMembership, MilkRateChart, User, BillingPeriod, CenterFarmer, DairyCenter, FarmerMasterProfile,
+    Customer, CustomerBill, DairyMembership, MilkRateChart, User, BillingPeriod, CenterFarmer, DairyCenter, FarmerMasterProfile,
     V3FarmerLogin, V3MilkCollection, V3MilkQualityTest, V3MilkValuation,
     V3Notification, V3OutboxEvent,
 )
-from ..security import EcosystemDep, TenantContext, hash_password, require_v3_roles
+from ..security import EcosystemDep, TenantContext, hash_password, require_v3_roles, validate_regular_password
 from ..services.rate_charts import RateChartError, RateChartService
 
 router = APIRouter(prefix='/api/v3', tags=['ecosystem pilot'])
@@ -33,7 +34,7 @@ QualityRole = Annotated[TenantContext, Depends(require_v3_roles('OWNER', 'MANAGE
 class AccountIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     email: str = Field(min_length=5, max_length=255)
-    password: str = Field(min_length=12, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
     role: Literal['COLLECTOR', 'TESTER', 'FARMER']
     farmer_id: int | None = None
     @model_validator(mode='after')
@@ -50,6 +51,8 @@ def create_account(body: AccountIn, context: OwnerOnly, db: Session = Depends(ge
         dairy_id=context.dairy.id, id=body.farmer_id, active=True
     ).first():
         raise HTTPException(404, 'Farmer not found in this dairy')
+    try:validate_regular_password(body.password)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
     user = User(name=body.name.strip(), email=body.email.strip().lower(), password_hash=hash_password(body.password))
     try:
         db.add(user)
@@ -405,16 +408,170 @@ def recent(farmer_id: int, context: EcosystemDep, days: int = Query(3, ge=1, le=
     return list_collections(context=context, start=start, end=to_day, farmer_id=farmer_id, limit=50, db=db)
 
 
-@router.get('/notifications')
-def notifications(context: EcosystemDep, limit: int = Query(40, ge=1, le=100), db: Session = Depends(get_db)):
+class PushTokenIn(BaseModel):
+    token: str = Field(min_length=40, max_length=512)
+
+
+@router.get('/push/public-config')
+def public_push_config():
+    # Firebase web configuration and VAPID public key are public identifiers.
+    return push_config()
+
+
+@router.get('/push/config')
+def farmer_push_config(context: EcosystemDep):
+    if context.membership.role != 'FARMER':
+        raise HTTPException(403, 'Farmer role required')
+    return push_config()
+
+
+@router.get('/push/sw-config.js')
+def push_worker_config_script():
+    """Same-origin, uncached public Firebase configuration for service-worker startup."""
+    import json
+    from fastapi.responses import Response
+    config = push_config()
+    javascript = 'self.DAIRYAI_FIREBASE_CONFIG = ' + json.dumps(
+        config['firebase'] if config['enabled'] else {}, ensure_ascii=True) + ';'
+    return Response(javascript, media_type='application/javascript',
+                    headers={'Cache-Control': 'no-store, max-age=0',
+                             'X-Content-Type-Options': 'nosniff'})
+
+
+@router.get('/push/status')
+def farmer_push_status(context: EcosystemDep, db: Session = Depends(get_db)):
+    """Diagnose missing permissions, token registration and worker delivery."""
+    if context.membership.role != 'FARMER':
+        raise HTTPException(403, 'Farmer role required')
+    from ..models import DairyPushToken
+    import os
+    farmer_id = farmer_scope(context, db)
+    config = push_config()
+    tokens = db.query(func.count(DairyPushToken.id)).filter_by(
+        dairy_id=context.dairy.id, farmer_id=farmer_id).scalar() or 0
+    latest = (db.query(V3OutboxEvent).join(V3Notification,
+              V3Notification.id == V3OutboxEvent.notification_id)
+              .filter(V3Notification.dairy_id == context.dairy.id,
+                      V3Notification.farmer_id == farmer_id)
+              .order_by(V3OutboxEvent.id.desc()).first())
+    credentials_path = os.getenv('FIREBASE_SERVICE_ACCOUNT_PATH', '')
+    return {'web_configured': config['enabled'],
+            'service_credentials_available': bool(credentials_path and os.path.isfile(credentials_path)),
+            'registered_devices': int(tokens),
+            'last_notification_attempts': int(latest.attempts or 0) if latest else None,
+            'last_notification_delivered': bool(latest.delivered_at) if latest else None,
+            'note': 'A separate FCM delivery worker must be running; browser permission is checked on the phone.'}
+
+
+@router.post('/push/token')
+def farmer_push_token(body: PushTokenIn, context: EcosystemDep,
+                      db: Session = Depends(get_db)):
     if context.membership.role != 'FARMER':
         raise HTTPException(403, 'Farmer role required')
     farmer_id = farmer_scope(context, db)
-    notes = db.query(V3Notification).filter_by(dairy_id=context.dairy.id, farmer_id=farmer_id).order_by(
-        V3Notification.id.desc()
-    ).limit(limit).all()
-    return {'notifications': [{'id': n.id, 'kind': n.kind, 'title': n.title, 'message': n.message,
-                               'created_at': n.created_at.isoformat() if n.created_at else None} for n in notes]}
+    register_push_token(db, context.dairy.id, farmer_id, context.user.id, body.token)
+    return {'registered': True}
+
+
+@router.get('/notifications')
+def notifications(context: EcosystemDep, limit: int = Query(40, ge=1, le=100),
+                  db: Session = Depends(get_db)):
+    """Only the last ten days appear in the farmer inbox; records are retained."""
+    if context.membership.role != 'FARMER':
+        raise HTTPException(403, 'Farmer role required')
+    farmer_id = farmer_scope(context, db)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=10)
+    notes = (db.query(V3Notification)
+             .filter(V3Notification.dairy_id == context.dairy.id,
+                     V3Notification.farmer_id == farmer_id,
+                     V3Notification.created_at >= cutoff)
+             .order_by(V3Notification.created_at.desc(), V3Notification.id.desc())
+             .limit(limit).all())
+    return {'notifications': [
+        {'id': n.id, 'kind': n.kind, 'title': n.title, 'message': n.message,
+         'collection_id': n.collection_id, 'feed_sale_id': n.feed_sale_id,
+         'created_at': n.created_at.isoformat() if n.created_at else None}
+        for n in notes]}
+
+
+@router.get('/notifications/{notification_id}/entry')
+def notification_entry(notification_id: int, context: EcosystemDep,
+                       db: Session = Depends(get_db)):
+    """Farmer-scoped drill-down: never trust a farmer ID supplied by the browser."""
+    if context.membership.role != 'FARMER':
+        raise HTTPException(403, 'Farmer role required')
+    farmer_id = farmer_scope(context, db)
+    note = db.query(V3Notification).filter_by(
+        id=notification_id, dairy_id=context.dairy.id, farmer_id=farmer_id).first()
+    if not note:
+        raise HTTPException(404, 'Message not found')
+    if note.feed_sale_id is not None:
+        from ..models import FeedSale, FeedSaleItem
+        sale = db.query(FeedSale).filter_by(id=note.feed_sale_id,
+            dairy_id=context.dairy.id, customer_id=farmer_id).first()
+        if sale is None:
+            # A reassignment intentionally moves the sale away from this farmer.
+            moved = db.query(FeedSale).filter_by(id=note.feed_sale_id,
+                                                  dairy_id=context.dairy.id).first()
+            if moved is not None:
+                return {'notification_id': note.id, 'kind': note.kind,
+                        'feed_sale': {'id': moved.id, 'reassigned': True}}
+            raise HTTPException(404, 'Feed sale not found')
+        items = db.query(FeedSaleItem).filter_by(dairy_id=context.dairy.id,
+                                                 sale_id=sale.id).order_by(FeedSaleItem.id).all()
+        return {'notification_id': note.id, 'kind': note.kind,
+                'feed_sale': {'id': sale.id, 'sale_date': sale.sale_date.isoformat(),
+                              'total_amount': str(sale.total_amount),
+                              'voided': sale.voided_at is not None,
+                              'items': [{'product': item.product.product_name,
+                                         'quantity': str(item.quantity),
+                                         'unit': item.product.unit,
+                                         'line_amount': str(item.line_total)} for item in items]}}
+    row = db.query(V3MilkCollection).filter_by(
+        id=note.collection_id, dairy_id=context.dairy.id, farmer_id=farmer_id).first()
+    if not row:
+        raise HTTPException(404, 'Collection not found')
+    quality = db.query(V3MilkQualityTest).filter_by(
+        dairy_id=context.dairy.id, collection_id=row.id).first()
+    valuation = db.query(V3MilkValuation).filter_by(
+        dairy_id=context.dairy.id, collection_id=row.id).first()
+    from ..services.quantity_alerts import three_day_baselines, warning_for
+    baseline = three_day_baselines(db, context.dairy.id, row.collection_date,
+                                   [farmer_id], shift=row.shift).get(
+        (farmer_id, row.milk_type, row.shift))
+    return {'notification_id': note.id, 'collection': collection_json(row, quality, valuation),
+            'quantity_warning': warning_for(baseline, row.quantity_litres),
+            'edited': row.version > 1}
+
+
+@router.get('/farmer/bills')
+def farmer_bills(context: EcosystemDep, start: date = Query(...),
+                 end: date = Query(...), db: Session = Depends(get_db)):
+    """Finalized term bills only, for the authenticated farmer."""
+    if context.membership.role != 'FARMER':
+        raise HTTPException(403, 'Farmer role required')
+    if end < start or (end - start).days > 366:
+        raise HTTPException(422, 'Select a valid range of at most 367 days')
+    farmer_id = farmer_scope(context, db)
+    records = (db.query(CustomerBill, BillingPeriod)
+               .join(BillingPeriod, BillingPeriod.id == CustomerBill.period_id)
+               .filter(CustomerBill.dairy_id == context.dairy.id,
+                       BillingPeriod.dairy_id == context.dairy.id,
+                       CustomerBill.customer_id == farmer_id,
+                       BillingPeriod.status == 'FINALIZED',
+                       BillingPeriod.start_date >= start,
+                       BillingPeriod.end_date <= end)
+               .order_by(BillingPeriod.start_date.desc(), CustomerBill.id.desc()).all())
+    return {'dairy_name': context.dairy.name, 'farmer_id': farmer_id,
+            'bills': [{'id': b.id, 'period_id': p.id,
+                       'start': p.start_date.isoformat(), 'end': p.end_date.isoformat(),
+                       'milk_amount': str(b.milk_amount),
+                       'feed_amount': str(b.feed_amount),
+                       'advance_principal': str(b.advance_principal),
+                       'advance_interest': str(b.advance_interest),
+                       'anamat_amount': str(b.anamat_amount),
+                       'payable': str(b.payable), 'snapshot': b.snapshot}
+                      for b, p in records]}
 
 
 @router.get('/farmer/summary')

@@ -1,0 +1,124 @@
+/* Farmer-only experience. Isolated from the owner and collector UI. */
+body[data-view="farmer"]{background:#f4f6f2;color:#183b2a;font-family:system-ui,-apple-system,'Noto Sans Devanagari','Nirmala UI',sans-serif}
+body[data-view="farmer"] button:focus-visible,body[data-view="farmer"] input:focus-visible{outline:3px solid #58b37b;outline-offset:3px}
+body[data-view="farmer"] .farmer-app{max-width:670px;min-height:100dvh;margin:auto;background:#f7f9f5;box-shadow:0 0 40px #1b3f1f08;padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+body[data-view="farmer"] .farmer-topbar{background:#fff;min-height:78px;padding:16px 22px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #e7eee7}
+body[data-view="farmer"] .farmer-mark{width:43px;height:43px;background:#166743;color:white;display:grid;place-items:center;border-radius:14px;font-size:25px;font-weight:800;flex-shrink:0}
+body[data-view="farmer"] .farmer-brand{font-weight:850;font-size:18px;letter-spacing:-.3px}
+body[data-view="farmer"] .farmer-byline{font-size:11px;color:#75887a;margin-top:3px}
+body[data-view="farmer"] .farmer-refresh{margin-left:auto;border:1px solid #dae8dd;border-radius:12px;width:44px;height:44px;background:#f6faf6;color:#1a6e47;font-size:27px;line-height:1}
+body[data-view="farmer"] .farmer-content{padding:18px 20px 14px}
+body[data-view="farmer"] .farmer-greeting{margin:6px 2px 18px}
+body[data-view="farmer"] .farmer-greeting span{color:#728878;font-size:13px;font-weight:650}
+body[data-view="farmer"] .farmer-greeting h1{font-size:26px;font-weight:850;letter-spacing:-.6px;margin:5px 0;line-height:1.35}
+body[data-view="farmer"] .farmer-greeting p{margin:0;font-size:13px;color:#78907f}
+body[data-view="farmer"] .farmer-tab-panel[hidden]{display:none!important}
+body[data-view="farmer"] .farmer-hero{background:linear-gradient(135deg,#175b3a,#268558);color:white;border-radius:21px;padding:23px 22px;box-shadow:0 12px 24px #236f4a24}
+body[data-view="farmer"] .farmer-hero-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;font-weight:650;color:#def1e3}
+body[data-view="farmer"] .farmer-hero-icon{border-radius:12px;width:37px;height:37px;background:#ffffff26;display:grid;place-items:center;font-size:24px}
+body[data-view="farmer"] .farmer-hero-amount{font-weight:850;font-size:clamp(30px,7vw,40px);letter-spacing:-1.3px;margin:6px 0 4px;font-variant-numeric:tabular-nums}
+body[data-view="farmer"] .farmer-hero>p{color:#d3ead8;line-height:1.55;font-size:12px;margin:0}
+body[data-view="farmer"] .farmer-hero-stats{border-top:1px solid #ffffff38;margin-top:20px;padding-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:16px}
+body[data-view="farmer"] .farmer-hero-stats>div{display:grid;gap:4px}
+body[data-view="farmer"] .farmer-hero-stats span{color:#cae9d3;font-size:12px}
+body[data-view="farmer"] .farmer-hero-stats b{font-size:18px;font-variant-numeric:tabular-nums}
+body[data-view="farmer"] .farmer-two-stats{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin:16px 0 20px}
+body[data-view="farmer"] .farmer-two-stats>div{background:white;border:1px solid #e6eee7;border-radius:16px;padding:17px 15px;display:grid;gap:9px;min-width:0}
+body[data-view="farmer"] .farmer-two-stats span{color:#77887d;font-size:12px}
+body[data-view="farmer"] .farmer-two-stats strong{color:#204b34;font-size:20px;font-variant-numeric:tabular-nums;word-wrap:break-word}
+body[data-view="farmer"] .farmer-two-stats strong small{font-size:12px}
+body[data-view="farmer"] .farmer-section{background:#fff;border:1px solid #e5ece6;border-radius:19px;padding:20px;margin-bottom:15px;box-shadow:0 4px 15px #1e51240a}
+body[data-view="farmer"] .farmer-section h2{font-size:17px;font-weight:850;margin:0 0 15px;color:#224633}
+body[data-view="farmer"] .farmer-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+body[data-view="farmer"] .farmer-section-head h2{margin:0}
+body[data-view="farmer"] .farmer-inline-link{border:0;background:transparent;color:#147348;font-size:12px;font-weight:800;padding:8px;white-space:nowrap}
+body[data-view="farmer"] .farmer-milk-row{padding:14px 0;border-top:1px solid #edf1ed;display:flex;align-items:center;gap:11px}
+body[data-view="farmer"] .farmer-milk-row:first-of-type{border-top:0}
+body[data-view="farmer"] .farmer-row-symbol{width:38px;height:38px;border-radius:13px;display:grid;place-items:center;background:#f0f7ef;color:#c48a2b;font-size:18px;flex-shrink:0}
+body[data-view="farmer"] .farmer-row-text{min-width:0;display:grid;gap:5px;flex:1}
+body[data-view="farmer"] .farmer-row-text strong{font-size:12px;font-weight:780}
+body[data-view="farmer"] .farmer-row-text small{font-size:11px;color:#849488;line-height:1.55}
+body[data-view="farmer"] .farmer-row-money{text-align:right;display:grid;gap:5px;flex-shrink:0;max-width:36%}
+body[data-view="farmer"] .farmer-row-money strong{font-size:14px;font-weight:850;color:#1b6a46}
+body[data-view="farmer"] .farmer-row-money small{font-size:10px;color:#8b9a90}
+body[data-view="farmer"] .farmer-empty{font-size:13px;text-align:center;padding:28px 10px;color:#87958a}
+body[data-view="farmer"] .farmer-helper{color:#7c8c7f;font-size:12px;line-height:1.75;margin:7px 0 15px}
+body[data-view="farmer"] .farmer-range{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end;margin:12px 0 17px}
+body[data-view="farmer"] .farmer-range label{font-size:12px;font-weight:750;color:#5b7965;display:grid;gap:7px}
+body[data-view="farmer"] .farmer-range input{padding:11px 8px;background:#f8fbf8;border:1px solid #dce9dc;min-width:0;width:100%;border-radius:10px;font-size:13px}
+body[data-view="farmer"] .farmer-range button{grid-column:span 2}
+body[data-view="farmer"] .farmer-action{background:#197249;color:white;font-weight:800;border-radius:11px;border:0;padding:11px 17px;min-height:43px}
+body[data-view="farmer"] .farmer-term-stats{background:#f1f7f1;border-radius:11px;padding:14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:12px 0;font-size:12px;color:#2f6543}
+body[data-view="farmer"] .farmer-term-stats b{color:#184b30}
+body[data-view="farmer"] .farmer-amount-breakdown>div{display:flex;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid #e9eee9;font-size:13px}
+body[data-view="farmer"] .farmer-amount-breakdown>div:last-child{border-bottom:0}
+body[data-view="farmer"] .farmer-amount-breakdown .farmer-total{font-weight:850;font-size:16px;color:#18683e}
+body[data-view="farmer"] .farmer-profile-grid{display:grid;gap:4px;margin:0}
+body[data-view="farmer"] .farmer-profile-grid>div{display:grid;grid-template-columns:40% 1fr;gap:14px;padding:13px 0;border-bottom:1px solid #edf1ed}
+body[data-view="farmer"] .farmer-profile-grid dt{color:#78897c;font-size:12px}
+body[data-view="farmer"] .farmer-profile-grid dd{margin:0;color:#254936;font-weight:750;font-size:13px;overflow-wrap:anywhere}
+body[data-view="farmer"] .farmer-logout{width:100%;min-height:45px;background:#fff1f0;color:#a1473c;border:1px solid #f2d8d4;border-radius:11px;font-weight:800}
+body[data-view="farmer"] .farmer-bottom-nav{position:fixed;bottom:0;z-index:10;width:100%;max-width:670px;padding:9px 12px calc(9px + env(safe-area-inset-bottom));background:#fff;display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid #e4eee5;box-shadow:0 -4px 22px #1a473015}
+body[data-view="farmer"] .farmer-bottom-nav button{border:0;background:transparent;color:#7b9180;min-height:57px;border-radius:12px;display:grid;align-content:center;justify-items:center;gap:4px;padding:5px 0}
+body[data-view="farmer"] .farmer-bottom-nav button.active{background:#edf8ef;color:#166b43}
+body[data-view="farmer"] .farmer-bottom-nav button span{font-size:23px;line-height:1.2}
+body[data-view="farmer"] .farmer-bottom-nav button small{font-size:11px;font-weight:850;white-space:nowrap}
+body[data-view="farmer"] .farmer-install{background:#eef6ec;border:1px solid #d5e7d5;padding:15px;border-radius:16px;display:flex;gap:11px;margin:15px 0}
+body[data-view="farmer"] .farmer-install-icon{background:white;border-radius:12px;width:42px;height:42px;display:grid;place-items:center;font-size:23px;flex-shrink:0}
+body[data-view="farmer"] .farmer-install-body{min-width:0;flex:1}
+body[data-view="farmer"] .farmer-install strong{font-size:13px}
+body[data-view="farmer"] .farmer-install p{margin:5px 0 0;color:#728673;line-height:1.5;font-size:12px}
+body[data-view="farmer"] .farmer-install-actions{display:flex;align-items:center;gap:9px;margin-top:9px}
+body[data-view="farmer"] .farmer-install-actions button{font-size:12px;padding:10px 15px;min-height:40px}
+body[data-view="farmer"] .farmer-link-button{border:0;background:transparent;color:#668473;font-weight:700}
+body[data-view="farmer"] .farmer-welcome{background:#e5f5e9;color:#1a6940;padding:13px 16px;border-radius:12px;margin:4px 0 14px;font-size:13px}
+body[data-view="farmer"] .farmer-notice{border-radius:12px;padding:13px;margin:0 0 14px;font-size:12px}
+body[data-view="farmer"] .farmer-section .notify{padding:15px 0}
+body[data-view="farmer"] .farmer-section .notify p{font-size:12px;line-height:1.6}
+@media(max-width:390px){body[data-view="farmer"] .farmer-content{padding:15px 12px}body[data-view="farmer"] .farmer-topbar{padding:13px 15px}body[data-view="farmer"] .farmer-hero{padding:18px}body[data-view="farmer"] .farmer-section{padding:16px}body[data-view="farmer"] .farmer-row-symbol{width:32px;height:32px}}
+@media(min-width:720px){body[data-view="farmer"] .farmer-app{margin:16px auto;border-radius:22px;overflow:clip;min-height:calc(100dvh - 32px)}body[data-view="farmer"] .farmer-bottom-nav{bottom:0}}
+@media(prefers-reduced-motion:reduce){body[data-view="farmer"] *,body[data-view="farmer"] *::before{transition:none!important}}
+
+/* 2026-11 Farmer inbox and documents */
+.dairyai-edited{border-left:4px solid #d97706;background:#fff7ed}
+[data-farmer-panel="bills"] input{max-width:100%;min-height:44px}
+[data-notice-entry]{min-height:38px;text-align:left}
+
+/* Farmer v353: three destinations, persistent unread call-to-action */
+.farmer-bottom-nav{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;flex-wrap:nowrap!important}
+.farmer-bottom-nav button{min-width:0!important}
+.farmer-bell{position:relative;border:0;background:#eaf5ee;color:#155b3b;border-radius:15px;padding:12px;font-size:23px;cursor:pointer;margin-left:auto}
+.farmer-bell [data-unread-count]{position:absolute;top:-5px;right:-5px;background:#b91c1c;color:white;border-radius:100px;font-size:12px;min-width:19px;padding:2px 4px}
+.farmer-unread-action{display:block;width:100%;border:1px solid #f2ce8a;background:#fff6dc;color:#6d4605;border-radius:16px;padding:15px;text-align:left;font-weight:750;margin:12px 0}
+.farmer-unread-action[hidden],.farmer-bell [hidden]{display:none!important}
+.farmer-advance-card{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#fff8e9;border:1px solid #ead7ad;border-radius:17px;padding:16px;margin:14px 0}
+.farmer-advance-card strong{color:#9a3412;font-size:22px}.farmer-advance-card button{margin-left:auto;background:transparent;border:0;color:#155b3b;font-weight:700}
+.farmer-account-balance{font-size:28px;font-weight:800;color:#9a3412}
+.dairyai-sheet-overlay{position:fixed;inset:0;z-index:9999;background:#0008;display:flex;align-items:end;justify-content:center}
+.dairyai-sheet{background:white;color:#163b29;border-radius:25px 25px 0 0;padding:25px;width:min(100%,520px);max-height:85vh;overflow:auto;box-sizing:border-box}
+.dairyai-sheet-close{float:right;border:0;background:#eaf5ee;padding:10px;border-radius:12px}
+.dairyai-sheet-row{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #e5ebe7}
+
+/* Farmer V3.56: each inbox card opens its own details, no separate "tap here" link. */
+body[data-view="farmer"] .farmer-message-card{
+ display:flex;width:100%;gap:12px;align-items:center;min-height:88px;
+ text-align:left;background:#fff;border:0;border-bottom:1px solid #e8eee9;
+ border-radius:0;color:#1b422c;padding:14px 8px;cursor:pointer;font:inherit
+}
+body[data-view="farmer"] .farmer-message-card:last-child{border-bottom:0}
+body[data-view="farmer"] .farmer-message-card.unread{background:#f0f9f1}
+body[data-view="farmer"] .farmer-message-card.read{opacity:.82}
+body[data-view="farmer"] .farmer-message-card:focus-visible{outline:3px solid #45a06d;outline-offset:-3px}
+body[data-view="farmer"] .farmer-message-text{display:grid;flex:1;min-width:0;gap:5px}
+body[data-view="farmer"] .farmer-message-text strong{font-size:14px;line-height:1.45}
+body[data-view="farmer"] .farmer-message-text small{font-size:11px;color:#708577}
+body[data-view="farmer"] .farmer-message-preview{color:#587568;font-size:12px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body[data-view="farmer"] .farmer-unread-dot{width:9px;height:9px;flex:0 0 9px;border-radius:100%;background:#d9233e}
+body[data-view="farmer"] .farmer-message-chevron{font-size:24px;color:#598b69;line-height:1}
+body[data-view="farmer"] .farmer-message-card.dairyai-edited{border-left:4px solid #d97706}
+body[data-view="farmer"] .dairyai-sheet-row{align-items:flex-start}
+body[data-view="farmer"] .dairyai-sheet-row strong{max-width:68%;text-align:right;overflow-wrap:anywhere;line-height:1.7}
+body[data-view="farmer"] .farmer-message-detail-error{background:#fff1ed;color:#a23b2f;border-radius:10px;padding:11px;font-size:12px}
+
+/* Show unusual volume in the farmer message details without blocking it. */
+.dairyai-sheet.dairyai-vague-entry{border-left:4px solid #c2410c}

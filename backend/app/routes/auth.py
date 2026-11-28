@@ -1,3 +1,5 @@
+import os
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
@@ -5,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Dairy, DairyMembership, User
+from ..services.staff_pin_auth import verify_staff_credential
 from ..schemas import LoginIn, MembershipIn, RegisterDairyIn, SelectDairyIn
 from ..security import (
     OwnerManagerDep,
@@ -21,7 +24,8 @@ router = APIRouter(prefix="/api/auth", tags=["authentication"])
 
 def _session_response(user: User, dairy: Dairy, membership: DairyMembership) -> dict:
     return {
-        "access_token": create_access_token(user.id, dairy.id),
+        "access_token": create_access_token(user.id, dairy.id,
+            password_hash=user.password_hash if membership.role in ("OWNER", "COLLECTOR") else None),
         "token_type": "bearer",
         "user": {"id": user.id, "name": user.name},
         "dairy": {"id": dairy.id, "name": dairy.name, "dairy_code": dairy.dairy_code},
@@ -32,6 +36,11 @@ def _session_response(user: User, dairy: Dairy, membership: DairyMembership) -> 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 def register_dairy(body: RegisterDairyIn, db: Session = Depends(get_db)):
     ensure_auth_configured()
+    # Quick Tunnel exposes a development server to the public internet. Do not
+    # let an anonymous visitor provision new dairies through that public URL.
+    if (os.getenv("DAIRYAI_ENV", "development").lower() == "production" or
+            os.getenv('PUBLIC_APP_BASE_URL','').startswith('https://')):
+        raise HTTPException(status_code=403, detail="Dairy setup is managed by the platform administrator")
     dairy = Dairy(
         name=body.dairy_name.strip(),
         dairy_code=body.dairy_code.strip().upper(),
@@ -78,7 +87,7 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
         )
         .first()
     )
-    if user is None or not user.active or not verify_password(body.password, user.password_hash):
+    if user is None or not user.active or not verify_staff_credential(db, user, body.password):
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     memberships = (

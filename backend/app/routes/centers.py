@@ -19,8 +19,8 @@ from ..database import get_db
 from ..schemas import FeedSaleIn
 from ..models import (Customer, User, DairyMembership, DairyCenter, CenterCollector,
                       CenterFarmer, FarmerMasterProfile, FarmerCowId, DairyBankBranch,
-                      Advance, AnamatEntry, LedgerEntry)
-from ..security import EcosystemDep, TenantContext, hash_password, require_v3_roles
+                      Advance, AnamatEntry, LedgerEntry, FarmerMilkDifference)
+from ..security import EcosystemDep, TenantContext, hash_password, require_v3_roles, validate_regular_password
 from ..services.audit import record_audit
 from ..services.banking import BankConfigurationError, encrypt_details, decrypt_details, masked_details, validate_details
 
@@ -83,6 +83,7 @@ class OwnerCollectorIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     phone: str = Field(pattern=r'^[6-9][0-9]{9}$')
     center_id: int = Field(gt=0)
+    password: str | None = Field(default=None, max_length=128)
 
 
 @router.get('/owner/collectors')
@@ -105,7 +106,7 @@ def owner_collectors(ctx: Manage, db: Session = Depends(get_db)):
 
 @router.post('/owner/collectors', status_code=201)
 def owner_create_collector(body: OwnerCollectorIn, ctx: Manage, db: Session = Depends(get_db)):
-    """Owner creates or reassigns a phone-OTP collector, no platform admin needed.
+    """Owner creates or reassigns a password-based collector, no platform admin needed.
 
     Never take over an existing farmer, staff or another dairy's phone number.
     """
@@ -122,8 +123,10 @@ def owner_create_collector(body: OwnerCollectorIn, ctx: Manage, db: Session = De
             raise HTTPException(409, 'Phone already belongs to another account; use a different number')
         created = False
     else:
+        # Collector PIN is created by the recipient through administrator invitation.
+        # Never store a password chosen by the dairy owner.
         user = User(name=body.name.strip(), phone=phone,
-                    password_hash=hash_password(secrets.token_urlsafe(40)), active=True)
+                    password_hash=hash_password(secrets.token_urlsafe(48)), active=True)
         db.add(user)
         db.flush()
         db.add(DairyMembership(dairy_id=ctx.dairy.id, user_id=user.id, role='COLLECTOR', active=True))
@@ -142,7 +145,28 @@ def owner_create_collector(body: OwnerCollectorIn, ctx: Manage, db: Session = De
         raise HTTPException(409, 'Collector already exists or assignment changed; refresh') from exc
     return {'user_id': user.id, 'name': user.name, 'phone': phone, 'created': created,
             'center_id': center.id, 'center_name': center.name,
-            'login_url': '/ecosystem/collector.html', 'login_method': 'MOBILE_OTP'}
+            'login_url': '/ecosystem/collector.html', 'login_method': 'INVITATION_PIN'}
+
+
+class CollectorPasswordChange(BaseModel):
+    password: str = Field(min_length=8, max_length=128)
+
+
+@router.put('/owner/collectors/{user_id}/password')
+def owner_reset_collector_password(user_id:int, body:CollectorPasswordChange,
+                                   ctx:Manage, db:Session=Depends(get_db)):
+    try:validate_regular_password(body.password)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+    member=db.query(DairyMembership).filter_by(dairy_id=ctx.dairy.id,user_id=user_id,
+        role='COLLECTOR',active=True).first()
+    assignment=db.query(CenterCollector).filter_by(dairy_id=ctx.dairy.id,user_id=user_id).first()
+    user=db.query(User).filter_by(id=user_id,active=True).with_for_update().first()
+    if not member or not assignment or not user:
+        raise HTTPException(404,'Active collector not found in this dairy')
+    user.password_hash=hash_password(body.password)
+    record_audit(db,ctx.dairy.id,ctx.user.id,'collector_password_reset','user',user.id,{})
+    db.commit()
+    return {'ok':True}
 
 
 class CollectorAssign(BaseModel):
@@ -381,6 +405,23 @@ def owner_farmer_register(
                                                           'advance_repayment', 'anamat_payout']))
                    .group_by(LedgerEntry.customer_id).all())
     ledger = dict(ledger_rows)
+    # One bounded query for the whole visible page, not one query per farmer.
+    # An effective-dated difference can affect a finalized bill, so this is
+    # display-only; changes still use the audited versioned finance endpoint.
+    latest_difference = (db.query(FarmerMilkDifference.customer_id.label('customer_id'),
+                                  func.max(FarmerMilkDifference.effective_from).label('effective_from'))
+                         .filter(FarmerMilkDifference.dairy_id == did,
+                                 FarmerMilkDifference.customer_id.in_(ids),
+                                 FarmerMilkDifference.effective_from <= date.today())
+                         .group_by(FarmerMilkDifference.customer_id).subquery())
+    difference_rows = (db.query(FarmerMilkDifference.customer_id,
+                                FarmerMilkDifference.per_litre,
+                                FarmerMilkDifference.effective_from)
+                       .join(latest_difference, and_(
+                           FarmerMilkDifference.customer_id == latest_difference.c.customer_id,
+                           FarmerMilkDifference.effective_from == latest_difference.c.effective_from))
+                       .filter(FarmerMilkDifference.dairy_id == did).all())
+    differences = {fid: (amount, effective_from) for fid, amount, effective_from in difference_rows}
 
     result = []
     for farmer, profile, assignment, center in joined:
@@ -422,6 +463,8 @@ def owner_farmer_register(
             'payment_mode': bank.get('payment_mode', ''),
             'advance_outstanding': str(outstanding or 0),
             'advance_installment': str(installment or 0),
+            'difference_per_litre': str(differences[farmer.id][0]) if farmer.id in differences else '0',
+            'difference_effective_from': str(differences[farmer.id][1]) if farmer.id in differences else None,
             'anamat_balance': str(saved.get(farmer.id) or 0),
             'ledger_balance': str(ledger.get(farmer.id) or 0),
         })
@@ -665,6 +708,17 @@ def collector_feed_sale(body:FeedSaleIn,
     try:
         sale, created=FeedInventoryService(db,ctx.dairy.id,ctx.user.id).sell(
             values,payload_fingerprint(body.model_dump(mode='json')),allow_price_override=False)
+        if created:
+            from ..services.feed_notifications import notify_feed
+            from ..models import FeedSaleItem, FeedProduct
+            lines = db.query(FeedSaleItem, FeedProduct).join(
+                FeedProduct, FeedProduct.id == FeedSaleItem.product_id).filter(
+                FeedSaleItem.sale_id == sale.id, FeedSaleItem.dairy_id == ctx.dairy.id,
+                FeedProduct.dairy_id == ctx.dairy.id).all()
+            summary = ', '.join(f'{p.product_name} {item.quantity} {p.unit}' for item, p in lines)
+            notify_feed(db, ctx, sale.customer_id, sale.id, 'FEED_SALE',
+                        'पशुखाद्य विक्री नोंदली',
+                        f'{sale.sale_date} | पशुखाद्य: {summary} | कपात ₹{sale.total_amount}')
         db.commit()
     except FeedInventoryError as exc:
         db.rollback();raise HTTPException(exc.status_code,str(exc)) from exc
@@ -722,6 +776,9 @@ def owner_quality_grid(
     result = qry.order_by(V3MilkCollection.id.desc()).limit(limit + 1).all()
     has_more = len(result) > limit
     result = result[:limit]
+    from ..services.quantity_alerts import three_day_baselines, warning_for
+    baselines = three_day_baselines(db, ctx.dairy.id, collection_date,
+                                   [row[0].farmer_id for row in result], shift=shift)
     return {
         'rows': [{
             'id': col.id, 'farmer_id': farmer.id, 'code': farmer.code,
@@ -732,6 +789,7 @@ def owner_quality_grid(
             'snf': str(test.snf) if test else None,
             'rate': str(value.rate_per_litre) if value else None,
             'amount': str(value.amount) if value else None,
+            'quantity_warning': warning_for(baselines.get((farmer.id, col.milk_type, col.shift)), col.quantity_litres),
         } for col, farmer, test, value in result],
         'next_cursor': result[-1][0].id if has_more else None,
     }

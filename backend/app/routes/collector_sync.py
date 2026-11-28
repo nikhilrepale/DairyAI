@@ -12,11 +12,12 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import and_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..models import CenterFarmer, Customer, DairyCenter, FarmerMasterProfile, V3MilkCollection
+from ..models import CenterFarmer, Customer, DairyCenter, FarmerMasterProfile, V3MilkCollection, V3MilkValuation, FeedSale, FeedSaleItem
 from ..security import TenantContext, require_v3_roles
+from ..services.quantity_alerts import three_day_baselines, warning_for
 from .centers import assigned_center, require_farmer_access
 from .ecosystem import CollectionIn, CollectionCorrectionIn, record_collection, correct_unpriced_collection
 
@@ -199,3 +200,103 @@ def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db)):
     return {'results': results,
             'confirmed': sum(r.get('state') == 'confirmed' for r in results),
             'needs_review': sum(r.get('state') != 'confirmed' for r in results)}
+
+@router.get('/shift/progress')
+def shift_progress(ctx: Collector, collection_date: date, shift: Literal['morning', 'evening'],
+                   db: Session = Depends(get_db)):
+    """Center-scoped checklist; validated rows are read-only for collectors."""
+    center_id = assigned_center(db, ctx)
+    farmers = (db.query(Customer).join(CenterFarmer, and_(
+        CenterFarmer.farmer_id == Customer.id,
+        CenterFarmer.dairy_id == ctx.dairy.id,
+        CenterFarmer.center_id == center_id))
+        .filter(Customer.dairy_id == ctx.dairy.id, Customer.active.is_(True))
+        .order_by(Customer.code).all())
+    rows = db.query(V3MilkCollection).filter_by(
+        dairy_id=ctx.dairy.id, center_id=center_id,
+        collection_date=collection_date, shift=shift).all()
+    # One extra scoped query for priced amounts avoids an N+1 query per farmer.
+    valuations = {v.collection_id: v for v in db.query(V3MilkValuation).filter(
+        V3MilkValuation.dairy_id == ctx.dairy.id,
+        V3MilkValuation.collection_id.in_([r.id for r in rows])).all()} if rows else {}
+    # Feed has a sale *date*, not a milk shift. The same daily purchases are
+    # shown in both shift views with an explicit "full day" label on the client.
+    # Join to CenterFarmer: collectors must never read another center's sales.
+    feed_sales = (db.query(FeedSale)
+        .join(CenterFarmer, and_(CenterFarmer.farmer_id == FeedSale.customer_id,
+                                 CenterFarmer.dairy_id == ctx.dairy.id,
+                                 CenterFarmer.center_id == center_id))
+        .options(joinedload(FeedSale.items).joinedload(FeedSaleItem.product))
+        .filter(FeedSale.dairy_id == ctx.dairy.id,
+                FeedSale.sale_date == collection_date)
+        .order_by(FeedSale.created_at.desc(), FeedSale.id.desc())
+        .limit(1001).all())
+    feed_truncated = len(feed_sales) > 1000
+    feed_by_farmer = {}
+    for sale in feed_sales[:1000]:
+        feed_by_farmer.setdefault(sale.customer_id, []).append({
+            'id': sale.id, 'sale_date': sale.sale_date.isoformat(),
+            'created_at': sale.created_at.isoformat() if sale.created_at else None,
+            'total_amount': str(sale.total_amount),
+            'voided': sale.voided_at is not None,
+            'items': [{'product_name': line.product.product_name if line.product else 'पशुखाद्य',
+                       'quantity': str(line.quantity),
+                       'unit': line.product.unit if line.product else ''}
+                      for line in sale.items]
+        })
+    by_farmer = {}
+    for r in rows:
+        by_farmer.setdefault(r.farmer_id, []).append(r)
+    result = []
+    for farmer in farmers:
+        records = by_farmer.get(farmer.id, [])
+        locked = any(r.state != 'RECEIVED' for r in records)
+        result.append({'farmer_id': farmer.id, 'code': farmer.code, 'name': farmer.name,
+                       'completed': bool(records), 'locked': locked,
+                       'feed_sales': feed_by_farmer.get(farmer.id, []),
+                       'entries': [{'id': r.id, 'milk_type': r.milk_type,
+                                    'litres': str(r.quantity_litres), 'status': r.state,
+                                    'version': r.version,
+                                    'created_at': r.created_at.isoformat() if r.created_at else None,
+                                    'editable': r.state == 'RECEIVED'
+                                    and r.collector_id == ctx.user.id,
+                                    'collector_fat': str(r.collector_fat) if r.collector_fat is not None else None,
+                                    'collector_snf': str(r.collector_snf) if r.collector_snf is not None else None,
+                                    'amount': str(valuations[r.id].amount) if r.id in valuations else None,
+                                    'rate': str(valuations[r.id].rate_per_litre) if r.id in valuations else None}
+                                   for r in records]})
+    return {'date': collection_date.isoformat(), 'shift': shift, 'center_id': center_id,
+            'total': len(result), 'completed': sum(x['completed'] for x in result),
+            'feed_truncated': feed_truncated,
+            'farmers': result}
+
+
+@router.get('/collections/quantity-baselines')
+def quantity_baselines(ctx: Collector, collection_date: date,
+                       shift: Literal['morning', 'evening'],
+                       db: Session = Depends(get_db)):
+    """One bounded centre-scoped read, suitable for mobile/offline caching."""
+    center_id = assigned_center(db, ctx)
+    ids = [r[0] for r in db.query(CenterFarmer.farmer_id).join(
+        Customer, Customer.id == CenterFarmer.farmer_id).filter(
+        CenterFarmer.dairy_id == ctx.dairy.id, CenterFarmer.center_id == center_id,
+        Customer.dairy_id == ctx.dairy.id, Customer.active.is_(True)).all()]
+    baselines = three_day_baselines(db, ctx.dairy.id, collection_date, ids, shift=shift)
+    return {'collection_date': collection_date.isoformat(), 'shift': shift,
+            'threshold_litres': '10.000',
+            'baselines': [{'farmer_id': fid, 'milk_type': milk_type,
+                           'average_litres': str(avg), 'sample_count': 3}
+                          for (fid, milk_type, _), avg in baselines.items()]}
+
+
+@router.get('/collections/quantity-warning')
+def quantity_warning(ctx: Collector, farmer_id: int, milk_type: Literal['cow', 'buffalo'],
+                     quantity_litres: Decimal, collection_date: date,
+                     shift: Literal['morning', 'evening'] = 'morning',
+                     db: Session = Depends(get_db)):
+    """Compatibility endpoint: advisory only; uses the same three-day rule."""
+    require_farmer_access(db, ctx, farmer_id)
+    if quantity_litres <= 0 or quantity_litres > 200:
+        raise HTTPException(422, 'Quantity must be between 0 and 200 litres')
+    baselines = three_day_baselines(db, ctx.dairy.id, collection_date, [farmer_id], shift=shift)
+    return warning_for(baselines.get((farmer_id, milk_type, shift)), quantity_litres)

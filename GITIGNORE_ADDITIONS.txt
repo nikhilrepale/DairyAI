@@ -1,0 +1,7 @@
+# Add these patterns to the existing .gitignore. Do not replace your repo's existing file.
+.env
+.env.*
+!.env.local.example
+local-import/
+*.sqlite
+*.db

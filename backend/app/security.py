@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import os
+import re
+import hmac
+import hashlib
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -57,6 +60,20 @@ def ensure_auth_configured() -> None:
         )
 
 
+def validate_regular_password(password: str) -> str:
+    """Dairy owners and collectors: memorable but not easily guessable.
+
+    Admins retain their separate 12+ character setup policy. Passwords are
+    never sent in URLs or logged and are stored only as Argon2 hashes.
+    """
+    if not (8 <= len(password) <= 128) or not re.search(r'[A-Za-z]', password) or not re.search(r'[0-9]', password):
+        raise ValueError('Use 8–128 characters, including at least one letter and one digit')
+    if password.casefold() in {'password123', 'password1', '12345678a', 'admin123',
+                               'dairyai123', 'welcome123', 'qwerty123'}:
+        raise ValueError('Choose a less predictable password')
+    return password
+
+
 def hash_password(password: str) -> str:
     return password_hasher.hash(password)
 
@@ -68,7 +85,12 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(user_id: int, dairy_id: int) -> str:
+def _credential_version(password_hash: str) -> str:
+    """Short non-secret fingerprint; JWT remains signed and expires normally."""
+    return hashlib.sha256(password_hash.encode('utf-8')).hexdigest()
+
+
+def create_access_token(user_id: int, dairy_id: int, *, password_hash: str | None = None) -> str:
     now = datetime.now(timezone.utc)
     ensure_auth_configured()
     token_hours = int(os.getenv("JWT_ACCESS_TOKEN_HOURS", "12"))
@@ -79,6 +101,8 @@ def create_access_token(user_id: int, dairy_id: int) -> str:
         "exp": now + timedelta(hours=token_hours),
         "type": "access",
     }
+    if password_hash is not None:
+        payload['pwdv'] = _credential_version(password_hash)
     return jwt.encode(payload, _jwt_secret(), algorithm="HS256")
 
 
@@ -113,6 +137,14 @@ def get_ecosystem_context(
     )
     if membership is None:
         raise HTTPException(status_code=403, detail="No active membership for this dairy")
+    if membership.role in ('OWNER', 'COLLECTOR'):
+        from .models import StaffPinState
+        activated = db.query(StaffPinState.id).filter_by(user_id=user.id).first() is not None
+        # Older owner tokens are tolerated only until their first PIN activation.
+        # On activation/recovery all old sessions become invalid immediately.
+        if (membership.role == 'COLLECTOR' or activated or 'pwdv' in payload) and not hmac.compare_digest(
+                str(payload.get('pwdv', '')), _credential_version(user.password_hash)):
+            raise unauthorized
     if membership.role == 'FARMER':
         from .models import Customer, V3FarmerLogin
         link = db.query(V3FarmerLogin).filter_by(dairy_id=dairy_id, user_id=user_id).first()
