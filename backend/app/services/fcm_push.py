@@ -86,6 +86,25 @@ def _firebase():
     return messaging, public_url
 
 
+def _farmer_push_message(messaging, public_url, note, token):
+    """Brand browser notifications and preserve the PWA-scoped entry link."""
+    link = public_url + '/farmer/?' + urlencode({'inbox': '1', 'notice': note.id})
+    icon = public_url + '/icons/icon-192.png'
+    title = str(note.title or 'नवीन सूचना')
+    if not title.startswith('माझी डेअरी'):
+        title = 'माझी डेअरी · ' + title
+    return messaging.Message(
+        token=token,
+        notification=messaging.Notification(title=title, body=note.message),
+        webpush=messaging.WebpushConfig(
+            notification=messaging.WebpushNotification(
+                title=title, body=note.message, icon=icon, badge=icon,
+                tag=f'dairyai-farmer-{note.id}', language='mr',
+                data={'url': link, 'notice_id': str(note.id)}),
+            fcm_options=messaging.WebpushFCMOptions(link=link)),
+        data={'kind': str(note.kind), 'notification_id': str(note.id)})
+
+
 def send_outbox_batch(limit=100):
     """Send only messages from the last 10 days, recording success per device.
 
@@ -120,14 +139,7 @@ def send_outbox_batch(limit=100):
                 if sent:
                     continue
                 try:
-                    # Stay inside the installable farmer PWA's /farmer/ scope.
-                    link = public_url + '/farmer/?' + urlencode({'inbox': '1', 'notice': note.id})
-                    messaging.send(messaging.Message(
-                        token=token.token,
-                        notification=messaging.Notification(title=note.title, body=note.message),
-                        webpush=messaging.WebpushConfig(
-                            fcm_options=messaging.WebpushFCMOptions(link=link)),
-                        data={'kind': str(note.kind), 'notification_id': str(note.id)}))
+                    messaging.send(_farmer_push_message(messaging, public_url, note, token.token))
                     db.add(DairyPushReceipt(notification_id=note.id, token_id=token.id))
                     db.flush()
                     delivered += 1

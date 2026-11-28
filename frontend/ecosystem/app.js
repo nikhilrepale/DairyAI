@@ -9,7 +9,7 @@
     if(invited){location.replace('/onboarding/join.html?invite='+encodeURIComponent(invited));return}}
   const demo = new URLSearchParams(location.search).get('demo') === '1' || document.body.dataset.demo === '1';
   const state = { session: null, token: demo ? null : sessionStorage.getItem('dairyai-farmer-token'), shift:'morning',
-    farmerId:null, rows:[], pending:[], pendingCursor:null, daySummary:null, farmers:[], notifications:[], broadcasts:[], start:dateOffset(-9),end:dateOffset(0),profile:null,finance:null,error:'',message:'',farmerTab:new URLSearchParams(location.search).get('inbox')==='1'?'messages':'home',farmerInboxLoaded:false, inboxOpen:false, seenIds:new Set(), pushConfigured:false };
+    farmerId:null, rows:[], pending:[], pendingCursor:null, daySummary:null, farmers:[], notifications:[], broadcasts:[], start:dateOffset(-9),end:dateOffset(0),profile:null,finance:null,error:'',message:'',farmerTab:new URLSearchParams(location.search).get('inbox')==='1'?'messages':'home',pendingNoticeId:/^\d+$/.test(new URLSearchParams(location.search).get('notice')||'')?new URLSearchParams(location.search).get('notice'):null,farmerInboxLoaded:false, inboxOpen:false, seenIds:new Set(), pushConfigured:false };
   // A granted browser permission is enough to register automatically on every
   // new app session. Deduplicate concurrent attempts and refresh periodically.
   let pushRegistrationPromise=null, pushLastRegisteredAt=0, pushMessageUnsubscribe=null;
@@ -143,7 +143,22 @@
       pushStatus('✓ Firebase सूचना चालू आहेत. फोन नोंदणीकृत आहे.');
       const testButton=document.getElementById('farmerTestPush');if(testButton)testButton.hidden=false;
       if(typeof pushMessageUnsubscribe==='function')pushMessageUnsubscribe();
-      pushMessageUnsubscribe=window.firebase.messaging().onMessage(()=>{void refreshFarmerInbox()});
+      pushMessageUnsubscribe=window.firebase.messaging().onMessage(payload=>{
+        void refreshFarmerInbox();
+        // A foreground FCM event is not displayed by the Firebase SDK. Show it
+        // through the installed PWA's service worker, not the Notification constructor
+        // (which displays a generic Chrome notification on Android).
+        const id=String(payload?.data?.notification_id||'');
+        const notice=/^\d+$/.test(id)?id:'';
+        const title=String(payload?.notification?.title||'नवीन सूचना');
+        const branded=title.startsWith('माझी डेअरी')?title:'माझी डेअरी · '+title;
+        void navigator.serviceWorker.ready.then(reg=>reg.showNotification(branded,{
+          body:String(payload?.notification?.body||'तुमच्या डेअरीची नवीन सूचना आहे.'),
+          icon:'/icons/icon-192.png',badge:'/icons/icon-192.png',
+          tag:notice?'dairyai-farmer-'+notice:'dairyai-farmer-message',lang:'mr',
+          data:{notice_id:notice,url:'/farmer/?inbox=1'+(notice?'&notice='+notice:'')}
+        })).catch(error=>console.warn('DairyAI foreground push:',error));
+      });
       try{
         const health=await api('/api/v3/push/status');
         if(!health.service_credentials_available)pushStatus('फोन नोंदणीकृत आहे; पण Render वर Firebase सेवा की उपलब्ध नाही. डेअरीला कळवा.');
@@ -177,12 +192,17 @@
       if(inboxPrimed&&(newNotes.length||newMessages.length)){
         const banner=document.getElementById('farmerInboxNew');
         if(banner){banner.hidden=false;banner.textContent=`${newNotes.length+newMessages.length} नवीन सूचना / संदेश आले आहेत`}
-        const recent=newMessages[0]||newNotes[0];
-        if(recent&&'Notification' in window&&Notification.permission==='granted'){
-          try{new Notification('माझी डेअरी · नवीन संदेश',{body:recent.message,tag:'dairyai-farmer-inbox'})}catch(_ignored){}
-        }
       }
       inboxPrimed=true;state.farmerInboxLoaded=true;
+      // The push link contains the exact notification ID; show its entry after
+      // the inbox has loaded rather than dropping the deep link on navigation.
+      if(state.pendingNoticeId){
+        const id=state.pendingNoticeId;
+        if(state.notifications.some(n=>String(n.id)===id)){
+          state.pendingNoticeId=null;
+          await openNoticeEntry('n-'+id);
+        }else if(allNotes.some(n=>String(n.id)===id))state.pendingNoticeId=null;
+      }
       const err=document.getElementById('farmerInboxError');if(err)err.hidden=true;
     }catch(_ignored){const err=document.getElementById('farmerInboxError');if(err){err.hidden=false;err.textContent='संदेश मिळाले नाहीत. इंटरनेट तपासून पुन्हा प्रयत्न करा.'}}
     finally{inboxPollBusy=false}
@@ -203,7 +223,11 @@
     }
   });
   // The shared role-aware install invitation is provided by /pwa-install.js.
-  navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='DAIRYAI_OPEN_INBOX'){state.farmerTab='messages';if(role==='farmer')void loadRole()}});
+  navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='DAIRYAI_OPEN_INBOX'&&role==='farmer'){
+    const id=String(event.data.notice_id||'');
+    state.pendingNoticeId=/^\d+$/.test(id)?id:null;
+    state.farmerTab='messages';void loadRole();
+  }});
   const root = document.getElementById('app');
   if(role==='farmer' && window.isSecureContext && 'serviceWorker' in navigator){
     navigator.serviceWorker.register('/service-worker.js',{updateViaCache:'none'}).catch(()=>{});

@@ -106,10 +106,13 @@ try {
 }
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  event.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(windows=>{
+  const id=String(event.notification.data?.notice_id||'');
+  const notice=/^\d+$/.test(id)?id:'';
+  const url='/farmer/?inbox=1'+(notice?'&notice='+encodeURIComponent(notice):'');
+  event.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(async windows=>{
     const existing=windows.find(w=>w.url.includes('/farmer/')||w.url.includes('/ecosystem/farmer.html'));
-    if(existing){existing.focus();existing.postMessage({type:'DAIRYAI_OPEN_INBOX'});return;}
-    return clients.openWindow('/farmer/?inbox=1');
+    if(existing){await existing.focus();existing.postMessage({type:'DAIRYAI_OPEN_INBOX',notice_id:notice});return;}
+    return clients.openWindow(url);
   }));
 });
 
