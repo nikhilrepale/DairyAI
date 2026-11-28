@@ -37,6 +37,7 @@ from .services.ledger import LedgerService
 from .services.messaging import MessagingFactory
 from .services.ocr import OCRProviderError, OCRProviderFactory, OCRService
 from .services.rate_charts import MilkRateCalculationService, RateChartError
+from .services.platform_admin_bootstrap import bootstrap_platform_admin
 
 app = FastAPI(
     title="DairyAI API",
@@ -52,6 +53,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 install_api_monitoring(app)
+# The optional initial-admin bootstrap runs after Render's Alembic migration.
+# It is inert once DAIRYAI_BOOTSTRAP_ADMIN_PASSWORD has been removed.
+app.add_event_handler("startup", bootstrap_platform_admin)
 app.include_router(auth_router)
 app.include_router(feed_inventory_router)
 app.include_router(rate_charts_router)
