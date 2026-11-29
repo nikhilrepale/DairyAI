@@ -41,8 +41,15 @@ def validate_details(details):
     confirmation=re.sub(r'[ -]','',str(details.get('confirm_account_number','')).strip()).upper()
     if not re.fullmatch(r'[A-Z0-9]{6,24}',account): raise BankConfigurationError('Account number must be 6–24 letters/digits; leading zeros are preserved')
     if account!=confirmation: raise BankConfigurationError('Account number confirmation does not match')
-    ifsc=str(details.get('ifsc','')).upper().strip()
-    if not re.fullmatch(r'[A-Z]{4}0[A-Z0-9]{6}',ifsc): raise BankConfigurationError('IFSC must have 11 characters (e.g. ABCD0123456)')
+    ifsc=re.sub(r'\s+', '', str(details.get('ifsc','')).upper())
+    if len(ifsc)!=11:
+        raise BankConfigurationError('IFSC must contain exactly 11 characters')
+    if not re.fullmatch(r'[A-Z]{4}',ifsc[:4]):
+        raise BankConfigurationError('IFSC must start with four English letters')
+    if ifsc[4]!='0':
+        raise BankConfigurationError('IFSC fifth character must be zero (0), not the letter O or digit 1')
+    if not re.fullmatch(r'[A-Z0-9]{6}',ifsc[5:]):
+        raise BankConfigurationError('IFSC last six characters must be English letters or digits')
     name=str(details.get('beneficiary_name','')).strip()
     if not 2<=len(name)<=120: raise BankConfigurationError('Account holder name is required')
     return {'account_number':account,'ifsc':ifsc,'beneficiary_name':name,

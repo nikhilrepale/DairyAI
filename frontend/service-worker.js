@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v374-pin-only-marathi-readiness";
+const CACHE_NAME = "dairyai-shell-v375-farmer-form-mobile";
 const SHELL_ASSETS = [
   "/",
   "/owner/",

@@ -1685,8 +1685,9 @@ function customerDialog(){showModal(t('नवीन शेतकरी','Add far
  ${input('cInterest',t('अॅडव्हान्स व्याज % / १० दिवस','Advance interest % per term'),'','number','min="0" max="100" step="0.0001"')}
  ${input('cCowIds',t('Cow IDs (असल्यास, स्वल्पविरामाने वेगळे)','Official Cow IDs (if available)'))}
  ${input('cPan',t('PAN (ऐच्छिक, सुरक्षित)','PAN (optional)'),'','text','maxlength="10" autocapitalize="characters" autocomplete="off"')}
- ${input('cAadhaar',t('आधारचे शेवटचे ४ अंक','Aadhaar last four digits'),'','text','maxlength="4" inputmode="numeric" autocomplete="off"')}
- </div><p class="small-muted">${t('पूर्ण आधार क्रमांक इथे साठवत नाही. गाय 1 / गाय 2 हे बचत वर्ग आहेत, Cow ID नाहीत.','Full Aadhaar is not stored. Cow 1/2 are savings categories, not animal IDs.')}</p></details>
+ ${input('cAadhaar',t('आधार क्रमांक (ऐच्छिक, १२ अंक)','Aadhaar (optional, 12 digits)'),'','text','maxlength="14" inputmode="numeric" autocomplete="off" data-marathi-phonetic="off" placeholder="१२ अंक"')}
+ <label class="farmer-aadhaar-consent"><input id="cAadhaarConsent" type="checkbox"> ${t('शेतकऱ्याने ऐच्छिक आधार साठवण्यास संमती दिली आहे','Farmer consents to optional Aadhaar storage')}</label>
+ </div><p class="small-muted">${t('आधार क्रमांक फक्त संमतीने स्वीकारला जातो; एन्क्रिप्ट होतो आणि नंतर फक्त शेवटचे ४ अंक दिसतात. गाय 1 / गाय 2 हे बचत वर्ग आहेत.','Aadhaar is voluntary, encrypted, and only its last 4 digits appear later.')}</p></details>
  <details class="bank-details-toggle"><summary>${t('बँक तपशील (ऐच्छिक)','Bank details (optional)')}</summary>${bankAccountFields('newBank')}<div id="newBankSuggestions" class="bank-suggest"></div></details>`,btn(t('जतन करा','Save farmer'),'saveCustomer','primary'));attachLegacyBankSuggestions('newBank');$('#cCenter').onchange=previewFarmerRoll;previewFarmerRoll();$('#cName')?.focus();}
 
 async function previewFarmerRoll(){const selected=value('cCenter'),host=$('#cRollPreview');if(!host)return;
@@ -1696,16 +1697,34 @@ async function previewFarmerRoll(){const selected=value('cCenter'),host=$('#cRol
  catch(e){if(value('cCenter')===selected&&$('#cRollPreview'))host.textContent=t('जतन करताना रोल दिला जाईल','Roll will be assigned when saved');}}
 
 function bankAccountFields(prefix,existing={}){return `<div class="formgrid" style="margin-top:13px">
- ${input(prefix+'Name',t('बँक खात्यावरील नाव','Account holder name'),existing.beneficiary_name||'','text','autocomplete="off"')}
- ${input(prefix+'Bank',t('बँकेचे नाव','Bank name'),existing.bank_name||'')}
- ${input(prefix+'Branch',t('शाखा / गाव','Branch / village'),existing.branch_name||'')}
- ${input(prefix+'Ifsc','IFSC',existing.ifsc||'','text','maxlength="11" autocapitalize="characters" autocomplete="off"')}
- ${input(prefix+'Number',t('खाते क्रमांक','Account number'),'','text','autocapitalize="characters" autocomplete="off"')}
- ${input(prefix+'Confirm',t('खाते क्रमांक पुन्हा लिहा','Confirm account number'),'','text','autocapitalize="characters" autocomplete="off"')}
+ ${input(prefix+'Name',t('बँक खात्यावरील नाव','Account holder name'),existing.beneficiary_name||'','text','autocomplete="off" data-marathi-phonetic="on"')}
+ ${input(prefix+'Bank',t('बँकेचे नाव','Bank name'),existing.bank_name||'','text','data-marathi-phonetic="on"')}
+ ${input(prefix+'Branch',t('शाखा / गाव','Branch / village'),existing.branch_name||'','text','data-marathi-phonetic="on"')}
+ ${input(prefix+'Ifsc','IFSC',existing.ifsc||'','text','maxlength="11" autocapitalize="characters" autocomplete="off" data-marathi-phonetic="off" inputmode="text"')}
+ ${input(prefix+'Number',t('खाते क्रमांक','Account number'),'','text','autocapitalize="characters" autocomplete="off" data-marathi-phonetic="off" inputmode="numeric"')}
+ ${input(prefix+'Confirm',t('खाते क्रमांक पुन्हा लिहा','Confirm account number'),'','text','autocapitalize="characters" autocomplete="off" data-marathi-phonetic="off" inputmode="numeric"')}
  ${select(prefix+'Type',t('खात्याचा प्रकार','Account type'),[['',t('निवडा','Select')],['SAVINGS','Savings'],['CURRENT','Current']],existing.account_type||'')}
  ${prefix!=='bankDairy'?select(prefix+'PaymentMode',t('पेमेंट प्रकार','Payment mode'),[['NEFT','NEFT'],['FT','FT (bank transfer)'],['RTGS','RTGS']],existing.payment_mode||'NEFT'):''}
  </div><p class="small-muted">${t('खाते क्रमांक सुरक्षित साठवला जातो; फक्त शेवटचे चार अंक दाखवले जातात.','Account number is encrypted and only the last four digits are shown later.')}</p>`}
-function readBankFields(prefix){return {beneficiary_name:value(prefix+'Name'),ifsc:value(prefix+'Ifsc'),account_number:value(prefix+'Number'),confirm_account_number:value(prefix+'Confirm'),bank_name:value(prefix+'Bank'),branch_name:value(prefix+'Branch'),account_type:value(prefix+'Type'),payment_mode:prefix==='bankDairy'?'NEFT':value(prefix+'PaymentMode')}}
+function readBankFields(prefix){return {beneficiary_name:value(prefix+'Name'),ifsc:value(prefix+'Ifsc').trim().toUpperCase(),account_number:value(prefix+'Number'),confirm_account_number:value(prefix+'Confirm'),bank_name:value(prefix+'Bank'),branch_name:value(prefix+'Branch'),account_type:value(prefix+'Type'),payment_mode:prefix==='bankDairy'?'NEFT':value(prefix+'PaymentMode')}}
+function validateBankIfsc(prefix){
+ const el=$('#'+prefix+'Ifsc');if(!el)return;
+ const code=el.value.toUpperCase().replace(/\s/g,'');el.value=code;
+ let error='';
+ if(code.length!==11)error=t('IFSC नेमका ११ अक्षरांचा असावा','IFSC must have exactly 11 characters');
+ else if(!/^[A-Z]{4}$/.test(code.slice(0,4)))error=t('IFSC ची पहिली ४ अक्षरे इंग्रजी असावीत','First 4 IFSC characters must be English letters');
+ else if(code[4]!=='0')error=t('IFSC मधील पाचवे अक्षर शून्य (0) असावे','The fifth IFSC character must be zero (0)');
+ else if(!/^[A-Z0-9]{6}$/.test(code.slice(5)))error=t('शेवटची ६ चिन्हे इंग्रजी अक्षरे किंवा अंक असावीत','Last 6 IFSC characters must be letters or digits');
+ el.setAttribute('aria-invalid',String(Boolean(error)));
+ if(error){el.focus();throw Error(error)}
+}
+function readAadhaar(prefix){
+ const raw=value(prefix).trim();if(!raw)return null;
+ const number=raw.replace(/[ -]/g,'');
+ if(!/^\d{12}$/.test(number)){$('#'+prefix)?.focus();throw Error(t('आधार क्रमांक १२ अंकांचा असावा','Aadhaar must contain 12 digits'))}
+ if(!check(prefix+'Consent')){$('#'+prefix+'Consent')?.focus();throw Error(t('आधार साठवण्यासाठी शेतकऱ्याची संमती आवश्यक','Farmer consent is required to store Aadhaar'))}
+ return number;
+}
 function farmerWhatsappShareLink(record){
  // The invite token is created by the backend, never in the browser.
  if(!/^[6-9]\d{9}$/.test(String(record.phone||''))||!/^https:\/\//.test(record.url||''))
@@ -1725,12 +1744,14 @@ async function ownerRetryFarmerInvite(){if(state.justCreatedFarmerId)await owner
 async function saveCustomer(){
  const bank=value('newBankNumber')?readBankFields('newBank'):null;
  if(value('newBankNumber')&&!value('newBankConfirm'))throw Error(t('बँक खाते पुष्टी करा','Confirm bank account'));
+ if(bank)validateBankIfsc('newBank');
+ const aadhaar_number=readAadhaar('cAadhaar');
  const payload={name:value('cName').trim(),phone:value('cPhone'),whatsapp_phone:value('cWhatsapp')||null,village:value('cVillage'),
  center_id:value('cCenter')?Number(value('cCenter')):null,
  government_farmer_id:value('cGovernmentId').trim(),milk_category:value('cCategory')||'COW1',
  bachat_per_litre:value('cBachat')||'0',term_interest_rate:value('cInterest')||null,
  financial_effective_from:today(),cow_ids:value('cCowIds').split(',').map(x=>x.trim()).filter(Boolean),
- pan:value('cPan')||null,aadhaar_last4:value('cAadhaar')||null,verified:false,bank_details:bank};
+ pan:value('cPan')||null,aadhaar_number,aadhaar_consent:!!aadhaar_number,verified:false,bank_details:bank};
  if(!/^[6-9]\d{9}$/.test(payload.phone))throw Error(t('WhatsApp लिंकसाठी योग्य १० अंकी मोबाइल भरा','Enter a valid 10-digit mobile number'));
  if(!payload.center_id)throw Error(t('शेतकऱ्यासाठी संकलन केंद्र निवडा','Select a collection centre for this farmer'));
  const created=await post('/api/v3/owner/farmers',payload);
@@ -1817,8 +1838,9 @@ async function customerDetail(id){
  ${input('feEffective',t('आर्थिक नियम लागू तारीख','Financial effective date'),profile.financial_effective_from||today(),'date')}
  ${input('feCowIds',t('Cow IDs (स्वल्पविरामाने)','Official Cow IDs (comma-separated)'),(profile.cow_ids||[]).join(', '))}
  ${input('fePan',t('PAN (फक्त बदलण्यासाठी)','PAN (only to replace)'),'','text','maxlength="10" autocomplete="off"')}
- ${input('feAadhaar',t('आधार शेवटचे ४ अंक','Aadhaar last 4'),profile.aadhaar_last4||'','text','maxlength="4" inputmode="numeric"')}
- </div><div class="farmer-private-note">PAN: ${clean(profile.pan_status||t('जतन नाही','Not saved'))} · ${t('पूर्ण आधार क्रमांक आणि PAN स्क्रीनवर दाखवत नाही.','Full Aadhaar and PAN are never shown.')}</div>
+ ${input('feAadhaar',t('आधार (नवीन / बदलण्यासाठी १२ अंक)','Aadhaar (12 digits; new or replace)'),'','text','maxlength="14" inputmode="numeric" autocomplete="off" data-marathi-phonetic="off"')}
+ <label class="farmer-aadhaar-consent"><input id="feAadhaarConsent" type="checkbox"> ${t('शेतकऱ्याची ऐच्छिक संमती मिळाली आहे','Farmer has provided voluntary consent')}</label>
+ </div><div class="farmer-private-note">PAN: ${clean(profile.pan_status||t('जतन नाही','Not saved'))} · ${t('आधार शेवटचे अंक','Aadhaar ending')}: ${clean(profile.aadhaar_last4||'—')} · ${t('पूर्ण क्रमांक पुन्हा दाखवला जात नाही','Full number is never displayed again.')}</div>
  <label class="farmer-verified"><input id="feVerified" type="checkbox" ${profile.verified?'checked':''}> ${t('मालक पडताळणी पूर्ण','Owner verification complete')}</label></section>
  <section class="farmer-edit-section"><h3>${t('दूध दर फरक (Difference)','Milk difference per litre')}</h3>
  <p class="small-muted">${t('सध्याचा फरक','Current difference')}: <b>${currentDifference?clean(currentDifference.per_litre):'0'} ₹/L</b> ${currentDifference?'· '+clean(currentDifference.effective_from):''}. ${t('धन = शेतकऱ्याला अधिक, ऋण = कपात. मागील अंतिम बिल बदलत नाही.','Positive adds to the farmer; negative deducts. Finalized bills stay unchanged.')}</p>
@@ -1827,27 +1849,37 @@ async function customerDetail(id){
  ${input('farmerDifferenceNote',t('बदलाचे कारण','Reason for change'),'दर समायोजन','text','minlength="3" maxlength="255" required')}</div>
  <p class="small-muted">${t('फरक हा वेगळा, दिनांकानुसार जतन होणारा आर्थिक नियम आहे. इतर शेतकरी तपशीलांपासून स्वतंत्र जतन करा.','Difference is an effective-dated financial rule, saved separately from farmer profile changes.')}</p>
  ${state.session?.role==='OWNER'?btn(t('फरक जतन करा','Save difference'),'saveFarmerDifference','outline',`data-id="${id}"`):`<p class="small-muted">${t('फरक बदलण्यासाठी मालक प्रवेश आवश्यक.','Only dairy owner can change this difference.')}</p>`}</section>
- <div class="farmer-editor-save">${btn('✓ '+t('सर्व तपशील जतन करा','Save all details'),'saveCompleteFarmer','primary')}</div>
  <details id="inlineFarmerBank" class="farmer-edit-section farmer-edit-optional"><summary>${t('बँक खाते · सुरक्षित संपादन','Bank account · secure editing')} · ${clean(bank?.masked_account||t('नोंद नाही','Not saved'))}</summary>
- ${bankAccountFields('editBank',bank||{})}<p class="small-muted">${t('सुरक्षेसाठी बँक खाते क्रमांक पुन्हा भरून पुष्टी करा. रिकामे ठेवल्यास विद्यमान बँक माहिती बदलणार नाही.','Re-enter and confirm the account number to change bank information. Leaving it blank keeps the saved account unchanged.')}</p>
- ${btn(t('बँक तपशील स्वतंत्र जतन','Save bank details separately'),'saveInlineFarmerBank','outline')}</details>
+ ${bankAccountFields('editBank',bank||{})}<p class="small-muted">${t('खाते बदलण्यासाठी नवीन क्रमांक व पुष्टी द्या. बँकेची माहिती न बदलल्यास क्रमांक रिकामा ठेवा. खालील एकाच बटणाने सर्व जतन होईल.','Enter the account number and confirmation when changing bank details. Otherwise leave both blank. Save everything using the single button below.')}</p></details>
  <details class="farmer-edit-section farmer-edit-optional"><summary>${t('आर्थिक सारांश व आधीचे व्यवहार','Balances and previous transactions')}</summary>
  <div class="moneyline"><span>${t('खाते बाकी','Account balance')}</span><b>${money(d.balance)}</b></div>
  <div class="moneyline"><span>${t('जमा अनामत','Anamat held')}</span><b>${money(a.balance)}</b></div>
  ${adv.map(v=>`<div class="moneyline"><span>${t('अॅडव्हान्स','Advance')} ${clean(v.date||'')}</span><b>${money(v.outstanding)}</b></div>`).join('')}
  ${table([t('तारीख','Date'),t('तपशील','Details'),t('रक्कम','Amount')],d.entries.slice(0,30).map(e=>`<tr><td>${clean(e.date)}</td><td>${clean(e.description||e.type)}</td><td>${money(e.amount)}</td></tr>`).join(''))}</details>
+ <div class="farmer-editor-save">${btn('✓ '+t('सर्व तपशील जतन करा','Save all details'),'saveCompleteFarmer','primary')}</div>
  </div>`;
  showModal(`${clean(d.customer.code)} · ${clean(d.customer.name)} — ${t('संपादन','Edit')}`,details,btn(t('WhatsApp अॅप लिंक','WhatsApp app link'),'shareAccount','outline',`data-id="${id}"`));
+ state.bankEditInitial=Object.fromEntries(['Name','Bank','Branch','Ifsc','Type','PaymentMode'].map(suffix=>[suffix,value('editBank'+suffix)]));
+ attachLegacyBankSuggestions('editBank');
 }
 async function saveCompleteFarmer(){
  const p=state.customerProfile;if(!p)return;
  const id=p.id;
+ const aadhaar_number=readAadhaar('feAadhaar');
+ const account=value('editBankNumber'),confirmation=value('editBankConfirm');
+ const bankChanged=['Name','Bank','Branch','Ifsc','Type','PaymentMode'].some(suffix=>value('editBank'+suffix)!==(state.bankEditInitial?.[suffix]??''));
+ if((account||confirmation||bankChanged)&&(!account||!confirmation)){
+  $('#editBankNumber')?.focus();throw Error(t('बँक तपशील बदलण्यासाठी खाते क्रमांक व पुष्टी दोन्ही भरा','To change bank details, enter and confirm the account number'));
+ }
+ const bank_details=account?readBankFields('editBank'):null;
+ if(bank_details)validateBankIfsc('editBank');
  const payload={expected_version:p.version||1,name:value('feName').trim(),phone:value('fePhone').trim(),whatsapp_phone:value('feWhatsapp').trim()||null,
  village:value('feVillage').trim(),center_id:value('feCenter')?Number(value('feCenter')):null,
  government_farmer_id:value('feGovId').trim(),milk_category:value('feCategory'),bachat_per_litre:value('feBachat')||'0',
  term_interest_rate:value('feInterest')||null,financial_effective_from:value('feEffective')||null,
  cow_ids:value('feCowIds').split(',').map(x=>x.trim()).filter(Boolean),
- pan:value('fePan').trim()||null,aadhaar_last4:value('feAadhaar')||null,verified:check('feVerified')};
+ pan:value('fePan').trim()||null,aadhaar_number,aadhaar_consent:!!aadhaar_number,
+ verified:check('feVerified'),bank_details};
  if(!payload.name)throw Error(t('शेतकऱ्याचे नाव भरा','Farmer name is required'));
  await put(`/api/v3/owner/farmers/${id}/complete`,payload);
  closeModal();await refreshCustomers();await loadFarmerRegister();toast(t('शेतकऱ्याची संपूर्ण माहिती जतन झाली','All farmer details saved'));
@@ -1872,15 +1904,17 @@ async function editFarmerProfile(el){
  ${input('pEffective','हे दर लागू होण्याची तारीख',p.financial_effective_from||today(),'date')}
  ${input('pCowIds','Cow IDs (वेगळे, स्वल्पविरामाने)',(p.cow_ids||[]).join(', '))}
  ${input('pPan','PAN (फक्त नवीन / बदल)', '','text','maxlength="10" autocomplete="off"')}
- ${input('pAadhaar','आधार शेवटचे ४ अंक',p.aadhaar_last4||'','text','maxlength="4" inputmode="numeric"')}
+ ${input('pAadhaar',t('आधार बदल (१२ अंक)','Replace Aadhaar (12 digits)'),'','text','maxlength="14" inputmode="numeric" autocomplete="off" data-marathi-phonetic="off"')}
+ <label class="farmer-aadhaar-consent"><input id="pAadhaarConsent" type="checkbox"> ${t('शेतकऱ्याची ऐच्छिक संमती आहे','Farmer consent obtained')}</label><p class="small-muted">${t('आधीचे आधार शेवटचे ४ अंक','Existing Aadhaar ends')}: ${clean(p.aadhaar_last4||'—')}</p>
  </div><label class="field"><span>मालक पडताळणी</span><input type="checkbox" id="pVerified" ${p.verified?'checked':''}></label>`,btn(t('बदल जतन करा','Save changes'),'saveFarmerProfile','primary'));
 }
 async function saveFarmerProfile(){const p=state.customerProfile;if(!p)return;
+ const aadhaar_number=readAadhaar('pAadhaar');
  await put(`/api/v3/farmer-profiles/${p.id}`,{
  government_farmer_id:value('pGovId'),milk_category:value('pCategory'),bachat_per_litre:value('pBachat')||'0',
  term_interest_rate:value('pInterest')||null,financial_effective_from:value('pEffective')||null,
  cow_ids:value('pCowIds').split(',').map(s=>s.trim()).filter(Boolean),
- pan:value('pPan')||null,aadhaar_last4:value('pAadhaar')||null,verified:check('pVerified')});
+ pan:value('pPan')||null,aadhaar_number,aadhaar_consent:!!aadhaar_number,verified:check('pVerified')});
  closeModal();toast(t('शेतकरी तपशील जतन झाले','Farmer details saved'));await customerDetail(p.id)}
 
 async function advancesPage(){const list=await api('/api/v2/advances');
@@ -2317,6 +2351,7 @@ function workerBankDialog(el){
  btn('बँक खाते जतन','workerSaveBank','primary',`data-id="${worker.id}"`));
 }
 async function workerSaveBank(el){
+ validateBankIfsc('wb');
  const data={beneficiary_name:value('wbName'),account_number:value('wbAccount'),
  confirm_account_number:value('wbConfirm'),ifsc:value('wbIfsc'),bank_name:'',branch_name:'',account_type:'',
  payment_mode:value('wbMode')};

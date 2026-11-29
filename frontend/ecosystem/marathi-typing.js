@@ -185,7 +185,9 @@
   let repaint=()=>{};
   // Every descriptive text field may use the same phonetic editor, not only
   // the AI helper. Never transliterate credentials, identifiers or bank data.
-  const excluded = /(?:phone|mobile|email|password|token|code|roll|ifsc|pan|aadhaar|account|beneficiary|amount|rate|price|number|quantity|identifier|username|login|otp|salaryMonth|salaryPaymentDate|bank|serial|reference|device|otp)/i;
+  // Bank and beneficiary names are human-readable Marathi text. Only actual
+  // bank identifiers (IFSC, account numbers) must remain Latin/numeric.
+  const excluded = /(?:phone|mobile|email|password|token|code|roll|ifsc|pan|aadhaar|account|amount|rate|price|number|quantity|identifier|username|login|otp|salaryMonth|salaryPaymentDate|serial|reference|device)/i;
   function inMarathiMode() {
     // Standalone Marathi-only screens have no language toggle, so a previous
     // English selection on the owner dashboard must not silently disable them.

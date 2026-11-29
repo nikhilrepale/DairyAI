@@ -750,6 +750,7 @@ class FarmerMasterProfile(Base):
     financial_effective_from = Column(Date, nullable=True)
     version = Column(Integer, nullable=False, default=1)
     pan_encrypted = Column(Text, nullable=True)
+    aadhaar_encrypted = Column(Text, nullable=True)  # Full 12 digits encrypted; never returned to clients.
     aadhaar_last4 = Column(String(4), nullable=True)
     verified = Column(Boolean, nullable=False, default=False)
     __table_args__ = (UniqueConstraint('dairy_id','farmer_id',name='uq_farmer_profile'),

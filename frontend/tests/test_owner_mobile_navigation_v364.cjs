@@ -75,13 +75,13 @@ test('mobile layout protects smaller screens, table scrolling and sticky actions
   const sw = read('service-worker.js');
   assert.match(html, /id="mobileMoreDialog"[^>]+aria-labelledby="ownerMoreTitle"/);
   assert.match(html, /id="ownerMoreTop"[^>]+data-action="mobileMenu"/);
-  assert.match(html, /owner-mobile-v364\.css\?v=367/);
+  assert.match(html, /owner-mobile-v364\.css\?v=375/);
   assert.match(html, /id="mobileMoreCategories"/);
   assert.match(css, /@media \(max-width:720px\)/);
   assert.match(css, /\.scrolltable/);
   assert.match(css, /overflow-x:auto/);
   assert.match(css, /\.studio-savebar,\.farmer-editor-save\{bottom:calc\(68px/);
-  assert.match(sw, /dairyai-shell-v374-pin-only-marathi-readiness/);
+  assert.match(sw, /dairyai-shell-v375-farmer-form-mobile/);
   assert.match(sw, /"\/owner-mobile-v364\.css"/);
   assert.match(sw, /"\/remembered-login\.js"/);
 });

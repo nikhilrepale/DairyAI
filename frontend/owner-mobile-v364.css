@@ -2,6 +2,39 @@
    management tool reachable without exposing the desktop sidebar. */
 .owner-more-head{display:none}
 
+/* These rules apply to tablet and desktop too. Previously the menu was almost
+   unstyled whenever the viewport exceeded 720px, leaving tiny raw buttons. */
+dialog.owner-mobile-menu{
+  width:min(560px,calc(100vw - 24px));max-width:560px;max-height:min(84dvh,740px);
+  padding:24px;margin:auto;border:1px solid #dbeadf;border-radius:22px;
+  background:#f9fcfa;color:#183e2a;overflow-y:auto;box-shadow:0 20px 70px #0b302b50;
+}
+dialog.owner-mobile-menu::backdrop{background:rgba(12,42,28,.57);backdrop-filter:blur(3px)}
+.owner-mobile-menu-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
+.owner-mobile-menu-head h2{font-size:22px;line-height:1.25;margin:0 0 4px}
+.owner-mobile-menu-head p{font-size:13px;color:#647d70;margin:0}
+.owner-mobile-menu-close{display:grid;place-items:center;width:42px;height:42px;flex-shrink:0;
+  border-radius:13px;border:1px solid #d5e6d9;background:#fff;color:#2c6646;font-size:19px;cursor:pointer}
+.owner-more-categories{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;
+  padding:5px;margin-bottom:16px;border-radius:15px;background:#eaf2ed}
+.owner-more-categories button{border:0;border-radius:11px;min-width:0;min-height:46px;padding:8px 5px;
+  background:transparent;color:#4d6758;font-size:14px;font-weight:700;cursor:pointer}
+.owner-more-categories button.selected{color:#11593a;background:#fff;box-shadow:0 2px 8px #184b2819}
+.owner-more-hint{font-size:13px;color:#708779;margin:0 0 12px}
+.owner-more-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.owner-mobile-tool{min-width:0;min-height:74px;display:flex;align-items:center;gap:12px;text-align:left;
+  border:1px solid #dbe9df;border-radius:14px;background:#fff;color:#154c32;padding:12px;cursor:pointer}
+.owner-mobile-tool:active,.owner-mobile-tool.is-current{background:#e5f4e9;border-color:#7eb797}
+.owner-mobile-tool-icon{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;
+  border-radius:11px;background:#e7f5ec;color:#1c8253;font-size:22px}
+.owner-mobile-tool-copy{min-width:0;display:block}
+.owner-mobile-tool-copy b{font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+.owner-mobile-menu :is(button):focus-visible{outline:3px solid #83cba1;outline-offset:2px}
+.farmer-aadhaar-consent{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;
+  border-radius:11px;background:#f0f8f2;color:#214f36;font-size:13px;line-height:1.45}
+.farmer-aadhaar-consent input{width:18px;height:18px;margin:1px 0 0;flex-shrink:0}
+.farmer-editor input[aria-invalid="true"]{border-color:#ba3838!important;box-shadow:0 0 0 2px #ba383823}
+
 @media (max-width:720px){
   .owner-more-head{display:inline-grid;place-items:center}
   .workspace,.view,.panel,.card,.hero,.two,.home-actions,.unified-workspace-nav{min-width:0;max-width:100%}

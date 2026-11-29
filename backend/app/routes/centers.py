@@ -282,6 +282,8 @@ class FarmerProfileUpdate(BaseModel):
     cow_ids: list[str] = Field(default_factory=list,max_length=30)
     pan: str | None = None
     aadhaar_last4: str | None = None
+    aadhaar_number: str | None = None
+    aadhaar_consent: bool = False
     verified: bool = False
 
     @field_validator('cow_ids')
@@ -308,6 +310,28 @@ class FarmerProfileUpdate(BaseModel):
         if not re.fullmatch(r'[0-9]{4}',value):
             raise ValueError('Use only Aadhaar last 4 digits')
         return value
+
+    @field_validator('aadhaar_number')
+    @classmethod
+    def validate_full_aadhaar(cls, value):
+        if value is None or not value.strip():
+            return None
+        # Permit pasted "1234 5678 9012" but store an encrypted normalized value.
+        number = re.sub(r'[ -]', '', value.strip())
+        if not re.fullmatch(r'[0-9]{12}', number):
+            raise ValueError('Aadhaar must have exactly 12 digits')
+        return number
+
+
+def encrypted_aadhaar(body: FarmerProfileUpdate) -> str | None:
+    if not body.aadhaar_number:
+        return None
+    if not body.aadhaar_consent:
+        raise HTTPException(422, 'Farmer consent is required to store the optional 12-digit Aadhaar number')
+    try:
+        return encrypt_details({'aadhaar': body.aadhaar_number})
+    except BankConfigurationError as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
 
@@ -337,6 +361,7 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
         # No centre exists yet: keep legacy registrations distinct within dairy.
         roll=(body.code or '').strip().upper() or next_free_roll({r[0] for r in
             db.query(Customer.code).filter_by(dairy_id=ctx.dairy.id,center_id=None,active=True).all()})
+    aadhaar_encrypted = encrypted_aadhaar(body)
     if body.pan or body.bank_details:
         try:
             pan_encrypted=encrypt_details({'pan':body.pan}) if body.pan else None
@@ -357,7 +382,8 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
             bachat_per_litre=body.bachat_per_litre,annual_interest_rate=body.annual_interest_rate,
             term_interest_rate=body.term_interest_rate,
             financial_effective_from=body.financial_effective_from,verified=body.verified,
-            pan_encrypted=pan_encrypted,aadhaar_last4=body.aadhaar_last4))
+            pan_encrypted=pan_encrypted,aadhaar_encrypted=aadhaar_encrypted,
+            aadhaar_last4=body.aadhaar_number[-4:] if aadhaar_encrypted else body.aadhaar_last4))
         for cow_id in body.cow_ids:
             db.add(FarmerCowId(dairy_id=ctx.dairy.id,farmer_id=farmer.id,cow_id=cow_id))
         if body.bank_details and body.bank_details.get('bank_name'):
@@ -478,6 +504,7 @@ def owner_farmer_register(
                                          if profile and profile.financial_effective_from else None),
             'cow_ids': cows.get(farmer.id, []),
             'aadhaar_last4': profile.aadhaar_last4 if profile else None,
+            'aadhaar_configured': bool(profile and profile.aadhaar_encrypted),
             'pan_configured': bool(profile.pan_encrypted) if profile else False,
             'verified': bool(profile.verified) if profile else False,
             'bank_configured': bool(bank.get('configured')),
@@ -501,13 +528,14 @@ def owner_farmer_register(
 
 
 class OwnerFarmerCompleteEdit(FarmerProfileUpdate):
-    """One atomic save for the farmer master; bank secrets are edited separately."""
+    """One atomic save for farmer details and optional encrypted banking details."""
     name: str = Field(min_length=2, max_length=120)
     phone: str = Field(default='', max_length=20)
     whatsapp_phone: str | None = Field(default=None, max_length=20)
     village: str = Field(default='', max_length=100)
     center_id: int | None = Field(default=None, ge=1)
     expected_version: int = Field(ge=1)
+    bank_details: dict | None = None
 
 
 @router.put('/owner/farmers/{farmer_id}/complete')
@@ -515,8 +543,8 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
                            ctx: Manage, db: Session = Depends(get_db)):
     """Update contact, center, savings, and identity together (no partial saves).
 
-    Account numbers remain on the existing encrypted bank API. PAN is write-only;
-    Aadhaar stores only the last four digits. Role and tenant are checked here.
+    Account numbers and full Aadhaar are encrypted at rest and never returned.
+    If bank data is supplied, validation happens before any farmer mutation.
     """
     did = ctx.dairy.id
     farmer = (db.query(Customer).filter_by(dairy_id=did, id=farmer_id, active=True)
@@ -532,6 +560,15 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
     if body.center_id is not None and not db.query(DairyCenter.id).filter_by(
         dairy_id=did, id=body.center_id, active=True).first():
         raise HTTPException(404, 'Collection center not found')
+    aadhaar_encrypted = encrypted_aadhaar(body)
+    bank_encrypted = None
+    normalized_bank = None
+    if body.bank_details is not None:
+        try:
+            normalized_bank = validate_details(body.bank_details)
+            bank_encrypted = encrypt_details(normalized_bank)
+        except BankConfigurationError as exc:
+            raise HTTPException(422, str(exc)) from exc
     encrypted_pan = None
     if body.pan:
         try:
@@ -571,8 +608,20 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
     profile.version = version + 1
     if body.aadhaar_last4 is not None:
         profile.aadhaar_last4 = body.aadhaar_last4
+    if aadhaar_encrypted:
+        profile.aadhaar_encrypted = aadhaar_encrypted
+        profile.aadhaar_last4 = body.aadhaar_number[-4:]
     if encrypted_pan is not None:
         profile.pan_encrypted = encrypted_pan
+    if bank_encrypted:
+        farmer.bank_details_encrypted = bank_encrypted
+        if normalized_bank['bank_name']:
+            preset = db.query(DairyBankBranch).filter_by(dairy_id=did, ifsc=normalized_bank['ifsc']).first()
+            if not preset:
+                preset = DairyBankBranch(dairy_id=did, ifsc=normalized_bank['ifsc'])
+                db.add(preset)
+            preset.bank_name = normalized_bank['bank_name']
+            preset.branch_name = normalized_bank['branch_name']
     db.query(FarmerCowId).filter_by(dairy_id=did, farmer_id=farmer_id).delete(synchronize_session=False)
     db.flush()
     db.add_all(FarmerCowId(dairy_id=did, farmer_id=farmer_id, cow_id=cow_id)
@@ -581,7 +630,9 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
                  {'before': old, 'center_id': body.center_id,
                   'category': body.milk_category, 'verified': body.verified,
                   'version': profile.version, 'cow_id_count': len(body.cow_ids),
-                  'pan_changed': encrypted_pan is not None})
+                  'pan_changed': encrypted_pan is not None,
+                  'aadhaar_changed': aadhaar_encrypted is not None,
+                  'bank_changed': bank_encrypted is not None})
     try:
         db.commit()
     except IntegrityError as exc:
@@ -633,6 +684,10 @@ def update_farmer_profile(farmer_id:int,body:FarmerProfileUpdate,ctx:Manage,db:S
         profile.financial_effective_from=body.financial_effective_from
     profile.verified=body.verified
     if body.aadhaar_last4 is not None: profile.aadhaar_last4=body.aadhaar_last4
+    aadhaar_encrypted=encrypted_aadhaar(body)
+    if aadhaar_encrypted:
+        profile.aadhaar_encrypted=aadhaar_encrypted
+        profile.aadhaar_last4=body.aadhaar_number[-4:]
     if body.pan:
         try: profile.pan_encrypted=encrypt_details({'pan':body.pan})
         except BankConfigurationError as exc: raise HTTPException(503,str(exc)) from exc
