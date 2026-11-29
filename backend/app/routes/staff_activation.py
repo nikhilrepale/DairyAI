@@ -19,8 +19,9 @@ from ..models import (
     CenterCollector, Dairy, DairyMembership, PlatformAdministrator,
     StaffActivationInvite, StaffPinState, User,
 )
-from ..security import OwnerManagerDep, hash_password
+from ..security import OwnerManagerDep, ensure_auth_configured, hash_password
 from ..services.audit import record_audit
+from ..services.staff_device_hint import set_device_hint
 from .onboarding import invitation_origin, safe_phone
 from .platform_v39 import PlatformDep
 
@@ -219,6 +220,7 @@ def invitation_info(body: InviteLookup, response: Response, db: Session = Depend
 @join_router.post('/activate')
 def activate_staff(body: ActivateIn, response: Response, db: Session = Depends(get_db)):
     response.headers['Cache-Control'] = 'no-store'
+    ensure_auth_configured()
     invite = get_invite(db, body.invite, lock=True)
     membership, user = member_for(db, invite.dairy_id, invite.user_id, lock=True)
     if membership.role != invite.role:
@@ -244,6 +246,7 @@ def activate_staff(body: ActivateIn, response: Response, db: Session = Depends(g
     record_audit(db, dairy.id, user.id, 'staff_pin_activated', 'user', user.id,
                  {'role': invite.role, 'method': 'one_time_whatsapp_invitation'})
     db.commit()
+    set_device_hint(response, 'owner' if invite.role == 'OWNER' else 'collector', user, dairy)
     return {'ok': True, 'role': invite.role, 'dairy_code': dairy.dairy_code,
             'phone': user.phone, 'name': user.name, 'dairy_name': dairy.name,
             'login_url': ('/owner/?dairy_code=' if invite.role == 'OWNER' else '/collector/?dairy_code=') + quote(dairy.dairy_code, safe='')}

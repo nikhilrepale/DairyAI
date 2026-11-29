@@ -3,7 +3,10 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
-const state = {token:sessionStorage.getItem('dairyai_token')||'',session:null,page:'home',lang:localStorage.getItem('dairyai_language')||'mr',
+const storageRead=(storage,key)=>{try{return storage.getItem(key)||''}catch{return ''}};
+const storageWrite=(storage,key,value)=>{try{storage.setItem(key,value)}catch{/* Session still works in memory. */}};
+const storageForget=(storage,key)=>{try{storage.removeItem(key)}catch{/* Browser storage may be blocked. */}};
+const state = {token:storageRead(sessionStorage,'dairyai_token'),session:null,page:'home',lang:storageRead(localStorage,'dairyai_language')||'mr',
   customers:[],products:[],feedTab:'sales',scan:null,scanType:'milk',chartDraft:null,chartSource:null,rateMilk:'cow',currentChart:null,
   start:'',end:'',billing:null,editTarget:null,showAllFarmers:false,scanSelectedFile:null,editReturnPage:'milk',bankPeriod:null,centers:[],customerProfile:null,
    entryDay:'',entryShift:'',workflowStage:'CHECK',workflowCenter:'',workflowSearch:'',workflowHistory:{},
@@ -147,7 +150,7 @@ async function init(){
  if(!state.token){authPage();return;}
  try{state.session=await api('/api/auth/me');}
  catch(e){
-   if(e.status===401||e.status===403){state.token='';sessionStorage.removeItem('dairyai_token');sessionStorage.removeItem('dairyai-v3-token');}
+   if(e.status===401||e.status===403){state.token='';storageForget(sessionStorage,'dairyai_token');storageForget(sessionStorage,'dairyai-v3-token');}
    authPage();const node=$('#ownerLoginError');if(node){node.textContent=(e.status===401||e.status===403)?
      'सत्र संपले आहे किंवा खात्यास परवानगी नाही. पुन्हा लॉगिन करा.':
      'सर्व्हरवर सत्र तपासता आले नाही. इंटरनेट आणि backend तपासा. तुमचा PIN चुकीचा असेलच असे नाही.';
@@ -168,10 +171,20 @@ async function init(){
  }
  refreshCustomers().catch(()=>{});
 }
-let registering=false, ownerUseFullLogin=false;
+let registering=false, ownerUseFullLogin=false, ownerDeviceHintChecked=false, ownerDeviceHintPending=false;
 function authPage(){state.session=null;$('#shell').hidden=true;$('#auth').hidden=false;
  window.DairyAIRememberedLogin?.consumeHandoff('owner');
  const remembered=window.DairyAIRememberedLogin?.get('owner');
+ if(!remembered&&!registering&&!ownerUseFullLogin&&!ownerDeviceHintChecked){
+   $('#auth').innerHTML=`<section class="auth-card"><h1>${t('तुमचे खाते शोधत आहोत…','Finding your account…')}</h1><p>${t('या उपकरणावरील आधीची डेअरी ओळख तपासत आहोत.','Checking this browser for your saved dairy account.')}</p></section>`;
+   if(!ownerDeviceHintPending){
+     ownerDeviceHintPending=true;
+     Promise.resolve(window.DairyAIRememberedLogin?.restoreFromDevice?.('owner')).catch(()=>null).finally(()=>{
+       ownerDeviceHintChecked=true;ownerDeviceHintPending=false;authPage();
+     });
+   }
+   return;
+ }
  const requestedDairy=(new URLSearchParams(location.search).get('dairy_code')||'').trim().toUpperCase();
  const quickLogin=!registering&&!ownerUseFullLogin&&!!remembered&&(!requestedDairy||requestedDairy===remembered.dairy_code);
  $('#auth').innerHTML=`<section class="auth-card"><div class="auth-head"><div class="brandmark">✦</div><div><b style="font-size:23px">DairyAI</b><small style="display:block;color:#788b7c">${t('तुमची डेअरी · तुमचा सोपा हिशोब','Your dairy · simplified')}</small></div></div>
@@ -187,7 +200,7 @@ function authPage(){state.session=null;$('#shell').hidden=true;$('#auth').hidden
  ${quickLogin?`<button type="button" class="login-switch" data-action="ownerSwitchAccount">${t('दुसरे खाते / डेअरी वापरा','Change account / dairy')}</button>`:
  remembered&&!registering?`<button type="button" class="login-switch" data-action="ownerQuickLogin">${t('माझ्या PIN ने लॉगिन करा','Back to PIN-only login')}</button>`:
  `<button class="auth-switch" data-action="authMode">${registering?t('खाते आहे? लॉग इन करा','Already have an account? Sign in'):t('नवीन डेअरी नोंदवा','Create a dairy account')}</button>`}
- ${registering?'':'<p class="small-muted">PIN विसरलात? प्रशासकाकडून नवीन WhatsApp सक्रियता लिंक मागा.</p>'}
+ ${registering?'':'<p class="small-muted">'+(quickLogin?'या उपकरणावर पुढे फक्त PIN पुरेसा आहे. ':'नवीन ब्राउझर किंवा साइट डेटा पुसला असल्यास एकदाच मोबाइल, डेअरी कोड आणि PIN भरा. पुढे फक्त PIN विचारला जाईल. ')+'PIN विसरलात? प्रशासकाकडून नवीन WhatsApp सक्रियता लिंक मागा.</p>'}
  <button class="auth-switch" data-action="language">${state.lang==='mr'?'English':'मराठी'}</button></section>`;
  if(quickLogin&&window.matchMedia?.('(min-width: 721px)').matches)$('#password')?.focus();
  $('#authForm').onsubmit=async e=>{
@@ -211,7 +224,7 @@ function authPage(){state.session=null;$('#shell').hidden=true;$('#auth').hidden
        identifier:enteredIdentifier,dairy_code:result.dairy?.dairy_code||value(registering?'dairyCode':'loginDairy'),
        dairy_name:result.dairy?.name,display_name:result.user?.name});
      ownerUseFullLogin=false;
-     state.token=result.access_token;sessionStorage.setItem('dairyai_token',state.token);sessionStorage.setItem('dairyai-v3-token',state.token);await init();
+     state.token=result.access_token;storageWrite(sessionStorage,'dairyai_token',state.token);storageWrite(sessionStorage,'dairyai-v3-token',state.token);await init();
    }catch(error){
      if(registering){errorNode.textContent=error.message||'नोंदणी अयशस्वी';}
      else if(error.status===401){
@@ -2498,7 +2511,7 @@ const handlers={
   rebateSaveDraft,rebateDispatch,
   openOwnerSheet:()=>go('check'),
   openTermLedger:()=>{if(!ledgerConfirmDiscard())return;state.workflowStage='TERM';return go('check')},
-  openFarmerSheet:()=>{sessionStorage.setItem('dairyai-v3-token',state.token);location.href='/ecosystem/farmers.html'},
+  openFarmerSheet:()=>{storageWrite(sessionStorage,'dairyai-v3-token',state.token);location.href='/ecosystem/farmers.html'},
   openOnboarding:()=>{location.href='/platform-admin/'},
   ownerNewCenter,ownerSaveCenter,ownerCollectorDialog,ownerSaveCollector,
   openCollectorApp:()=>{location.href='/collector/'},
@@ -2507,7 +2520,7 @@ const handlers={
  scanGo:()=>{state.scanType='milk';state.scan=null;return go('milk')},milkGo:()=>go('milk'),
  openScanArchive:()=>{state.scan=null;return go('scan')},
  quickMilkDialog,quickDialogSave,queueScanCheck,scanSelectEligible,scanSelectNone,sentFarmer,editSent,saveSent,prepareRow,
- openBilling:()=>go('billing'),centerAdmin:()=>{sessionStorage.setItem('dairyai-v3-token',state.token);location.href='/ecosystem/farmers.html'},
+ openBilling:()=>go('billing'),centerAdmin:()=>{storageWrite(sessionStorage,'dairyai-v3-token',state.token);location.href='/ecosystem/farmers.html'},
  workflowTab:el=>{if(!ledgerConfirmDiscard())return;state.workflowStage=el.dataset.value;state.workflowSearch="";return go("check")},
  ledgerApply,ledgerMore,saveTermMilk,feedLedgerApply,feedLedgerMore,saveTermFeed,editTermFeed,confirmFeedRevision,voidTermFeed,
    workflowRefresh:()=>{recentOwnerCache.clear();return go('check')},workflowSend:sendReady,workflowMore,ownerTenDays:el=>showOwnerTenDay(Number(el.dataset.id)),
@@ -2556,8 +2569,8 @@ Object.assign(state,termFor(today()));return go(state.page)},
  authMode:()=>{registering=!registering;ownerUseFullLogin=false;authPage()},
  ownerSwitchAccount:()=>{ownerUseFullLogin=true;authPage();$('#identifier')?.focus()},
  ownerQuickLogin:()=>{ownerUseFullLogin=false;authPage();$('#password')?.focus()},
- language:()=>{state.lang=state.lang==='mr'?'en':'mr';localStorage.setItem('dairyai_language',state.lang);document.documentElement.lang=state.lang;return state.session?go(state.page):authPage()},
- logout:()=>{recentOwnerCache.clear();if(state.scanPhotoCache){URL.revokeObjectURL(state.scanPhotoCache.url);state.scanPhotoCache=null;}state.token='';sessionStorage.removeItem('dairyai_token');sessionStorage.removeItem('dairyai-v3-token');registering=false;ownerUseFullLogin=false;authPage()}
+ language:()=>{state.lang=state.lang==='mr'?'en':'mr';storageWrite(localStorage,'dairyai_language',state.lang);document.documentElement.lang=state.lang;return state.session?go(state.page):authPage()},
+ logout:()=>{recentOwnerCache.clear();if(state.scanPhotoCache){URL.revokeObjectURL(state.scanPhotoCache.url);state.scanPhotoCache=null;}state.token='';storageForget(sessionStorage,'dairyai_token');storageForget(sessionStorage,'dairyai-v3-token');registering=false;ownerUseFullLogin=false;authPage()}
 };
 document.addEventListener('click',event=>{const page=event.target.closest('[data-page]');if(page){if(!ledgerConfirmDiscard()||!studioConfirmDiscard())return;const mobileMenu=$('#mobileMoreDialog');if(mobileMenu?.open)mobileMenu.close();go(page.dataset.page);return}
  const target=event.target.closest('[data-action]');if(!target)return;event.preventDefault();const action=handlers[target.dataset.action];if(!action)return;

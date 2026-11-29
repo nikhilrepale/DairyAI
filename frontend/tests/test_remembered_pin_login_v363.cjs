@@ -45,7 +45,7 @@ test('same person can have independent owner and collector accounts', () => {
   assert.equal(map.size, 1);
 });
 
-test('invalid or unavailable browser storage safely falls back to full login', () => {
+test('invalid saved hints fall back safely while blocked storage can recover in memory', () => {
   const { helper, map } = makeLoginHelper();
   assert.equal(helper.remember('collector', {identifier:'123', dairy_code:'DC1'}), false);
   assert.equal(helper.get('collector'), null);
@@ -53,9 +53,12 @@ test('invalid or unavailable browser storage safely falls back to full login', (
   assert.equal(helper.get('collector'), null);
   assert.equal(helper.get('admin'), null);
   const privateMode = makeLoginHelper(false).helper;
-  assert.equal(privateMode.remember('owner', {identifier:'owner@example.com'}), false);
-  assert.equal(privateMode.get('owner'), null);
+  // An HttpOnly device cookie can restore identity during this page even when
+  // localStorage is blocked; PIN authentication is still required separately.
+  assert.equal(privateMode.remember('owner', {identifier:'owner@example.com'}), true);
+  assert.equal(privateMode.get('owner').identifier, 'owner@example.com');
   assert.doesNotThrow(() => privateMode.forget('owner'));
+  assert.equal(privateMode.get('owner'), null);
 });
 
 test('both installable roles offer PIN-only return login and change-account fallback', () => {
@@ -64,7 +67,7 @@ test('both installable roles offer PIN-only return login and change-account fall
   const owner = read('app.js');
   const collector = read('ecosystem/collector-fast.js');
   for (const html of [ownerHtml, collectorHtml]) {
-    assert.match(html, /remembered-login\.js\?v=372/);
+    assert.match(html, /remembered-login\.js\?v=374/);
     assert.match(html, /remembered-login\.css\?v=372/);
   }
   assert.match(owner, /quickLogin\?remembered\.identifier/);

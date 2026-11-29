@@ -136,6 +136,27 @@
   const onlineCache=new Map();
   const onlineMiss=new Map();
   const tokenKeys=['dairyai_token','dairyai-collector-token','dairyai-v3-token'];
+  let remoteConfigured=null, remoteStatusExpires=0, statusPending=null;
+  async function canUseRemote(token){
+    if(remoteConfigured!==null && Date.now()<remoteStatusExpires)return remoteConfigured;
+    if(statusPending)return statusPending;
+    statusPending=(async()=>{
+      try{
+        const result=await fetch('/api/v3/transliteration/status',{
+          headers:{'Authorization':'Bearer '+token},cache:'no-store'});
+        // A V372 backend has no status endpoint; allow its normal POST route.
+        if(result.status===404)return true;
+        if(!result.ok)return false;
+        const body=await result.json();
+        return body.configured===true;
+      }catch(_){return false;}
+    })();
+    try{
+      remoteConfigured=await statusPending;
+      remoteStatusExpires=Date.now()+(remoteConfigured?60_000:5*60_000);
+      return remoteConfigured;
+    }finally{statusPending=null;}
+  }
   async function suggestRemote(latin){
     const word=String(latin||'').toLowerCase().trim();
     if(!/^[a-z]{2,40}$/.test(word) || typeof fetch!=='function' || typeof sessionStorage==='undefined')return null;
@@ -143,6 +164,7 @@
     if(onlineMiss.get(word)>Date.now())return null;
     let token='';try{for(const key of tokenKeys){token=sessionStorage.getItem(key)||'';if(token)break}}catch(_){return null}
     if(!token)return null;
+    if(!await canUseRemote(token))return null; // Offline typing always remains available.
     try{
       const result=await fetch('/api/v3/transliteration/mr',{method:'POST',
         headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},

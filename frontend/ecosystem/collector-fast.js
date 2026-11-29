@@ -24,9 +24,18 @@
    }finally{clearTimeout(timeout);if(signal)signal.removeEventListener('abort',external);}
  }
  function notification(message,err=false){state.message=message;state.error=err?message:'';const box=$('#flash');if(box){box.textContent=message;box.className='flash '+(err?'bad':'ok');box.hidden=false;} }
- let collectorUseFullLogin=false;
+ let collectorUseFullLogin=false, collectorDeviceHintChecked=false;
  function login(){
+   window.DairyAIRememberedLogin?.consumeHandoff('collector');
    const remembered=window.DairyAIRememberedLogin?.get('collector');
+   if(!remembered&&!collectorUseFullLogin&&!collectorDeviceHintChecked){
+     collectorDeviceHintChecked=true;
+     root.innerHTML='<div class="loginShell"><h1>DairyAI · दूध संकलक</h1><p>या फोनवरचे संकलक खाते शोधत आहोत…</p></div>';
+     Promise.resolve(window.DairyAIRememberedLogin?.restoreFromDevice?.('collector')).catch(()=>null).finally(()=>{
+       if(!state.token)login();
+     });
+     return;
+   }
    const requestedDairy=(new URLSearchParams(location.search).get('dairy_code')||'').trim().toUpperCase();
    const quickLogin=!collectorUseFullLogin&&!!remembered&&(!requestedDairy||requestedDairy===remembered.dairy_code);
    const rememberedPhone=remembered?.identifier||sessionStorage.getItem('dairyai-collector-phone')||'';

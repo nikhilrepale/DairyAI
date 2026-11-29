@@ -1,6 +1,6 @@
 import os
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import Dairy, DairyMembership, User
 from ..services.staff_pin_auth import verify_staff_credential
+from ..services.staff_device_hint import cookie_name, read_device_hint, set_device_hint, valid_for_user
 from ..schemas import LoginIn, MembershipIn, RegisterDairyIn, SelectDairyIn
 from ..security import (
     OwnerManagerDep,
@@ -74,7 +75,7 @@ def register_dairy(body: RegisterDairyIn, db: Session = Depends(get_db)):
 
 
 @router.post("/login")
-def login(body: LoginIn, db: Session = Depends(get_db)):
+def login(body: LoginIn, response: Response, db: Session = Depends(get_db)):
     ensure_auth_configured()
     identifier = body.identifier.strip()
     user = (
@@ -124,11 +125,53 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
             )
         raise HTTPException(status_code=403, detail="No active dairy membership")
     membership, dairy = selected
+    if membership.role in ('OWNER', 'MANAGER', 'COLLECTOR'):
+        set_device_hint(response, 'collector' if membership.role == 'COLLECTOR' else 'owner', user, dairy)
     return _session_response(user, dairy, membership)
 
 
+@router.get('/device-hint')
+def device_hint(role: str, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Return only non-secret login display details, never an auth session."""
+    response.headers['Cache-Control'] = 'no-store'
+    name = cookie_name(role)
+    data = read_device_hint(role, request.cookies.get(name)) if name else None
+    if not data:
+        raise HTTPException(status_code=404, detail='No remembered account on this browser')
+    user = db.get(User, data['user_id'])
+    dairy = db.get(Dairy, data['dairy_id'])
+    if not user or not dairy or not user.active or not dairy.active or not valid_for_user(data, user):
+        raise HTTPException(status_code=404, detail='Remembered account no longer available')
+    membership = db.query(DairyMembership).filter(
+        DairyMembership.user_id == user.id,
+        DairyMembership.dairy_id == dairy.id,
+        DairyMembership.active.is_(True),
+        DairyMembership.role.in_(('OWNER', 'MANAGER') if role == 'owner' else ('COLLECTOR',)),
+    ).first()
+    if not membership:
+        raise HTTPException(status_code=404, detail='Remembered membership no longer available')
+    return {'identifier': user.phone or user.email, 'dairy_code': dairy.dairy_code,
+            'dairy_name': dairy.name, 'display_name': user.name}
+
+
+@router.delete('/device-hint', status_code=204)
+def forget_device_hint(role: str, response: Response):
+    """Forget a saved account on a shared computer (no authentication effect)."""
+    name = cookie_name(role)
+    if name:
+        response.delete_cookie(name, path='/', samesite='lax')
+    return None
+
+
 @router.get("/me")
-def current_session(context: TenantDep):
+def current_session(context: TenantDep, response: Response):
+    # Existing V372/V373 sessions may have been created before device cookies
+    # were introduced. Enroll them on the next authenticated app load so a
+    # future session expiry offers PIN-only login without another full form.
+    if context.membership.role in ('OWNER', 'MANAGER', 'COLLECTOR'):
+        set_device_hint(response, 'collector' if context.membership.role == 'COLLECTOR'
+                        else 'owner', context.user, context.dairy)
+    response.headers['Cache-Control'] = 'no-store'
     memberships = [
         membership
         for membership in context.user.memberships

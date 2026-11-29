@@ -45,7 +45,10 @@
     url.searchParams.set('install','1');
     const dairy=params.get('dairy_code');
     if(dairy)url.searchParams.set('dairy_code',dairy);
-    return url.pathname+url.search;
+    // A WhatsApp activation may carry a non-secret account handoff. Preserve
+    // it when redirecting to the installable role-specific path.
+    if(String(location.hash||'').startsWith('#dairyai_account='))url.hash=location.hash;
+    return url.pathname+url.search+url.hash;
   }
   async function tryInstall(button,help){
     if(!canonical){location.assign(target());return;}

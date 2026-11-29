@@ -8,7 +8,7 @@ from threading import Lock
 import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -19,6 +19,7 @@ from .onboarding import (safe_phone, now, otp_digest, is_dev_echo, send_otp)
 from .platform_v39 import PlatformDep
 from ..security import hash_password
 from ..services.staff_pin_auth import verify_staff_credential
+from ..services.staff_device_hint import set_device_hint
 from .staff_activation import valid_pin
 from ..services.audit import record_audit
 
@@ -109,7 +110,7 @@ class CollectorPasswordLogin(BaseModel):
 
 
 @router.post('/password-login')
-def collector_password_login(body:CollectorPasswordLogin,db:Session=Depends(get_db)):
+def collector_password_login(body:CollectorPasswordLogin,response:Response,db:Session=Depends(get_db)):
     phone=safe_phone(body.phone)
     key=(phone,body.dairy_code.strip().casefold())
     with _LOGIN_LOCK:
@@ -134,6 +135,7 @@ def collector_password_login(body:CollectorPasswordLogin,db:Session=Depends(get_
         DairyCenter.dairy_id==dairy.id,DairyCenter.active.is_(True)).first()
     if not active_center:raise HTTPException(403,'Collector not assigned to an active center')
     with _LOGIN_LOCK:_LOGIN_ATTEMPTS.pop(key,None)
+    set_device_hint(response, 'collector', user, dairy)
     return {'access_token':create_access_token(user.id,dairy.id,password_hash=user.password_hash),'token_type':'bearer','role':'COLLECTOR'}
 
 

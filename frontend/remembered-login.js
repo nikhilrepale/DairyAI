@@ -6,6 +6,8 @@
   const roles = new Set(['owner', 'collector']);
   const key = role => roles.has(role) ? PREFIX + role : null;
   const short = (value, limit) => String(value ?? '').trim().slice(0, limit);
+  const inFlight = Object.create(null);
+  const inMemory = Object.create(null);
 
   function normalize(role, value) {
     if (!value || typeof value !== 'object') return null;
@@ -23,8 +25,11 @@
   function get(role) {
     const storageKey = key(role);
     if (!storageKey) return null;
-    try { return normalize(role, JSON.parse(scope.localStorage.getItem(storageKey))); }
-    catch { return null; } // Private browsing or disabled storage should still allow a full login.
+    try {
+      const stored = normalize(role, JSON.parse(scope.localStorage.getItem(storageKey)));
+      if (stored) return stored;
+    } catch { /* Browser storage may be disabled; signed device cookie still works. */ }
+    return inMemory[role] || null;
   }
 
   function remember(role, account) {
@@ -32,14 +37,49 @@
     if (!storageKey) return false;
     const safe = normalize(role, account);
     if (!safe) return false;
-    try { scope.localStorage.setItem(storageKey, JSON.stringify(safe)); return true; }
-    catch { return false; }
+    // The server-signed HttpOnly device cookie provides persistence on browsers
+    // where localStorage is unavailable. Memory lasts only for this page.
+    inMemory[role] = safe;
+    try { scope.localStorage.setItem(storageKey, JSON.stringify(safe)); }
+    catch { /* PIN login remains usable in browsers that disable local storage. */ }
+    return true;
   }
 
   function forget(role) {
     const storageKey = key(role);
     if (!storageKey) return;
+    delete inMemory[role];
     try { scope.localStorage.removeItem(storageKey); } catch { /* Login stays usable. */ }
+    // Switching accounts also clears the HttpOnly server hint, so the old
+    // account is not offered again at the next restart on a shared device.
+    if (typeof scope.fetch === 'function') {
+      scope.fetch('/api/auth/device-hint?role=' + role,
+        {method: 'DELETE', credentials: 'same-origin', cache: 'no-store'}).catch(() => {});
+    }
+  }
+
+  async function restoreFromDevice(role) {
+    if (!key(role)) return null;
+    const saved = get(role);
+    if (saved) return saved;
+    if (typeof scope.fetch !== 'function') return null;
+    if (inFlight[role]) return inFlight[role];
+    inFlight[role] = (async () => {
+      // A signed HttpOnly cookie was created during PIN activation / login.
+      // The server returns only account details. The PIN is ALWAYS required.
+      const controller = typeof scope.AbortController === 'function' ? new scope.AbortController() : null;
+      const timeout = controller ? scope.setTimeout(() => controller.abort(), 4500) : null;
+      try {
+        const response = await scope.fetch('/api/auth/device-hint?role=' + role,
+          {credentials: 'same-origin', cache: 'no-store', signal: controller?.signal});
+        if (!response.ok) return null;
+        const account = normalize(role, await response.json());
+        return account && remember(role, account) ? get(role) : null;
+      } catch { return null; }
+      finally { if (timeout !== null) scope.clearTimeout(timeout); }
+    })();
+    try { return await inFlight[role]; }
+    finally { delete inFlight[role]; }
   }
 
   function hint(identifier) {
@@ -70,5 +110,5 @@
     } catch { return null; }
   }
 
-  scope.DairyAIRememberedLogin = Object.freeze({get, remember, forget, hint, handoff, consumeHandoff});
+  scope.DairyAIRememberedLogin = Object.freeze({get, remember, forget, restoreFromDevice, hint, handoff, consumeHandoff});
 })(window);
