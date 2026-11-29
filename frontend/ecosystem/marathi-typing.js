@@ -12,6 +12,8 @@
     sachin:'सचिन', sachinrao:'सचिनराव',
     nikhil:'निखिल', repale:'रेपाळे', ganesh:'गणेश', shankar:'शंकर', patil:'पाटील',
     sarika:'सारिका', sarikaa:'सारिका', savita:'सविता', kavita:'कविता',
+    saarika:'सारिका', sareeka:'सारिका', sarikaa:'सारिका', sarikaaah:'सारिका',
+    nimghare:'निमघरे', nimgare:'निमघरे',
     vaishali:'वैशाली', shraddha:'श्रद्धा', pooja:'पूजा', puja:'पूजा',
     shubhangi:'शुभांगी', sandhya:'संध्या', jyoti:'ज्योती',
     laxmi:'लक्ष्मी', lakshmi:'लक्ष्मी', deepali:'दीपाली', dipali:'दीपाली',
@@ -23,6 +25,29 @@
     marathi:'मराठी', maharashtra:'महाराष्ट्र', gaon:'गाव', village:'गाव',
     pimpalgaon:'पिंपळगाव', ram:'राम', ramesh:'रमेश', suresh:'सुरेश',
     santosh:'संतोष', anand:'आनंद', sunita:'सुनीता', sonali:'सोनाली',
+    mangala:'मंगला', mangal:'मंगल', mangesh:'मंगेश', manisha:'मनीषा',
+    anita:'अनिता', anitha:'अनिता', seema:'सीमा', seemaa:'सीमा',
+    sujata:'सुजाता', sujatha:'सुजाता', sangeeta:'संगीता', sangita:'संगीता',
+    surekha:'सुरेखा', usha:'उषा', asha:'आशा', rekha:'रेखा',
+    komal:'कोमल', meena:'मीना', mina:'मीना', vaidehi:'वैदेही',
+    poonam:'पूनम', punam:'पूनम', kavya:'काव्या', tejaswini:'तेजस्विनी',
+    swati:'स्वाती', swatee:'स्वाती', sneha:'स्नेहा', priti:'प्रीती', preeti:'प्रीती',
+    bhagyashree:'भाग्यश्री', bhagyashri:'भाग्यश्री', aishwarya:'ऐश्वर्या',
+    nita:'नीता', neeta:'नीता', neha:'नेहा', dipa:'दीपा', deepa:'दीपा',
+    amol:'अमोल', akshay:'अक्षय', akshaya:'अक्षया', akash:'आकाश', aakash:'आकाश',
+    prasad:'प्रसाद', prashant:'प्रशांत', prashanth:'प्रशांत', pratik:'प्रतीक',
+    swapnil:'स्वप्नील', swpnil:'स्वप्नील', swapnali:'स्वप्नाली',
+    rahul:'राहुल', rohit:'रोहित', harshad:'हर्षद', satish:'सतीश',
+    shubham:'शुभम', abhishek:'अभिषेक', sanket:'संकेत', vaibhav:'वैभव',
+    vishal:'विशाल', vikas:'विकास', vivek:'विवेक', vinay:'विनय',
+    vilas:'विलास', vilash:'विलास', yogesh:'योगेश', yogita:'योगिता',
+    ravindra:'रवींद्र', ravindr:'रवींद्र', mahadev:'महादेव', nana:'नाना',
+    gaikwad:'गायकवाड', gaekwad:'गायकवाड', chavan:'चव्हाण', chavhan:'चव्हाण',
+    bhosale:'भोसले', bhonsle:'भोसले', bhosle:'भोसले', more:'मोरे',
+    raut:'राऊत', salunkhe:'साळुंखे', kamble:'कांबळे', wagh:'वाघ',
+    jagtap:'जगताप', jagdale:'जगदाळे', thorat:'थोरात', kharade:'खराडे',
+    mohite:'मोहिते', shirsat:'शिरसाट', ghadge:'घाडगे', ghadage:'घाडगे',
+    dhumal:'धुमाळ', dhas:'ढस', bhalerao:'भालेराव', dhondge:'धोंडगे',
     sachin:'सचिन', kiran:'किरण', mahesh:'महेश', nashik:'नाशिक',
     doodh:'दूध', dudh:'दूध', milk:'मिल्क', dhanyawad:'धन्यवाद',
     namaskar:'नमस्कार', shubhechha:'शुभेच्छा', diwali:'दिवाळी'
@@ -99,12 +124,22 @@
   function transliterate(text) {
     return String(text || '').replace(/[A-Za-z]+/g, wordToMarathi);
   }
-  const api = Object.freeze({transliterate, wordToMarathi, learn});
+  function suggest(latin,limit=3) {
+    const prefix=String(latin||'').toLowerCase().trim();
+    if(!/^[a-z]{2,40}$/.test(prefix))return [];
+    const entries=[...Object.entries(custom),...Object.entries(dictionary)];
+    const found=new Set();
+    return entries.filter(([key,word])=>key.startsWith(prefix) && key!==prefix &&
+       !found.has(word) && found.add(word)).slice(0,Math.max(0,Math.min(Number(limit)||3,5)))
+      .map(([latin,marathi])=>({latin,marathi}));
+  }
+  const api = Object.freeze({transliterate, wordToMarathi, learn, suggest});
   if (typeof window !== 'undefined') window.DairyMarathiTyping = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document === 'undefined' || !document.addEventListener) return;
 
   const activeWords = new WeakMap();
+  let repaint=()=>{};
   // Every descriptive text field may use the same phonetic editor, not only
   // the AI helper. Never transliterate credentials, identifiers or bank data.
   const excluded = /(?:phone|mobile|email|password|token|code|roll|ifsc|pan|aadhaar|account|beneficiary|amount|rate|price|number|quantity|identifier|username|login|otp|salaryMonth|salaryPaymentDate|bank|serial|reference|device|otp)/i;
@@ -175,6 +210,16 @@
     event.preventDefault();activeWords.delete(el);
     replace(el, el.selectionStart, el.selectionEnd, transliterate(pasted));
   }, true);
+  // Some Android/Windows keyboards insert composed or autofilled text without
+  // ordinary beforeinput keystrokes. Normalize only eligible Marathi fields
+  // when editing completes; never change passwords, IFSC or numeric inputs.
+  document.addEventListener('focusout', event => {
+    const el=event.target;
+    if(!eligible(el) || !/[a-z]/i.test(el.value||''))return;
+    const converted=transliterate(el.value);
+    if(converted!==el.value){el.value=converted;el.dispatchEvent(new Event('input',{bubbles:true}));}
+    activeWords.delete(el);
+  }, true);
   // Cross-page keyboard support for every modal, including feed corrections,
   // farmer editing, payroll setup, and platform onboarding. The spreadsheet
   // widgets already handle arrow keys, so use Ctrl+arrows inside forms only.
@@ -205,13 +250,16 @@
   });
   // Small contextual toolbar: owners can switch to Latin for a single field
   // or correct an ambiguous Marathi spelling without changing application language.
+  if (typeof document.createElement !== 'function') return;
   const toolbar=document.createElement('div');
   toolbar.id='dairyaiMarathiToolbar';
   toolbar.style.cssText='position:fixed;right:12px;bottom:76px;z-index:12000;display:flex;gap:5px;align-items:center;background:#fff;border:1px solid #c8dfcf;border-radius:11px;padding:5px;box-shadow:0 3px 15px #123b2b22;font:12px system-ui,sans-serif';
   toolbar.hidden=true;toolbar.style.display='none';
   const toggle=document.createElement('button'),correct=document.createElement('button');
   for(const b of [toggle,correct])b.style.cssText='border:0;border-radius:7px;padding:7px 9px;background:#e7f4e9;color:#125e3b;cursor:pointer';
-  toolbar.append(toggle,correct);
+  const suggestions=document.createElement('span');
+  suggestions.className='dairyai-marathi-suggestions';
+  toolbar.append(toggle,correct,suggestions);
   (document.body||document.documentElement).appendChild(toolbar);
   let focused=null;
   function isTextCandidate(el){
@@ -222,7 +270,7 @@
        ['username','one-time-code','email','tel','cc-number'].includes(el.autocomplete))return false;
     return true;
   }
-  function repaint(){
+  repaint=function(){
     toolbar.hidden=!focused;
     toolbar.style.display=focused?'flex':'none';
     if(!focused)return;
@@ -232,7 +280,17 @@
     correct.textContent='शब्द सुधारा';
     correct.disabled=!mode || !(activeWords.get(focused)?.latin);
     correct.title='Correct the last transliterated word and remember this spelling on this device';
-  }
+    suggestions.replaceChildren();
+    const item=activeWords.get(focused);
+    if(mode && item?.latin && /(?:name|farmer|owner|worker|village|gaon)/i.test(focused.id+' '+focused.name)){
+      for(const candidate of suggest(item.latin,2)){
+        const button=document.createElement('button');button.type='button';
+        button.textContent=candidate.marathi;button.title='या नावाची योग्य वर्तनी निवडा';
+        button.dataset.suggestion=candidate.marathi;
+        suggestions.append(button);
+      }
+    }
+  };
   toolbar.addEventListener('mousedown',event=>event.preventDefault());
   toggle.addEventListener('click',()=>{
     if(!focused)return;
@@ -248,6 +306,15 @@
     replace(focused,item.start,item.end,wordToMarathi(item.latin));
     activeWords.set(focused,{...item,end:item.start+wordToMarathi(item.latin).length});
     focused.focus();repaint();
+  });
+  suggestions.addEventListener('click',event=>{
+    const button=event.target.closest?.('[data-suggestion]');
+    const item=focused&&activeWords.get(focused);
+    if(!button||!item)return;
+    if(learn(item.latin,button.dataset.suggestion)){
+      replace(focused,item.start,item.end,button.dataset.suggestion);
+      activeWords.delete(focused);focused.focus();repaint();
+    }
   });
   document.addEventListener('focusin',event=>{
     if(toolbar.contains(event.target))return;

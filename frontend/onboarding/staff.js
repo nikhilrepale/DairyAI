@@ -56,11 +56,16 @@
      $('staffActivateForm').reset();$('staffActivateForm').hidden=true;
      $('staffWelcome').textContent='तुमचे खाते तयार आहे';$('staffDone').hidden=false;
      const destination=new URL(result.login_url,location.origin);
+     const identity=window.DairyAIRememberedLogin?.handoff(role,{
+       identifier:result.phone,dairy_code:result.dairy_code,
+       dairy_name:result.dairy_name,display_name:result.name
+     });
+     if(identity)destination.hash=identity;
      destination.searchParams.set('welcome','1');
-     const link=$('staffLoginLink');link.href=destination.pathname+destination.search;
+     const link=$('staffLoginLink');link.href=destination.pathname+destination.search+destination.hash;
      link.textContent=result.role==='OWNER'?'डेअरी मालक अ‍ॅप उघडा':'दूध संकलक अ‍ॅप उघडा';
      destination.searchParams.delete('welcome');destination.searchParams.set('install','1');
-     $('staffInstallLink').href=destination.pathname+destination.search;
+     $('staffInstallLink').href=destination.pathname+destination.search+destination.hash;
      if(!remembered){const note=$('staffRememberWarning');if(note){note.hidden=false;note.textContent='या ब्राउझरमध्ये खाते लक्षात ठेवता आले नाही. Chrome/Edge मध्ये लिंक उघडून PIN सक्रिय करा; आवश्यक असल्यास नवीन WhatsApp लिंक मागा.';}}
    }catch(error){
      const reference=error.requestId?' · Ref '+error.requestId:'';

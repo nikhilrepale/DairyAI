@@ -17,10 +17,11 @@ let selected = 'mr';
 class InputEvent { constructor(type,args){this.type=type;this.bubbles=args?.bubbles} }
 const context = {
   window: {}, Event:InputEvent,
+  location:{pathname:'/owner/'},
   localStorage:{getItem:()=>selected},
   document:{
     documentElement:{lang:'mr'},
-    addEventListener:(name,cb)=>listeners.set(name,cb),
+    addEventListener:(name,cb)=>listeners.set(name,[...(listeners.get(name)||[]),cb]),
   },
 };
 vm.runInNewContext(fs.readFileSync(require.resolve('../ecosystem/marathi-typing.js'),'utf8'),context);
@@ -37,7 +38,7 @@ function field(name,type='text') {
 function typeCharacter(el, ch) {
   const event={target:el,inputType:'insertText',data:ch,isComposing:false,
     prevented:false,preventDefault(){this.prevented=true;}};
-  listeners.get('beforeinput')(event);
+  for(const cb of listeners.get('beforeinput')||[])cb(event);
   if(!event.prevented){el.setRangeText(ch,el.selectionStart,el.selectionEnd)}
 }
 const text=field('farmer_name');
@@ -46,7 +47,8 @@ assert.equal(text.value,'निखिल');
 typeCharacter(text,' ');
 for(const c of 'Repale')typeCharacter(text,c);
 assert.equal(text.value,'निखिल रेपाळे');
-listeners.get('keydown')({target:text,key:'Backspace',preventDefault(){}});
+for(const cb of listeners.get('keydown')||[])cb({target:text,key:'Backspace',preventDefault(){},
+  defaultPrevented:false,isComposing:false,ctrlKey:false,altKey:false,shiftKey:false});
 assert.notEqual(text.value,'निखिल रेपाळे');
 const phone=field('phone');
 for(const c of 'Nick')typeCharacter(phone,c);
@@ -56,6 +58,6 @@ selected='en';for(const c of 'Pune')typeCharacter(english,c);
 assert.equal(english.value,'Pune');
 selected='mr';
 const pasted=field('village');
-listeners.get('paste')({target:pasted,clipboardData:{getData:()=> 'Ganesh Patil'},preventDefault(){}});
+for(const cb of listeners.get('paste')||[])cb({target:pasted,clipboardData:{getData:()=> 'Ganesh Patil'},preventDefault(){}});
 assert.equal(pasted.value,'गणेश पाटील');
 console.log('13 Marathi typing and browser-interaction checks passed');

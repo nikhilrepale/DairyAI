@@ -153,6 +153,13 @@ async function init(){
      'सर्व्हरवर सत्र तपासता आले नाही. इंटरनेट आणि backend तपासा. तुमचा PIN चुकीचा असेलच असे नाही.';
      node.hidden=false;}return;
  }
+ if(['OWNER','MANAGER'].includes(state.session?.role)){
+   const user=state.session.user||{},dairy=state.session.dairy||{};
+   const identifier=user.phone||user.email;
+   if(identifier&&dairy.dairy_code)window.DairyAIRememberedLogin?.remember('owner',{
+     identifier,dairy_code:dairy.dairy_code,dairy_name:dairy.name,display_name:user.name
+   });
+ }
  $('#auth').hidden=true;$('#shell').hidden=false;
  try{await go('home');}catch(e){
    // A failed dashboard load must never log out a successfully authenticated owner.
@@ -163,6 +170,7 @@ async function init(){
 }
 let registering=false, ownerUseFullLogin=false;
 function authPage(){state.session=null;$('#shell').hidden=true;$('#auth').hidden=false;
+ window.DairyAIRememberedLogin?.consumeHandoff('owner');
  const remembered=window.DairyAIRememberedLogin?.get('owner');
  const requestedDairy=(new URLSearchParams(location.search).get('dairy_code')||'').trim().toUpperCase();
  const quickLogin=!registering&&!ownerUseFullLogin&&!!remembered&&(!requestedDairy||requestedDairy===remembered.dairy_code);
@@ -176,9 +184,12 @@ function authPage(){state.session=null;$('#shell').hidden=true;$('#auth').hidden
  ${input('password',registering?t('पासवर्ड','Password'):quickLogin?t('PIN','PIN'):t('PIN किंवा जुना पासवर्ड','PIN or existing password'),'','password',registering?'required minlength="8"':quickLogin?'required autocomplete="current-password" inputmode="numeric"':'required autocomplete="current-password"')}
  <p id="ownerLoginError" class="auth-login-error" role="alert" aria-live="assertive" hidden></p>
  <button type="submit" class="btn primary">${registering?t('खाते तयार करा','Create account'):quickLogin?t('PIN वापरून पुढे','Continue with PIN'):t('लॉग इन करा','Sign in')} →</button></form>
- ${quickLogin?`<button type="button" class="login-switch" data-action="ownerSwitchAccount">${t('दुसरे खाते / डेअरी वापरा','Change account / dairy')}</button>`:`<button class="auth-switch" data-action="authMode">${registering?t('खाते आहे? लॉग इन करा','Already have an account? Sign in'):t('नवीन डेअरी नोंदवा','Create a dairy account')}</button>`}
+ ${quickLogin?`<button type="button" class="login-switch" data-action="ownerSwitchAccount">${t('दुसरे खाते / डेअरी वापरा','Change account / dairy')}</button>`:
+ remembered&&!registering?`<button type="button" class="login-switch" data-action="ownerQuickLogin">${t('माझ्या PIN ने लॉगिन करा','Back to PIN-only login')}</button>`:
+ `<button class="auth-switch" data-action="authMode">${registering?t('खाते आहे? लॉग इन करा','Already have an account? Sign in'):t('नवीन डेअरी नोंदवा','Create a dairy account')}</button>`}
  ${registering?'':'<p class="small-muted">PIN विसरलात? प्रशासकाकडून नवीन WhatsApp सक्रियता लिंक मागा.</p>'}
  <button class="auth-switch" data-action="language">${state.lang==='mr'?'English':'मराठी'}</button></section>`;
+ if(quickLogin&&window.matchMedia?.('(min-width: 721px)').matches)$('#password')?.focus();
  $('#authForm').onsubmit=async e=>{
    e.preventDefault();const submit=e.currentTarget.querySelector('button[type="submit"]');if(submit.disabled)return;
    const errorNode=$('#ownerLoginError');errorNode.hidden=true;errorNode.textContent='';
@@ -195,7 +206,7 @@ function authPage(){state.session=null;$('#shell').hidden=true;$('#auth').hidden
      let result;if(registering){result=await post('/api/auth/register',{dairy_name:value('dairyTitle'),dairy_code:value('dairyCode'),name:value('ownerName'),email:value('identifier')||null,phone:value('phone')||null,password:value('password'),preferred_language:state.lang})}
      else{result=await post('/api/auth/login',{identifier:quickLogin?remembered.identifier:value('identifier').trim(),password:value('password'),dairy_code:(quickLogin?remembered.dairy_code:value('loginDairy').trim())||null})}
      if(!result.access_token)throw Error('लॉगिन टोकन मिळाले नाही.');
-     const enteredIdentifier=value('identifier').trim()||(quickLogin?remembered.identifier:'');
+     const enteredIdentifier=result.user?.phone||result.user?.email||value('identifier').trim()||(quickLogin?remembered.identifier:'');
      if(['OWNER','MANAGER'].includes(result.role))window.DairyAIRememberedLogin?.remember('owner',{
        identifier:enteredIdentifier,dairy_code:result.dairy?.dairy_code||value(registering?'dairyCode':'loginDairy'),
        dairy_name:result.dairy?.name,display_name:result.user?.name});
@@ -300,10 +311,10 @@ function milkPendingCount(){
 function milkTabs(active){
  const count=milkPendingCount();
  const badge=count===null?'':` <b class="milk-pending-count" data-pending-count aria-label="${count} ${t('तपासणी बाकी','pending checks')}">${count}</b>`;
- return `<nav class="tabs milk-work-tabs milk-work-tabs-three" aria-label="${t('दूध व्यवस्थापन विभाग','Milk workspace sections')}">
-  <button type="button" class="tab ${active==='milk'?'active':''}" data-page="milk" ${active==='milk'?'aria-current="page"':''}>${t('दूध नोंदी','Milk entry')}</button>
-  <button type="button" class="tab ${active==='check'?'active':''}" data-action="openCheck" ${active==='check'?'aria-current="page"':''}>${t('तपासणी व सूचना','Checking & Send')}${badge}</button>
-  <button type="button" class="tab ${active==='term'?'active':''}" data-action="openTermLedger" ${active==='term'?'aria-current="page"':''}>${t('संपूर्ण टर्म','Full term')}</button>
+ return `<nav class="tabs milk-work-tabs milk-work-tabs-three" role="tablist" aria-label="${t('दूध व्यवस्थापन विभाग','Milk workspace sections')}">
+  <button type="button" role="tab" aria-selected="${active==='milk'}" class="tab ${active==='milk'?'active':''}" data-page="milk" ${active==='milk'?'aria-current="page"':''}>${t('दूध नोंदी','Milk entry')}</button>
+  <button type="button" role="tab" aria-selected="${active==='check'}" class="tab ${active==='check'?'active':''}" data-action="openCheck" ${active==='check'?'aria-current="page"':''}>${t('तपासणी व सूचना','Checking & Send')}${badge}</button>
+  <button type="button" role="tab" aria-selected="${active==='term'}" class="tab ${active==='term'?'active':''}" data-action="openTermLedger" ${active==='term'?'aria-current="page"':''}>${t('संपूर्ण टर्म','Full term')}</button>
  </nav>`;
 }
 function savedMilkToChecking(result){
@@ -1175,7 +1186,7 @@ async function approveScan(){const b=state.scan;if(!b)return;const selected=b.ro
  state.scan=await api(`/api/scans/${b.batch_id}`);await go('scan');toast(result.errors?.length?result.errors.join('; '):t('नोंदी मंजूर झाल्या','Entries approved'));
 }
 async function feedPage(){await refreshProducts();const d=await api('/api/feed/dashboard');let section='';
- const tabs=`<div class="tabs">${[['stock',t('साठा','Stock')],['sales',t('विक्री','Sales')],['history',t('इतिहास','History')]].map(([k,n])=>`<button class="tab ${state.feedTab===k?'active':''}" data-action="feedTab" data-value="${k}">${n}</button>`).join('')}</div>`;
+ const tabs=`<div class="tabs" role="tablist" aria-label="${t('पशुखाद्य विभाग','Cattle feed sections')}">${[['stock',t('साठा','Stock')],['sales',t('विक्री','Sales')],['history',t('इतिहास','History')]].map(([k,n])=>`<button role="tab" aria-selected="${state.feedTab===k}" class="tab ${state.feedTab===k?'active':''}" data-action="feedTab" data-value="${k}">${n}</button>`).join('')}</div>`;
  if(state.feedTab==='stock'){
   section=`<div class="sectionline"><div class="small-muted">${t('उपलब्ध पशुखाद्य आणि किंमती','Available products and prices')}</div><div class="actions">${btn('＋ '+t('साठा भरा','Stock inward'),'bulkStock','primary')}${btn(t('नवीन प्रकार','New product'),'newProduct')}</div></div>
   <div class="stats">${stat(t('प्रकार','Products'),num(d.products.length),'','▣')}${stat(t('साठ्याची किंमत','Stock value'),money(d.total_inventory_value),t('सरासरी खरेदी खर्च','Average cost'),'₹')}${stat(t('कमी साठा','Low stock'),num(d.low_stock_alerts.length),'','⚠')}</div>
@@ -1288,7 +1299,7 @@ function studioRender(){
  <div class="studio-heading"><div><h2>${t('दूध दर तक्ता · संपादन स्टुडिओ','Milk Rate Chart Studio')}</h2>
  <p>${t('संपूर्ण दर एकाच ठिकाणी पहा · सेल निवडा आणि दर लिहा · Enter/बाणांनी पुढे जा','See the entire chart, click a rate, and navigate with Enter or arrow keys')}</p></div>
  <div class="studio-head-actions">${btn('📷 '+t('फोटोवरून दरपत्रक','Scan rate chart'),'chartScan','outline')}${btn('＋ '+t('नवीन रिकामा तक्ता','New blank chart'),'studioBlank','outline')}</div></div>
- <div class="tabs">${[['cow',t('गाय','Cow')],['buffalo',t('म्हैस','Buffalo')]].map(([v,l])=>`<button class="tab ${state.rateMilk===v?'active':''}" data-action="studioMilkType" data-value="${v}">${l}</button>`).join('')}</div>
+ <div class="tabs" role="tablist" aria-label="${t('दुधाचा प्रकार','Milk category')}">${[['cow',t('गाय','Cow')],['buffalo',t('म्हैस','Buffalo')]].map(([v,l])=>`<button role="tab" aria-selected="${state.rateMilk===v}" class="tab ${state.rateMilk===v?'active':''}" data-action="studioMilkType" data-value="${v}">${l}</button>`).join('')}</div>
  <div class="studio-config">
   <div class="studio-current-status" role="status">${rateStudio.charts.find(c=>c.status==='ACTIVE')?
  `<strong>✓ ${t('सध्या लागू दरपत्रक','Active rate chart')}</strong><small>${clean(rateStudio.charts.find(c=>c.status==='ACTIVE')?.name||'')} · ${clean(rateStudio.charts.find(c=>c.status==='ACTIVE')?.effective_from||'')}</small>`:
@@ -2517,7 +2528,8 @@ Object.assign(state,termFor(today()));return go(state.page)},
    state.moreCategory=el.dataset.category;buildNav();}},
  mobileMenuClose:()=>{$('#mobileMoreDialog')?.close()},
  authMode:()=>{registering=!registering;ownerUseFullLogin=false;authPage()},
- ownerSwitchAccount:()=>{window.DairyAIRememberedLogin?.forget('owner');ownerUseFullLogin=true;authPage();$('#identifier')?.focus()},
+ ownerSwitchAccount:()=>{ownerUseFullLogin=true;authPage();$('#identifier')?.focus()},
+ ownerQuickLogin:()=>{ownerUseFullLogin=false;authPage();$('#password')?.focus()},
  language:()=>{state.lang=state.lang==='mr'?'en':'mr';localStorage.setItem('dairyai_language',state.lang);document.documentElement.lang=state.lang;return state.session?go(state.page):authPage()},
  logout:()=>{recentOwnerCache.clear();if(state.scanPhotoCache){URL.revokeObjectURL(state.scanPhotoCache.url);state.scanPhotoCache=null;}state.token='';sessionStorage.removeItem('dairyai_token');sessionStorage.removeItem('dairyai-v3-token');registering=false;ownerUseFullLogin=false;authPage()}
 };

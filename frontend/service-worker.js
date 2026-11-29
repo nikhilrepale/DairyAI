@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v367-bills-push-mobile";
+const CACHE_NAME = "dairyai-shell-v371-owner-pin-keyboard-marathi";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
@@ -11,6 +11,7 @@ const SHELL_ASSETS = [
   "/farmer/manifest.webmanifest",
   "/app.js",
   "/remembered-login.js",
+  "/owner-keyboard-navigation.js",
   "/remembered-login.css",
   "/owner-mobile-v364.css",
   "/print-bills.js",

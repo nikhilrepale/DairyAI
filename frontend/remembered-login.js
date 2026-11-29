@@ -50,5 +50,25 @@
     return value.slice(0, 2) + '••••';
   }
 
-  scope.DairyAIRememberedLogin = Object.freeze({get, remember, forget, hint});
+  // A private, non-secret identity hint can travel from WhatsApp activation to
+  // the installed PWA. It never contains the PIN, invite token or access token.
+  // A different app/browser storage partition can then recover PIN-only login.
+  function handoff(role, account) {
+    const safe = normalize(role, account);
+    return safe ? 'dairyai_account=' + encodeURIComponent(JSON.stringify({role, ...safe})) : '';
+  }
+  function consumeHandoff(role) {
+    const fragment = String(scope.location?.hash || '').replace(/^#/, '');
+    if (!fragment || fragment.length > 1024 || !fragment.includes('dairyai_account=')) return null;
+    // Remove private account details from the URL as soon as they are received.
+    try { scope.history?.replaceState(null, '', scope.location.pathname + scope.location.search); }
+    catch { /* Navigation still works if history is restricted. */ }
+    try {
+      const parsed = JSON.parse(new URLSearchParams(fragment).get('dairyai_account'));
+      if (parsed?.role !== role) return null;
+      return remember(role, parsed) ? get(role) : null;
+    } catch { return null; }
+  }
+
+  scope.DairyAIRememberedLogin = Object.freeze({get, remember, forget, hint, handoff, consumeHandoff});
 })(window);

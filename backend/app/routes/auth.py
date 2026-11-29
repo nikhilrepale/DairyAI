@@ -27,7 +27,7 @@ def _session_response(user: User, dairy: Dairy, membership: DairyMembership) -> 
         "access_token": create_access_token(user.id, dairy.id,
             password_hash=user.password_hash if membership.role in ("OWNER", "COLLECTOR") else None),
         "token_type": "bearer",
-        "user": {"id": user.id, "name": user.name},
+        "user": {"id": user.id, "name": user.name, "phone": user.phone, "email": user.email},
         "dairy": {"id": dairy.id, "name": dairy.name, "dairy_code": dairy.dairy_code},
         "role": membership.role,
     }
@@ -135,7 +135,8 @@ def current_session(context: TenantDep):
         if membership.active and membership.dairy and membership.dairy.active
     ]
     return {
-        "user": {"id": context.user.id, "name": context.user.name},
+        "user": {"id": context.user.id, "name": context.user.name,
+                 "phone": context.user.phone, "email": context.user.email},
         "dairy": {
             "id": context.dairy.id,
             "name": context.dairy.name,

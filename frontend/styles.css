@@ -283,6 +283,10 @@ dialog:has(.bank-preview-scroll){width:min(1100px,calc(100vw - 22px))}
 .workspace-tab b{font-size:13px}.workspace-tab small{font-size:10px;color:inherit;opacity:.75}
 .workspace-tab.active{background:#176e48;color:#fff;box-shadow:0 2px 7px #17533829}
 .workspace-tab:focus-visible{outline:3px solid #83cba1;outline-offset:2px}
+.sidebar .navbutton:focus-visible{outline:3px solid #96d9ae;outline-offset:-3px;background:#ffffff2f;color:#fff}
+.view [role="tab"]:focus-visible,.view .tabs .tab:focus-visible{outline:3px solid #4eaf78;outline-offset:2px}
+.dairyai-marathi-suggestions{display:flex;gap:4px;align-items:center}
+.dairyai-marathi-suggestions button{border:1px solid #b7d6c1;border-radius:7px;padding:7px 8px;background:#f3faf4;color:#155c39;font-weight:700;cursor:pointer}
 .people-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:15px 0}
 .people-muted{display:block;font-size:11px;color:var(--muted);margin-top:3px}
 .people-worker-table{max-height:65vh;overflow:auto}

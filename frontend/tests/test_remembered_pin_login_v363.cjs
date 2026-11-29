@@ -64,13 +64,14 @@ test('both installable roles offer PIN-only return login and change-account fall
   const owner = read('app.js');
   const collector = read('ecosystem/collector-fast.js');
   for (const html of [ownerHtml, collectorHtml]) {
-    assert.match(html, /remembered-login\.js\?v=363/);
-    assert.match(html, /remembered-login\.css\?v=363/);
+    assert.match(html, /remembered-login\.js\?v=371/);
+    assert.match(html, /remembered-login\.css\?v=371/);
   }
   assert.match(owner, /quickLogin\?remembered\.identifier/);
   assert.match(owner, /quickLogin\?remembered\.dairy_code/);
   assert.match(owner, /ownerSwitchAccount/);
-  assert.match(owner, /DairyAIRememberedLogin\?\.forget\('owner'\)/);
+  assert.match(owner, /ownerQuickLogin/);
+  assert.doesNotMatch(owner, /ownerSwitchAccount:\(\)=>\{window\.DairyAIRememberedLogin\?\.forget\('owner'\)/);
   assert.match(owner, /post\('\/api\/auth\/login'/);
   assert.match(collector, /quickLogin\?remembered\.identifier/);
   assert.match(collector, /quickLogin\?remembered\.dairy_code/);
