@@ -345,6 +345,15 @@ body:has(.studio-page) .workspace{max-width:none;width:100%;padding-inline:clamp
 .studio-grid input{height:35px;width:77px;text-align:center;border:1px solid transparent;background:transparent;border-radius:7px;padding:3px 4px;color:#173c2b;font:inherit;font-size:12px;font-weight:800}
 .studio-grid input:focus{outline:2px solid #198855;outline-offset:0;background:white;border-color:#198855}
 .studio-grid .studio-unfilled input{color:#9d3b23}
+.studio-grid .studio-axis-add-head{min-width:168px;background:#e8f5ec;color:#1e643e;padding:5px 8px}
+.studio-axis-add-head>span{display:block;margin-bottom:5px;font-size:10px;font-weight:800;white-space:nowrap}
+.studio-axis-inline{display:flex;align-items:center;justify-content:center;gap:6px}
+.studio-grid .studio-axis-inline input{width:76px;min-width:0;height:32px;background:#fff;border:1px solid #bcd9c4;border-radius:7px;padding:4px 6px;font-size:12px}
+.studio-axis-inline button{display:inline-flex;align-items:center;justify-content:center;flex:0 0 33px;height:33px;border-radius:8px;border:1px solid #95cdb0;background:#16764c;color:white;font-size:19px;line-height:1;cursor:pointer}
+.studio-axis-inline button:hover,.studio-axis-inline button:focus-visible{background:#105d3a;outline:2px solid #a4dbb6;outline-offset:1px}
+.studio-grid .studio-axis-extension{background:#f3f9f5;min-width:168px}
+.studio-grid .studio-axis-add-row .studio-axis{background:#e8f5ec;min-width:168px}
+.studio-grid .studio-axis-add-note{background:#f4faf6;color:#5d816b;font-size:11px;text-align:left;padding:10px 13px;font-weight:650}
 .studio-footer{font-size:10px;color:#6e8173;min-height:43px}
 .studio-warning{color:#a44927;font-weight:800}
 .studio-side{display:grid;gap:11px;position:sticky;top:12px;max-height:calc(100vh - 50px);overflow:auto;overscrollbar:contain}

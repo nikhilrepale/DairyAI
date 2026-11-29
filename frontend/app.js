@@ -1367,6 +1367,8 @@ function rateMatrix(chart){const entries=chart?.entries||[];
 // V3.35 Rate Chart Studio: local edits are drafts; active chart rows are immutable.
 const rateStudio={model:null,base:null,sourceId:null,charts:[],selected:null,loading:false,dirty:false,legacy:null};
 const studioKey=(fat,snf)=>`${chartCoordinate(fat)}|${chartCoordinate(snf)}`;
+// Keep these limits aligned with MilkEntryCalculationIn (FAT <= 15, SNF <= 20).
+const STUDIO_AXIS_MAX={fat:15,snf:20};
 const studioAxisKey=(raw,max,label)=>{
  const val=String(raw??'').trim();
  if(!/^\d+(?:\.\d{1,4})?$/.test(val)||Number(val)<=0||Number(val)>max)
@@ -1414,16 +1416,34 @@ function studioRefreshDirty(){
  const button=$('#studioSave');if(button)button.disabled=state.session?.role!=='OWNER'||rateStudio.loading||!count||missing>0||!m.name.trim()||!m.effective_from;
  const warning=$('#studioWarning');if(warning){warning.hidden=!missing;warning.textContent=`${missing} ${t('दर भरणे किंवा दुरुस्त करणे आवश्यक आहे','rates need values or corrections before saving')}`}
 }
+function studioNextAxis(kind){
+ const values=kind==='fat'?rateStudio.model.fats:rateStudio.model.snfs;
+ const max=STUDIO_AXIS_MAX[kind],fallback=kind==='fat'?3.5:8.4;
+ if(!values.length)return chartCoordinate(fallback);
+ const largest=Math.max(...values.map(Number));
+ if(largest>=max)return '';
+ // Whole ten-thousandths avoid the 3.80000001 / 8.79999999 artifacts.
+ return chartCoordinate(Math.min(max,(Math.round(largest*10000)+1000)/10000));
+}
 function studioGridHtml(){
  const m=rateStudio.model;
  if(!m)return '';
+ const nextFat=studioNextAxis('fat'),nextSnf=studioNextAxis('snf');
  const rowHtml=m.snfs.map((s,i)=>`<tr><th class="studio-axis" scope="row">${clean(s)}</th>${m.fats.map((f,j)=>{
   const k=studioKey(f,s),val=m.rates[k]??'',bad=!studioRateValid(val),active=rateStudio.selected===k;
   const shade=bad?'':Number(val)<35?'low':Number(val)<40?'middle':Number(val)<45?'high':'highest';
   return `<td class="studio-cell ${shade} ${bad?'studio-unfilled':''} ${active?'studio-active':''}" data-cell-key="${clean(k)}"><input data-studio-rate data-row="${i}" data-col="${j}" data-fat="${clean(f)}" data-snf="${clean(s)}" inputmode="decimal" autocomplete="off" aria-label="FAT ${clean(f)} SNF ${clean(s)} ${t('दर रुपये','rate rupees')}" value="${clean(val)}" /></td>`;
- }).join('')}</tr>`).join('');
+ }).join('')}<td class="studio-axis-extension" aria-hidden="true"></td></tr>`).join('');
  return `<div class="studio-scroll" id="studioScroll" tabindex="0" aria-label="FAT SNF rate table">
- <table class="studio-grid"><thead><tr><th class="studio-axis studio-corner" scope="col">SNF ↓ / FAT →</th>${m.fats.map(f=>`<th scope="col">${clean(f)}</th>`).join('')}</tr></thead><tbody>${rowHtml}</tbody></table></div>`;
+ <table class="studio-grid"><thead><tr><th class="studio-axis studio-corner" scope="col">SNF ↓ / FAT →</th>${m.fats.map(f=>`<th scope="col">${clean(f)}</th>`).join('')}
+ <th scope="col" class="studio-axis-add-head"><span>FAT ${t('नवा स्तंभ','new column')} · ≤${STUDIO_AXIS_MAX.fat}</span><div class="studio-axis-inline">
+ <input id="studioNewFat" data-studio-axis-input="fat" type="text" inputmode="decimal" maxlength="8" value="${clean(nextFat)}" placeholder="≤${STUDIO_AXIS_MAX.fat}" aria-label="${t('नवीन FAT मूल्य','New FAT value')}" />
+ <button type="button" data-action="studioAddFat" aria-label="${t('FAT स्तंभ जोडा','Add FAT column')}" title="${t('FAT स्तंभ जोडा','Add FAT column')}">＋</button></div></th></tr></thead><tbody>${rowHtml}
+ <tr class="studio-axis-add-row"><th scope="row" class="studio-axis studio-axis-add-head"><span>SNF ${t('नवी ओळ','new row')} · ≤${STUDIO_AXIS_MAX.snf}</span><div class="studio-axis-inline">
+ <input id="studioNewSnf" data-studio-axis-input="snf" type="text" inputmode="decimal" maxlength="8" value="${clean(nextSnf)}" placeholder="≤${STUDIO_AXIS_MAX.snf}" aria-label="${t('नवीन SNF मूल्य','New SNF value')}" />
+ <button type="button" data-action="studioAddSnf" aria-label="${t('SNF ओळ जोडा','Add SNF row')}" title="${t('SNF ओळ जोडा','Add SNF row')}">＋</button></div></th>
+ <td colspan="${m.fats.length+1}" class="studio-axis-add-note">${t('नवीन FAT स्तंभ किंवा SNF ओळ तक्त्यातच जोडा. नवीन दर रिकामे राहतील.','Add a FAT column or SNF row right here. New rates stay empty.')}</td></tr>
+ </tbody></table></div>`;
 }
 function studioVersions(){
  const charts=rateStudio.charts||[];
@@ -1455,11 +1475,6 @@ function studioRender(){
  <section class="studio-main">
   <div class="studio-tools"><div class="studio-toolgroup"><strong>${t('FAT × SNF दर','FAT × SNF rates')}</strong><span class="small-muted" id="studioCounts"></span></div>
   <div class="studio-toolgroup"><button class="btn outline small" data-action="studioUndo">↶ ${t('बदल रद्द करा','Reset changes')}</button><button class="btn outline small" data-action="studioCopy">⧉ ${t('Excel मध्ये कॉपी','Copy to Excel')}</button></div></div>
-  <div class="studio-axis-tools"><label>FAT % <input id="studioNewFat" type="number" step="0.0001" min="0.0001" max="15" placeholder="${clean(m.fats.length?String(Number(m.fats[m.fats.length-1])+.1):'3.5')}" /></label>
-  <button class="btn outline small" data-action="studioAddFat">＋ FAT ${t('स्तंभ','column')}</button>
-  <label>SNF % <input id="studioNewSnf" type="number" step="0.0001" min="0.0001" max="20" placeholder="${clean(m.snfs.length?String(Number(m.snfs[m.snfs.length-1])+.1):'8.4')}" /></label>
-  <button class="btn outline small" data-action="studioAddSnf">＋ SNF ${t('ओळ','row')}</button>
-  <span class="studio-help">${t('नवे दर रिकामे राहतात; स्वतः भरा किंवा स्पष्टपणे कॉपी करा.','New rates start blank. Fill or explicitly copy nearest.')}</span></div>
   ${studioGridHtml()}
   <div class="studio-footer"><span>${t('↑ ↓ ← → : हलवा · Tab/Enter : पुढील सेल · Excel मधून अनेक सेल पेस्ट करा','Arrows to move · Tab/Enter next · Paste a range from Excel')}</span><span id="studioWarning" class="studio-warning" hidden></span></div>
  </section>
@@ -1499,8 +1514,9 @@ function studioPickInput(input){
 }
 function studioStep(kind){
  const m=rateStudio.model,axis=kind==='fat'?m.fats:m.snfs,id=kind==='fat'?'studioNewFat':'studioNewSnf';
- const max=kind==='fat'?15:20,raw=value(id).trim();
- const candidate=raw||(axis.length?(Number(axis[axis.length-1])+.1).toFixed(4):kind==='fat'?'3.5':'8.4');
+ const max=STUDIO_AXIS_MAX[kind],raw=value(id).trim();
+ const candidate=raw||studioNextAxis(kind);
+ if(!candidate)throw Error(t(`${kind.toUpperCase()} ची कमाल मर्यादा ${max} आहे. नवीन मूल्य लिहा.`,`${kind.toUpperCase()} maximum is ${max}. Enter a different value within the range.`));
  const added=studioAxisKey(candidate,max,kind.toUpperCase());
  if(axis.includes(added))throw Error(t('हे मूल्य आधीच आहे','That coordinate already exists'));
  if((kind==='fat'?m.snfs.length:m.fats.length)*(axis.length+1)>5000)throw Error(t('५००० दर सेल मर्यादा','5000 cell limit'));
@@ -1588,7 +1604,11 @@ function studioPaste(event){
  studioRender();const next=$(`[data-studio-rate][data-row="${ri}"][data-col="${ci}"]`);next?.focus();toast(t('Excel मधून दर पेस्ट झाले','Pasted Excel rates'));
 }
 function studioGridKeydown(event){
- const el=event.target;if(!el.matches('[data-studio-rate]'))return;
+ const el=event.target;
+ if(el.matches('[data-studio-axis-input]')&&event.key==='Enter'){
+  event.preventDefault();void run(()=>studioStep(el.dataset.studioAxisInput));return;
+ }
+ if(!el.matches('[data-studio-rate]'))return;
  if(event.ctrlKey||event.metaKey||event.altKey)return;
  const moves={ArrowRight:[0,1],ArrowLeft:[0,-1],ArrowDown:[1,0],ArrowUp:[-1,0],Enter:[0,1]};
  if(!(event.key in moves))return;
@@ -2768,7 +2788,7 @@ document.addEventListener('paste',event=>{
  try{studioPaste(event)}catch(error){alertError(error)}
 });
 document.addEventListener('keydown',event=>{
- if(state.page!=='rates'||!event.target.matches('[data-studio-rate]'))return;
+ if(state.page!=='rates'||!event.target.matches('[data-studio-rate],[data-studio-axis-input]'))return;
  if(event.key==='F2'){event.target.dataset.editCaret='yes';return}
  if(event.key==='Escape'){delete event.target.dataset.editCaret;return}
  studioGridKeydown(event);
