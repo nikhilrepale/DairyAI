@@ -13,12 +13,14 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
 from ..models import (
     BillingPeriod, Customer, DairyBroadcast, DairyBroadcastRecipient,
     FeedProduct, FeedSale, FeedSaleItem, LedgerEntry, MilkRateChart, StockMovement,
+    ScanBatch, ScanRow,
     V3MilkCollection, V3MilkQualityTest, V3MilkValuation,
 )
 from ..security import OwnerManagerDep, OwnerDep
@@ -60,7 +62,8 @@ def _litres(v: Decimal) -> Decimal:
 def _milk_line(row, farmer, quality, valuation, editable=True):
     return {
         'id': row.id, 'version': row.version, 'farmer_id': farmer.id,
-        'code': farmer.code, 'name': farmer.name, 'date': row.collection_date.isoformat(),
+        'code': farmer.code, 'name': farmer.name, 'center_id': farmer.center_id,
+        'date': row.collection_date.isoformat(),
         'shift': row.shift, 'milk_type': row.milk_type,
         'litres': str(row.quantity_litres), 'fat': str(quality.fat) if quality else (
             str(row.collector_fat) if row.collector_fat is not None else None),
@@ -70,6 +73,16 @@ def _milk_line(row, farmer, quality, valuation, editable=True):
         'rate': str(valuation.rate_per_litre) if valuation else None,
         'amount': str(valuation.amount) if valuation else None, 'editable': editable,
     }
+
+
+@router.get('/locked')
+def locked_term_dates(ctx: OwnerManagerDep, start: date, end: date,
+                      db: Session = Depends(get_db)):
+    _validate_dates(start,end)
+    periods=db.query(BillingPeriod.start_date,BillingPeriod.end_date).filter(
+        BillingPeriod.dairy_id==ctx.dairy.id,BillingPeriod.status=='FINALIZED',
+        BillingPeriod.end_date>=start,BillingPeriod.start_date<=end).all()
+    return {'periods':[{'start':str(p.start_date),'end':str(p.end_date)} for p in periods]}
 
 
 @router.get('/milk')
@@ -102,6 +115,60 @@ def milk_ledger(ctx: OwnerManagerDep, start: date, end: date,
     return {'rows': [_milk_line(c, f, t, v, unlocked(c.collection_date))
                      for c, f, t, v in records[:limit]],
             'next_offset': offset+limit if len(records)>limit else None}
+
+
+class MilkTermCreate(BaseModel):
+    farmer_id: int = Field(gt=0)
+    collection_date: date
+    shift: str = Field(pattern='^(morning|evening)$')
+    milk_type: str = Field(pattern='^(cow|buffalo)$')
+    litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
+    fat: Decimal | None = Field(default=None, gt=0, le=15, max_digits=6, decimal_places=3)
+    snf: Decimal | None = Field(default=None, gt=0, le=20, max_digits=6, decimal_places=3)
+    request_id: str = Field(min_length=16, max_length=64)
+
+
+@router.post('/milk', status_code=201)
+def add_missing_term_milk(body: MilkTermCreate, ctx: OwnerManagerDep,
+                          db: Session = Depends(get_db)):
+    """Explicitly add a blank/backdated worksheet cell; retain quality approval."""
+    _must_be_editable(db, ctx.dairy.id, body.collection_date)
+    farmer = db.query(Customer).filter_by(
+        id=body.farmer_id, dairy_id=ctx.dairy.id, active=True).first()
+    if farmer is None or farmer.center_id is None:
+        raise HTTPException(404, 'Active farmer with assigned centre not found')
+    prior=db.query(V3MilkCollection).filter_by(
+        dairy_id=ctx.dairy.id,client_request_id=body.request_id).first()
+    if prior:
+        if (prior.farmer_id,prior.collection_date,prior.shift,prior.milk_type,
+            prior.quantity_litres,prior.collector_fat,prior.collector_snf)!=(
+            body.farmer_id,body.collection_date,body.shift,body.milk_type,
+            body.litres,body.fat,body.snf):
+            raise HTTPException(409, 'Request ID already used for different milk values')
+        return {'created':False,'row':_milk_line(prior,farmer,None,None)}
+    legacy=db.query(ScanRow.id).join(ScanBatch,ScanRow.batch_id==ScanBatch.id).filter(
+        ScanRow.dairy_id==ctx.dairy.id,ScanRow.customer_id==farmer.id,
+        ScanRow.collection_date==body.collection_date,ScanRow.session==body.shift,
+        ScanRow.milk_type==body.milk_type,ScanRow.approved.is_(True),
+        ScanBatch.kind.in_(['milk','MILK_REGISTER'])).first()
+    if legacy:raise HTTPException(409, 'Approved milk already exists for this shift in the legacy register')
+    row=V3MilkCollection(dairy_id=ctx.dairy.id,center_id=farmer.center_id,
+        farmer_id=farmer.id,collector_id=ctx.user.id,collection_date=body.collection_date,
+        shift=body.shift,milk_type=body.milk_type,quantity_litres=body.litres,
+        collector_fat=body.fat,collector_snf=body.snf,client_request_id=body.request_id,
+        state='RECEIVED',delivery_state='CHECK')
+    db.add(row)
+    try:
+        db.flush()
+        record_audit(db,ctx.dairy.id,ctx.user.id,'v3_term_blank_cell_filled',
+            'v3_milk_collection',row.id,{'farmer_id':farmer.id,'center_id':farmer.center_id,
+            'date':str(body.collection_date),'shift':body.shift,'milk_type':body.milk_type,
+            'litres':str(body.litres),'quality_pending':True})
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'This date, farmer, shift and milk type already has an entry') from exc
+    return {'created':True,'row':_milk_line(row,farmer,None,None)}
 
 
 class MilkCorrection(BaseModel):

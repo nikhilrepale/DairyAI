@@ -192,7 +192,7 @@ def deployment_version():
     def digest(relative):
         file = root / relative
         return hashlib.sha256(file.read_bytes()).hexdigest()[:12] if file.is_file() else 'MISSING'
-    return {'release': RELEASE, 'pwa_release': '375',
+    return {'release': RELEASE, 'pwa_release': '376',
             'assets': {name: digest(path) for name, path in assets.items()}}
 
 
@@ -275,6 +275,7 @@ def customers(context: TenantDep, db: Session = Depends(get_db)):
             .group_by(LedgerEntry.customer_id).all())
     return [{"id": r.id, "code": r.code, "name": r.name, "center_id": r.center_id,
              "phone": r.phone, "village": r.village,
+             "payout_method": r.payout_method,
              "balance": float(balances.get(r.id) or 0)} for r in rows]
 
 

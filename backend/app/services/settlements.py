@@ -109,6 +109,7 @@ class SettlementService:
             AnamatEntry.dairy_id == self.dairy_id, AnamatEntry.customer_id == customer.id).scalar()
         return {
             'customer_id':customer.id, 'code':customer.code,'name':customer.name,
+            'payout_method': customer.payout_method,
             'phone':customer.phone,'start':iso(start),'end':iso(end),
             'litres':str(litres),'milk_amount':str(cash(milk)), 'milk_lines':milk_lines,
             'feed_amount':str(cash(feed)),'feed_lines':feed_lines,

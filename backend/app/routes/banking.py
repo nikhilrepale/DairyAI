@@ -7,8 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from ..database import get_db
-from ..models import Customer, CustomerBill, BillingPeriod, BankPaymentExport, DairyBankBranch, PlatformFeeAllocation, PlatformConfiguration
+from ..models import Customer, CustomerBill, BillingPeriod, BankPaymentExport, CashBillPayment, DairyBankBranch, PlatformFeeAllocation, PlatformConfiguration
 from ..security import OwnerManagerDep, OwnerDep
 from ..services.audit import record_audit
 from ..services.banking import (BankConfigurationError,build_payment_xlsx,
@@ -90,6 +91,12 @@ def _mobile(value):
         digits=digits[2:]
     return digits if len(digits)==10 else ''
 
+def _method(bill, customer):
+    # Finalized snapshot wins; later changes to a farmer's preference must not
+    # silently re-route an older payment from cash to a bank or vice versa.
+    method=(bill.snapshot or {}).get('payout_method') or customer.payout_method or 'BANK'
+    return method if method in ('CASH', 'BANK') else 'BANK'
+
 
 def _prepare(db,dairy,period_id):
     period=db.query(BillingPeriod).filter_by(id=period_id,dairy_id=dairy.id,status='FINALIZED').first()
@@ -97,11 +104,14 @@ def _prepare(db,dairy,period_id):
     bills=db.query(CustomerBill,Customer).join(Customer,Customer.id==CustomerBill.customer_id).filter(
         CustomerBill.dairy_id==dairy.id,CustomerBill.period_id==period.id,
         Customer.dairy_id==dairy.id).order_by(Customer.code).all()
-    missing=[];rows=[]
+    missing=[];rows=[];cash_bills=[]
     source=_decode(dairy.bank_details_encrypted)
     for bill,customer in bills:
         amount=_bill_payout(bill)
         if amount <= 0:continue
+        if _method(bill,customer)=='CASH':
+            cash_bills.append((bill,customer,amount))
+            continue
         dest=_decode(customer.bank_details_encrypted)
         if not dest:
             missing.append({'customer_id':customer.id,'code':customer.code,'name':customer.name,
@@ -132,21 +142,30 @@ def _prepare(db,dairy,period_id):
                 'account':dest['account_number'],'ifsc':dest['ifsc'],'amount':fee_total,
                 'payment_mode':dest.get('payment_mode','NEFT'), 'mobile':'',
                 'code':'PLATFORM','bill_id':None,'customer_id':None})
-    if not source:
+    if not source and (any(_bill_payout(b)>0 and _method(b,c)=='BANK' for b,c in bills) or fee_total>0):
         missing.insert(0,{'customer_id':None,'code':'DAIRY','name':dairy.name,'reason':'Set dairy debit account'})
-    return period,rows,missing
+    return period,rows,missing,cash_bills
 
 @router.get('/billing/{period_id}/preview')
 def payment_preview(period_id:int,context:OwnerDep,response:Response,payment_date:date|None=Query(None),db:Session=Depends(get_db)):
     response.headers['Cache-Control']='no-store'
     response.headers['Pragma']='no-cache'
-    period,rows,missing=_prepare(db,context.dairy,period_id)
+    period,rows,missing,cash_bills=_prepare(db,context.dairy,period_id)
     total=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=period.id).all()
     eligible=sum(1 for x in total if _bill_payout(x)>0)
     platform_fee_total=sum((Decimal(str((x.snapshot or {}).get('platform_fee_collected',0))) for x in total),Decimal('0.00'))
     last=db.query(BankPaymentExport).filter_by(dairy_id=context.dairy.id,period_id=period.id).order_by(BankPaymentExport.id.desc()).first()
+    receipts={p.bill_id:p for p in db.query(CashBillPayment).filter_by(
+        dairy_id=context.dairy.id,period_id=period.id).all()}
+    cash_rows=[{'bill_id':bill.id,'customer_id':customer.id,'code':customer.code,
+        'name':customer.name,'amount':str(amount), 'paid':bill.id in receipts,
+        'paid_on':str(receipts[bill.id].paid_on) if bill.id in receipts else None}
+        for bill,customer,amount in cash_bills]
     return {'period_id':period.id,'start':str(period.start_date),'end':str(period.end_date),
         'eligible':eligible,'ready':len(rows),'missing':missing,
+        'cash':cash_rows,'cash_count':len(cash_rows),
+        'cash_paid_count':sum(row['paid'] for row in cash_rows),
+        'cash_outstanding':str(sum((Decimal(r['amount']) for r in cash_rows if not r['paid']),Decimal('0.00'))),
         'platform_fee_total':str(platform_fee_total),
         'total':str(sum((r['amount'] for r in rows),Decimal('0.00'))),
         'exported_before':last is not None,
@@ -163,7 +182,7 @@ def payment_preview(period_id:int,context:OwnerDep,response:Response,payment_dat
 
 @router.post('/billing/{period_id}/export')
 def download_bank_xlsx(period_id:int,context:OwnerDep,payment_date:date|None=Query(None),db:Session=Depends(get_db)):
-    period,rows,missing=_prepare(db,context.dairy,period_id)
+    period,rows,missing,_=_prepare(db,context.dairy,period_id)
     if missing:raise HTTPException(409,{'message':'Complete bank details before exporting the full batch','missing':missing})
     if not rows:raise HTTPException(409,'No positive-payable farmers in this finalized period')
     selected_date=payment_date or date.today()
@@ -178,3 +197,46 @@ def download_bank_xlsx(period_id:int,context:OwnerDep,payment_date:date|None=Que
     return Response(content=data,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers={
         'Content-Disposition':f'attachment; filename="ICICI_PAB_Payments_{period.start_date}_{period.end_date}_pay_{selected_date}.xlsx"',
         'Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'})
+
+
+class CashPaidIn(BaseModel):
+    paid_on: date
+    note: str = Field(default='', max_length=255)
+
+
+@router.post('/billing/{period_id}/cash/{customer_id}/paid', status_code=201)
+def record_cash_paid(period_id: int, customer_id: int, body: CashPaidIn,
+                     context: OwnerDep, db: Session = Depends(get_db)):
+    """Cash disbursement proof, not another deduction in the farmer ledger."""
+    if body.paid_on > date.today():
+        raise HTTPException(422, 'Cash payment date cannot be in the future')
+    period = db.query(BillingPeriod).filter_by(
+        id=period_id, dairy_id=context.dairy.id, status='FINALIZED').first()
+    if period is None:
+        raise HTTPException(409, 'Finalize the term before marking cash as paid')
+    pair = db.query(CustomerBill, Customer).join(Customer, Customer.id==CustomerBill.customer_id).filter(
+        CustomerBill.dairy_id==context.dairy.id,CustomerBill.period_id==period.id,
+        CustomerBill.customer_id==customer_id,Customer.dairy_id==context.dairy.id).with_for_update().first()
+    if not pair: raise HTTPException(404, 'Farmer bill not found')
+    bill, farmer = pair
+    if _method(bill, farmer) != 'CASH':
+        raise HTTPException(409, 'This finalized bill is configured for bank payment')
+    amount = _bill_payout(bill)
+    if amount <= 0: raise HTTPException(409, 'No positive cash amount is due')
+    existing=db.query(CashBillPayment.id).filter_by(bill_id=bill.id,dairy_id=context.dairy.id).first()
+    if existing: raise HTTPException(409, 'Cash payment was already recorded')
+    row=CashBillPayment(dairy_id=context.dairy.id,period_id=period.id,bill_id=bill.id,
+                        customer_id=farmer.id,amount=amount,paid_on=body.paid_on,
+                        note=body.note.strip(),recorded_by=context.user.id)
+    db.add(row)
+    try:
+        db.flush()
+        record_audit(db,context.dairy.id,context.user.id,'cash_bill_paid',
+                     'cash_bill_payment',row.id,{'bill_id':bill.id,'period_id':period.id,
+                     'customer_id':farmer.id,'amount':str(amount),'paid_on':str(body.paid_on),
+                     'note':body.note.strip()})
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'Cash payment already recorded; refresh') from exc
+    return {'id':row.id,'bill_id':bill.id,'amount':str(amount),'paid_on':str(body.paid_on),'paid':True}

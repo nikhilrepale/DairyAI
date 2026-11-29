@@ -66,10 +66,13 @@ class Customer(Base):
     whatsapp_phone = Column(String(20), nullable=True)
     village = Column(String(100), default="")
     bank_details_encrypted = Column(Text, nullable=True)
+    # Bank account is optional for farmers receiving cash; defaults protect legacy rows.
+    payout_method = Column(String(8), nullable=False, default='BANK', server_default='BANK')
     active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     ledger = relationship("LedgerEntry", back_populates="customer")
     __table_args__ = (
+        CheckConstraint("payout_method IN ('BANK', 'CASH')", name='ck_customer_payout_method'),
         Index('uq_active_customer_center_roll', 'dairy_id', 'center_id', 'code',
               unique=True, postgresql_where=(active.is_(True) & center_id.isnot(None)),
               sqlite_where=(active.is_(True) & center_id.isnot(None))),
@@ -588,6 +591,21 @@ class BankPaymentExport(Base):
     beneficiary_count = Column(Integer, nullable=False)
     total_amount = Column(Numeric(14, 2), nullable=False)
     content_sha256 = Column(String(64), nullable=False)
+
+class CashBillPayment(Base):
+    """Proof that an owner handed over cash; finalizing a bill is not payment."""
+    __tablename__ = 'cash_bill_payments'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    period_id = Column(Integer, ForeignKey('billing_periods.id'), nullable=False, index=True)
+    bill_id = Column(Integer, ForeignKey('customer_bills.id'), nullable=False, unique=True)
+    customer_id = Column(Integer, ForeignKey('customers.id'), nullable=False, index=True)
+    amount = Column(Numeric(14, 2), nullable=False)
+    paid_on = Column(Date, nullable=False)
+    note = Column(String(255), nullable=False, default='')
+    recorded_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    __table_args__ = (CheckConstraint('amount > 0', name='ck_cash_bill_positive'),)
 
 # V3 pilot: separate quantity, individual quality testing and immutable valuation.
 # Do not merge these with ScanRow until the settlement migration is complete.

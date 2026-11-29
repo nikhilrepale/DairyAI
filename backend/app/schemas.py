@@ -10,6 +10,7 @@ class CustomerIn(BaseModel):
     phone: str = ""
     village: str = ""
     bank_details: Optional[dict] = None
+    payout_method: Literal['BANK', 'CASH'] = 'BANK'
 
 class ScanRowEdit(BaseModel):
     expected_version: Optional[int] = Field(default=None, ge=1)

@@ -130,6 +130,24 @@ def workflow_register(ctx: Staff, stage: Literal['CHECK','READY','SENT'] = 'CHEC
     has_more = len(matched) > limit
     matched = matched[:limit]
     rows = [_row(*pair) for pair in matched]
+    if stage == 'CHECK':
+        # Preview amounts are calculated by the SAME rate service as approval.
+        # These are estimates only: no quality approval, ledger or notification.
+        rate_service = RateChartService(db, ctx.dairy.id, ctx.user.id)
+        charts={}
+        for row in rows:
+            if row['fat'] is None or row['snf'] is None:
+                row['price_error'] = 'FAT and SNF are required'
+                continue
+            try:
+                key=(row['milk_type'],day)
+                if key not in charts:
+                    charts[key]=rate_service.get_active_chart(*key)
+                rate,amount=rate_service.calculate(charts[key],Decimal(row['litres']),
+                                                    Decimal(row['fat']),Decimal(row['snf']))
+                row['rate']=str(rate);row['amount']=str(amount);row['price_error']=None
+            except RateChartError as exc:
+                row['price_error']=str(exc)
     from ..services.quantity_alerts import three_day_baselines, warning_for
     baselines = three_day_baselines(db, ctx.dairy.id, day, [r['farmer_id'] for r in rows], shift=shift)
     for row in rows:
@@ -228,7 +246,8 @@ def confirm_and_send_collection(collection_id:int,body:PrepareIn,ctx:Manager,
     return _prepare_impl(collection_id,body,ctx,db,send=True)
 
 
-def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session, send: bool=False):
+def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
+                  send: bool=False, commit: bool=True):
     row = db.query(V3MilkCollection).filter_by(
         dairy_id=ctx.dairy.id, id=collection_id).with_for_update().first()
     if row is None: raise HTTPException(404, 'Collection not found')
@@ -259,7 +278,7 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session, 
         row.delivery_state='SENT'
         record_audit(db,ctx.dairy.id,ctx.user.id,'v3_confirmed_and_sent','v3_milk_collection',row.id,
                      {'amount':str(valuation.amount),'revision':row.version})
-        db.commit()
+        if commit:db.commit()
         farmer=db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
         return _row(row,farmer,test,valuation)
     try:
@@ -304,7 +323,7 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session, 
                f'{row.collection_date} · {row.shift} · {row.quantity_litres} L | FAT {body.fat} | SNF {body.snf} | ₹{amount}')
         record_audit(db,ctx.dairy.id,ctx.user.id,'v3_confirmed_and_sent','v3_milk_collection',row.id,
                      {'amount':str(amount),'revision':row.version})
-    db.commit()
+    if commit:db.commit()
     farmer = db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
     return _row(row, farmer, test, valuation)
 
@@ -344,6 +363,49 @@ def send_ready(body: SendIn, ctx: Manager, db: Session = Depends(get_db)):
     return {'sent': len(records), 'queued_outbox': len(records),
             'push_delivered': False,
             'message': 'Farmer inbox updated. Device push requires the FCM worker.'}
+
+
+class BulkCheckIn(SendIn):
+    q: str = Field(default='',max_length=40)
+
+
+@router.post('/confirm-send-eligible')
+def confirm_send_eligible(body: BulkCheckIn,ctx:Manager,db:Session=Depends(get_db)):
+    """Approve priced, complete stored readings in one transaction for one shift.
+
+    No partial acknowledgement: invalid rate rows are skipped; any unexpected
+    write error rolls the transaction back, leaving previously sent data intact.
+    """
+    _center(db,ctx.dairy.id,body.center_id)
+    _open_term(db,ctx.dairy.id,body.collection_date)
+    qry=db.query(V3MilkCollection).join(Customer,Customer.id==V3MilkCollection.farmer_id).filter(
+        V3MilkCollection.dairy_id==ctx.dairy.id,Customer.dairy_id==ctx.dairy.id,
+        V3MilkCollection.collection_date==body.collection_date,
+        V3MilkCollection.state=='RECEIVED',
+        V3MilkCollection.collector_fat.isnot(None),V3MilkCollection.collector_snf.isnot(None))
+    if body.shift:qry=qry.filter(V3MilkCollection.shift==body.shift)
+    if body.center_id:qry=qry.filter(V3MilkCollection.center_id==body.center_id)
+    if body.q.strip():
+        token=body.q.strip()+'%'
+        qry=qry.filter(or_(Customer.code.ilike(token),Customer.name.ilike(token)))
+    records=qry.order_by(V3MilkCollection.id).limit(501).with_for_update(of=V3MilkCollection).all()
+    if len(records)>500:raise HTTPException(409,'More than 500 eligible records; select a centre or shift')
+    service=RateChartService(db,ctx.dairy.id,ctx.user.id);charts={};ready=[];skipped=[]
+    for row in records:
+        try:
+            key=(row.milk_type,row.collection_date)
+            if key not in charts:charts[key]=service.get_active_chart(*key)
+            service.calculate(charts[key],row.quantity_litres,row.collector_fat,row.collector_snf)
+            ready.append(row)
+        except RateChartError as exc:
+            skipped.append({'id':row.id,'reason':str(exc)})
+    for row in ready:
+        _prepare_impl(row.id,PrepareIn(expected_version=row.version,
+            quantity_litres=row.quantity_litres,fat=row.collector_fat,snf=row.collector_snf),
+            ctx,db,send=True,commit=False)
+    db.commit()
+    return {'sent':len(ready),'skipped':skipped[:30],
+            'skipped_count':len(skipped),'incomplete_excluded':True}
 
 
 @router.get('/term')

@@ -1,4 +1,5 @@
 from datetime import date
+from pydantic import BaseModel, Field
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.exc import IntegrityError
@@ -160,6 +161,42 @@ def list_feed_sales(
     db: Session = Depends(get_db),
 ):
     return _service(db, context).sales_history(limit)
+
+
+class FeedBulkSalesIn(BaseModel):
+    """Up to one centre's weekly manual feed entries in a single commit."""
+    sales: list[FeedSaleIn] = Field(min_length=1, max_length=250)
+
+
+@router.post('/sales/bulk', status_code=201)
+def create_bulk_feed_sales(body: FeedBulkSalesIn,context:OwnerManagerDep,
+                           db:Session=Depends(get_db)):
+    service=_service(db,context);made=[]
+    try:
+        keys=[s.idempotency_key for s in body.sales]
+        if len(keys)!=len(set(keys)):
+            raise HTTPException(422,'Each feed sale in a batch needs its own request key')
+        for sale_body in body.sales:
+            payload=sale_body.model_dump(mode='json')
+            sale,created=service.sell(sale_body.model_dump(),payload_fingerprint(payload),
+                                      allow_price_override=context.membership.role=='OWNER')
+            if created:
+                from ..services.feed_notifications import notify_feed
+                from ..models import FeedSaleItem
+                lines=db.query(FeedSaleItem).filter_by(dairy_id=context.dairy.id,sale_id=sale.id).all()
+                summary=', '.join(f'#{line.product_id} {line.quantity}' for line in lines)
+                notify_feed(db,context,sale.customer_id,sale.id,'FEED_SALE',
+                            'पशुखाद्य विक्री नोंदली',
+                            f'{sale.sale_date} | पशुखाद्य: {summary} | कपात ₹{sale.total_amount}')
+            made.append({'id':sale.id,'customer_id':sale.customer_id,'created':created})
+        _commit(db)
+    except FeedInventoryError as exc:
+        db.rollback()
+        _handle(exc)
+    except Exception:
+        db.rollback()
+        raise
+    return {'count':sum(row['created'] for row in made),'sales':made}
 
 
 @router.post("/adjustments", status_code=201)

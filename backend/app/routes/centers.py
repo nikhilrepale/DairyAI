@@ -344,6 +344,7 @@ class OwnerFarmerCreate(FarmerProfileUpdate):
     village: str = Field(default='',max_length=100)
     center_id: int | None = Field(default=None,ge=1)
     bank_details: dict | None = None
+    payout_method: Literal['BANK', 'CASH'] = 'BANK'
 
 
 @router.post('/owner/farmers',status_code=201)
@@ -372,7 +373,8 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
         pan_encrypted=bank_encrypted=None
     farmer=Customer(dairy_id=ctx.dairy.id,center_id=body.center_id,code=roll,name=body.name.strip(),
                     phone=body.phone.strip(),whatsapp_phone=(body.whatsapp_phone or "").strip() or None,
-                    village=body.village.strip(),bank_details_encrypted=bank_encrypted,active=True)
+                    village=body.village.strip(),bank_details_encrypted=bank_encrypted,
+                    payout_method=body.payout_method,active=True)
     try:
         db.add(farmer);db.flush()
         if body.center_id:
@@ -394,7 +396,8 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
             preset.bank_name=normalized['bank_name'];preset.branch_name=normalized.get('branch_name','')
         record_audit(db,ctx.dairy.id,ctx.user.id,'owner_farmer_created','customer',farmer.id,
                      {'center_id':body.center_id,'milk_category':body.milk_category,
-                      'cow_id_count':len(body.cow_ids),'bank_configured':bool(bank_encrypted)})
+                      'cow_id_count':len(body.cow_ids),'bank_configured':bool(bank_encrypted),
+                      'payout_method':body.payout_method})
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -508,6 +511,7 @@ def owner_farmer_register(
             'pan_configured': bool(profile.pan_encrypted) if profile else False,
             'verified': bool(profile.verified) if profile else False,
             'bank_configured': bool(bank.get('configured')),
+            'payout_method': farmer.payout_method,
             'bank_unavailable': bool(bank.get('unavailable')),
             'masked_account': bank.get('masked_account', ''),
             'bank_name': bank.get('bank_name', ''),
@@ -536,6 +540,7 @@ class OwnerFarmerCompleteEdit(FarmerProfileUpdate):
     center_id: int | None = Field(default=None, ge=1)
     expected_version: int = Field(ge=1)
     bank_details: dict | None = None
+    payout_method: Literal['BANK', 'CASH'] | None = None
 
 
 @router.put('/owner/farmers/{farmer_id}/complete')
@@ -582,6 +587,8 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
     farmer.phone = body.phone.strip()
     farmer.whatsapp_phone = (body.whatsapp_phone or '').strip() or None
     farmer.village = body.village.strip()
+    if body.payout_method is not None:
+        farmer.payout_method = body.payout_method
     if body.center_id is not None:
         if body.center_id != farmer.center_id:
             farmer.code = allocate_roll(db,did,body.center_id,farmer.code,exclude_id=farmer_id,
@@ -632,7 +639,8 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
                   'version': profile.version, 'cow_id_count': len(body.cow_ids),
                   'pan_changed': encrypted_pan is not None,
                   'aadhaar_changed': aadhaar_encrypted is not None,
-                  'bank_changed': bank_encrypted is not None})
+                  'bank_changed': bank_encrypted is not None,
+                  'payout_method': farmer.payout_method})
     try:
         db.commit()
     except IntegrityError as exc:
