@@ -34,6 +34,7 @@ from ..security import OwnerManagerDep, EcosystemDep, create_access_token, hash_
 from .platform_v39 import PlatformDep
 from .centers import require_farmer_access
 from ..services.audit import record_audit
+from ..services.roll_numbers import allocate_roll, next_free_roll, lock_center
 
 router = APIRouter(prefix='/api/v3/onboarding', tags=['farmer onboarding'])
 platform_setup_router = APIRouter(prefix='/api/platform', tags=['platform farmer setup'])
@@ -308,16 +309,18 @@ def quick_create(body: FarmerQuickCreate, context: OwnerManagerDep, db: Session 
     center_id = body.center_id or (next(iter(center_ids)) if len(center_ids) == 1 else None)
     if center_ids and center_id not in center_ids:
         raise HTTPException(422, 'Choose a valid collection center')
-    code = (body.code or '').strip().upper()
-    if code and db.query(Customer).filter_by(dairy_id=context.dairy.id, code=code).first():
-        raise HTTPException(409, 'Farmer number already exists')
-    farmer = Customer(dairy_id=context.dairy.id, code=code or ('NEW-' + secrets.token_hex(8)),
+    if center_id is not None:
+        code = allocate_roll(db,context.dairy.id,center_id,body.code or '')
+    else:
+        used={str(row[0]).upper() for row in db.query(Customer.code).filter_by(
+            dairy_id=context.dairy.id,center_id=None,active=True).all()}
+        code=(body.code or '').strip().upper() or next_free_roll(used)
+        if code in used: raise HTTPException(409,'Roll already used by an unassigned farmer')
+    farmer = Customer(dairy_id=context.dairy.id,center_id=center_id,code=code,
                       name=body.name.strip(), phone=phone, whatsapp_phone=whatsapp_phone, village=body.village.strip(),active=True)
     try:
         db.add(farmer)
         db.flush()
-        if not code:
-            farmer.code = f'F{farmer.id:06d}'
         db.add(FarmerMasterProfile(dairy_id=context.dairy.id,farmer_id=farmer.id,
                                    milk_category='COW1',bachat_per_litre=0))
         if center_id is not None:
@@ -351,8 +354,9 @@ async def bulk_import(context: OwnerManagerDep, file: UploadFile = File(...),
     except (UnicodeDecodeError, csv.Error, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
     centers = {c.id for c in db.query(DairyCenter).filter_by(dairy_id=context.dairy.id,active=True).all()}
-    known = db.query(Customer.code, Customer.phone).filter(Customer.dairy_id==context.dairy.id).all()
-    known_codes = {code.upper() for code,_ in known}
+    known = db.query(Customer.center_id, Customer.code, Customer.phone).filter(
+        Customer.dairy_id==context.dairy.id,Customer.active.is_(True)).all()
+    known_codes = {(center_id,code.upper()) for center_id,code,_ in known}
     active_phones = {phone for _,phone in db.query(Customer.code,Customer.phone).filter_by(
         dairy_id=context.dairy.id,active=True).all() if phone}
     seen_phones,seen_codes=set(),set()
@@ -364,30 +368,40 @@ async def bulk_import(context: OwnerManagerDep, file: UploadFile = File(...),
             name=(line.get('name') or '').strip()
             if len(name)<2 or len(name)>120:
                 raise ValueError('Farmer name must contain 2–120 characters')
-            code=(line.get('code') or '').strip().upper()
-            if code and (len(code)>30 or code in known_codes or code in seen_codes):
-                raise ValueError('Duplicate or invalid farmer code')
             center_value=(line.get('center_id') or '').strip()
             center_id=int(center_value) if center_value else (next(iter(centers)) if len(centers)==1 else None)
             if centers and center_id not in centers:
                 raise ValueError('Choose a valid center_id')
+            code=(line.get('code') or '').strip().upper()
+            if code and (len(code)>30 or (center_id,code) in known_codes or (center_id,code) in seen_codes):
+                raise ValueError('Duplicate or invalid farmer roll in this centre')
             if phone in active_phones or phone in seen_phones:
                 raise ValueError('Mobile number already belongs to an active farmer')
             if len((line.get('village') or '').strip())>100:
                 raise ValueError('Village name too long')
             seen_phones.add(phone)
-            if code:seen_codes.add(code)
+            if code:seen_codes.add((center_id,code))
             prepared.append((name,phone,code,center_id,(line.get('village') or '').strip()))
         except (HTTPException,ValueError,TypeError) as exc:
             errors.append({'line':idx,'error':str(getattr(exc,'detail',exc))})
     if errors:
         return {'imported':0,'errors':errors[:30],'total_errors':len(errors)}
     try:
+        # Keep centre locks in stable order to avoid cross-centre deadlocks.
+        for cid in sorted({cid for _,_,_,cid,_ in prepared if cid is not None}):
+            from ..services.roll_numbers import lock_center
+            lock_center(db,context.dairy.id,cid)
         for name,phone,code,center_id,village in prepared:
-            farmer=Customer(dairy_id=context.dairy.id,code=code or 'NEW-'+secrets.token_hex(8),
+            if center_id is not None:
+                roll=allocate_roll(db,context.dairy.id,center_id,code)
+            else:
+                used={str(x[0]).upper() for x in db.query(Customer.code).filter_by(
+                    dairy_id=context.dairy.id,center_id=None,active=True).all()}
+                roll=code or next_free_roll(used)
+                if roll in used: raise HTTPException(409,'Duplicate farmer roll without centre')
+            farmer=Customer(dairy_id=context.dairy.id,center_id=center_id,code=roll,
                             name=name,phone=phone,village=village,active=True)
             db.add(farmer);db.flush()
-            if not code:farmer.code=f'F{farmer.id:06d}'
             db.add(FarmerMasterProfile(dairy_id=context.dairy.id,farmer_id=farmer.id,
                                        milk_category='COW1',bachat_per_litre=0))
             if center_id is not None:
@@ -446,14 +460,27 @@ def change_status(farmer_id:int, body:StatusChange, context:OwnerManagerDep,
     farmer = db.query(Customer).filter_by(dairy_id=context.dairy.id,id=farmer_id).first()
     if not farmer:
         raise HTTPException(404,'Farmer not found in this dairy')
+    old_code=farmer.code
+    if body.active and not farmer.active:
+        if farmer.center_id is not None:
+            farmer.code=allocate_roll(db,context.dairy.id,farmer.center_id,farmer.code,
+                                      exclude_id=farmer.id,reallocate_on_conflict=True)
+        else:
+            used={str(r[0]).upper() for r in db.query(Customer.code).filter(
+                Customer.dairy_id==context.dairy.id,Customer.center_id.is_(None),
+                Customer.active.is_(True),Customer.id!=farmer.id).all()}
+            if farmer.code.upper() in used: farmer.code=next_free_roll(used)
     farmer.active = body.active
     if not body.active:
         deactivate_farmer_login(db,context.dairy.id,farmer_id)
     record_audit(db,context.dairy.id,context.user.id,
                  'farmer_reactivated' if body.active else 'farmer_deactivated',
-                 'customer',farmer_id,{})
-    db.commit()
-    return {'id':farmer_id,'active':body.active,'message':'History and financial records preserved'}
+                 'customer',farmer_id,{'old_roll':old_code,'new_roll':farmer.code})
+    try: db.commit()
+    except IntegrityError as exc:
+        db.rollback();raise HTTPException(409,'Roll was allocated by another farmer; retry') from exc
+    return {'id':farmer_id,'code':farmer.code,'active':body.active,
+            'message':'History and financial records preserved'}
 
 
 def _issue_farmer_invitation(farmer: Customer, context, db: Session):

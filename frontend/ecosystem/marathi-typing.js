@@ -1,5 +1,5 @@
-/* DairyAI offline phonetic Marathi input.
- * Explicitly local/approximate: spellings must be checked before submitting.
+/* DairyAI Marathi phonetic input with Azure suggestions and offline fallback.
+ * The server keeps Azure credentials; only one Latin word is sent on demand.
  * Never converts numeric roll IDs, phones, banking fields or password inputs.
  */
 (() => {
@@ -69,8 +69,8 @@
   function pick(word, index, keys) {
     return keys.find(key => word.startsWith(key, index));
   }
-  // Only explicitly corrected spellings are retained locally; neither farmer
-  // records nor the typed field contents are sent to a transliteration service.
+  // Only explicitly corrected spellings are retained locally. Online typing
+  // sends at most a single Latin word, never a full farmer/bank record.
   const customKey='dairyai_marathi_custom_words_v1';
   let custom=Object.create(null);
   try {
@@ -133,7 +133,28 @@
        !found.has(word) && found.add(word)).slice(0,Math.max(0,Math.min(Number(limit)||3,5)))
       .map(([latin,marathi])=>({latin,marathi}));
   }
-  const api = Object.freeze({transliterate, wordToMarathi, learn, suggest});
+  const onlineCache=new Map();
+  const onlineMiss=new Map();
+  const tokenKeys=['dairyai_token','dairyai-collector-token','dairyai-v3-token'];
+  async function suggestRemote(latin){
+    const word=String(latin||'').toLowerCase().trim();
+    if(!/^[a-z]{2,40}$/.test(word) || typeof fetch!=='function' || typeof sessionStorage==='undefined')return null;
+    if(onlineCache.has(word))return onlineCache.get(word);
+    if(onlineMiss.get(word)>Date.now())return null;
+    let token='';try{for(const key of tokenKeys){token=sessionStorage.getItem(key)||'';if(token)break}}catch(_){return null}
+    if(!token)return null;
+    try{
+      const result=await fetch('/api/v3/transliteration/mr',{method:'POST',
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+        body:JSON.stringify({text:word})});
+      if(!result.ok){onlineMiss.set(word,Date.now()+60000);return null;}
+      const answer=await result.json();
+      if(typeof answer.marathi!=='string'||!(/^[\u0900-\u097f\s]{1,80}$/.test(answer.marathi)))return null;
+      if(onlineCache.size>=200)onlineCache.delete(onlineCache.keys().next().value);
+      onlineCache.set(word,answer.marathi);return answer.marathi;
+    }catch(_){onlineMiss.set(word,Date.now()+30000);return null}
+  }
+  const api = Object.freeze({transliterate, wordToMarathi, learn, suggest, suggestRemote});
   if (typeof window !== 'undefined') window.DairyMarathiTyping = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document === 'undefined' || !document.addEventListener) return;
@@ -174,6 +195,13 @@
     const el = event.target;
     if (!eligible(el) || event.isComposing || event.inputType !== 'insertText') return;
     if (!/^[A-Za-z]$/.test(event.data || '')) {
+      const old=activeWords.get(el);
+      if(old && el.selectionStart===old.end && el.selectionEnd===old.end &&
+         /^[\s,.;]$/.test(event.data||'') && onlineCache.get(old.latin.toLowerCase()) &&
+         !dictionary[old.latin.toLowerCase()] && !custom[old.latin.toLowerCase()]){
+        const better=onlineCache.get(old.latin.toLowerCase());
+        replace(el,old.start,old.end,better);
+      }
       activeWords.delete(el); return;
     }
     if (el.selectionStart == null || el.selectionEnd == null) return;
@@ -262,6 +290,7 @@
   toolbar.append(toggle,correct,suggestions);
   (document.body||document.documentElement).appendChild(toolbar);
   let focused=null;
+  let remoteTimer=0,remotePending='';
   function isTextCandidate(el){
     if(!el || !el.matches?.('input,textarea') || el.disabled || el.readOnly)return false;
     const type=(el.getAttribute('type')||'text').toLowerCase();
@@ -283,11 +312,25 @@
     suggestions.replaceChildren();
     const item=activeWords.get(focused);
     if(mode && item?.latin && /(?:name|farmer|owner|worker|village|gaon)/i.test(focused.id+' '+focused.name)){
-      for(const candidate of suggest(item.latin,2)){
+      const word=item.latin.toLowerCase();
+      const online=onlineCache.get(word);
+      const choices=[...(online?[{marathi:online}]:[]),...suggest(word,3)]
+        .filter((choice,index,all)=>all.findIndex(c=>c.marathi===choice.marathi)===index).slice(0,3);
+      for(const candidate of choices){
         const button=document.createElement('button');button.type='button';
         button.textContent=candidate.marathi;button.title='या नावाची योग्य वर्तनी निवडा';
         button.dataset.suggestion=candidate.marathi;
         suggestions.append(button);
+      }
+      if(word.length>=3 && !online && (onlineMiss.get(word)||0)<Date.now() && remotePending!==word &&
+         typeof navigator!=='undefined' && navigator.onLine!==false){
+        clearTimeout(remoteTimer);remotePending=word;
+        remoteTimer=setTimeout(()=>{const expected=word;
+          suggestRemote(expected).then(()=>{
+            if(remotePending===expected)remotePending='';
+            if(focused && activeWords.get(focused)?.latin.toLowerCase()===expected)repaint();
+          });
+        },400);
       }
     }
   };

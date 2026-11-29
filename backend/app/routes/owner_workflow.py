@@ -492,6 +492,7 @@ def scan_to_check(batch_id:int,body:ScanToCheckIn,ctx:Manager,db:Session=Depends
 
 
 class ManualCreateIn(BaseModel):
+    center_id: int | None = Field(None, ge=1)
     roll: str = Field(min_length=1, max_length=30)
     quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
     collection_date: date
@@ -505,14 +506,20 @@ class ManualCreateIn(BaseModel):
 def add_manual_to_check(body: ManualCreateIn, ctx: Manager, db: Session = Depends(get_db)):
     """One request from the original entry form; resolve center and milk category server-side."""
     _open_term(db,ctx.dairy.id,body.collection_date)
-    farmer=db.query(Customer,FarmerMasterProfile,CenterFarmer).outerjoin(
+    query=db.query(Customer,FarmerMasterProfile,CenterFarmer).outerjoin(
         FarmerMasterProfile,and_(FarmerMasterProfile.farmer_id==Customer.id,
                                  FarmerMasterProfile.dairy_id==ctx.dairy.id)
     ).outerjoin(CenterFarmer,and_(CenterFarmer.farmer_id==Customer.id,
                                   CenterFarmer.dairy_id==ctx.dairy.id)
     ).filter(Customer.dairy_id==ctx.dairy.id,Customer.code==body.roll.strip(),
-             Customer.active.is_(True)).first()
-    if not farmer:raise HTTPException(404,'Farmer roll number not found')
+             Customer.active.is_(True))
+    if body.center_id is not None:
+        _center(db,ctx.dairy.id,body.center_id)
+        query=query.filter(CenterFarmer.center_id==body.center_id)
+    matches=query.limit(2).all()
+    if not matches:raise HTTPException(404,'Farmer roll number not found in selected centre')
+    if len(matches)>1:raise HTTPException(409,'This roll exists at multiple centres; select a collection centre')
+    farmer=matches[0]
     c,p,loc=farmer
     if loc is None:raise HTTPException(422,'Assign this farmer to a collection center first')
     milk_type='buffalo' if p and p.milk_category=='BUFFALO' else 'cow'

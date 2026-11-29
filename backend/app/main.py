@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from .database import get_db
 from .models import (
-    Customer, DairyMembership, InventoryItem, LedgerEntry, MilkRateChart, RateRule,
+    Customer, DairyCenter, CenterFarmer, DairyMembership, InventoryItem, LedgerEntry, MilkRateChart, RateRule,
     ScanBatch, ScanRow, ScanRowCorrection,
 )
 from .routes.auth import router as auth_router
@@ -40,6 +40,7 @@ from .services.messaging import MessagingFactory
 from .services.ocr import OCRProviderError, OCRProviderFactory, OCRService
 from .services.rate_charts import MilkRateCalculationService, RateChartError
 from .services.platform_admin_bootstrap import bootstrap_platform_admin
+from .services.roll_numbers import allocate_roll, next_free_roll
 
 app = FastAPI(
     title="DairyAI API",
@@ -145,6 +146,8 @@ app.include_router(staff_router)
 app.include_router(setup_router)
 from .routes.payroll import router as payroll_router
 app.include_router(payroll_router)
+from .routes.transliteration import router as transliteration_router
+app.include_router(transliteration_router)
 
 
 @app.get('/platform-admin/',include_in_schema=False)
@@ -189,7 +192,7 @@ def deployment_version():
     def digest(relative):
         file = root / relative
         return hashlib.sha256(file.read_bytes()).hexdigest()[:12] if file.is_file() else 'MISSING'
-    return {'release': RELEASE, 'pwa_release': '371',
+    return {'release': RELEASE, 'pwa_release': '372',
             'assets': {name: digest(path) for name, path in assets.items()}}
 
 
@@ -270,7 +273,7 @@ def customers(context: TenantDep, db: Session = Depends(get_db)):
                     LedgerEntry.entry_type.notin_(['advance_disbursed',
                                                    'advance_repayment', 'anamat_payout']))
             .group_by(LedgerEntry.customer_id).all())
-    return [{"id": r.id, "code": r.code, "name": r.name,
+    return [{"id": r.id, "code": r.code, "name": r.name, "center_id": r.center_id,
              "phone": r.phone, "village": r.village,
              "balance": float(balances.get(r.id) or 0)} for r in rows]
 
@@ -281,11 +284,17 @@ def add_customer(
     context: OwnerManagerDep,
     db: Session = Depends(get_db),
 ):
-    if db.query(Customer).filter_by(
-        dairy_id=context.dairy.id, code=body.code
-    ).first():
-        raise HTTPException(409, "Customer code already exists")
-    fields = body.model_dump(exclude={'bank_details'})
+    fields = body.model_dump(exclude={'bank_details', 'center_id', 'code'})
+    if body.center_id is not None:
+        roll = allocate_roll(db,context.dairy.id,body.center_id,body.code)
+    else:
+        # Backward-compatible generic API: older clients may create farmers
+        # before a dairy has any collection centre.
+        used={str(row[0]).upper() for row in db.query(Customer.code).filter_by(
+            dairy_id=context.dairy.id,center_id=None,active=True).all()}
+        roll=(body.code or '').strip().upper() or next_free_roll(used)
+        if roll in used: raise HTTPException(409,'Customer code already exists without a centre')
+    fields.update({'center_id':body.center_id,'code':roll})
     customer = Customer(dairy_id=context.dairy.id, **fields)
     if body.bank_details:
         from .services.banking import BankConfigurationError, encrypt_details, validate_details
@@ -293,8 +302,13 @@ def add_customer(
             customer.bank_details_encrypted = encrypt_details(validate_details(body.bank_details))
         except BankConfigurationError as exc:
             raise HTTPException(422, str(exc)) from exc
-    db.add(customer)
-    db.commit()
+    try:
+        db.add(customer);db.flush()
+        if body.center_id is not None:
+            db.add(CenterFarmer(dairy_id=context.dairy.id,center_id=body.center_id,farmer_id=customer.id))
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback();raise HTTPException(409,'Farmer roll already allocated in this centre') from exc
     db.refresh(customer)
     return {"id": customer.id, "code": customer.code, "name": customer.name}
 

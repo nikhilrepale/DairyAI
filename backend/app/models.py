@@ -57,6 +57,9 @@ class Customer(Base):
     __tablename__ = "customers"
     id = Column(Integer, primary_key=True)
     dairy_id = Column(Integer, ForeignKey("dairies.id"), nullable=False, index=True)
+    # The roll is unique in one ACTIVE collection centre, not across dairies.
+    # The stable primary key remains the identity referenced by all ledgers.
+    center_id = Column(Integer, ForeignKey("dairy_centers.id"), nullable=True)
     code = Column(String(30), nullable=False)
     name = Column(String(120), nullable=False, index=True)
     phone = Column(String(20), default="")
@@ -66,7 +69,14 @@ class Customer(Base):
     active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     ledger = relationship("LedgerEntry", back_populates="customer")
-    __table_args__ = (UniqueConstraint("dairy_id", "code", name="uq_customer_dairy_code"),)
+    __table_args__ = (
+        Index('uq_active_customer_center_roll', 'dairy_id', 'center_id', 'code',
+              unique=True, postgresql_where=(active.is_(True) & center_id.isnot(None)),
+              sqlite_where=(active.is_(True) & center_id.isnot(None))),
+        Index('uq_active_customer_unassigned_roll', 'dairy_id', 'code', unique=True,
+              postgresql_where=(active.is_(True) & center_id.is_(None)),
+              sqlite_where=(active.is_(True) & center_id.is_(None))),
+    )
 
 
 # Mobile farmer onboarding. Tokens and OTP values are never stored in plaintext.

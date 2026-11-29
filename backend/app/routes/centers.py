@@ -23,6 +23,7 @@ from ..models import (Customer, User, DairyMembership, DairyCenter, CenterCollec
 from ..security import EcosystemDep, TenantContext, hash_password, require_v3_roles, validate_regular_password
 from ..services.audit import record_audit
 from ..services.banking import BankConfigurationError, encrypt_details, decrypt_details, masked_details, validate_details
+from ..services.roll_numbers import allocate_roll, lock_center, used_rolls, next_free_roll
 
 router = APIRouter(prefix='/api/v3', tags=['centers and farmer profiles'])
 Manage = Annotated[TenantContext, Depends(require_v3_roles('OWNER', 'MANAGER'))]
@@ -77,6 +78,20 @@ def create_center(body: CenterIn, ctx: Manage, db: Session = Depends(get_db)):
     except IntegrityError as exc:
         db.rollback(); raise HTTPException(409,'Center code already exists') from exc
     return {'id': row.id, 'code': row.code, 'name': row.name}
+
+
+@router.get('/centers/{center_id}/next-roll')
+def preview_next_roll(center_id: int, ctx: EcosystemDep, db: Session = Depends(get_db)):
+    """Display-only preview. POST allocates atomically and may return a new number."""
+    if ctx.membership.role not in ('OWNER', 'MANAGER', 'COLLECTOR'):
+        raise HTTPException(403, 'Staff only')
+    if ctx.membership.role == 'COLLECTOR' and assigned_center(db, ctx) != center_id:
+        raise HTTPException(403, 'Collector cannot view another centre')
+    center = db.query(DairyCenter).filter_by(id=center_id, dairy_id=ctx.dairy.id, active=True).first()
+    if not center:
+        raise HTTPException(404, 'Collection centre not found')
+    return {'center_id': center_id, 'roll': next_free_roll(used_rolls(db, ctx.dairy.id, center_id)),
+            'note': 'Preview only. The final roll is assigned when the farmer is saved.'}
 
 
 class OwnerCollectorIn(BaseModel):
@@ -190,16 +205,24 @@ def assign_collector(center_id: int, body: CollectorAssign, ctx: Manage, db: Ses
 def assign_farmer(center_id:int,farmer_id:int,ctx:Manage,db:Session=Depends(get_db)):
     if not db.query(DairyCenter.id).filter_by(dairy_id=ctx.dairy.id,id=center_id,active=True).first():
         raise HTTPException(404,'Center not found')
-    require_farmer_access(db,ctx,farmer_id)
+    farmer=require_farmer_access(db,ctx,farmer_id)
+    # Moving to a centre where this roll is already used assigns a free roll;
+    # all financial history still references the unchanged farmer.id.
+    roll=allocate_roll(db,ctx.dairy.id,center_id,farmer.code,exclude_id=farmer_id,
+                       reallocate_on_conflict=True)
+    farmer.center_id=center_id
+    farmer.code=roll
     existing=db.query(CenterFarmer).filter_by(dairy_id=ctx.dairy.id,farmer_id=farmer_id).first()
     if existing: existing.center_id=center_id
     else: db.add(CenterFarmer(dairy_id=ctx.dairy.id,center_id=center_id,farmer_id=farmer_id))
-    db.commit()
-    return {'farmer_id':farmer_id,'center_id':center_id}
+    try: db.commit()
+    except IntegrityError as exc:
+        db.rollback();raise HTTPException(409,'Centre or roll was changed; retry') from exc
+    return {'farmer_id':farmer_id,'center_id':center_id,'code':farmer.code}
 
 
 class QuickFarmer(BaseModel):
-    code: str = Field(min_length=1,max_length=30)
+    code: str = Field(default='',max_length=30)
     name: str = Field(min_length=2,max_length=120)
     phone: str = Field(default='',max_length=20)
     village: str = Field(default='',max_length=100)
@@ -210,7 +233,8 @@ class QuickFarmer(BaseModel):
 def collector_add_farmer(body:QuickFarmer,ctx:EcosystemDep,db:Session=Depends(get_db)):
     if ctx.membership.role!='COLLECTOR': raise HTTPException(403,'Collector role required')
     center_id=assigned_center(db,ctx)
-    farmer=Customer(dairy_id=ctx.dairy.id,code=body.code.strip(),name=body.name.strip(),
+    roll=allocate_roll(db,ctx.dairy.id,center_id,body.code)
+    farmer=Customer(dairy_id=ctx.dairy.id,center_id=center_id,code=roll,name=body.name.strip(),
                     phone=body.phone.strip(),village=body.village.strip(),active=True)
     try:
         db.add(farmer);db.flush()
@@ -219,7 +243,7 @@ def collector_add_farmer(body:QuickFarmer,ctx:EcosystemDep,db:Session=Depends(ge
                                    milk_category=body.milk_category,verified=False))
         db.commit()
     except IntegrityError as exc:
-        db.rollback();raise HTTPException(409,'Roll number already exists in dairy') from exc
+        db.rollback();raise HTTPException(409,'Roll number already exists in collection centre') from exc
     return {'id':farmer.id,'code':farmer.code,'name':farmer.name,
             'center_id':center_id,'verified':False}
 
@@ -289,7 +313,7 @@ class FarmerProfileUpdate(BaseModel):
 
 
 class OwnerFarmerCreate(FarmerProfileUpdate):
-    code: str = Field(min_length=1,max_length=30)
+    code: str = Field(default='',max_length=30)
     name: str = Field(min_length=2,max_length=120)
     phone: str = Field(default='',max_length=20)
     whatsapp_phone: str | None = Field(default=None,max_length=20)
@@ -301,14 +325,18 @@ class OwnerFarmerCreate(FarmerProfileUpdate):
 @router.post('/owner/farmers',status_code=201)
 def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get_db)):
     """One transaction for farmer, center, verified identity metadata and optional encrypted bank data."""
-    if db.query(Customer.id).filter_by(dairy_id=ctx.dairy.id,code=body.code.strip()).first():
-        raise HTTPException(409,'Farmer roll number already exists')
     has_centers=db.query(DairyCenter.id).filter_by(dairy_id=ctx.dairy.id,active=True).first()
     if has_centers and body.center_id is None:
         raise HTTPException(422,'Choose collection center before adding farmer')
     if body.center_id and not db.query(DairyCenter.id).filter_by(
         dairy_id=ctx.dairy.id,id=body.center_id,active=True).first():
         raise HTTPException(404,'Center not found')
+    if body.center_id is not None:
+        roll=allocate_roll(db,ctx.dairy.id,body.center_id,body.code)
+    else:
+        # No centre exists yet: keep legacy registrations distinct within dairy.
+        roll=(body.code or '').strip().upper() or next_free_roll({r[0] for r in
+            db.query(Customer.code).filter_by(dairy_id=ctx.dairy.id,center_id=None,active=True).all()})
     if body.pan or body.bank_details:
         try:
             pan_encrypted=encrypt_details({'pan':body.pan}) if body.pan else None
@@ -317,7 +345,7 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
             raise HTTPException(422,str(exc)) from exc
     else:
         pan_encrypted=bank_encrypted=None
-    farmer=Customer(dairy_id=ctx.dairy.id,code=body.code.strip(),name=body.name.strip(),
+    farmer=Customer(dairy_id=ctx.dairy.id,center_id=body.center_id,code=roll,name=body.name.strip(),
                     phone=body.phone.strip(),whatsapp_phone=(body.whatsapp_phone or "").strip() or None,
                     village=body.village.strip(),bank_details_encrypted=bank_encrypted,active=True)
     try:
@@ -344,7 +372,7 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(409,'Roll number or bank branch already exists') from exc
+        raise HTTPException(409,'Roll number already allocated in centre, or bank branch changed') from exc
     return {'id':farmer.id,'code':farmer.code,'name':farmer.name,
             'center_id':body.center_id,'verified':body.verified}
 
@@ -518,6 +546,10 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
     farmer.whatsapp_phone = (body.whatsapp_phone or '').strip() or None
     farmer.village = body.village.strip()
     if body.center_id is not None:
+        if body.center_id != farmer.center_id:
+            farmer.code = allocate_roll(db,did,body.center_id,farmer.code,exclude_id=farmer_id,
+                                        reallocate_on_conflict=True)
+        farmer.center_id=body.center_id
         assignment = db.query(CenterFarmer).filter_by(dairy_id=did, farmer_id=farmer_id).first()
         if assignment:
             assignment.center_id = body.center_id
@@ -615,13 +647,22 @@ def update_farmer_profile(farmer_id:int,body:FarmerProfileUpdate,ctx:Manage,db:S
 
 
 @router.get('/banks/suggest')
-def bank_suggestions(ctx:Manage,q:str=Query('',max_length=60),db:Session=Depends(get_db)):
+def bank_suggestions(ctx:Manage,q:str=Query('',max_length=60),
+                     bank_name:str=Query('',max_length=120),
+                     branch:str=Query('',max_length=120),db:Session=Depends(get_db)):
     query=db.query(DairyBankBranch).filter_by(dairy_id=ctx.dairy.id)
     term=q.strip()
     if term:
-        query=query.filter(or_(DairyBankBranch.bank_name.ilike(term+'%'),
-                               DairyBankBranch.branch_name.ilike(term+'%'),
-                               DairyBankBranch.ifsc.ilike(term+'%')))
+        safe=term.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
+        query=query.filter(or_(DairyBankBranch.bank_name.ilike(safe,escape='\\'),
+                               DairyBankBranch.branch_name.ilike(safe,escape='\\'),
+                               DairyBankBranch.ifsc.ilike(safe,escape='\\')))
+    if bank_name.strip():
+        safe=bank_name.strip().replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
+        query=query.filter(DairyBankBranch.bank_name.ilike(safe,escape='\\'))
+    if branch.strip():
+        safe=branch.strip().replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
+        query=query.filter(DairyBankBranch.branch_name.ilike(safe,escape='\\'))
     rows=query.order_by(DairyBankBranch.bank_name,DairyBankBranch.branch_name).limit(20).all()
     return {'suggestions':[{'bank_name':x.bank_name,'branch_name':x.branch_name,'ifsc':x.ifsc} for x in rows]}
 

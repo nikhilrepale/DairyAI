@@ -4,7 +4,8 @@ from datetime import date
 from decimal import Decimal
 
 class CustomerIn(BaseModel):
-    code: str
+    code: str = ''
+    center_id: Optional[int] = Field(default=None, ge=1)
     name: str
     phone: str = ""
     village: str = ""

@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v371-owner-pin-keyboard-marathi";
+const CACHE_NAME = "dairyai-shell-v372-owner-pin-keyboard-marathi";
 const SHELL_ASSETS = [
   "/",
   "/owner/",

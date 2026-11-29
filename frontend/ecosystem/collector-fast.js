@@ -974,8 +974,8 @@
    overlay(`<header><strong>शेतकरी जोडा</strong><button type="button" data-close>✕</button></header>
      <p class="sheet-note">${esc(state.center.name)} · या केंद्रासाठी नवीन शेतकरी</p>
      <form id="regForm" class="collectorSimpleFarmer">
-       <label>रोल क्रमांक<input required name="code" maxlength="30" autocomplete="off" autofocus></label>
-       <label>शेतकऱ्याचे नाव<input required name="name" maxlength="120" autocomplete="name"></label>
+       <p class="sheet-note" id="collectorRollPreview" role="status">रोल क्रमांक सर्व्हरकडून आपोआप दिला जाईल…</p>
+       <label>शेतकऱ्याचे नाव<input required name="name" maxlength="120" autocomplete="name" autofocus></label>
        <label>WhatsApp मोबाईल (१० अंक)<input required name="phone" type="tel" inputmode="numeric" pattern="[6-9][0-9]{9}" maxlength="10" autocomplete="tel"></label>
        <details><summary>अधिक माहिती (ऐच्छिक)</summary>
          <label>गाव<input name="village" maxlength="100"></label>
@@ -983,6 +983,9 @@
        <p class="sheet-note">इतर तपशील व बँक माहिती मालक पडताळेल.</p>
        <button class="saveBtn" type="submit">शेतकरी जतन करा → WhatsApp</button>
      </form>`);
+   api(`/api/v3/centers/${Number(state.center.id)}/next-roll`,'GET').then(data=>{
+     const preview=$('#collectorRollPreview');if(preview)preview.textContent=`रोल क्रमांक #${data.roll} (जतन केल्यावर अंतिम)`;
+   }).catch(()=>{const preview=$('#collectorRollPreview');if(preview)preview.textContent='रोल क्रमांक जतन केल्यावर दिला जाईल';});
    $('#regForm').onsubmit=async e=>{
      e.preventDefault();if(demo){notification('नमुना मोडमध्ये नोंदणी जतन होत नाही');closeOverlay();return;}
      const button=e.currentTarget.querySelector('button[type="submit"]');
@@ -992,7 +995,7 @@
      button.disabled=true;button.textContent='जतन होत आहे…';
      try{
        const created=await api('/api/v3/collector/farmers','POST',body);
-       state.term=body.code;$('#farmerSearch').value=body.code;
+       state.term=created.code;$('#farmerSearch').value=created.code;
        try{await load();}catch(err){notification('शेतकरी जतन झाला; यादी रिफ्रेश करा. '+err.message,true)}
        await collectorFarmerShare({...created,phone:body.phone});
      }catch(ex){notification(ex.message,true);button.disabled=false;button.textContent='शेतकरी जतन करा → WhatsApp';}

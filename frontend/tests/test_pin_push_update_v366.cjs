@@ -9,7 +9,7 @@ test('private staff PIN setup remembers only account identity for first PIN-only
   const html=read('frontend/onboarding/staff.html');
   const js=read('frontend/onboarding/staff.js');
   const server=read('backend/app/routes/staff_activation.py');
-  assert.match(html,/\/remembered-login\.js\?v=371/);
+  assert.match(html,/\/remembered-login\.js\?v=372/);
   assert.match(js,/DairyAIRememberedLogin\?\.remember\(role/);
   assert.match(js,/identifier:result\.phone,dairy_code:result\.dairy_code/);
   assert.doesNotMatch(js,/localStorage\.setItem\([^\n]*(?:pin|password|invite)/i);
@@ -66,8 +66,8 @@ test('all roles expose manual PWA update checks, and installed version is inspec
   assert.match(update,/reg\.update\(\)/);
   assert.match(update,/pending\.postMessage\(\{type:'DAIRYAI_ACTIVATE_UPDATE'\}\)/);
   assert.match(update,/if\(collector&&!confirm\(/); // never reload offline drafts without consent
-    assert.match(main,/'pwa_release': '371'/);
-    assert.match(sw,/dairyai-shell-v371-owner-pin-keyboard-marathi/);
+    assert.match(main,/'pwa_release': '372'/);
+    assert.match(sw,/dairyai-shell-v372-owner-pin-keyboard-marathi/);
   assert.match(sw,/"\/pwa-update\.js"/);
   assert.match(farmer,/get\('inbox'\)==='1'\?'messages':'home'/);
 });

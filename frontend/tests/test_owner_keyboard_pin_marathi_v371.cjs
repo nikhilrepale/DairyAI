@@ -40,7 +40,7 @@ test('owner PIN-only screen is restored from both activation and existing login 
   assert.match(activation,/destination\.hash=identity/);
   assert.match(activation,/staffLoginLink'\);link\.href=destination\.pathname\+destination\.search\+destination\.hash/);
   assert.match(activation,/staffInstallLink'\)\.href=destination\.pathname\+destination\.search\+destination\.hash/);
-  assert.match(html,/\/app\.js\?v=371-owner-pin-keyboard/);
+  assert.match(html,/\/app\.js\?v=372-owner-pin-keyboard/);
 });
 
 test('owner return screen actually renders one PIN field with a remembered device',()=>{
@@ -120,8 +120,8 @@ test('Marathi names produce local suggestions and corrected forms without networ
 });
 
 test('V371 service worker caches new assets and exposes updated version',()=>{
-  assert.match(read('frontend/service-worker.js'),/dairyai-shell-v371-owner-pin-keyboard-marathi/);
+  assert.match(read('frontend/service-worker.js'),/dairyai-shell-v372-owner-pin-keyboard-marathi/);
   assert.match(read('frontend/service-worker.js'),/"\/owner-keyboard-navigation\.js"/);
-  assert.match(read('frontend/pwa-update.js'),/RELEASE='371'/);
-  assert.match(read('backend/app/main.py'),/'pwa_release': '371'/);
+  assert.match(read('frontend/pwa-update.js'),/RELEASE='372'/);
+  assert.match(read('backend/app/main.py'),/'pwa_release': '372'/);
 });
