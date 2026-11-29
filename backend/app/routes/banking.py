@@ -7,7 +7,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from sqlalchemy.exc import IntegrityError
 from ..database import get_db
 from ..models import Customer, CustomerBill, BillingPeriod, BankPaymentExport, CashBillPayment, DairyBankBranch, PlatformFeeAllocation, PlatformConfiguration
 from ..security import OwnerManagerDep, OwnerDep
@@ -158,14 +157,17 @@ def payment_preview(period_id:int,context:OwnerDep,response:Response,payment_dat
     receipts={p.bill_id:p for p in db.query(CashBillPayment).filter_by(
         dairy_id=context.dairy.id,period_id=period.id).all()}
     cash_rows=[{'bill_id':bill.id,'customer_id':customer.id,'code':customer.code,
-        'name':customer.name,'amount':str(amount), 'paid':bill.id in receipts,
-        'paid_on':str(receipts[bill.id].paid_on) if bill.id in receipts else None}
+        'name':customer.name,'amount':str(amount),'paid':True,
+        'assumed_settled':True,
+        'paid_on':str(receipts[bill.id].paid_on) if bill.id in receipts else (
+            period.finalized_at.date().isoformat() if period.finalized_at else None)}
         for bill,customer,amount in cash_bills]
+    cash_total=sum((amount for _,_,amount in cash_bills),Decimal('0.00'))
     return {'period_id':period.id,'start':str(period.start_date),'end':str(period.end_date),
         'eligible':eligible,'ready':len(rows),'missing':missing,
-        'cash':cash_rows,'cash_count':len(cash_rows),
-        'cash_paid_count':sum(row['paid'] for row in cash_rows),
-        'cash_outstanding':str(sum((Decimal(r['amount']) for r in cash_rows if not r['paid']),Decimal('0.00'))),
+        'cash':cash_rows,'cash_count':len(cash_rows),'cash_total':str(cash_total),
+        'cash_assumed_settled':True,
+        'cash_paid_count':len(cash_rows),'cash_outstanding':'0.00',
         'platform_fee_total':str(platform_fee_total),
         'total':str(sum((r['amount'] for r in rows),Decimal('0.00'))),
         'exported_before':last is not None,
@@ -197,46 +199,3 @@ def download_bank_xlsx(period_id:int,context:OwnerDep,payment_date:date|None=Que
     return Response(content=data,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers={
         'Content-Disposition':f'attachment; filename="ICICI_PAB_Payments_{period.start_date}_{period.end_date}_pay_{selected_date}.xlsx"',
         'Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'})
-
-
-class CashPaidIn(BaseModel):
-    paid_on: date
-    note: str = Field(default='', max_length=255)
-
-
-@router.post('/billing/{period_id}/cash/{customer_id}/paid', status_code=201)
-def record_cash_paid(period_id: int, customer_id: int, body: CashPaidIn,
-                     context: OwnerDep, db: Session = Depends(get_db)):
-    """Cash disbursement proof, not another deduction in the farmer ledger."""
-    if body.paid_on > date.today():
-        raise HTTPException(422, 'Cash payment date cannot be in the future')
-    period = db.query(BillingPeriod).filter_by(
-        id=period_id, dairy_id=context.dairy.id, status='FINALIZED').first()
-    if period is None:
-        raise HTTPException(409, 'Finalize the term before marking cash as paid')
-    pair = db.query(CustomerBill, Customer).join(Customer, Customer.id==CustomerBill.customer_id).filter(
-        CustomerBill.dairy_id==context.dairy.id,CustomerBill.period_id==period.id,
-        CustomerBill.customer_id==customer_id,Customer.dairy_id==context.dairy.id).with_for_update().first()
-    if not pair: raise HTTPException(404, 'Farmer bill not found')
-    bill, farmer = pair
-    if _method(bill, farmer) != 'CASH':
-        raise HTTPException(409, 'This finalized bill is configured for bank payment')
-    amount = _bill_payout(bill)
-    if amount <= 0: raise HTTPException(409, 'No positive cash amount is due')
-    existing=db.query(CashBillPayment.id).filter_by(bill_id=bill.id,dairy_id=context.dairy.id).first()
-    if existing: raise HTTPException(409, 'Cash payment was already recorded')
-    row=CashBillPayment(dairy_id=context.dairy.id,period_id=period.id,bill_id=bill.id,
-                        customer_id=farmer.id,amount=amount,paid_on=body.paid_on,
-                        note=body.note.strip(),recorded_by=context.user.id)
-    db.add(row)
-    try:
-        db.flush()
-        record_audit(db,context.dairy.id,context.user.id,'cash_bill_paid',
-                     'cash_bill_payment',row.id,{'bill_id':bill.id,'period_id':period.id,
-                     'customer_id':farmer.id,'amount':str(amount),'paid_on':str(body.paid_on),
-                     'note':body.note.strip()})
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        raise HTTPException(409, 'Cash payment already recorded; refresh') from exc
-    return {'id':row.id,'bill_id':bill.id,'amount':str(amount),'paid_on':str(body.paid_on),'paid':True}

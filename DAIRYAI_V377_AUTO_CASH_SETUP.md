@@ -1,14 +1,17 @@
-# DairyAI V376 — Cash payouts, milk check, weekly entry and cattle-feed batches
+# DairyAI V377 — Automatic cash accounting, milk check, weekly entry and cattle-feed batches
 
-Apply **after V375** from the Git repository root:
+Apply the **full V377 patch after V375** from the Git repository root:
 
 ```bash
-git apply --check DairyAI_V376_From_V375_git.patch
-git apply DairyAI_V376_From_V375_git.patch
+git apply --check DairyAI_V377_From_V375_git.patch
+git apply DairyAI_V377_From_V375_git.patch
 git add .
-git commit -m "DairyAI V376 cash payouts and bulk workflows"
+git commit -m "DairyAI V377 automatic cash accounting and bulk workflows"
 git push
 ```
+
+If you **already applied V376**, use `DairyAI_V377_From_V376_git.patch`
+instead (do **not** apply both patches).
 
 Render start command must still run `alembic upgrade head` **before** starting
 Uvicorn. The new PostgreSQL migration adds `customers.payout_method` and the
@@ -22,14 +25,16 @@ the dairy owner chooses `CASH`.
    are retained if the farmer switches to cash. Changing this preference does
    **not** retroactively change a finalized bill.
 2. **Billing**: Finalize the term through the existing guarded billing flow.
-   Open **रोख / बँक पेमेंट नोंद** for that finalized period. Cash farmers
+   Cash farmers
    do not appear in the ICICI bank file and do not require bank account data.
-3. **Cash handover**: The cash register shows outstanding amounts. **Only after
-   physically paying** the farmer, press **रोख दिले**. The backend derives the
-   exact payout from the finalized bill, records who acknowledged it, and
-   rejects duplicate acknowledgements. The cash register is *not* another
-   milk/feed deduction; it tracks disbursement separately to avoid double
-   booking. Bank file downloads are **not** proof of bank settlement.
+3. **Automatic cash accounting**: On finalization, the backend automatically
+   records every positive cash payout from the frozen bill as **assumed
+   settled**. There is **no cash-paid button**, checkbox, extra confirmation,
+   or separate owner workflow. The billing view displays only the total cash
+   payout and farmer count. This is the dairy's accounting convention, **not
+   proof that physical cash was delivered**. The automatic record is *not*
+   another milk/feed deduction; it prevents double booking. Bank file
+   downloads are **not** proof of bank settlement.
 4. **Milk review**: Open **तपासणी व सूचना**. Rates and amounts for complete
    stored FAT/SNF are previewed with the authoritative rate chart. Click
    **FAT/SNF पूर्ण असलेल्या सर्व नोंदी पुष्टी व पाठवा** to approve complete
@@ -59,8 +64,10 @@ bypass the check in a production database.
 ## Safety checks
 
 - Backup PostgreSQL before running migrations; test on the demo dairy first.
-- Preview cash amounts and bank rows separately; check that a cash farmer has
-  no bank-detail warning and no ICICI line.
+- Preview cash totals and bank rows separately; check that a cash farmer has
+  no bank-detail warning, no ICICI line, and no cash-paid button.
+- Finalize a small test period with a cash farmer and confirm that an automatic
+  cash record was written once, with the expected finalized bill amount.
 - Test same roll in two centres for milk and cattle feed; both records must
   resolve by different, stable `customer_id` values.
 - Test partial FAT/SNF and missing rate-chart values: these must not be bulk
@@ -68,7 +75,7 @@ bypass the check in a production database.
 - Test backdated entries in an open term versus locked finalized term.
 - Force a failed cattle-feed batch by entering excessive stock quantity and
   verify that **none** of the batch lines was committed.
-- Confirm `/api/version` reports `pwa_release: 376`. Installed PWAs use the
+- Confirm `/api/version` reports `pwa_release: 377`. Installed PWAs use the
   existing update process; users may have to reopen the application or select
   **Check app update** to activate the new service-worker shell.
 

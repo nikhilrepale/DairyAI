@@ -593,7 +593,10 @@ class BankPaymentExport(Base):
     content_sha256 = Column(String(64), nullable=False)
 
 class CashBillPayment(Base):
-    """Proof that an owner handed over cash; finalizing a bill is not payment."""
+    """Accounting record of cash assumed settled at term finalization.
+
+    The record is an accounting policy assumption, not proof of physical handover.
+    """
     __tablename__ = 'cash_bill_payments'
     id = Column(Integer, primary_key=True)
     dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)

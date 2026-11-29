@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import (Advance, AdvanceRepayment, AnamatEntry, BillingPeriod, Customer, FarmerMasterProfile,
-    CustomerBill, DairyFinancialPolicy, FeedProduct, FeedSale, LedgerEntry, ScanRowCorrection,
+    CashBillPayment, CustomerBill, DairyFinancialPolicy, FeedProduct, FeedSale, LedgerEntry, ScanRowCorrection,
     MilkDispatch, OperatingExpense, ScanBatch, ScanRow)
 from ..security import TenantDep, OwnerManagerDep, OwnerDep
 from ..services.audit import record_audit
@@ -359,6 +359,8 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
         raise HTTPException(409,'Platform beneficiary bank account must be configured before finalizing deductions')
     period=existing or BillingPeriod(dairy_id=context.dairy.id,start_date=body.start,end_date=body.end)
     db.add(period);db.flush()
+    cash_settled_count=0
+    cash_settled_total=ZERO
     for item in preview['bills']:
         bill=CustomerBill(dairy_id=context.dairy.id,customer_id=item['customer_id'],
          period_id=period.id,milk_amount=dec(item['milk_amount']),feed_amount=dec(item['feed_amount']),
@@ -366,6 +368,19 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
          anamat_amount=dec(item['anamat_amount']),payable=dec(item['payable']),
          snapshot=item,created_by=context.user.id)
         db.add(bill);db.flush()
+        # Dairy policy: finalized CASH bills are assumed settled automatically.
+        # This audit record does not mean the software physically handed over cash.
+        # Do not post another LedgerEntry: deductions and net payable are already
+        # reflected in the frozen CustomerBill snapshot.
+        if item.get('payout_method')=='CASH':
+            cash_payout=dec(item.get('payout',max(ZERO,dec(item['payable']))))
+            if cash_payout>ZERO:
+                db.add(CashBillPayment(dairy_id=context.dairy.id,period_id=period.id,
+                    bill_id=bill.id,customer_id=item['customer_id'],amount=cash_payout,
+                    paid_on=date.today(),note='Automatically assumed settled when term was finalized',
+                    recorded_by=context.user.id))
+                cash_settled_count+=1
+                cash_settled_total+=cash_payout
         if dec(item['platform_fee_collected']):
             db.add(PlatformFeeAllocation(dairy_id=context.dairy.id,bill_id=bill.id,
                 period_id=period.id,amount=dec(item['platform_fee_collected'])))
@@ -406,7 +421,9 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
             amount=dec(preview['owner_subscription_due']),status='DUE'))
     period.status='FINALIZED';period.finalized_at=datetime.now(timezone.utc)
     record_audit(db,context.dairy.id,context.user.id,'bills_finalized','billing_period',period.id,
-      {'start':str(body.start),'end':str(body.end),'count':len(preview['bills'])})
+      {'start':str(body.start),'end':str(body.end),'count':len(preview['bills']),
+       'cash_assumed_settled_count':cash_settled_count,
+       'cash_assumed_settled_total':str(cash_settled_total)})
     try:db.commit()
     except IntegrityError as exc:
         db.rollback();raise HTTPException(409,'Bills already finalized or period conflict') from exc

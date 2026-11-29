@@ -26,17 +26,19 @@ test('duplicate rolls remain distinct by immutable farmer ID and centre in the t
  assert.equal((ctx.grid.match(/data-term-group=/g)||[]).length,2);
 });
 
-test('cash disbursement cannot be confused with bank file download or finalization',()=>{
+test('cash payout is assumed settled by the finalized bill, without an owner confirmation',()=>{
  const models=read('backend/app/models.py'),bank=read('backend/app/routes/banking.py');
- const settle=read('backend/app/services/settlements.py');
+ const settle=read('backend/app/services/settlements.py'),billing=read('backend/app/routes/experience.py');
  assert.match(models,/class CashBillPayment\(Base\)/);
  assert.match(models,/bill_id = Column\(Integer, ForeignKey\('customer_bills.id'\), nullable=False, unique=True\)/);
  assert.match(bank,/if _method\(bill,customer\)=='CASH'/);
- assert.match(bank,/if existing: raise HTTPException\(409, 'Cash payment was already recorded'\)/);
- assert.match(bank,/record_audit\(db,context.dairy.id,context.user.id,'cash_bill_paid'/);
+ assert.match(billing,/cash_settled_total\+=cash_payout/);
+ assert.match(billing,/db.add\(CashBillPayment\(/);
+ assert.match(billing,/cash_assumed_settled_total/);
  assert.match(settle,/'payout_method': customer.payout_method/);
- assert.match(app,/cashBillPaid/);
- assert.match(app,/रोख पेमेंट नोंदवही/);
+ assert.doesNotMatch(app,/cashBillPaid|Mark cash paid|रोख दिले/);
+ assert.doesNotMatch(bank,/\/cash\/\{customer_id\}\/paid/);
+ assert.match(app,/Cash settlement summary/);
 });
 
 test('bulk milk approval prices stored readings with rate charts and skips incomplete entries',()=>{
