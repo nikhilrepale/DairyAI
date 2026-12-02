@@ -415,3 +415,9 @@ body:has(.studio-page) .workspace{max-width:none;width:100%;padding-inline:clamp
 .auto-range input[aria-invalid="true"], .ledger-filter input[aria-invalid="true"], .rebate-bar input[aria-invalid="true"] {
  border-color:#b63830; box-shadow:0 0 0 2px rgba(182,56,48,.08);
 }
+
+/* V381: actionable billing reconciliation instead of the obsolete blanket V3 block. */
+.billing-attention { margin: 12px 0; line-height: 1.5; }
+.billing-reasons { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+.billing-pending-list { margin:10px 0; padding-left:22px; max-height:150px; overflow:auto; }
+.billing-attention .btn { margin-top:10px; }

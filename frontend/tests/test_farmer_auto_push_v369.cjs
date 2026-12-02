@@ -72,10 +72,10 @@ test('farmer has no separate notification enable button, and registration is aut
   assert.match(app,/Notification\.requestPermission\(\)/);
 });
 
-test('V380 advertises a new PWA version to installed clients',()=>{
-  assert.match(read('backend/app/main.py'),/'pwa_release': '380'/);
-  assert.match(read('frontend/pwa-update.js'),/RELEASE='380'/);
-  assert.match(read('frontend/service-worker.js'),/dairyai-shell-v380/);
+test('V381 advertises a new PWA version to installed clients',()=>{
+  assert.match(read('backend/app/main.py'),/'pwa_release': '381'/);
+  assert.match(read('frontend/pwa-update.js'),/RELEASE='381'/);
+  assert.match(read('frontend/service-worker.js'),/dairyai-shell-v381/);
   assert.doesNotMatch(read('frontend/service-worker.js'),/cache\.addAll\(SHELL_ASSETS\)/);
   assert.match(read('frontend/ecosystem/farmer.html'),/app\.js\?v=370-branded-push/);
 });

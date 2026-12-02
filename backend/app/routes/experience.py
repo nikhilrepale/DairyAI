@@ -300,7 +300,7 @@ def anamat_payout(body:PayoutIn,context:OwnerDep,db:Session=Depends(get_db)):
     return {'balance':str(cash(balance)-cash(body.amount))}
 
 @router.get('/billing/preview')
-def bill_preview(context:TenantDep,start:date=Query(...),end:date=Query(...),db:Session=Depends(get_db)):
+def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(...),db:Session=Depends(get_db)):
     DateRange(start=start,end=end)
     existing=db.query(BillingPeriod).filter_by(dairy_id=context.dairy.id,start_date=start,end_date=end,status='FINALIZED').first()
     if existing:
@@ -313,16 +313,18 @@ def bill_preview(context:TenantDep,start:date=Query(...),end:date=Query(...),db:
             'totals':{key:str(sum((dec(b.get(key,0)) for b in snapshots),ZERO)) for key in total_keys},
             'bill_count':len(snapshots),'status':'FINALIZED','period_id':existing.id,
             'owner_subscription_due':str(__import__('app.services.finance_v39',fromlist=['TermAdjustments']).TermAdjustments(db,context.dairy.id,start,end).owner_subscription)}
-    from ..models import V3MilkCollection
-    v3_unreconciled=db.query(func.count(V3MilkCollection.id)).filter(
-        V3MilkCollection.dairy_id==context.dairy.id,
-        V3MilkCollection.collection_date.between(start,end)).scalar()
-    return {**SettlementService(db,context.dairy.id).term_preview(start,end),
-        'status':'DRAFT','unreconciled_v3_count':v3_unreconciled}
+    service=SettlementService(db,context.dairy.id)
+    return {**service.term_preview(start,end), 'status':'DRAFT',
+        'pending_scan_count':db.query(func.count(ScanRow.id)).join(ScanBatch).filter(
+            ScanRow.dairy_id==context.dairy.id,
+            ScanBatch.dairy_id==context.dairy.id,
+            ScanBatch.kind.in_(['milk','MILK_REGISTER']),
+            ScanRow.approved.is_(False), ScanRow.approval_status!='deleted',
+            ScanRow.collection_date.between(start,end)).scalar() or 0}
 
 
 @router.get('/billing/history')
-def billing_history(context:TenantDep,db:Session=Depends(get_db)):
+def billing_history(context:OwnerManagerDep,db:Session=Depends(get_db)):
     periods=db.query(BillingPeriod).filter_by(dairy_id=context.dairy.id).order_by(BillingPeriod.id.desc()).limit(40).all()
     return [{'id':p.id,'start':str(p.start_date),'end':str(p.end_date),'status':p.status,
       'count':db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=p.id).count()} for p in periods]
@@ -340,18 +342,18 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
     if overlapping:raise HTTPException(409,'Overlapping finalized settlement period exists')
     # All pending milk rows dated inside this period must be reviewed first.
     pending=db.query(ScanRow).join(ScanBatch).filter(
-        ScanRow.dairy_id==context.dairy.id,ScanBatch.kind.in_(['milk','MILK_REGISTER']),
+        ScanRow.dairy_id==context.dairy.id,ScanBatch.dairy_id==context.dairy.id,
+        ScanBatch.kind.in_(['milk','MILK_REGISTER']),
         ScanRow.approved.is_(False),ScanRow.approval_status!='deleted',
         ScanRow.collection_date.between(body.start,body.end)).count()
     if pending:raise HTTPException(409,f'{pending} milk entries still need approval')
-    # V3-priced milk has no proven V2 bridge. Do not finalize incomplete financial bills.
-    from ..models import V3MilkCollection
-    unmatched=db.query(V3MilkCollection.id).filter(
-        V3MilkCollection.dairy_id==context.dairy.id,
-        V3MilkCollection.collection_date.between(body.start,body.end)).first()
-    if unmatched:
-        raise HTTPException(409,'V3 milk collections are not reconciled with the V2 settlement ledger; do not finalize or export this term yet')
+    # Include only owner-approved, priced AND sent V3 milk in the frozen snapshot.
+    # Never allow an unapproved amount or a V2/V3 duplicate into real payments.
     service=SettlementService(db,context.dairy.id)
+    reconciliation=service.reconciliation(body.start,body.end)
+    if reconciliation.blocked_count:
+        raise HTTPException(409, {'message': 'Review and send the remaining V3 milk records before finalizing',
+            **reconciliation.details()})
     preview=service.term_preview(body.start,body.end)
     from ..models import PlatformFeeAllocation,PlatformSubscriptionInvoice,PlatformConfiguration
     from ..services.finance_v39 import beneficiary_ready

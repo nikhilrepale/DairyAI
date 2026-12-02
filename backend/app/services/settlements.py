@@ -7,7 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 from ..models import (Customer, ScanBatch, ScanRow, FeedSale, LedgerEntry,
     DairyFinancialPolicy, Advance, AnamatEntry, CustomerBill, BillingPeriod,
-    FeedSaleItem, MilkDispatch, OperatingExpense)
+    FeedSaleItem, MilkDispatch, OperatingExpense, DairyCenter)
 
 CENT = Decimal('0.01')
 ZERO = Decimal('0.00')
@@ -25,6 +25,22 @@ class SettlementService:
     def __init__(self, db: Session, dairy_id: int):
         self.db, self.dairy_id = db, dairy_id
         self._term_adjustments = {}
+        self._milk_reconciliations = {}
+        self._centers = None
+
+    def _center_name(self, center_id):
+        if self._centers is None:
+            self._centers = {c.id:c.name for c in self.db.query(DairyCenter).filter_by(
+                dairy_id=self.dairy_id).all()}
+        return self._centers.get(center_id, '')
+
+    def reconciliation(self, start: date, end: date):
+        key = (start, end)
+        if key not in self._milk_reconciliations:
+            from .milk_reconciliation import MilkReconciliation
+            self._milk_reconciliations[key] = MilkReconciliation(
+                self.db, self.dairy_id, start, end)
+        return self._milk_reconciliations[key]
 
     def policy(self, day):
         return self.db.query(DairyFinancialPolicy).filter(
@@ -43,10 +59,13 @@ class SettlementService:
             'date': iso(r.collection_date), 'litres': str(dec(r.quantity)), 'fat': r.fat,
             'snf': r.snf, 'milk_type': r.milk_type, 'session': r.session,
             'rate': str(dec(r.rate_per_litre)), 'amount': str(cash(r.calculated_amount)),
-            'scan_row_id': r.id, 'chart_id': r.rate_chart_id,
+            'scan_row_id': r.id, 'v3_collection_id': None,
+            'chart_id': r.rate_chart_id, 'source': 'V2',
         } for r in milk_rows]
-        litres = sum((dec(r.quantity) for r in milk_rows), Decimal(0))
-        milk = sum((cash(r.calculated_amount) for r in milk_rows), ZERO)
+        milk_lines.extend(self.reconciliation(start, end).lines_by_farmer.get(customer.id, []))
+        milk_lines.sort(key=lambda r: (r['date'], str(r['session']), str(r['milk_type'])))
+        litres = sum((dec(r['litres']) for r in milk_lines), Decimal(0))
+        milk = sum((cash(r['amount']) for r in milk_lines), ZERO)
         feed_sales = self.db.query(FeedSale).filter(
             FeedSale.dairy_id == self.dairy_id, FeedSale.customer_id == customer.id,
             FeedSale.sale_date.between(start,end), FeedSale.voided_at.is_(None)).all()
@@ -61,13 +80,13 @@ class SettlementService:
         feed_lines.extend({'date':iso(e.entry_date),'reference':e.reference,'amount':str(-cash(e.amount))} for e in manual_feed)
         policy = self.policy(end)
         anamat = ZERO
-        for row in milk_rows:
-            row_policy=self.policy(row.collection_date)
+        for row in milk_lines:
+            row_policy=self.policy(date.fromisoformat(row['date']))
             if not row_policy or not row_policy.anamat_enabled: continue
-            if row.milk_type == 'cow' and row_policy.anamat_cow_rate is not None: rate = row_policy.anamat_cow_rate
-            elif row.milk_type == 'buffalo' and row_policy.anamat_buffalo_rate is not None: rate = row_policy.anamat_buffalo_rate
+            if row['milk_type'] == 'cow' and row_policy.anamat_cow_rate is not None: rate = row_policy.anamat_cow_rate
+            elif row['milk_type'] == 'buffalo' and row_policy.anamat_buffalo_rate is not None: rate = row_policy.anamat_buffalo_rate
             else: rate = row_policy.anamat_rate
-            anamat += cash(dec(row.quantity)*dec(rate))
+            anamat += cash(dec(row['litres'])*dec(rate))
         anamat = cash(anamat)
         advances = self.db.query(Advance).filter(
             Advance.dairy_id == self.dairy_id, Advance.customer_id == customer.id,
@@ -109,6 +128,7 @@ class SettlementService:
             AnamatEntry.dairy_id == self.dairy_id, AnamatEntry.customer_id == customer.id).scalar()
         return {
             'customer_id':customer.id, 'code':customer.code,'name':customer.name,
+            'center_id':customer.center_id, 'center_name':self._center_name(customer.center_id),
             'payout_method': customer.payout_method,
             'phone':customer.phone,'start':iso(start),'end':iso(end),
             'litres':str(litres),'milk_amount':str(cash(milk)), 'milk_lines':milk_lines,
@@ -117,18 +137,25 @@ class SettlementService:
             'repayments':repayments,'anamat_amount':str(anamat),
             'anamat_balance':str(cash(accumulated)), 'opening_carry_forward':str(opening_carry),
             **additional,
-            'has_activity':bool(milk_rows or feed_lines or advances or opening_carry or dec(additional['annual_rebate'])),
+            'has_activity':bool(milk_lines or feed_lines or advances or opening_carry or dec(additional['annual_rebate'])),
             'policy_version':policy.version if policy else None,
-            'needs_attention':(len(milk_rows)==0 and bool(feed_lines))
+            'needs_attention':(len(milk_lines)==0 and bool(feed_lines))
         }
 
     def term_preview(self, start:date, end:date):
-        customers=self.db.query(Customer).filter_by(dairy_id=self.dairy_id,active=True).order_by(Customer.code).all()
-        bills=[self.customer_preview(c,start,end) for c in customers]
+        # Include recently inactive farmers with historical/financial activity.
+        # An inactive farmer must not lose their earned settlement.
+        customers=self.db.query(Customer).filter_by(dairy_id=self.dairy_id).order_by(Customer.code).all()
+        bills=[]
+        for c in customers:
+            bill=self.customer_preview(c,start,end)
+            if c.active or bill['has_activity']:
+                bills.append(bill)
         if (start,end) not in self._term_adjustments:
             from .finance_v39 import TermAdjustments
             self._term_adjustments[(start,end)]=TermAdjustments(self.db,self.dairy_id,start,end)
         return {'start':iso(start),'end':iso(end),'bills':bills,
+            **self.reconciliation(start,end).details(),
             'totals':{key:str(sum((dec(b[key]) for b in bills),ZERO)) for key in
               ('litres','milk_amount','feed_amount','advance_principal','advance_interest','anamat_amount',
                'difference_amount','annual_rebate','year_end_bonus','special_bonus','platform_fee_due','platform_fee_collected',
@@ -141,10 +168,26 @@ class SettlementService:
             ScanRow.dairy_id==self.dairy_id,ScanRow.approved.is_(True),
             ScanBatch.kind.in_(['milk','MILK_REGISTER']),
             ScanRow.collection_date.between(start,end)).order_by(ScanRow.collection_date.desc(),Customer.code).all()
-        return [{ 'id':r.id,'date':iso(r.collection_date),'customer_id':c.id,'code':c.code,
+        results=[{ 'id':r.id,'source':'V2','date':iso(r.collection_date),'customer_id':c.id,'code':c.code,
             'name':c.name,'quantity':r.quantity,'fat':r.fat,'snf':r.snf,'session':r.session,
             'milk_type':r.milk_type,'rate':str(dec(r.rate_per_litre)),
             'amount':str(cash(r.calculated_amount)),'chart_id':r.rate_chart_id,'version':r.version} for r,c in rows]
+        rec=self.reconciliation(start,end)
+        if rec.lines_by_farmer:
+            farmers={c.id:c for c in self.db.query(Customer).filter(
+                Customer.dairy_id==self.dairy_id,
+                Customer.id.in_(list(rec.lines_by_farmer))).all()}
+            for fid,lines in rec.lines_by_farmer.items():
+                farmer=farmers.get(fid)
+                if farmer is None:continue
+                for item in lines:
+                    results.append({'id':item['v3_collection_id'],'source':'V3',
+                        'date':item['date'],'customer_id':fid,'code':farmer.code,
+                        'name':farmer.name,'quantity':item['litres'],
+                        'fat':item['fat'],'snf':item['snf'],'session':item['session'],
+                        'milk_type':item['milk_type'],'rate':item['rate'],
+                        'amount':item['amount'],'chart_id':item['chart_id']})
+        return sorted(results,key=lambda r:(r['date'],str(r['code'])),reverse=True)
 
     def business_report(self,start,end):
         preview=self.term_preview(start,end)

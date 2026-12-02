@@ -290,7 +290,7 @@ function homeFarmer(el){const id=Number(el.dataset.id),date=el.dataset.date||'';
   <div class="moneyline"><span>${t('दूध एकूण','Total milk')}</span><b>${num(f.litres)} L · ${money(f.milk_amount)}</b></div>
   <div class="moneyline total"><span>${t('आतापर्यंत देय','Payable so far')}</span><b>${money(f.payable)}</b></div>
   <h3>${date?clean(date):t('या टर्मच्या नोंदी','Entries in this term')}</h3>
-  ${rows.length?rows.map(r=>`<div class="milk-detail-line"><div><b>${clean(r.date)} · ${clean(r.session||'')}</b><small>${num(r.quantity)} L · FAT ${num(r.fat)} · SNF ${num(r.snf)}</small></div><strong>${money(r.amount)}</strong><button class="iconbutton icon-edit" data-action="editHomeMilk" data-id="${r.id}" title="${t('दुरुस्ती','Correct entry')}" aria-label="${t('नोंद दुरुस्त करा','Correct entry')}">✎</button></div>`).join(''):empty(t('या दिवशी दूध नोंद नाही','No milk entries for this date'))}
+  ${rows.length?rows.map(r=>`<div class="milk-detail-line"><div><b>${clean(r.date)} · ${clean(r.session||'')}</b><small>${num(r.quantity)} L · FAT ${num(r.fat)} · SNF ${num(r.snf)}</small></div><strong>${money(r.amount)}</strong>${r.source==='V3'?`<button class="iconbutton icon-edit" data-action="reviewHomeV3" data-date="${clean(r.date)}" aria-label="${t('V3 तपासणी उघडा','Open V3 quality review')}" title="${t('तपासणी / दुरुस्ती','Review or correct')}">✎</button>`:`<button class="iconbutton icon-edit" data-action="editHomeMilk" data-id="${r.id}" title="${t('दुरुस्ती','Correct entry')}" aria-label="${t('नोंद दुरुस्त करा','Correct entry')}">✎</button>`}</div>`).join(''):empty(t('या दिवशी दूध नोंद नाही','No milk entries for this date'))}
  </div>`,btn('＋ '+t('दूध नोंद','Add milk'),'manualMilk','outline'));}
 async function sentFarmer(el){const id=Number(el.dataset.id);const result=await api(`/api/v3/owner/workflow/term/farmer/${id}?${qs({start:state.start,end:state.end})}`);
  state.sentDetailRows=result.rows;showModal(`${clean(result.farmer.name)} · ${clean(result.farmer.code)}`,`<div class="stack">
@@ -2143,17 +2143,26 @@ async function billingPage(){const [preview,history,pendingFees]=await Promise.a
  const openPeriod=state.end>today();
  const blockedRows=Number(preview.unreconciled_v3_count||0)+Number(preview.pending_scan_count||0);
  const v3ReconciliationRequired=Number(preview.unreconciled_v3_count||0)>0;
+ const milkIssues=preview.v3_issues||[];
+ const reasons={NEEDS_APPROVAL:t('दूध तपासणी व दर मंजुरी बाकी','Milk quality/rate approval pending'),
+  NEEDS_SENDING:t('शेतकऱ्याला रक्कम पाठवणे बाकी','Send approved milk to farmer'),
+  DUPLICATE_V2_V3:t('दुहेरी नोंद: जुन्या व नवीन वहीत एकच दूध','Duplicate milk in old and new registers'),
+  INVALID_VALUATION:t('दर / रक्कम जुळत नाही','Rate or amount needs correction'),
+  UNKNOWN_FARMER:t('शेतकरी खात्याची माहिती उपलब्ध नाही','Farmer record not found')};
+ const issueCount=(reason)=>Number(preview.v3_issue_counts?.[reason]||0);
  const canFinalize=!finalized&&!openPeriod&&!blockedRows;
  const totals=preview.totals;const tableRows=preview.bills.filter(b=>b.has_activity).map(b=>`<tr class="clickable" data-action="billDetail" data-id="${b.customer_id}"><td class="namecell">${clean(b.code)} · ${clean(b.name)}</td><td>${money(b.milk_amount)}</td><td>${money(Number(b.feed_amount)+Number(b.advance_principal)+Number(b.advance_interest)+Number(b.anamat_amount)+Number(b.opening_carry_forward||0)+Number(b.platform_fee_collected||0)-Number(b.difference_amount||0)-Number(b.annual_rebate||0))}</td><td class="numeric ${amountColor(b.payable)}">${money(b.payable)}</td><td>›</td></tr>`).join('');
  $('#view').innerHTML=`<div class="sectionline"><p class="small-muted">${t('दूध + पशुखाद्य + अॅडव्हान्स + व्याज + अनामत = अंतिम हिशोब','Milk − feed − advance − interest − anamat = settlement')}</p>${finalized?pill(t('अंतिम हिशोब तयार','Finalized')):btn('✓ '+t('बिलं अंतिम करा','Finalize bills'),'finalizeBills','primary',canFinalize?'':'disabled title="पहिले टर्म पूर्ण करा आणि बाकी दूध नोंदी तपासा"')}${finalized?btn('⬇ '+t('सर्व शेतकऱ्यांची एकत्र PDF बिले','Download all farmer bills (PDF)'),'printTermBills','primary'):''}${finalized?btn('⬇ '+t('हिशोब Excel','Settlement Excel'),'downloadSettlementExcel','outline'):''}${state.session.role==='OWNER'?btn('▤ '+t('बँक Excel / रोख सारांश','Bank Excel / cash summary'),'bankPreview','outline'):''}</div>
  ${termControls()}<div class="actions" style="margin:0 0 14px">${btn('◷ '+t('मागील पूर्ण १० दिवस','Previous completed term'),'previousCompletedTerm','outline')}</div>
  ${openPeriod?`<div class="notice warn" role="status"><b>${t('हा टर्म अजून सुरू आहे','This settlement period is still open')} (${clean(state.start)} — ${clean(state.end)}).</b> ${t('टर्म संपण्यापूर्वी अंतिम बिल किंवा बँक फाईल तयार करू नका. स्थानिक डेमोसाठी मागील पूर्ण टर्म निवडा.','Do not finalize future milk collections. For a local demo, choose the previous completed term.')}</div>`:''}
- ${blockedRows?`<div class="notice warn" role="status"><b>${blockedRows} ${t('नोंदी अजून अंतिम बिलासाठी तयार नाहीत.','records still need attention.')}</b> ${v3ReconciliationRequired
- ?t('या आवृत्तीतील V3 दूध नोंदी आर्थिक बिलात अद्याप जुळवलेल्या नाहीत. तपासणी पूर्ण झाली तरी बँक निर्यात करण्यापूर्वी पडताळलेला V3→बिलिंग समेट आवश्यक आहे.','V3 milk collections in this build have not yet been reconciled into settlement. Even sent collections require a verified V3-to-billing bridge before bank export.')
- :t('अपूर्ण फोटो स्कॅन / मानवी तपासणी पूर्ण करा.','Resolve pending scan reviews first.')}</div>`:''}
+ ${blockedRows?`<section class="notice warn billing-attention" role="status"><b>${blockedRows} ${t('नोंदी बाकी असल्याने बिल अंतिम करता येत नाही.','records must be resolved before finalization.')}</b>
+ ${v3ReconciliationRequired?`<p>${t('मंजूर न झालेल्या किंवा न पाठवलेल्या नोंदींचे पैसे बिलात जोडलेले नाहीत.','Unapproved or unsent milk is excluded from payable amounts.')}</p>
+ <div class="billing-reasons">${[['NEEDS_APPROVAL',t('तपासणी बाकी','Needs approval')],['NEEDS_SENDING',t('पाठवायच्या','Needs sending')],['DUPLICATE_V2_V3',t('दुहेरी नोंदी','Duplicates')],['INVALID_VALUATION',t('दर तपासा','Invalid pricing')],['UNKNOWN_FARMER',t('शेतकरी उपलब्ध नाही','Missing farmer')]].filter(([k])=>issueCount(k)>0).map(([k,label])=>`<span class="pill warn">${clean(label)}: ${issueCount(k)}</span>`).join('')}</div>
+ <ul class="billing-pending-list">${milkIssues.slice(0,5).map(item=>`<li>${clean(item.date)} · ${clean(item.farmer_name||item.farmer_id)} · ${clean(item.shift)} — ${clean(reasons[item.reason]||item.reason)}</li>`).join('')}</ul>
+ ${btn('→ '+t('तपासणी / पाठवणी पूर्ण करा','Review and send milk'),'reviewBillingV3','primary')}`:t('अपूर्ण फोटो स्कॅन / मानवी तपासणी पूर्ण करा.','Resolve pending scan reviews first.')}</section>`:''}
  <div class="stats">${stat(t('दूध रक्कम','Milk earnings'),money(totals.milk_amount),'','◉')}${stat(t('पशुखाद्य कपात','Feed deductions'),money(totals.feed_amount),'','▣')}${stat(t('अॅडव्हान्स + व्याज','Advance + interest'),money(Number(totals.advance_principal)+Number(totals.advance_interest)),'','↗')}${stat(t('एकूण देय','Net payable'),money(totals.payable),'','₹')}</div>
  ${state.session.role==='OWNER'&&(pendingFees.dairy_pricing.length||pendingFees.farmer_overrides.length)?panel('नवीन प्लॅटफॉर्म शुल्क — मालक मंजुरी',`<div class="notice warn">आपल्या मंजुरीशिवाय कोणतेही नवीन प्लॅटफॉर्म शुल्क आकारले जाणार नाही.</div>${pendingFees.dairy_pricing.map(p=>`<div class="moneyline"><span>${p.effective_from}: प्रति शेतकरी ₹${p.farmer_term_fee} · डेअरी ₹${p.owner_term_fee}</span></div>`).join('')}${pendingFees.farmer_overrides.map(p=>`<div class="moneyline"><span>${clean(p.code)} · ${clean(p.name)} · ${p.effective_from}: ₹${p.fee}</span></div>`).join('')}${btn('सर्व दाखविलेले शुल्क मान्य करा','acceptPlatformFees','primary')}`):''}
- ${preview.v3_included_count?`<div class="notice ok">✓ ${preview.v3_included_count} ${t('तपासून शेतकऱ्यांना पाठवलेल्या V3 दूध नोंदी बिलात जोडल्या आहेत.','priced and sent V3 collections are included in this bill preview.')}</div>`:''}
+ ${preview.v3_included_count?`<div class="notice ok">✓ ${preview.v3_included_count} ${t('मंजूर व पाठवलेल्या दूध नोंदींची रक्कम बिलात मोजली आहे.','Approved and sent milk entries are included in this bill preview.')}</div>`:''}
  ${panel(t('शेतकऱ्यांचा १० दिवसांचा हिशोब','10-day farmer bills'),`<div class="desktop-table">${table([t('शेतकरी','Farmer'),t('दूध रक्कम','Milk amount'),t('कपात','Deductions'),t('देय','Payable'),''],tableRows)}</div>
  <div class="mobile-card-list">${preview.bills.filter(b=>b.has_activity).map(b=>`<button class="record-card" data-action="billDetail" data-id="${b.customer_id}"><span><b>${clean(b.name)} · ${clean(b.code)}</b><small>${t('दूध','Milk')}: ${money(b.milk_amount)} · ${t('कपात','Deductions')}: ${money(Number(b.milk_amount)-Number(b.payable))}</small></span><span class="card-numbers"><strong class="${amountColor(b.payable)}">${money(b.payable)}</strong></span><span class="chevron">›</span></button>`).join('')||empty()}</div>`) }
  ${state.session.role==='OWNER'?panel(t('शेतकरी पेमेंट · रोख / बँक','Farmer payouts · Cash / bank'),`<p class="small-muted">${t('रोख शेतकऱ्यांचा हिशोब टर्म अंतिम करताच आपोआप पूर्ण मानला जातो. कोणतीही स्वतंत्र नोंद गरजेची नाही. बँकेच्या शेतकऱ्यांसाठी ICICI Excel उपलब्ध आहे; डाउनलोड म्हणजे पैसे पाठवले असे नाही.','Cash payouts are assumed settled automatically with finalization—nothing more to enter. For bank farmers, download ICICI Excel; a download does not transfer money.')}</p><div class="actions">${btn('▤ '+t('बँक फाईल / रोख सारांश','Bank file / cash summary'),'bankPreview','primary')}${finalized?btn('⬇ '+t('हिशोब Excel (बँक खात्याशिवाय)','Settlement Excel (no bank account needed)'),'downloadSettlementExcel','outline'):''}</div><p class="small-muted">${t('सर्व शेतकऱ्यांची बिले एकत्र PDF डाउनलोड हा पर्याय वर उपलब्ध आहे.','Download all finalized farmer bills from the main action above.')} ${t('बँक खाते नसले तरी PDF बिल मिळते.','PDF bills do not require bank accounts.')}</p>${state.bankHistory.length?`<small>${num(state.bankHistory.length)} ${t('अंतिम टर्म उपलब्ध','finalized terms available')}</small>`:`<div class="notice warn">${t('अजून कोणताही टर्म अंतिम केलेला नाही. आधी बिलं अंतिम करा.','No finalized periods. Finalize a billing term first.')}</div>`}`):''}
@@ -2172,6 +2181,24 @@ function billDetail(id){const bill=state.billing?.bills.find(b=>b.customer_id===
  <div class="moneyline total"><span>${t('अंतिम देय','Net payable')}</span><b>${money(bill.payable)}</b></div>
  ${Number(bill.carry_forward)>0?`<div class="notice warn">${t('पुढील टर्मला बाकी','Carry forward')}: ${money(bill.carry_forward)}</div>`:''}
  <div class="small-muted" style="margin-top:12px">${t('जमा अनामत (या हिशोबापूर्वी)','Accumulated anamat before this term')}: ${money(bill.anamat_balance)}</div></div>`,`${state.billing?.status==='FINALIZED'?btn('⬇ '+t('बिल PDF डाउनलोड','Download bill PDF'),'printBill','outline'):''}${btn('WhatsApp','shareBill','primary')}`)}
+async function reviewHomeV3(el){
+ state.workflowStage='TERM';
+ state.ledgerStart=el.dataset.date;
+ state.ledgerEnd=el.dataset.date;
+ return go('check');
+}
+async function reviewBillingV3(){
+ const issues=state.billing?.v3_issues||[];
+ const target=issues.find(x=>x.reason==='NEEDS_APPROVAL'||x.reason==='NEEDS_SENDING')||issues[0];
+ if(target?.date)state.entryDay=target.date;
+ if(target?.shift)state.entryShift=target.shift;
+ if(target?.reason==='NEEDS_SENDING')state.workflowStage='READY';
+ else if(target?.reason==='DUPLICATE_V2_V3'){
+  state.workflowStage='TERM';state.ledgerStart=state.start;state.ledgerEnd=state.end;
+  return go('check');
+ } else state.workflowStage='CHECK';
+ await go('check');
+}
 async function finalizeBills(){
  if(!state.billing)throw Error('No preview');
  if(state.end>today())throw Error(t('हा टर्म अजून संपला नाही. मागील पूर्ण १० दिवस निवडा.','This term has not ended. Choose the previous completed term.'));
@@ -2751,7 +2778,7 @@ const handlers={
  activateChart:el=>activateChart(el.dataset.id),previewRate,
  newCustomer:customerDialog,saveCustomer,farmerContact,saveFarmerContact,saveCompleteFarmer,saveInlineFarmerBank,farmerCenter:farmerCenterDialog,saveFarmerCenter,customerDetail:el=>customerDetail(el.dataset.id),customerBank:customerBankDialog,saveFarmerBank,dairyBank:dairyBankDialog,saveDairyBank,goBankSettings,bankPreview:el=>bankPreviewDialog(Number(el?.dataset.id)||null),downloadBankExcel,downloadSettlementExcel,shareAccount:el=>shareAccount(el.dataset.id),
  newAdvance:advanceDialog,saveAdvance,saveFarmerDifference,openRebates:()=>go('rebates'),messageTemplate,sendSingleMessage,openSingleWhatsapp,anamatPayout:anamatDialog,saveAnamat,
- billDetail:el=>billDetail(el.dataset.id),acceptPlatformFees,finalizeBills,printBill,printTermBills,shareBill,
+ billDetail:el=>billDetail(el.dataset.id),acceptPlatformFees,finalizeBills,reviewBillingV3,reviewHomeV3,printBill,printTermBills,shareBill,
  newDispatch:dispatchDialog,saveDispatch,newExpense:expenseDialog,saveExpense,
  savePolicy,refreshFcmStatus,assistantAsk:askAssistant,voiceInput,
  previousCompletedTerm:()=>{Object.assign(state,previousCompletedTerm());return go('billing')},

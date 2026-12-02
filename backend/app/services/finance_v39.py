@@ -1,6 +1,6 @@
 """Term-scoped, deterministic financial adjustments. All money uses Decimal.
 
-The legacy V2 settlement remains authoritative until V3 collections are reconciled.
+Approved and sent V3 rows are reconciled with V2 before bills are frozen.
 Provider fee collections and owner subscriptions are separate accounts.
 """
 from collections import defaultdict

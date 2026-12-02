@@ -72,7 +72,7 @@ def center_summary(ctx: Staff, collection_date: date, shift: Literal['morning','
         V3MilkCollection.center_id,
         func.sum(case((V3MilkCollection.state == 'RECEIVED', 1), else_=0)).label('checking'),
         func.sum(case((and_(V3MilkCollection.state == 'PRICED',
-                            V3MilkCollection.delivery_state == 'READY'), 1), else_=0)).label('ready'),
+                            V3MilkCollection.delivery_state.in_(['READY','CHECK'])), 1), else_=0)).label('ready'),
         func.sum(case((and_(V3MilkCollection.state == 'PRICED',
                             V3MilkCollection.delivery_state == 'SENT'), 1), else_=0)).label('sent'),
     ).filter(
@@ -114,7 +114,8 @@ def workflow_register(ctx: Staff, stage: Literal['CHECK','READY','SENT'] = 'CHEC
         qry = qry.filter(V3MilkCollection.state == 'RECEIVED')
     else:
         qry = qry.filter(V3MilkCollection.state == 'PRICED',
-                         V3MilkCollection.delivery_state == stage)
+                         V3MilkCollection.delivery_state.in_(['READY','CHECK']) if stage == 'READY'
+                         else V3MilkCollection.delivery_state == stage)
     if center_id is not None: qry = qry.filter(V3MilkCollection.center_id == center_id)
     if shift: qry = qry.filter(V3MilkCollection.shift == shift)
     term = q.strip()
@@ -346,7 +347,7 @@ def send_ready(body: SendIn, ctx: Manager, db: Session = Depends(get_db)):
     ).filter(V3MilkCollection.dairy_id == ctx.dairy.id,
              V3MilkCollection.collection_date == body.collection_date,
              V3MilkCollection.state == 'PRICED',
-             V3MilkCollection.delivery_state == 'READY')
+             V3MilkCollection.delivery_state.in_(['READY','CHECK']))
     if body.shift: qry = qry.filter(V3MilkCollection.shift == body.shift)
     if body.center_id is not None: qry = qry.filter(V3MilkCollection.center_id == body.center_id)
     records = qry.order_by(V3MilkCollection.id).limit(501).with_for_update(of=V3MilkCollection).all()

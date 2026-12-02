@@ -145,7 +145,8 @@ def build_farmer_bills_pdf(dairy, bills):
             _label(f"टर्म: {entry['start']} ते {entry['end']}", s['body']),
             Spacer(1, 8),
             _table([[ _label('रोल / Farmer', s['body']),
-                      _label(f"{b.get('code', '')} - {b.get('name', '')}", s['heading'])]],
+                      _label(f"{b.get('code', '')} - {b.get('name', '')}" +
+                             (f" | केंद्र: {b['center_name']}" if b.get('center_name') else ''), s['heading'])]],
                    [100, width - 100]),
             Spacer(1, 8),
             _label('दूध नोंदी / Milk entries', s['heading']),

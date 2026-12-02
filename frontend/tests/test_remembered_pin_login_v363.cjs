@@ -69,7 +69,7 @@ test('both installable roles offer PIN-only return login and change-account fall
   const owner = read('app.js');
   const collector = read('ecosystem/collector-fast.js');
   for (const html of [ownerHtml, collectorHtml]) {
-    assert.match(html, /remembered-login\.js\?v=(374|380)/);
+    assert.match(html, /remembered-login\.js\?v=(374|381)/);
     assert.match(html, /remembered-login\.css\?v=372/);
   }
   assert.match(owner, /quickLogin\?remembered\.identifier/);
