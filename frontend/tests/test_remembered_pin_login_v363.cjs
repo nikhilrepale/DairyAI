@@ -55,7 +55,9 @@ test('invalid saved hints fall back safely while blocked storage can recover in 
   const privateMode = makeLoginHelper(false).helper;
   // An HttpOnly device cookie can restore identity during this page even when
   // localStorage is blocked; PIN authentication is still required separately.
-  assert.equal(privateMode.remember('owner', {identifier:'owner@example.com'}), true);
+  assert.equal(privateMode.remember('owner', {identifier:'owner@example.com'}), false,
+    'Do not store a partial owner account without its dairy code');
+  assert.equal(privateMode.remember('owner', {identifier:'owner@example.com',dairy_code:'DC1'}), true);
   assert.equal(privateMode.get('owner').identifier, 'owner@example.com');
   assert.doesNotThrow(() => privateMode.forget('owner'));
   assert.equal(privateMode.get('owner'), null);
@@ -67,7 +69,7 @@ test('both installable roles offer PIN-only return login and change-account fall
   const owner = read('app.js');
   const collector = read('ecosystem/collector-fast.js');
   for (const html of [ownerHtml, collectorHtml]) {
-    assert.match(html, /remembered-login\.js\?v=374/);
+    assert.match(html, /remembered-login\.js\?v=(374|380)/);
     assert.match(html, /remembered-login\.css\?v=372/);
   }
   assert.match(owner, /quickLogin\?remembered\.identifier/);

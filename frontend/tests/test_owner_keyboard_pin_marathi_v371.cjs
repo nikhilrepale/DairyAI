@@ -40,7 +40,7 @@ test('owner PIN-only screen is restored from both activation and existing login 
   assert.match(activation,/destination\.hash=identity/);
   assert.match(activation,/staffLoginLink'\);link\.href=destination\.pathname\+destination\.search\+destination\.hash/);
   assert.match(activation,/staffInstallLink'\)\.href=destination\.pathname\+destination\.search\+destination\.hash/);
-  assert.match(html,/\/app\.js\?v=378-inline-rate-axes/);
+  assert.match(html,/\/app\.js\?v=380-owner-pin-only/);
 });
 
 test('owner return screen actually renders one PIN field with a remembered device',()=>{
@@ -64,7 +64,7 @@ test('owner return screen actually renders one PIN field with a remembered devic
   assert.match(rendered,/id="password"/);
   assert.doesNotMatch(rendered,/id="identifier"/);
   assert.doesNotMatch(rendered,/id="loginDairy"/);
-  assert.match(rendered,/दुसरे खाते/);
+  assert.match(rendered,/खाते बदलायचे आहे/);
 });
 
 test('desktop sidebar and inner workspace tabs respond to arrows and Enter',()=>{
@@ -120,8 +120,8 @@ test('Marathi names produce local suggestions and corrected forms without networ
 });
 
 test('V371 service worker caches new assets and exposes updated version',()=>{
-  assert.match(read('frontend/service-worker.js'),/dairyai-shell-v378-inline-rate-axes/);
+  assert.match(read('frontend/service-worker.js'),/dairyai-shell-v380-owner-pin-only/);
   assert.match(read('frontend/service-worker.js'),/"\/owner-keyboard-navigation\.js"/);
-  assert.match(read('frontend/pwa-update.js'),/RELEASE='378'/);
-  assert.match(read('backend/app/main.py'),/'pwa_release': '378'/);
+  assert.match(read('frontend/pwa-update.js'),/RELEASE='380'/);
+  assert.match(read('backend/app/main.py'),/'pwa_release': '380'/);
 });

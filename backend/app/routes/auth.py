@@ -1,6 +1,7 @@
 import os
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -21,6 +22,32 @@ from ..security import (
 )
 
 router = APIRouter(prefix="/api/auth", tags=["authentication"])
+
+
+class DevicePinIn(BaseModel):
+    # Existing six-digit PINs remain valid; all new owner activations use four.
+    pin: str = Field(pattern=r"^(?:[0-9]{4}|[0-9]{6})$")
+
+
+def _remembered_membership(role: str, request: Request, db: Session):
+    """Resolve the signed device binding, never an identity supplied by JS."""
+    name = cookie_name(role)
+    data = read_device_hint(role, request.cookies.get(name)) if name else None
+    if not data:
+        raise HTTPException(status_code=404, detail='No remembered account on this device')
+    user = db.get(User, data['user_id'])
+    dairy = db.get(Dairy, data['dairy_id'])
+    if not user or not dairy or not user.active or not dairy.active or not valid_for_user(data, user):
+        raise HTTPException(status_code=404, detail='Remembered account is no longer available')
+    membership = db.query(DairyMembership).filter(
+        DairyMembership.user_id == user.id,
+        DairyMembership.dairy_id == dairy.id,
+        DairyMembership.active.is_(True),
+        DairyMembership.role.in_(('OWNER', 'MANAGER') if role == 'owner' else ('COLLECTOR',)),
+    ).first()
+    if not membership:
+        raise HTTPException(status_code=404, detail='Remembered membership is no longer available')
+    return user, dairy, membership
 
 
 def _session_response(user: User, dairy: Dairy, membership: DairyMembership) -> dict:
@@ -134,24 +161,26 @@ def login(body: LoginIn, response: Response, db: Session = Depends(get_db)):
 def device_hint(role: str, request: Request, response: Response, db: Session = Depends(get_db)):
     """Return only non-secret login display details, never an auth session."""
     response.headers['Cache-Control'] = 'no-store'
-    name = cookie_name(role)
-    data = read_device_hint(role, request.cookies.get(name)) if name else None
-    if not data:
-        raise HTTPException(status_code=404, detail='No remembered account on this browser')
-    user = db.get(User, data['user_id'])
-    dairy = db.get(Dairy, data['dairy_id'])
-    if not user or not dairy or not user.active or not dairy.active or not valid_for_user(data, user):
-        raise HTTPException(status_code=404, detail='Remembered account no longer available')
-    membership = db.query(DairyMembership).filter(
-        DairyMembership.user_id == user.id,
-        DairyMembership.dairy_id == dairy.id,
-        DairyMembership.active.is_(True),
-        DairyMembership.role.in_(('OWNER', 'MANAGER') if role == 'owner' else ('COLLECTOR',)),
-    ).first()
-    if not membership:
-        raise HTTPException(status_code=404, detail='Remembered membership no longer available')
+    user, dairy, _ = _remembered_membership(role, request, db)
     return {'identifier': user.phone or user.email, 'dairy_code': dairy.dairy_code,
             'dairy_name': dairy.name, 'display_name': user.name}
+
+
+@router.post('/device-pin-login')
+def owner_device_pin_login(body: DevicePinIn, request: Request, response: Response,
+                           db: Session = Depends(get_db)):
+    """Returning owner signs in with only a PIN and the signed device cookie.
+
+    The cookie is an account selector, NOT authentication: the PIN is checked
+    against the current password hash with the same persistent lockout as /login.
+    """
+    ensure_auth_configured()
+    response.headers['Cache-Control'] = 'no-store'
+    user, dairy, membership = _remembered_membership('owner', request, db)
+    if not verify_staff_credential(db, user, body.pin):
+        raise HTTPException(status_code=401, detail='Invalid PIN')
+    set_device_hint(response, 'owner', user, dairy)
+    return _session_response(user, dairy, membership)
 
 
 @router.delete('/device-hint', status_code=204)

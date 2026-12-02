@@ -13,7 +13,10 @@
     if (!value || typeof value !== 'object') return null;
     const identifier = short(value.identifier, 150);
     const dairy_code = short(value.dairy_code, 40).toUpperCase();
-    if (!identifier || (role === 'collector' && (!/^[6-9]\d{9}$/.test(identifier) || !dairy_code))) return null;
+    // An owner shortcut without a dairy code breaks on the next launch when
+    // the owner belongs to more than one dairy. Recover from the signed cookie
+    // instead of saving an incomplete shortcut.
+    if (!identifier || !dairy_code || (role === 'collector' && !/^[6-9]\d{9}$/.test(identifier))) return null;
     return {
       identifier,
       dairy_code,

@@ -175,32 +175,35 @@ let registering=false, ownerUseFullLogin=false, ownerDeviceHintChecked=false, ow
 function authPage(){state.session=null;$('#shell').hidden=true;$('#auth').hidden=false;
  window.DairyAIRememberedLogin?.consumeHandoff('owner');
  const remembered=window.DairyAIRememberedLogin?.get('owner');
- if(!remembered&&!registering&&!ownerUseFullLogin&&!ownerDeviceHintChecked){
-   $('#auth').innerHTML=`<section class="auth-card"><h1>${t('तुमचे खाते शोधत आहोत…','Finding your account…')}</h1><p>${t('या उपकरणावरील आधीची डेअरी ओळख तपासत आहोत.','Checking this browser for your saved dairy account.')}</p></section>`;
-   if(!ownerDeviceHintPending){
-     ownerDeviceHintPending=true;
-     Promise.resolve(window.DairyAIRememberedLogin?.restoreFromDevice?.('owner')).catch(()=>null).finally(()=>{
-       ownerDeviceHintChecked=true;ownerDeviceHintPending=false;authPage();
-     });
-   }
-   return;
+ if(!remembered&&!registering&&!ownerUseFullLogin&&!ownerDeviceHintChecked&&!ownerDeviceHintPending){
+   ownerDeviceHintPending=true;
+   Promise.resolve(window.DairyAIRememberedLogin?.restoreFromDevice?.('owner')).catch(()=>null).then(account=>{
+     ownerDeviceHintChecked=true;ownerDeviceHintPending=false;
+     // Show the PIN field immediately. Refresh the account label only if the
+     // owner has not started typing; never erase a PIN during a slow lookup.
+     if(account&&!registering&&!ownerUseFullLogin&&!$('#password')?.value)authPage();
+   });
  }
  const requestedDairy=(new URLSearchParams(location.search).get('dairy_code')||'').trim().toUpperCase();
- const quickLogin=!registering&&!ownerUseFullLogin&&!!remembered&&(!requestedDairy||requestedDairy===remembered.dairy_code);
+ // An invitation's old dairy_code must never turn a returning owner's PIN
+ // screen back into the three-field form. Only an explicit account switch does.
+ // With no local account hint, the signed HttpOnly device cookie can still
+ // identify the account securely on the server after a PWA/browser restart.
+ const quickLogin=!registering&&!ownerUseFullLogin;
  $('#auth').innerHTML=`<section class="auth-card"><div class="auth-head"><div class="brandmark">✦</div><div><b style="font-size:23px">DairyAI</b><small style="display:block;color:#788b7c">${t('तुमची डेअरी · तुमचा सोपा हिशोब','Your dairy · simplified')}</small></div></div>
  <h1>${registering?t('नवीन डेअरी तयार करा','Create dairy account'):quickLogin?t('तुमचा PIN टाका','Enter your PIN'):t('डेअरीमध्ये स्वागत आहे','Welcome back')}</h1>
- <p>${registering?t('तुमची माहिती सुरक्षित डेअरी खात्यात जतन होईल.','Create your private dairy workspace.'):quickLogin?t('या उपकरणावर तुमचे खाते आधीच ओळखले आहे.','Your account is remembered on this device.'):t('दूध, पशुखाद्य आणि १० दिवसांचा हिशोब — एकाच ठिकाणी.','Milk, feed and settlements in one place.')}</p>
- ${quickLogin?`<div class="login-remembered"><strong>${clean(remembered.display_name||t('तुमचे खाते','Your account'))}</strong><small>${clean(window.DairyAIRememberedLogin.hint(remembered.identifier))} · ${clean(remembered.dairy_name||remembered.dairy_code)}</small></div>`:''}
+ <p>${registering?t('तुमची माहिती सुरक्षित डेअरी खात्यात जतन होईल.','Create your private dairy workspace.'):quickLogin?t('दरवेळी फक्त तुमचा ४ अंकी PIN टाका.','Enter only your four-digit PIN to continue.'):t('दूध, पशुखाद्य आणि १० दिवसांचा हिशोब — एकाच ठिकाणी.','Milk, feed and settlements in one place.')}</p>
+ ${quickLogin&&remembered?`<div class="login-remembered"><strong>${clean(remembered.display_name||t('तुमचे खाते','Your account'))}</strong><small>${clean(window.DairyAIRememberedLogin.hint(remembered.identifier))} · ${clean(remembered.dairy_name||remembered.dairy_code)}</small></div>`:''}
  <form id="authForm" class="stack">${registering?`${input('dairyTitle',t('डेअरीचे नाव','Dairy name'),'','','required minlength="2"')}${input('dairyCode',t('डेअरी कोड','Dairy code'),'','','required minlength="3"')}${input('ownerName',t('तुमचे नाव','Your name'),'','','required minlength="2"')}`:''}
  ${quickLogin?'':input('identifier',registering?t('ईमेल','Email'):t('ईमेल किंवा मोबाईल','Email or mobile'),'','text',registering?'':'required')}
  ${registering?input('phone',t('मोबाईल (ऐच्छिक)','Mobile (optional)'),'','tel'):quickLogin?'':input('loginDairy',t('डेअरी कोड (अनेक डेअरी असल्यास)','Dairy code (if multiple)'),requestedDairy,'text')}
- ${input('password',registering?t('पासवर्ड','Password'):quickLogin?t('PIN','PIN'):t('PIN किंवा जुना पासवर्ड','PIN or existing password'),'','password',registering?'required minlength="8"':quickLogin?'required autocomplete="current-password" inputmode="numeric"':'required autocomplete="current-password"')}
+ ${input('password',registering?t('पासवर्ड','Password'):quickLogin?t('४ अंकी PIN','Four-digit PIN'):t('PIN किंवा जुना पासवर्ड','PIN or existing password'),'','password',registering?'required minlength="8"':quickLogin?'required autocomplete="current-password" inputmode="numeric" minlength="4" maxlength="6" pattern="[0-9]{4}|[0-9]{6}"':'required autocomplete="current-password"')}
  <p id="ownerLoginError" class="auth-login-error" role="alert" aria-live="assertive" hidden></p>
  <button type="submit" class="btn primary">${registering?t('खाते तयार करा','Create account'):quickLogin?t('PIN वापरून पुढे','Continue with PIN'):t('लॉग इन करा','Sign in')} →</button></form>
- ${quickLogin?`<button type="button" class="login-switch" data-action="ownerSwitchAccount">${t('दुसरे खाते / डेअरी वापरा','Change account / dairy')}</button>`:
- remembered&&!registering?`<button type="button" class="login-switch" data-action="ownerQuickLogin">${t('माझ्या PIN ने लॉगिन करा','Back to PIN-only login')}</button>`:
+ ${quickLogin?`<button type="button" class="login-switch" data-action="ownerSwitchAccount">${t('नवीन फोन / खाते बदलायचे आहे?','New device or change account?')}</button>`:
+ !registering?`<button type="button" class="login-switch" data-action="ownerQuickLogin">${t('फक्त PIN ने लॉगिन करा','Back to PIN-only login')}</button>`:
  `<button class="auth-switch" data-action="authMode">${registering?t('खाते आहे? लॉग इन करा','Already have an account? Sign in'):t('नवीन डेअरी नोंदवा','Create a dairy account')}</button>`}
- ${registering?'':'<p class="small-muted">'+(quickLogin?'या उपकरणावर पुढे फक्त PIN पुरेसा आहे. ':'नवीन ब्राउझर किंवा साइट डेटा पुसला असल्यास एकदाच मोबाइल, डेअरी कोड आणि PIN भरा. पुढे फक्त PIN विचारला जाईल. ')+'PIN विसरलात? प्रशासकाकडून नवीन WhatsApp सक्रियता लिंक मागा.</p>'}
+ ${registering?'':'<p class="small-muted">'+(quickLogin?'आधी वापरलेला ६ अंकी PIN असेल तर तोही चालेल. नवीन फोन असल्यास एकदाच खाते जोडा. ':'नवीन फोन किंवा ॲपचा डेटा पुसला असल्यास एकदाच खाते जोडा. पुढे फक्त PIN विचारला जाईल. ')+'PIN विसरलात? प्रशासकाकडून नवीन WhatsApp सक्रियता लिंक मागा.</p>'}
  <button class="auth-switch" data-action="language">${state.lang==='mr'?'English':'मराठी'}</button></section>`;
  if(quickLogin&&window.matchMedia?.('(min-width: 721px)').matches)$('#password')?.focus();
  $('#authForm').onsubmit=async e=>{
@@ -208,18 +211,20 @@ function authPage(){state.session=null;$('#shell').hidden=true;$('#auth').hidden
    const errorNode=$('#ownerLoginError');errorNode.hidden=true;errorNode.textContent='';
    for(const id of ['identifier','password','loginDairy'])$('#'+id)?.removeAttribute('aria-invalid');
    if(!registering){
-     const identifier=quickLogin?remembered.identifier:value('identifier').trim(),password=value('password'),code=quickLogin?remembered.dairy_code:value('loginDairy').trim().toUpperCase();
-     if(!identifier){$('#identifier')?.setAttribute('aria-invalid','true');errorNode.textContent='नोंदणीकृत मोबाईल किंवा ईमेल टाका.';errorNode.hidden=false;$('#identifier')?.focus();return;}
-     if(/^\d+$/.test(identifier)&&!/^\d{10}$/.test(identifier)){$('#identifier')?.setAttribute('aria-invalid','true');errorNode.textContent='१० अंकी नोंदणीकृत मोबाईल नंबर टाका.';errorNode.hidden=false;$('#identifier')?.focus();return;}
+     const identifier=quickLogin?(remembered?.identifier||''):value('identifier').trim(),password=value('password'),code=quickLogin?(remembered?.dairy_code||''):value('loginDairy').trim().toUpperCase();
+     if(!quickLogin&&!identifier){$('#identifier')?.setAttribute('aria-invalid','true');errorNode.textContent='नोंदणीकृत मोबाईल किंवा ईमेल टाका.';errorNode.hidden=false;$('#identifier')?.focus();return;}
+     if(!quickLogin&&/^\d+$/.test(identifier)&&!/^\d{10}$/.test(identifier)){$('#identifier')?.setAttribute('aria-invalid','true');errorNode.textContent='१० अंकी नोंदणीकृत मोबाईल नंबर टाका.';errorNode.hidden=false;$('#identifier')?.focus();return;}
      if(!password){$('#password').setAttribute('aria-invalid','true');errorNode.textContent='PIN किंवा जुना पासवर्ड टाका.';errorNode.hidden=false;$('#password').focus();return;}
+     if(quickLogin&&!/^(?:[0-9]{4}|[0-9]{6})$/.test(password)){$('#password').setAttribute('aria-invalid','true');errorNode.textContent='४ अंकी PIN टाका (जुना ६ अंकी PIN देखील चालेल).';errorNode.hidden=false;$('#password').focus();return;}
      if(code&&!quickLogin)$('#loginDairy').value=code;
    }
    submit.disabled=true;submit.textContent=t('तपासत आहे…','Checking…');
    try{
      let result;if(registering){result=await post('/api/auth/register',{dairy_name:value('dairyTitle'),dairy_code:value('dairyCode'),name:value('ownerName'),email:value('identifier')||null,phone:value('phone')||null,password:value('password'),preferred_language:state.lang})}
+     else if(quickLogin&&!remembered){result=await post('/api/auth/device-pin-login',{pin:value('password')})}
      else{result=await post('/api/auth/login',{identifier:quickLogin?remembered.identifier:value('identifier').trim(),password:value('password'),dairy_code:(quickLogin?remembered.dairy_code:value('loginDairy').trim())||null})}
      if(!result.access_token)throw Error('लॉगिन टोकन मिळाले नाही.');
-     const enteredIdentifier=result.user?.phone||result.user?.email||value('identifier').trim()||(quickLogin?remembered.identifier:'');
+     const enteredIdentifier=result.user?.phone||result.user?.email||value('identifier').trim()||(quickLogin?remembered?.identifier:'');
      if(['OWNER','MANAGER'].includes(result.role))window.DairyAIRememberedLogin?.remember('owner',{
        identifier:enteredIdentifier,dairy_code:result.dairy?.dairy_code||value(registering?'dairyCode':'loginDairy'),
        dairy_name:result.dairy?.name,display_name:result.user?.name});
@@ -228,12 +233,12 @@ function authPage(){state.session=null;$('#shell').hidden=true;$('#auth').hidden
    }catch(error){
      if(registering){errorNode.textContent=error.message||'नोंदणी अयशस्वी';}
      else if(error.status===401){
-       errorNode.textContent=quickLogin?'PIN जुळत नाही. PIN सक्रिय केला नसेल तर प्रशासकाने पाठवलेली WhatsApp लिंक उघडा.':'मोबाईल/ईमेल, डेअरी कोड किंवा PIN जुळत नाही. PIN सक्रिय केला नसेल तर प्रशासकाने पाठवलेली WhatsApp लिंक उघडा.';
+       errorNode.textContent=quickLogin?'PIN जुळत नाही. योग्य PIN टाका किंवा नवीन PIN साठी प्रशासकाशी संपर्क साधा.':'मोबाईल/ईमेल, डेअरी कोड किंवा PIN जुळत नाही. PIN सक्रिय केला नसेल तर प्रशासकाने पाठवलेली WhatsApp लिंक उघडा.';
        $('#identifier')?.setAttribute('aria-invalid','true');$('#password').setAttribute('aria-invalid','true');
      }else if(error.status===429)errorNode.textContent='खूप चुकीचे PIN प्रयत्न झाले. १५ मिनिटांनी पुन्हा प्रयत्न करा.';
      else if(error.status===400)errorNode.textContent='या खात्यासाठी योग्य डेअरी कोड आवश्यक आहे. तुमच्या डेअरीचा कोड टाका.';
      else if(error.status===403)errorNode.textContent='डेअरी सदस्यत्व सक्रिय नाही. प्रशासकाशी संपर्क साधा.';
-     else if(error.status===404)errorNode.textContent='लॉगिन API उपलब्ध नाही. backend पुन्हा deploy करा.';
+     else if(error.status===404)errorNode.textContent=quickLogin&&!remembered?'या फोनवर आधीचे खाते सापडले नाही. खालील “नवीन फोन / खाते बदलायचे आहे?” निवडून एकदाच खाते जोडा.':'लॉगिन API उपलब्ध नाही. backend पुन्हा deploy करा.';
      else if(error.status===422)errorNode.textContent='मोबाईल/ईमेल, डेअरी कोड किंवा PIN चा प्रकार तपासा.';
      else if(error.status>=500)errorNode.textContent='सर्व्हरवर त्रुटी आहे. backend logs आणि PIN database migration तपासा.';
      else if(error instanceof TypeError)errorNode.textContent='सर्व्हरशी संपर्क होत नाही. इंटरनेट आणि HTTPS पत्ता तपासा.';
@@ -250,7 +255,7 @@ function previousCompletedTerm(){
  const iso=[previousDay.getFullYear(),String(previousDay.getMonth()+1).padStart(2,'0'),String(previousDay.getDate()).padStart(2,'0')].join('-');
  return termFor(iso);
 }
-function termControls(action='changeTerm'){return `<div class="filterbar"><div class="field"><label>${t('पासून','From')}</label><input id="periodStart" type="date" value="${state.start}"></div><div class="field"><label>${t('पर्यंत','To')}</label><input id="periodEnd" type="date" value="${state.end}"></div>${btn(t('दाखवा','View'),action,'primary')} ${btn(t('सध्याचा हिशोब','Current term'),'currentTerm')}</div>`}
+function termControls(){return `<div class="filterbar auto-range"><div class="field"><label for="periodStart">${t('पासून','From')}</label><input id="periodStart" type="date" value="${state.start}"></div><div class="field"><label for="periodEnd">${t('पर्यंत','To')}</label><input id="periodEnd" type="date" value="${state.end}"></div>${btn(t('सध्याचा हिशोब','Current term'),'currentTerm')}<p class="date-range-error" id="periodRangeError" role="status" aria-live="polite" hidden></p></div>`}
 function actionTile(symbol,label,note,page){return `<button class="action-tile" data-page="${page}"><span class="big">${symbol}</span><b>${label}</b><small>${note}</small></button>`}
 async function homePage(){
  const sent=await api(`/api/v3/owner/workflow/term?${qs({start:state.start,end:state.end})}`);
@@ -780,7 +785,7 @@ async function termLedgerPage(){const args={start:state.ledgerStart,end:state.le
  ${milkTabs('term')}
  <section class="panel term-panel"><div class="ledger-filter"><label>${t('रोल / शेतकरी शोधा','Find farmer / roll')}<input id="ledgerSearch" placeholder="${t('नाव किंवा क्रमांक','Search name or roll')}" value="${clean(state.ledgerQ)}"></label>
  <label>${t('पासून','From')}<input id="ledgerFrom" type="date" value="${clean(state.ledgerStart)}"></label><label>${t('पर्यंत','To')}<input id="ledgerTo" type="date" value="${clean(state.ledgerEnd)}"></label>
- ${btn('↻ '+t('दाखवा','Apply'),'ledgerApply','outline')}${btn('＋ '+t('शेतकरी / रिकामी ओळ','Farmer / empty row'),'termAddFarmer','primary')}</div>
+ ${btn('＋ '+t('शेतकरी / रिकामी ओळ','Farmer / empty row'),'termAddFarmer','primary')}<p class="date-range-error" id="ledgerRangeError" role="status" aria-live="polite" hidden></p></div>
  ${termGridBody()}<p class="small-muted term-legal-note">${t('सकाळ / संध्याकाळ आणि गाय / म्हैस यांची नोंद स्वतंत्र ओळीत. रक्कम सर्व्हरवर मोजली जाते. अंतिम टर्म बदलता येत नाही.','Morning/evening and cow/buffalo stay separate; amount comes from server; finalized terms cannot be edited.')}</p></section>`;
  bindTermGrid();}
 async function ledgerApply(){if(!termCloseEditor())return;const start=value('ledgerFrom'),end=value('ledgerTo');
@@ -816,7 +821,7 @@ function feedLedgerFilters(){return `<div class="ledger-filter"><label>${t('र�
  <label>${t('पासून','From')}<input id="feedFrom" type="date" value="${clean(state.feedStart)}"></label><label>${t('पर्यंत','To')}<input id="feedTo" type="date" value="${clean(state.feedEnd)}"></label>
  <label>${t('तारखेनुसार','Sort by date')}<select id="feedSort"><option value="desc" ${state.feedSort==='desc'?'selected':''}>${t('नवीन आधी','Newest first')}</option><option value="asc" ${state.feedSort==='asc'?'selected':''}>${t('जुनी आधी','Oldest first')}</option></select></label>
  <label class="feed-voided-toggle"><input id="feedShowVoided" type="checkbox" ${state.feedShowVoided?'checked':''}>${t('रद्द विक्री दाखवा','Show voided')}</label>
- ${btn('↻ '+t('दाखवा','Apply'),'feedLedgerApply','outline')}</div>
+ <p class="date-range-error" id="feedRangeError" role="status" aria-live="polite" hidden></p></div>
  <p class="small-muted">${t('बदला दाबून शेतकरी, पशुखाद्य प्रकार किंवा प्रमाण दुरुस्त करा. दर उत्पादनाच्या नोंदणीकृत विक्री दरातून येतो. रद्द विक्री हिशोबात येत नाही.','Edit farmer, product or quantity; selling price is taken from the registered product. Voided sales are excluded from bills.')}</p>
  <div class="scrolltable ledger-scroll"><table class="ledger-table"><thead><tr><th>${t('तारीख','Date')}</th><th>${t('शेतकरी','Farmer')}</th><th>${t('पशुखाद्य','Feed')}</th><th>${t('प्रमाण','Qty')}</th><th>${t('दर','Price')}</th><th>₹</th><th>${t('जतन','Save')}</th></tr></thead>
  <tbody id="feedLedgerRows"></tbody></table></div><div class="ledger-footer"><span id="feedLedgerCount"></span>${btn(t('पुढील नोंदी','Load more'),'feedLedgerMore','outline')}</div>
@@ -1297,13 +1302,23 @@ async function feedPage(){await refreshProducts();const d=await api('/api/feed/d
  $('#view').innerHTML=`<div class="sectionline"><p class="small-muted">${t('साठा आणि विक्रीसाठी स्वतंत्र सोपी स्क्रीन','Stock inward and farmer sales are separate tasks')}</p></div>${tabs}${panel(state.feedTab==='stock'?t('उपलब्ध पशुखाद्य','Available stock'):state.feedTab==='sales'?t('पशुखाद्य विक्री','Feed sales'):t('साठा आवक इतिहास','Stock inward history'),section)}`;
  if(state.feedTab==='sales'){bindFeedLedger();await feedLedgerLoad();}
 }
-function newProductDialog(){showModal(t('नवीन पशुखाद्य','New feed product'),`<div class="formgrid">${input('fpName',t('नाव','Name'),'','','required')}${input('fpCode',t('प्रकार / कोड','Product code'),'','','required')}${select('fpUnit',t('एकक','Unit'),[['BAG',t('गोणी','Bag')],['KG',t('किलो','Kg')],['TON',t('टन','Ton')],['LITRE',t('लिटर','Litre')]])}${input('fpCategory',t('प्रकार (ऐच्छिक)','Category (optional)'))}${input('fpPurchase',t('खरेदी दर','Purchase price'),'0','number','min="0" step="0.01"')}${input('fpSell',t('विक्री दर','Selling price'),'0','number','min="0" step="0.01"')}${input('fpLow',t('कमी साठ्याची सूचना','Low stock threshold'),'0','number','min="0" step="0.001"')}</div>`,btn(t('जतन करा','Save product'),'saveProduct','primary'))}
-async function saveProduct(){await post('/api/feed/products',{product_name:value('fpName'),product_code:value('fpCode'),category:value('fpCategory'),unit:value('fpUnit'),purchase_price:value('fpPurchase'),selling_price:value('fpSell'),low_stock_threshold:value('fpLow')});closeModal();toast(t('पशुखाद्य जतन झाले','Product added'));await go('feed')}
-function stockRow(){return `<div class="bulk-row formgrid" style="border-bottom:1px solid var(--line);padding:12px 0">${select('','पशुखाद्य',productOptions()).replace('<select id=""','<select class="stock-product"')}${input('','प्रमाण','','number','min="0.001" step="0.001"').replace('id=""','class="stock-quantity"')}${input('','खरेदी दर','','number','min="0" step="0.01"').replace('id=""','class="stock-buy"')}${input('','विक्री दर (नवीन)','','number','min="0" step="0.01"').replace('id=""','class="stock-sell"')}<button class="btn danger" type="button" data-action="removeStockRow">× ${t('काढा','Remove')}</button></div>`}
-function bulkStockDialog(){showModal(t('नवीन साठा आवक','Bulk incoming stock'),`${input('stockDate',t('खरेदी तारीख','Purchase date'),today(),'date')}<div class="notice" style="margin:12px 0">${t('एकाच वेळी अनेक पशुखाद्य प्रकार भरा.','Add several products together. This is separate from customer sales.')}</div><div id="stockRows">${stockRow()}</div>${btn('＋ '+t('आणखी ओळ','Add row'),'addStockRow')}`,btn(t('सर्व साठा जतन करा','Save all stock'),'saveBulkStock','primary'))}
+// Product catalog stores only the identity. Prices belong to incoming-stock entries.
+function newProductDialog(){showModal(t('नवीन पशुखाद्य','New feed product'),`<div class="formgrid">${input('fpName',t('पशुखाद्याचे नाव','Feed name'),'','','required maxlength="160"')}${select('fpUnit',t('एकक','Unit'),[['BAG',t('गोणी','Bag')],['KG',t('किलो','Kg')],['TON',t('टन','Ton')],['LITRE',t('लिटर','Litre')]])}</div><p class="small-muted">${t('खरेदी व विक्री दर साठा आवक करताना भरा.','Enter buying and selling prices when adding stock.')}</p>`,btn(t('पुढे · साठा आवक','Next · Stock arrival'),'saveProduct','primary'))}
+async function saveProduct(){const name=value('fpName').trim();if(!name)throw Error(t('पशुखाद्याचे नाव भरा','Enter a feed name'));
+ const created=await post('/api/feed/products',{product_name:name,unit:value('fpUnit')});
+ closeModal();state.feedTab='stock';await go('feed');bulkStockDialog(created.id);toast(t('प्रकार जोडला · साठा व दर भरा','Product added · now enter stock and prices'));}
+function stockRow(productId=''){return `<div class="bulk-row formgrid" style="border-bottom:1px solid var(--line);padding:12px 0">${select('',t('पशुखाद्य','Feed'),productOptions(),productId).replace('<select id=""','<select class="stock-product"')}${input('',t('प्रमाण','Quantity'),'','number','min="0.001" step="0.001" required').replace('id=""','class="stock-quantity"')}${input('',t('खरेदी दर','Purchase rate'),'','number','min="0" step="0.01" required').replace('id=""','class="stock-buy"')}${input('',t('विक्री दर','Selling rate'),'','number','min="0" step="0.01" required').replace('id=""','class="stock-sell"')}<button class="btn danger" type="button" data-action="removeStockRow">× ${t('काढा','Remove')}</button></div>`}
+function bulkStockDialog(productId=''){showModal(t('नवीन साठा आवक','Incoming stock'),`${input('stockDate',t('खरेदी तारीख','Purchase date'),today(),'date')}<div class="notice" style="margin:12px 0">${t('येथेच खरेदी आणि विक्रीचे दर भरा; पुन्हा उत्पादन तपशील भरायची गरज नाही.','Set purchase and selling prices here; no duplicate product form.')}</div><div id="stockRows">${stockRow(productId)}</div>${btn('＋ '+t('आणखी ओळ','Add row'),'addStockRow')}`,btn(t('सर्व साठा जतन करा','Save stock'),'saveBulkStock','primary'));
+ $$('#stockRows .bulk-row').forEach(row=>prefillStockRates(row));}
+function prefillStockRates(row){if(!row)return;const p=state.products.find(p=>Number(p.id)===Number(row.querySelector('.stock-product')?.value));
+ // A new product has zero prices; never present 0 as if it were the agreed price.
+ const buy=row.querySelector('.stock-buy'),sell=row.querySelector('.stock-sell');
+ if(buy)buy.value=p&&Number(p.purchase_price)>0?String(p.purchase_price):'';
+ if(sell)sell.value=p&&Number(p.selling_price)>0?String(p.selling_price):'';}
+
 async function saveBulkStock(){const rows=$$('.bulk-row').map(row=>({product_id:Number(row.querySelector('.stock-product').value),quantity:row.querySelector('.stock-quantity').value,purchase_rate:row.querySelector('.stock-buy').value,
  selling_price:row.querySelector('.stock-sell').value===''?null:row.querySelector('.stock-sell').value}));
- if(rows.some(r=>!r.product_id||Number(r.quantity)<=0||Number(r.purchase_rate)<0))throw Error(t('सर्व उत्पादन, प्रमाण आणि दर भरा','Complete all product, quantity and price rows'));
+ if(rows.some(r=>!r.product_id||!r.quantity||Number(r.quantity)<=0||r.purchase_rate===''||Number(r.purchase_rate)<0||r.selling_price===''||Number(r.selling_price)<0))throw Error(t('प्रत्येक ओळीत पशुखाद्य, प्रमाण, खरेदी दर आणि विक्री दर भरा','Fill product, quantity, purchase rate and selling rate on every row'));
  await post('/api/v2/feed/stock/bulk',{purchase_date:value('stockDate'),idempotency_key:crypto.randomUUID(),items:rows});closeModal();toast(t('साठा जतन झाला','Stock saved'));await go('feed')}
 function manualSaleDialog(preserved={}){showModal(t('शेतकऱ्याला पशुखाद्य विक्री','Sell feed to a farmer'),`<div class="formgrid">
  <label class="field"><span>${t('रोल / नाव / केंद्र शोधा','Find roll, name or centre')}</span><input id="saleFarmerSearch" placeholder="${t('उदा. 12 किंवा शेतकऱ्याचे नाव','e.g. 12 or farmer name')}" autocomplete="off"></label>
@@ -2604,7 +2619,7 @@ async function rebatesPage(){
  <div class="rebate-bar panel"><label>वर्ष <input id="rebateYear" type="number" min="2020" max="2100" value="${year}"></label>
  <label>देय टर्म पासून<input id="rebatePayoutStart" type="date" value="${payout.start}"></label>
  <label>देय टर्म पर्यंत<input id="rebatePayoutEnd" type="date" value="${payout.end}"></label>
- ${btn('दाखवा','rebateReload','primary')}</div>
+ <p class="date-range-error" id="rebateRangeError" role="status" aria-live="polite" hidden></p></div>
  <div class="stats">${stat('शेतकरी',num(staffUI.rebateRows.length),'','♙')}
  ${stat('नोंदवलेले दूध',num(staffUI.rebateRows.reduce((n,f)=>n+Number(f.annual_litres),0))+' L','','◉')}
  ${stat('मसुदे',num(staffUI.rebateRows.filter(f=>f.award?.status==='DRAFT').length),'','✎')}
@@ -2747,7 +2762,7 @@ state.ledgerActiveId=null;state.ledgerPreviewSeq=0;state.ledgerPreviewTimer=null
 state.feedStart=termFor(today()).start; state.feedEnd=termFor(today()).end; state.feedQ='';
 state.feedSort='desc'; state.feedOffset=0; state.feedRows=[]; state.feedNext=null;state.feedShowVoided=false;
 Object.assign(state,termFor(today()));return go(state.page)},
- changeTerm:()=>{const start=value('periodStart'),end=value('periodEnd');if(!start||!end||end<start)throw Error(t('योग्य कालावधी निवडा','Choose a valid date range'));state.start=start;state.end=end;return go(state.page)},
+ changeTerm:()=>{scheduleAutoDateFilter('periodEnd')},
  close:closeModal,
  mobileMenu:()=>{const menu=$('#mobileMoreDialog');if(menu&&!menu.open){
    if(['customers','peopleWorkers','centers','messages'].includes(state.page))state.moreCategory='people';
@@ -2779,10 +2794,50 @@ document.addEventListener('input',event=>{
  studioRefreshDirty();
 });
 document.addEventListener('change',event=>{
+ if(event.target.matches('.stock-product')){prefillStockRates(event.target.closest('.bulk-row'));return;}
  if(state.page!=='rates'||!rateStudio.model)return;
  if(event.target.id==='studioVersion')studioChangeVersion(event.target.value);
  else if(event.target.id==='studioPolicy'){rateStudio.model.match_policy=event.target.value;studioRefreshDirty();}
 });
+
+// Auto-apply owner date filters. Invalid ranges remain visible for correction,
+// with no request sent to the backend and no mutation of the last valid range.
+const AUTO_DATE_FILTERS={
+ periodStart:['periodStart','periodEnd','periodRangeError','changeTerm'],periodEnd:['periodStart','periodEnd','periodRangeError','changeTerm'],
+ ledgerFrom:['ledgerFrom','ledgerTo','ledgerRangeError','ledgerApply'],ledgerTo:['ledgerFrom','ledgerTo','ledgerRangeError','ledgerApply'],
+ feedFrom:['feedFrom','feedTo','feedRangeError','feedLedgerApply'],feedTo:['feedFrom','feedTo','feedRangeError','feedLedgerApply'],
+ rebatePayoutStart:['rebatePayoutStart','rebatePayoutEnd','rebateRangeError','rebateReload'],rebatePayoutEnd:['rebatePayoutStart','rebatePayoutEnd','rebateRangeError','rebateReload'],
+ rebateYear:['rebatePayoutStart','rebatePayoutEnd','rebateRangeError','rebateReload']
+};
+let autoDateTimer=null;
+function validCalendarDate(value){if(!/^\d{4}-\d{2}-\d{2}$/.test(value||''))return false;
+ const d=new Date(value+'T12:00:00Z');return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===value;}
+function updateDateRangeMessage(startId,endId,errorId,message){const start=$('#'+startId),end=$('#'+endId),error=$('#'+errorId);
+ if(!start||!end)return;
+ const invalid=!!message;
+ start.setAttribute('aria-invalid',String(invalid));end.setAttribute('aria-invalid',String(invalid));
+ if(error){error.textContent=message||'';error.hidden=!invalid;}}
+function scheduleAutoDateFilter(id){const fields=AUTO_DATE_FILTERS[id];if(!fields)return false;
+ clearTimeout(autoDateTimer);
+ const [startId,endId,errorId,action]=fields,start=value(startId),end=value(endId);
+ let message='';
+ if(!validCalendarDate(start)||!validCalendarDate(end))message=t('सुरुवात आणि शेवटची तारीख निवडा.','Select valid start and end dates.');
+ else if(start>end)message=t('सुरुवातीची तारीख शेवटच्या तारखेपेक्षा मोठी आहे.','Start date cannot be after end date.');
+ else if(action==='ledgerApply'&&termDates(start,end).length!==Math.floor((new Date(end)-new Date(start))/86400000)+1)
+  message=t('एकावेळी १ ते ३५ दिवस निवडा.','Choose a range of 1–35 days.');
+ if(!message&&action==='rebateReload'){const year=Number(value('rebateYear'));if(!Number.isInteger(year)||year<2020||year>2100)message=t('योग्य वर्ष निवडा.','Choose a valid year.');}
+ updateDateRangeMessage(startId,endId,errorId,message);
+ if(message)return true;
+ autoDateTimer=setTimeout(()=>{
+  if(!$('#'+startId)||!$('#'+endId)||value(startId)!==start||value(endId)!==end)return;
+  if(action==='rebateReload'){staffUI.year=Number(value('rebateYear'));staffUI.rebatePayout={start,end};void run(rebatesPage);}
+  else if(action==='ledgerApply')void run(ledgerApply);
+  else if(action==='feedLedgerApply')void run(feedLedgerApply);
+  else if(action==='changeTerm'){state.start=start;state.end=end;void run(()=>go(state.page));}
+ },220);return true;}
+document.addEventListener('change',event=>{if(event.target?.id in AUTO_DATE_FILTERS)scheduleAutoDateFilter(event.target.id);
+ else if(['feedSort','feedShowVoided'].includes(event.target?.id))void run(feedLedgerApply);});
+
 document.addEventListener('paste',event=>{
  if(state.page!=='rates'||!event.target.matches('[data-studio-rate]'))return;
  try{studioPaste(event)}catch(error){alertError(error)}

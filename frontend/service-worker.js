@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v378-inline-rate-axes";
+const CACHE_NAME = "dairyai-shell-v380-owner-pin-only";
 const SHELL_ASSETS = [
   "/",
   "/owner/",

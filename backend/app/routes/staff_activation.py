@@ -230,6 +230,8 @@ def activate_staff(body: ActivateIn, response: Response, db: Session = Depends(g
         raise HTTPException(410, 'Dairy inactive')
     if body.pin != body.confirm_pin:
         raise HTTPException(422, 'PIN confirmation does not match')
+    if invite.role == 'OWNER' and len(body.pin) != 4:
+        raise HTTPException(422, 'Dairy owner PIN must have exactly four digits')
     if not valid_pin(body.pin, safe_phone(user.phone or '')):
         raise HTTPException(422, 'Use a less predictable 4- or 6-digit PIN')
     # One-time redemption under a row lock: concurrent reuse cannot change PIN.

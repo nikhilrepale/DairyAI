@@ -409,3 +409,9 @@ body:has(.studio-page) .workspace{max-width:none;width:100%;padding-inline:clamp
 .bulk-feed-line small{color:#658372}
 .bulk-feed-line select,.bulk-feed-line input{width:100%;min-width:0;border:1px solid #cddfd1;border-radius:8px;padding:9px;background:#fff;color:#1f4f34}
 @media(max-width:680px){.bulk-feed-line{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}.bulk-feed-line>div{grid-column:1/-1}.bulk-feed-line select{grid-column:1}.bulk-feed-line input{grid-column:2}.bulk-feed-line button{grid-column:3}.term-add-cell{min-height:42px}}
+
+/* V380: inline date validation, no extra Show/Apply button */
+.date-range-error:not([hidden]) { color:#a03026; font-size:.9rem; font-weight:600; flex-basis:100%; margin:4px 0 0; }
+.auto-range input[aria-invalid="true"], .ledger-filter input[aria-invalid="true"], .rebate-bar input[aria-invalid="true"] {
+ border-color:#b63830; box-shadow:0 0 0 2px rgba(182,56,48,.08);
+}

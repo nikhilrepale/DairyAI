@@ -3,6 +3,7 @@
  const $=id=>document.getElementById(id);
  const raw=new URLSearchParams(location.hash.slice(1));
  const invite=raw.get('invite')||'';
+ let activationRole='';
  if(location.hash)history.replaceState(null,'',location.pathname);
  const fields=['staffPin','staffPinConfirm'];
  function clearErrors(){
@@ -31,6 +32,14 @@
  async function start(){
    if(!invite||invite.length<40){$('staffWelcome').textContent='निमंत्रण उपलब्ध नाही';fail('योग्य WhatsApp निमंत्रण लिंक उघडा.');return;}
    try{const result=await api('/api/staff-activation/info',{invite});
+     activationRole=result.role;
+     if(activationRole==='OWNER'){
+       $('staffPinLabel').textContent='नवीन ४ अंकी PIN';
+       $('staffPin').setAttribute('maxlength','4');
+       $('staffPin').setAttribute('pattern','[0-9]{4}');
+       $('staffPinConfirm').setAttribute('maxlength','4');
+       $('staffPinConfirm').setAttribute('pattern','[0-9]{4}');
+     }
      $('staffWelcome').textContent='नमस्कार '+result.name;
      $('staffDairy').textContent=result.dairy_name+' · '+(result.role==='OWNER'?'डेअरी मालक':'दूध संकलक');
      $('staffActivateForm').hidden=false;
@@ -42,7 +51,8 @@
    event.preventDefault();clearErrors();
    const button=$('staffSubmit');if(button.disabled)return;
    const pin=$('staffPin').value,confirm_pin=$('staffPinConfirm').value;
-   if(!/^(?:\d{4}|\d{6})$/.test(pin))return fail('PIN फक्त ४ किंवा ६ अंकांचा असावा.',['staffPin']);
+   if(activationRole==='OWNER'&&!/^[0-9]{4}$/.test(pin))return fail('डेअरी मालकाचा PIN नेमका ४ अंकांचा असावा.',['staffPin']);
+   if(activationRole!=='OWNER'&&!/^(?:\d{4}|\d{6})$/.test(pin))return fail('PIN फक्त ४ किंवा ६ अंकांचा असावा.',['staffPin']);
    if(pin!==confirm_pin)return fail('पुन्हा टाकलेला PIN जुळत नाही.',['staffPinConfirm']);
    button.disabled=true;button.textContent='खाते सक्रिय करत आहे…';
    try{const result=await api('/api/staff-activation/activate',{invite,pin,confirm_pin});

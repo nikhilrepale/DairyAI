@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+import secrets
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -46,6 +47,11 @@ class FeedInventoryService:
         self.user_id = user_id
 
     def create_product(self, values: dict) -> FeedProduct:
+        values = dict(values)
+        # Internal catalog code must not be a repeated manual task for the dairy owner.
+        # Twelve random hexadecimal digits keep collision probability negligible;
+        # the existing dairy+code database constraint remains authoritative.
+        values["product_code"] = (values.get("product_code") or "FD-" + secrets.token_hex(6).upper())
         product = FeedProduct(dairy_id=self.dairy_id, **values)
         self.db.add(product)
         try:

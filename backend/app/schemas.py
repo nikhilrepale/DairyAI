@@ -183,11 +183,12 @@ StockAdjustmentReason = Literal[
 
 class FeedProductIn(BaseModel):
     product_name: str = Field(min_length=1, max_length=160)
-    product_code: str = Field(min_length=1, max_length=40)
+    # The UI creates a feed type by name and unit. Existing API clients may still provide a code.
+    product_code: str | None = Field(default=None, min_length=1, max_length=40)
     category: str = Field(default="", max_length=80)
     unit: FeedUnit
-    purchase_price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
-    selling_price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    purchase_price: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
+    selling_price: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
     low_stock_threshold: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=3)
 
 

@@ -41,7 +41,7 @@ test('fresh login restores a server-signed account hint and still needs PIN', as
   assert.ok(!('password' in recovered));
 });
 
-test('no signed browser cookie safely falls back to the full login once', async () => {
+test('no signed browser cookie reports missing account for explicit first-time setup', async () => {
   const {helper, entries} = setup(null, 404);
   assert.equal(await helper.restoreFromDevice('owner'), null);
   assert.equal(helper.get('owner'), null);
@@ -72,5 +72,5 @@ test('both apps restore account metadata without enabling passwordless authentic
   assert.match(cookie, /httponly=True, samesite='lax'/);
   assert.match(cookie, /hmac\.compare_digest\(_sign\(raw\), signature\)/);
   assert.doesNotMatch(auth.split("@router.get('/device-hint')")[1].split('@router.get("/me")')[0], /create_access_token/);
-  assert.match(read('frontend/pwa-update.js'), /RELEASE='378'/);
+  assert.match(read('frontend/pwa-update.js'), /RELEASE='380'/);
 });
