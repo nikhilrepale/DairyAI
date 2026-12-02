@@ -71,7 +71,7 @@ test('Cattle Feed opens on Sell, while other feed tabs remain selectable', () =>
 
 test('service worker updates application assets without caching secret invitation URLs', () => {
   const sw = read('frontend/service-worker.js');
-  assert.match(sw, /dairyai-shell-v381-owner-pin-only/);
+  assert.match(sw, /dairyai-shell-v382-owner-adaptive/);
   assert.match(sw, /"\/onboarding\/join\.js"/);
   assert.match(sw, /"\/onboarding\/staff\.js"/);
   assert.doesNotMatch(sw, /"\/onboarding\/join\.html"/);

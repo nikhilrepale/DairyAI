@@ -91,17 +91,18 @@ const pageLabel=id=>{if(id==='peopleWorkers')return t('कर्मचारी'
  const item=navItems.find(x=>x[0]===id);return item?t(item[2],item[3]):id};
 function buildNav(){const current=navGroup(state.page);
  const visible=navItems.filter(x=>!extraNavPages.includes(x[0]) && (x[0]!=='messages'||['OWNER','MANAGER'].includes(state.session?.role)));
- $('#sideNav').innerHTML=visible.map(x=>`<button class="navbutton ${x[0]===current?'active':''}" data-page="${x[0]}" ${x[0]===current?'aria-current="page"':''}><span class="symbol">${x[1]}</span><span>${t(x[2],x[3])}</span></button>`).join('')+
+ $('#sideNav').innerHTML=visible.map(x=>`<button class="navbutton ${x[0]===current?'active':''}" data-page="${x[0]}" title="${clean(t(x[2],x[3]))}" aria-label="${clean(t(x[2],x[3]))}" ${x[0]===current?'aria-current="page"':''}><span class="symbol">${x[1]}</span><span>${t(x[2],x[3])}</span></button>`).join('')+
  `<button class="navbutton ${current==='more'?'active':''}" type="button" data-action="toggleMoreNav" aria-expanded="${state.moreNavOpen||current==='more'}"><span class="symbol">⋯</span><span>${t('अधिक','More')}</span><span class="nav-chevron">${state.moreNavOpen||current==='more'?'⌃':'⌄'}</span></button>`+
  `<div class="sidebar-more" ${state.moreNavOpen||current==='more'?'':'hidden'}>${extraNavPages.map(key=>{const x=navItems.find(y=>y[0]===key);return `<button class="navbutton nav-subitem ${state.page===key?'active':''}" data-page="${key}"><span class="symbol">${x[1]}</span>${t(x[2],x[3])}</button>`}).join('')}<button class="navbutton nav-subitem" data-action="checkAppUpdate"><span class="symbol">↻</span>${t('अ‍ॅप अपडेट तपासा','Check app update')}</button></div>`;
- const mobilePrimary=['home','milk','feed','billing'];
- $('#mobileNav').innerHTML=mobilePrimary.map(key=>{const x=navItems.find(i=>i[0]===key);return `<button type="button" class="${key===current?'active':''}" data-page="${key}" ${key===current?'aria-current="page"':''}><span class="symbol">${x[1]}</span><span>${t(x[2],x[3])}</span></button>`}).join('')+
- `<button type="button" id="ownerMoreBottom" data-action="mobileMenu" class="${!mobilePrimary.includes(current)?'active':''}" aria-haspopup="dialog" aria-controls="mobileMoreDialog"><span class="symbol">☰</span><span>${t('अधिक','More')}</span></button>`;
+ const mobilePrimary=['home','milk','billing'];
+ const mobileLabels={home:t('मुख्यपृष्ठ','Home'),milk:t('दूध','Milk'),billing:t('हिशोब','Accounts')};
+ $('#mobileNav').innerHTML=mobilePrimary.map(key=>{const x=navItems.find(i=>i[0]===key);return `<button type="button" class="${key===current?'active':''}" data-page="${key}" ${key===current?'aria-current="page"':''}><span class="symbol">${x[1]}</span><span>${mobileLabels[key]}</span></button>`}).join('');
  const moreGroups=[
   {id:'people',name:t('लोक व संदेश','People'),hint:t('शेतकरी आणि त्यांचे संपर्क','Farmers and contacts'),tools:[
     ['customers','♙',t('शेतकरी','Farmers')],['peopleWorkers','♧',t('कर्मचारी','Workers')],
     ['centers','⌖',t('केंद्रे','Centres')],['messages','✉',t('संदेश','Messages')]]},
-  {id:'business',name:t('व्यवसाय','Business'),hint:t('दर, अॅडव्हान्स आणि अहवाल','Pricing, advances and reports'),tools:[
+  {id:'business',name:t('व्यवसाय','Business'),hint:t('पशुखाद्य, दर आणि आर्थिक व्यवहार','Feed, pricing and financial operations'),tools:[
+    ['feed','▣',t('पशुखाद्य','Cattle feed')],['billing','₹',t('शेतकरी देयके','Farmer payments')],['payroll','♙',t('कर्मचारी पगार','Employee salaries')],['rebates','₹',t('बक्षीस / रिबेट','Rebates')],
     ['rates','⌗',t('दर पत्रक','Rate Charts')],['advances','↗',t('अॅडव्हान्स','Advances')],
     ['reports','▥',t('अहवाल','Reports')],['assistant','◎',t('सहाय्यक','Assistant')]]},
   {id:'system',name:t('सेटिंग्ज','Settings'),hint:t('ॲपची माहिती आणि अपडेट','App preferences and updates'),tools:[
@@ -120,7 +121,7 @@ function buildNav(){const current=navGroup(state.page);
  $('#langButton').textContent=state.lang==='mr'?'EN':'मराठी';$('#dairyName').textContent=state.session?.dairy?.name||'DairyAI';
  $('#topTerm').textContent=`${state.start} — ${state.end}`;
 }
-async function go(page){if(page==='feed'&&state.page!=='feed')state.feedTab='sales';state.page=page;buildNav();$('#view').innerHTML=loading();window.scrollTo({top:0,behavior:'instant'});
+async function go(page){if(page==='feed'&&state.page!=='feed')state.feedTab='sales';state.page=page;$('#view').setAttribute('data-owner-page',page);buildNav();$('#view').innerHTML=loading();window.scrollTo({top:0,behavior:'instant'});
  const routes={home:homePage,milk:milkPage,check:checkPage,scan:scanPage,feed:feedPage,
   customers:customersPage,peopleWorkers:peopleWorkersPage,centers:centersPage,
   messages:messagesPage,billing:billingPage,payroll:payrollPage,rebates:rebatesPage,
@@ -258,30 +259,39 @@ function previousCompletedTerm(){
 function termControls(){return `<div class="filterbar auto-range"><div class="field"><label for="periodStart">${t('पासून','From')}</label><input id="periodStart" type="date" value="${state.start}"></div><div class="field"><label for="periodEnd">${t('पर्यंत','To')}</label><input id="periodEnd" type="date" value="${state.end}"></div>${btn(t('सध्याचा हिशोब','Current term'),'currentTerm')}<p class="date-range-error" id="periodRangeError" role="status" aria-live="polite" hidden></p></div>`}
 function actionTile(symbol,label,note,page){return `<button class="action-tile" data-page="${page}"><span class="big">${symbol}</span><b>${label}</b><small>${note}</small></button>`}
 async function homePage(){
- const sent=await api(`/api/v3/owner/workflow/term?${qs({start:state.start,end:state.end})}`);
+ const start=state.start,end=state.end;
+ const sent=await api(`/api/v3/owner/workflow/term?${qs({start,end})}`);
+ if(state.page!=='home'||state.start!==start||state.end!==end)return false;
  state.termSent=sent;
+ const day=dairyDay(),showToday=start<=day&&day<=end;
+ const daily=sent.farmers.map(f=>f.days?.[day]).filter(Boolean);
+ const summary=showToday?{litres:daily.reduce((n,d)=>n+Number(d.litres||0),0),amount:daily.reduce((n,d)=>n+Number(d.amount||0),0),farmers:daily.length}:{litres:sent.total_litres,amount:sent.total_amount,farmers:sent.farmers.length};
  const days=[...new Set(sent.farmers.flatMap(f=>Object.keys(f.days||{})))].sort();
+ const mobileFarmers=sent.farmers.map(f=>`<button type="button" class="record-card owner-term-card" data-sentfind="${clean((f.code+' '+f.name).toLowerCase())}" data-action="sentFarmer" data-id="${clean(f.farmer_id)}"><span><b>${clean(f.name)}</b><small>${t('रोल','Roll')} ${clean(f.code)}</small></span><span class="card-numbers"><strong>${num(f.litres)} L</strong><small>${money(f.amount)}</small></span><span aria-hidden="true">›</span></button>`).join('');
  const dayHeaders=days.map(d=>`<th>${clean(d.slice(8))}</th>`).join('');
  const farmerRows=sent.farmers.map(f=>`<tr data-sentfind="${clean((f.code+' '+f.name).toLowerCase())}">
  <td><b>${clean(f.code)}</b></td><td><button class="farmer-link" data-action="sentFarmer" data-id="${f.farmer_id}">${clean(f.name)} ↗</button></td>
  ${days.map(d=>`<td class="numeric">${f.days[d]?num(f.days[d].litres):'—'}</td>`).join('')}
  <td class="numeric"><b>${num(f.litres)} L</b></td><td class="numeric positive">${money(f.amount)}</td></tr>`).join('');
- $('#view').innerHTML=`<section class="hero compact-hero"><div><h2>${t('सध्याचा दूध हिशोब','Current term milk')}</h2>
+ $('#view').innerHTML=`<section class="hero compact-hero owner-home-hero"><div class="owner-home-desktop-heading"><h2>${t('सध्याचा दूध हिशोब','Current term milk')}</h2>
  <p>${clean(state.start)} — ${clean(state.end)} · ${t('पाठवलेल्या दूध नोंदी','Confirmed and sent entries')}</p></div>
+ <div class="owner-mobile-summary"><div class="owner-summary-heading"><h2>${showToday?t('आजचे पाठवलेले दूध','Today’s sent milk'):t('निवडलेल्या कालावधीचा हिशोब','Selected period')}</h2><small>${showToday?clean(day):`${clean(start)} — ${clean(end)}`}</small></div><div><small>${t('दूध','Milk')}</small><strong>${num(summary.litres)} L</strong></div><div><small>${t('दूध रक्कम','Milk earnings')}</small><strong>${money(summary.amount)}</strong></div><div><small>${t('शेतकरी','Farmers')}</small><strong>${num(summary.farmers)}</strong></div></div>
  ${btn('＋ '+t('दूध नोंद','New milk entry'),'milkGo','primary')}</section>
  ${termControls()}
- <div class="stats">${stat(t('टर्ममध्ये पाठवलेले दूध','Sent milk this term'),`${num(sent.total_litres)} L`,`${num(sent.total_entries)} ${t('नोंदी','entries')}`,'◉')}
+ <div class="stats owner-home-stats">${stat(t('टर्ममध्ये पाठवलेले दूध','Sent milk this term'),`${num(sent.total_litres)} L`,`${num(sent.total_entries)} ${t('नोंदी','entries')}`,'◉')}
  ${stat(t('पाठवलेली दूध कमाई','Sent milk earnings'),money(sent.total_amount),t('दरपत्रकानुसार','Based on effective rate charts'),'₹')}
  ${stat(t('शेतकरी','Farmers'),num(sent.farmers.length),t('पाठवलेल्या नोंदी असलेले','With sent records'),'♙')}</div>
  ${panel(t('संपूर्ण टर्मच्या दूध नोंदी','All sent milk entries for selected term'),`
  <div class="term-topline"><p class="small-muted">${t('रोल नंबर शोधा किंवा शेतकऱ्यावर क्लिक करून सकाळ/संध्याकाळचे सर्व तपशील पाहा','Search roll or open a farmer for morning/evening records')}</p>
  <strong>${num(sent.total_litres)} L · ${money(sent.total_amount)}</strong></div>
  <input class="search term-search" id="sentTermSearch" placeholder="${t('F · रोल / नाव शोधा','F · Search roll / name')}" aria-label="Search sent milk">
- <div class="scrolltable"><table class="workflow-term"><thead><tr><th>${t('रोल','Roll')}</th><th>${t('शेतकरी','Farmer')}</th>${dayHeaders}<th>${t('लिटर','Litres')}</th><th>${t('रक्कम','Amount')}</th></tr></thead>
+ <div class="scrolltable owner-term-desktop"><table class="workflow-term"><thead><tr><th>${t('रोल','Roll')}</th><th>${t('शेतकरी','Farmer')}</th>${dayHeaders}<th>${t('लिटर','Litres')}</th><th>${t('रक्कम','Amount')}</th></tr></thead>
  <tbody>${farmerRows||`<tr><td colspan="${days.length+4}">${t('या टर्ममध्ये पाठवलेल्या नोंदी नाहीत','No sent entries yet this term')}</td></tr>`}</tbody></table></div>
+ <details class="owner-term-mobile" id="ownerTermMobile"><summary>${t('शेतकऱ्यांचा संपूर्ण हिशोब पहा','View all farmer records')} · ${num(sent.farmers.length)}</summary><div class="owner-term-card-list">${mobileFarmers||empty(t('या टर्ममध्ये पाठवलेल्या नोंदी नाहीत','No sent entries yet this term'))}</div></details>
  <p class="small-muted">${t('ही पाठवलेली V3 दूध कमाई आहे. पशुखाद्य, अनामत, अॅडव्हान्स व अंतिम देय रक्कम वेगळ्या १०-दिवसांच्या बिलिंगमध्ये तपासा. पूर्ण टर्ममध्ये तपासून पाठवलेल्या V3 नोंदी अंतिम बिलात मोजल्या जातात.','V3 sent milk earnings are not final payable. Feed, savings, advances and bank payouts use the verified completed-term billing snapshot.')}</p>`)}
  <div class="actions">${btn(t('१० दिवसांचा हिशोब / जुन्या नोंदी','Open billing / legacy records'),'openBilling','outline')}</div>`;
- const search=$('#sentTermSearch');if(search)search.oninput=()=>{const q=search.value.trim().toLowerCase();$$('[data-sentfind]').forEach(el=>{el.hidden=!el.dataset.sentfind.includes(q)})};
+ const search=$('#sentTermSearch');if(search)search.oninput=()=>{const q=search.value.trim().toLowerCase();if(q&&$('#ownerTermMobile'))$('#ownerTermMobile').open=true;$$('[data-sentfind]').forEach(el=>{el.hidden=!el.dataset.sentfind.includes(q)})};
+ return true;
 }
 function homeFarmer(el){const id=Number(el.dataset.id),date=el.dataset.date||'';
  const board=state.termBoard;const f=board?.farmers.find(r=>r.customer_id===id);if(!f)return;
@@ -356,6 +366,8 @@ function savedMilkToChecking(result){
 async function milkPage(){
  state.scanType='milk';
  const summary=await api(`/api/v3/owner/workflow/centers-summary?${qs({collection_date:state.entryDay,shift:state.entryShift})}`);
+ if(state.page!=='milk')return;
+ state.centers=summary.centers||[];
  const todo=setMilkPendingFromSummary(summary);
  $('#view').innerHTML=`<section class="entry-head"><div><h2>${t('आजची दूध नोंद','Today’s milk entry')}</h2>
  <p class="small-muted">${clean(state.entryDay)} · <b>${state.entryShift==='morning'?'सकाळ':'संध्याकाळ'}</b> · ${t('तारीख व वेळ आपोआप','Date and shift automatically selected')}</p></div>
@@ -477,11 +489,11 @@ function workflowVolumeBlur(input){
  const hint=row?.querySelector('.workflow-volume-hint');if(hint){hint.hidden=!problem;hint.textContent=problem?`⚠ मागील ३ दिवसांची सरासरी ${problem.baseline.toFixed(2)} लि.; फरक ${problem.difference.toFixed(2)} लि. — तपासा; जतन करता येईल.`:'';}
 }
 function workflowCellInput(r,col){const val=r[col]??'';const label=col==='litres'?'लिटर':col==='fat'?'FAT':'SNF';
- return `<input class="${col==='litres'&&workflowVague(r,val)?'workflow-volume-vague':''}" data-cell="${col}" data-row="${r.id}" type="number" step="${col==='litres'?'0.001':'0.01'}" min="0.001" max="${col==='litres'?200:col==='fat'?15:20}" value="${clean(val)}" aria-label="${clean(r.code)} ${label}">`}
+ return `<input class="${col==='litres'&&workflowVague(r,val)?'workflow-volume-vague':''}" data-cell="${col}" data-row="${r.id}" type="number" inputmode="decimal" step="${col==='litres'?'0.001':'0.01'}" min="0.001" max="${col==='litres'?200:col==='fat'?15:20}" value="${clean(val)}" aria-label="${clean(r.code)} ${label}">`}
 function workflowRowsMarkup(rows,stage){return rows.map(r=>`<tr class="${workflowVague(r,r.litres)?'workflow-row-vague':''}" data-workflow-row="${r.id}" data-farmer="${r.farmer_id}">
  <td class="numeric"><b>${clean(r.code)}</b></td><td class="namecell">${clean(r.name)}<small>${clean(centerLabel(r.center_id))} · ${r.shift==='morning'?'सकाळ':'संध्याकाळ'}</small></td>
- <td>${workflowCellInput(r,'litres')}<small class="workflow-volume-hint" ${workflowVague(r,r.litres)?'':'hidden'}>${workflowVague(r,r.litres)?`⚠ सरासरी ${Number(r.volume_baseline).toFixed(2)} L; फरक ${workflowVague(r,r.litres).difference.toFixed(2)} L`:''}</small></td><td>${workflowCellInput(r,'fat')}</td><td>${workflowCellInput(r,'snf')}</td>
- <td class="numeric" data-review-rate="${r.id}" title="${clean(r.price_error||'')}">${r.rate===null?'—':money(r.rate)}</td><td class="numeric" data-review-amount="${r.id}" title="${clean(r.price_error||'')}">${r.amount===null?`<small>${clean(r.price_error||'—')}</small>`:money(r.amount)}</td>
+ <td data-review-label="${t('लिटर','Litres')}">${workflowCellInput(r,'litres')}<small class="workflow-volume-hint" ${workflowVague(r,r.litres)?'':'hidden'}>${workflowVague(r,r.litres)?`⚠ सरासरी ${Number(r.volume_baseline).toFixed(2)} L; फरक ${workflowVague(r,r.litres).difference.toFixed(2)} L`:''}</small></td><td data-review-label="FAT">${workflowCellInput(r,'fat')}</td><td data-review-label="SNF">${workflowCellInput(r,'snf')}</td>
+ <td class="numeric" data-review-label="₹/L" data-review-rate="${r.id}" title="${clean(r.price_error||'')}">${r.rate===null?'—':money(r.rate)}</td><td class="numeric" data-review-label="${t('रक्कम','Amount')}" data-review-amount="${r.id}" title="${clean(r.price_error||'')}">${r.amount===null?`<small>${clean(r.price_error||'—')}</small>`:money(r.amount)}</td>
  <td><button data-cell="confirm" data-row="${r.id}" data-action="prepareRow" class="btn ${stage==='CHECK'?'primary':'outline'} small">${stage==='CHECK'?'✓ पुष्टी व पाठवा ↵':'✓ पाठवा ↵'}</button></td></tr>`).join('')}
 // Focused recent history: one indexed 10-day SQL read for both views.
 // 3-day history in the grid was already fetched in bulk, so focusing costs 0 SQL.
@@ -537,6 +549,7 @@ async function checkPage(){
  const [data,counts]=await Promise.all([api(`/api/v3/owner/workflow/register?${qs(args)}`),
  api(`/api/v3/owner/workflow/centers-summary?${qs({collection_date:state.entryDay,shift:state.entryShift})}`)]);
  if(requestSeq!==state.workflowSeq||state.page!=='check')return;
+ state.centers=counts.centers||[];
  state.workflowRows=data.rows;state.workflowHistory=data.history||{};state.workflowCursor=data.next_cursor;state.workflowCounts=counts.centers;
  setMilkPendingFromSummary(counts);
  const centerTotal=counts.centers.reduce((x,c)=>x+(stage==='CHECK'?c.check:c.ready),0);
@@ -555,7 +568,7 @@ async function checkPage(){
  ${stage==='READY'?`<p class="notice">${t('ही यादी बदलता येते. सूचना पाठवण्यासाठी एकाच बटणाचा वापर करा.','Rows stay editable. One action queues all notifications for this center and shift.')}</p>`:''}
  <div class="workflow-layout"><div class="workflow-sheet"><div class="scrolltable"><table class="workflow-table"><thead><tr><th>रोल</th><th>${t('शेतकरी','Farmer')}</th><th>${t('लिटर','Litres')}</th><th>FAT</th><th>SNF</th><th>₹/L</th><th>${t('रक्कम','Amount')}</th><th>${t('क्रिया','Action')}</th></tr></thead>
  <tbody id="checkRows">${workflowRowsMarkup(data.rows,stage)||`<tr><td colspan="8">${t('या सत्रात नोंदी नाहीत','No entries for this shift')}</td></tr>`}</tbody></table></div>
- <div class="workflow-foot"><span>${t('↑↓←→ सेल निवडा · Enter पुढे · शेवटच्या स्तंभावर Enter = तयार','Arrows navigate · Enter moves · Enter on last cell prepares')}</span>
+ <div class="workflow-foot"><span class="owner-desktop-hint">${t('↑↓←→ सेल निवडा · Enter पुढे · शेवटच्या स्तंभावर Enter = तयार','Arrows navigate · Enter moves · Enter on last cell prepares')}</span>
  ${data.next_cursor?btn(t('पुढील नोंदी','Load more'),'workflowMore','outline small'):''}</div></div>
  <aside class="workflow-history"><h3>${t('मागील ३ दिवस','Previous 3 days')}</h3><div id="lastThree">${t('रोल निवडा','Select a farmer')}</div>
  <p class="small-muted">${t('आधीच लोड केलेल्या नोंदी; नवीन API विनंती नाही.','Prefetched with the grid — no request on row focus.')}</p></aside></div>
@@ -572,7 +585,7 @@ async function checkPage(){
  tbody.onkeydown=workflowKeyNav;
  if(state.workflowRows.length){const first=state.workflowNext&&state.workflowRows.some(r=>r.id===state.workflowNext)?state.workflowNext:state.workflowRows[0].id;
   state.workflowNext=null;updateLastThree(state.workflowRows.find(x=>x.id===first).farmer_id);
-  tbody.querySelector(`[data-row="${first}"][data-cell="${stage==='CHECK'?'fat':'litres'}"]`)?.focus({preventScroll:true});}
+  if(!window.matchMedia?.('(max-width:720px)').matches)tbody.querySelector(`[data-row="${first}"][data-cell="${stage==='CHECK'?'fat':'litres'}"]`)?.focus({preventScroll:true});}
 }
 const reviewPreviewTimers=new Map();
 function reviewPreviewChange(input){const row=input.closest('[data-workflow-row]'),id=Number(row?.dataset.workflowRow),record=state.workflowRows.find(r=>r.id===id);
@@ -799,11 +812,11 @@ async function ledgerMore(){if(!termCloseEditor()||state.ledgerNext===null)retur
  const more=$('[data-action="ledgerMore"]');if(more)more.hidden=state.ledgerNext===null;if(state.ledgerActiveId)termInspect(state.ledgerActiveId);}
 
 function feedLedgerMarkup(rows){return rows.map(r=>`<tr data-ledger-row="${r.item_id}" data-feed-id="${r.item_id}">
- <td class="numeric">${clean(r.date)}</td><td><b>${clean(r.code)}</b> · ${clean(r.name)}</td>
- <td>${clean(r.product)} <small>${clean(r.unit)}</small></td>
- <td class="numeric">${clean(r.quantity)}</td>
- <td class="numeric">${money(r.price)} <small class="feed-price-lock">${t('नोंदलेला दर','Recorded price')}</small></td>
- <td class="numeric"><strong>${money(r.line_total)}</strong>${r.voided?` <small class="feed-voided-label" title="${clean(r.void_reason)}">${t('रद्द','Voided')}</small>`:''}</td><td>${r.voided
+ <td class="numeric" data-owner-label="${t('तारीख','Date')}">${clean(r.date)}</td><td><b>${clean(r.code)}</b> · ${clean(r.name)}</td>
+ <td data-owner-label="${t('पशुखाद्य','Feed')}">${clean(r.product)} <small>${clean(r.unit)}</small></td>
+ <td class="numeric" data-owner-label="${t('प्रमाण','Quantity')}">${clean(r.quantity)}</td>
+ <td class="numeric" data-owner-label="${t('दर','Price')}">${money(r.price)} <small class="feed-price-lock">${t('नोंदलेला दर','Recorded price')}</small></td>
+ <td class="numeric" data-owner-label="${t('रक्कम','Amount')}"><strong>${money(r.line_total)}</strong>${r.voided?` <small class="feed-voided-label" title="${clean(r.void_reason)}">${t('रद्द','Voided')}</small>`:''}</td><td>${r.voided
  ? pill(t('रद्द','Voided'),'gray') : r.editable && state.session?.role==='OWNER'
  ? btn('✎ '+t('बदला','Edit'),'editTermFeed','outline small',`data-id="${r.item_id}"`)
  : r.editable ? pill(t('मालक संपादन','Owner edits'),'gray') : pill(t('लॉक','Locked'),'gray')}
@@ -823,7 +836,7 @@ function feedLedgerFilters(){return `<div class="ledger-filter"><label>${t('र�
  <label class="feed-voided-toggle"><input id="feedShowVoided" type="checkbox" ${state.feedShowVoided?'checked':''}>${t('रद्द विक्री दाखवा','Show voided')}</label>
  <p class="date-range-error" id="feedRangeError" role="status" aria-live="polite" hidden></p></div>
  <p class="small-muted">${t('बदला दाबून शेतकरी, पशुखाद्य प्रकार किंवा प्रमाण दुरुस्त करा. दर उत्पादनाच्या नोंदणीकृत विक्री दरातून येतो. रद्द विक्री हिशोबात येत नाही.','Edit farmer, product or quantity; selling price is taken from the registered product. Voided sales are excluded from bills.')}</p>
- <div class="scrolltable ledger-scroll"><table class="ledger-table"><thead><tr><th>${t('तारीख','Date')}</th><th>${t('शेतकरी','Farmer')}</th><th>${t('पशुखाद्य','Feed')}</th><th>${t('प्रमाण','Qty')}</th><th>${t('दर','Price')}</th><th>₹</th><th>${t('जतन','Save')}</th></tr></thead>
+ <div class="scrolltable ledger-scroll owner-feed-ledger"><table class="ledger-table"><thead><tr><th>${t('तारीख','Date')}</th><th>${t('शेतकरी','Farmer')}</th><th>${t('पशुखाद्य','Feed')}</th><th>${t('प्रमाण','Qty')}</th><th>${t('दर','Price')}</th><th>₹</th><th>${t('जतन','Save')}</th></tr></thead>
  <tbody id="feedLedgerRows"></tbody></table></div><div class="ledger-footer"><span id="feedLedgerCount"></span>${btn(t('पुढील नोंदी','Load more'),'feedLedgerMore','outline')}</div>
  <p class="notice">${t('शेतकरी बदलल्यास संपूर्ण विक्री पावती नवीन शेतकऱ्याकडे जाईल. रद्द केल्यास संपूर्ण पावती रद्द होईल. दोन्ही शेतकऱ्यांना बदलाचे संदेश पाठवले जातील. अंतिम बिलानंतर बदल बंद आहेत.','Changing farmer transfers the full receipt; voiding cancels all its lines. Farmers receive correction messages. Finalized periods are locked.')}</p>`}
 function bindFeedLedger(){const tbody=$('#feedLedgerRows');if(!tbody)return;
@@ -1380,7 +1393,7 @@ function rateMatrix(chart){const entries=chart?.entries||[];
  ${fats.map(f=>`<tr><th>${clean(f)}</th>${cols.map(s=>{const v=entries.find(e=>String(e.fat_value)===f&&(s==='—'||String(e.snf_value)===s));return `<td>${v?money(v.rate):'—'}</td>`}).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 // V3.35 Rate Chart Studio: local edits are drafts; active chart rows are immutable.
-const rateStudio={model:null,base:null,sourceId:null,charts:[],selected:null,loading:false,dirty:false,legacy:null};
+const rateStudio={model:null,base:null,sourceId:null,charts:[],selected:null,loading:false,dirty:false,legacy:null,mobileMatrixOpen:false};
 const studioKey=(fat,snf)=>`${chartCoordinate(fat)}|${chartCoordinate(snf)}`;
 // Keep these limits aligned with MilkEntryCalculationIn (FAT <= 15, SNF <= 20).
 const STUDIO_AXIS_MAX={fat:15,snf:20};
@@ -1466,6 +1479,31 @@ function studioVersions(){
  <option value="new" ${!rateStudio.sourceId?'selected':''}>${t('नवीन मसुदा (सक्रिय दरपत्रकाची प्रत)','New draft (copy active chart)')}</option>
  ${charts.map(c=>`<option value="${c.id}" ${c.id===rateStudio.sourceId?'selected':''}>v${c.version} · ${clean(c.status)} · ${clean(c.name)}</option>`).join('')}</select>`;
 }
+// Phone rate editor is a second presentation of the same draft model. The
+// actual grid inputs remain mounted, so resize/rotation never loses an edit.
+function studioMobileRateHtml(m){
+ const [fat,snf]=(rateStudio.selected||'').split('|');
+ const f=m.fats.includes(fat)?fat:m.fats[0],v=m.snfs.includes(snf)?snf:m.snfs[0];
+ const options=(values,selected)=>values.map(x=>`<option value="${clean(x)}" ${x===selected?'selected':''}>${clean(x)}</option>`).join('');
+ return `<div class="owner-rate-quick"><h3>${t('एक दर शोधा व बदला','Find and edit a rate')}</h3>
+ <div class="owner-rate-fields"><label>FAT<select id="ownerRateFat" aria-label="FAT">${options(m.fats,f)}</select></label>
+ <label>SNF<select id="ownerRateSnf" aria-label="SNF">${options(m.snfs,v)}</select></label>
+ <label>${t('दर ₹/लिटर','Rate ₹/litre')}<input id="ownerRateValue" inputmode="decimal" autocomplete="off" value="${clean(f&&v?m.rates[studioKey(f,v)]??'':'')}" ${f&&v?'':'disabled'}></label></div>
+ <p class="small-muted">${t('बदल मसुद्यात जतन होतो; सर्व दर तपासून सक्रिय करा.','Edits update the draft; review all rates before publishing.')}</p>
+ <button type="button" id="ownerRateMatrixToggle" class="btn outline" aria-expanded="${rateStudio.mobileMatrixOpen}" aria-controls="studioScroll">${rateStudio.mobileMatrixOpen?t('पूर्ण तक्ता लपवा','Hide full matrix'):t('पूर्ण तक्ता पहा / FAT-SNF जोडा','Open full matrix / add FAT-SNF')}</button></div>`;
+}
+function studioMobileRateSync(){
+ const f=$('#ownerRateFat'),s=$('#ownerRateSnf'),v=$('#ownerRateValue'),m=rateStudio.model;
+ if(!f||!s||!v||!m)return;
+ const [fat,snf]=(rateStudio.selected||'').split('|');
+ if(m.fats.includes(fat)&&m.snfs.includes(snf)){f.value=fat;s.value=snf;}
+ const rate=f.value&&s.value?m.rates[studioKey(f.value,s.value)]??'':'';
+ if(v.value!==rate)v.value=rate;
+}
+function studioMobileRateCell(){
+ const f=value('ownerRateFat'),s=value('ownerRateSnf');
+ return $$('[data-studio-rate]').find(el=>el.dataset.fat===f&&el.dataset.snf===s);
+}
 function studioRender(){
  const m=rateStudio.model;if(!m)return;
  const userIsOwner=state.session?.role==='OWNER';
@@ -1487,7 +1525,8 @@ function studioRender(){
  </div>
  ${legacy?`<div class="notice warn studio-legacy">${t('निवडलेले जुने दरपत्रक FAT/SNF मॅट्रिक्स नाही. ते बदललेले नाही. येथे नवीन मॅट्रिक्स मसुदा तयार करा.','Selected legacy chart is not a FAT/SNF matrix; it stays unchanged. Create a new matrix draft here.')} ${clean(legacy.name)}</div>`:''}
  <div class="studio-columns">
- <section class="studio-main">
+ <section class="studio-main ${rateStudio.mobileMatrixOpen?'owner-matrix-open':''}">
+  ${studioMobileRateHtml(m)}
   <div class="studio-tools"><div class="studio-toolgroup"><strong>${t('FAT × SNF दर','FAT × SNF rates')}</strong><span class="small-muted" id="studioCounts"></span></div>
   <div class="studio-toolgroup"><button class="btn outline small" data-action="studioUndo">↶ ${t('बदल रद्द करा','Reset changes')}</button><button class="btn outline small" data-action="studioCopy">⧉ ${t('Excel मध्ये कॉपी','Copy to Excel')}</button></div></div>
   ${studioGridHtml()}
@@ -1509,7 +1548,21 @@ function studioRender(){
  <div class="studio-savebar"><div><strong id="studioSaveLabel">${t('दर तपासा आणि सक्रिय करा','Review and publish rates')}</strong><small>${t('एका क्लिकमध्ये जतन + सक्रिय. मागील बिलांची रक्कम बदलणार नाही.','One click saves and activates; earlier bills are preserved.')}</small></div>
  <div class="actions"><button id="studioSave" class="btn primary" data-action="studioSave" ${userIsOwner?'':'disabled'}>${t('✓ जतन करा आणि सक्रिय करा','Save & activate')}</button></div></div>
  </div>`;
- studioRefreshDirty();studioShowSelected();
+ studioRefreshDirty();studioShowSelected();studioMobileRateSync();
+ const toggle=$('#ownerRateMatrixToggle');if(toggle)toggle.onclick=()=>{
+  rateStudio.mobileMatrixOpen=!rateStudio.mobileMatrixOpen;
+  toggle.closest('.studio-main')?.classList.toggle('owner-matrix-open',rateStudio.mobileMatrixOpen);
+  toggle.setAttribute('aria-expanded',String(rateStudio.mobileMatrixOpen));
+  toggle.textContent=rateStudio.mobileMatrixOpen?t('पूर्ण तक्ता लपवा','Hide full matrix'):t('पूर्ण तक्ता पहा / FAT-SNF जोडा','Open full matrix / add FAT-SNF');
+ };
+ const selectRate=()=>{const cell=studioMobileRateCell();if(cell)studioPickInput(cell);};
+ if($('#ownerRateFat'))$('#ownerRateFat').onchange=selectRate;
+ if($('#ownerRateSnf'))$('#ownerRateSnf').onchange=selectRate;
+ const mobileRate=$('#ownerRateValue');if(mobileRate)mobileRate.oninput=()=>{
+  const cell=studioMobileRateCell();if(!cell)return;
+  cell.value=mobileRate.value;rateStudio.selected=studioKey(cell.dataset.fat,cell.dataset.snf);
+  studioWriteCell(cell);
+ };
 }
 function studioShowSelected(){
  const el=$('#studioSelected'),m=rateStudio.model,k=rateStudio.selected;if(!el||!m)return;
@@ -1519,13 +1572,13 @@ function studioShowSelected(){
 function studioWriteCell(input){
  const m=rateStudio.model,k=studioKey(input.dataset.fat,input.dataset.snf);m.rates[k]=input.value.trim();
  input.closest('td')?.classList.toggle('studio-unfilled',!studioRateValid(input.value));
- studioRefreshDirty();studioShowSelected();
+ studioRefreshDirty();studioShowSelected();studioMobileRateSync();
 }
 function studioPickInput(input){
  if(!input||!rateStudio.model)return;
  $$('.studio-active').forEach(e=>e.classList.remove('studio-active'));
  rateStudio.selected=studioKey(input.dataset.fat,input.dataset.snf);
- input.closest('td')?.classList.add('studio-active');studioShowSelected();
+ input.closest('td')?.classList.add('studio-active');studioShowSelected();studioMobileRateSync();
 }
 function studioStep(kind){
  const m=rateStudio.model,axis=kind==='fat'?m.fats:m.snfs,id=kind==='fat'?'studioNewFat':'studioNewSnf';
@@ -1763,6 +1816,7 @@ function farmerRegisterCells(f){
 function renderFarmerRegisterRows(){
  const tbody=$('#farmerRegisterBody');if(!tbody)return;
  tbody.innerHTML=farmerRegister.rows.map(farmerRegisterCells).join('')||`<tr><td colspan="27">${empty()}</td></tr>`;
+ const cards=$('#ownerFarmerCards');if(cards)cards.innerHTML=farmerRegister.rows.map(f=>`<article class="owner-directory-card"><button type="button" class="record-card" data-action="customerDetail" data-id="${clean(f.id)}"><span><b>${clean(f.name)} · ${clean(f.code)}</b><small>${clean(f.center_name||'—')} · ${clean(f.village||'—')}</small></span><span class="card-numbers"><small>${t('अॅडव्हान्स बाकी','Advance balance')}</small><strong>${money(f.advance_outstanding)}</strong></span><span aria-hidden="true">›</span></button><button class="btn outline" type="button" data-action="farmerCenter" data-id="${clean(f.id)}">${t('केंद्र बदला','Change centre')}</button></article>`).join('')||empty();
  const count=$('#farmerRegisterCount');if(count)count.textContent=t(`${farmerRegister.total} शेतकरी · ${farmerRegister.rows.length} दाखवले`,`${farmerRegister.rows.length} of ${farmerRegister.total} farmers`);
  const more=$('#farmerRegisterMore');if(more)more.hidden=farmerRegister.next===null;
 }
@@ -1807,6 +1861,7 @@ async function customersPage(){
  t('बँक खाते','Account'),t('IFSC','IFSC'),t('खाते प्रकार','Account type'),
  t('पेमेंट पद्धत','Payment mode'),t('खातेदार','Beneficiary'),t('पडताळणी','Verified'),t('बदला','Edit')
  ].map((h,i)=>`<th class="${i===0?'farmer-register-sticky-roll':i===1?'farmer-register-sticky-name':''}">${h}</th>`).join('')}</tr></thead><tbody id="farmerRegisterBody"></tbody></table></div>
+ <div id="ownerFarmerCards" class="owner-directory-cards"></div>
  <div class="farmer-register-footer"><span class="small-muted">${t('बँक खाते लपवलेले व आधार फक्त शेवटचे चार अंक. ओळीवर Enter = पूर्ण तपशील.','Bank details masked; Aadhaar last four only. Enter = details.')}</span><button id="farmerRegisterMore" class="btn outline" hidden>${t('पुढील 250 शेतकरी','Next 250 farmers')} ↓</button></div></section></div>`;
  let timer;$('#customerSearch').addEventListener('input',e=>{clearTimeout(timer);farmerRegister.q=e.target.value.trim();timer=setTimeout(()=>loadFarmerRegister(),150)});
  $('#farmerRegisterCenter').onchange=e=>{farmerRegister.center=e.target.value;loadFarmerRegister()};
@@ -2086,7 +2141,7 @@ async function saveFarmerProfile(){const p=state.customerProfile;if(!p)return;
 async function advancesPage(){const list=await api('/api/v2/advances');
  $('#view').innerHTML=`<div class="sectionline"><span class="small-muted">${t('अॅडव्हान्सची रक्कम आणि टर्मनुसार परतफेड','Give an advance and configure term repayment')}</span>${btn('＋ '+t('अॅडव्हान्स द्या','Give advance'),'newAdvance','primary')}</div>
  <div class="stats">${stat(t('बाकी अॅडव्हान्स','Outstanding'),money(list.reduce((s,x)=>s+Number(x.outstanding),0)),'','↗')}${stat(t('एकूण खाती','Advances'),num(list.length),'','♙')}</div>
- ${panel(t('अॅडव्हान्स यादी','Advance records'),table([t('शेतकरी','Farmer'),t('दिलेली रक्कम','Principal'),t('बाकी','Outstanding'),t('प्रति टर्म कपात','Installment'),t('व्याज / टर्म','Interest per term')],list.map(x=>`<tr><td>${clean(state.customers.find(c=>c.id===x.customer_id)?.name||x.customer_id)}</td><td>${money(x.principal)}</td><td class="numeric">${money(x.outstanding)}</td><td>${money(x.installment)}</td><td>${x.term_interest_rate===null?t('डेअरी वार्षिक दर','Dairy annual rate'):clean(x.term_interest_rate)+'%'}</td></tr>`).join('')))}
+ ${panel(t('अॅडव्हान्स यादी','Advance records'),`<div class="desktop-table">${table([t('शेतकरी','Farmer'),t('दिलेली रक्कम','Principal'),t('बाकी','Outstanding'),t('प्रति टर्म कपात','Installment'),t('व्याज / टर्म','Interest per term')],list.map(x=>`<tr><td>${clean(state.customers.find(c=>c.id===x.customer_id)?.name||x.customer_id)}</td><td>${money(x.principal)}</td><td class="numeric">${money(x.outstanding)}</td><td>${money(x.installment)}</td><td>${x.term_interest_rate===null?t('डेअरी वार्षिक दर','Dairy annual rate'):clean(x.term_interest_rate)+'%'}</td></tr>`).join(''))}</div><div class="mobile-card-list">${list.map(x=>`<article class="owner-advance-card"><strong>${clean(state.customers.find(c=>c.id===x.customer_id)?.name||x.customer_id)}</strong><div class="moneyline"><span>${t('बाकी','Outstanding')}</span><b>${money(x.outstanding)}</b></div><div class="moneyline"><span>${t('दिलेली रक्कम','Principal')}</span><b>${money(x.principal)}</b></div><div class="moneyline"><span>${t('प्रति टर्म कपात','Installment')}</span><b>${money(x.installment)}</b></div><small>${t('व्याज / टर्म','Interest per term')}: ${x.term_interest_rate===null?t('डेअरी वार्षिक दर','Dairy annual rate'):clean(x.term_interest_rate)+'%'}</small></article>`).join('')||empty()}</div>`)}
  ${panel(t('अनामत वितरण','Anamat payout'),`<p class="small-muted">${t('दिवाळी किंवा इतर वेळी जमा अनामत द्या. उपलब्ध रकमेपेक्षा जास्त वितरण होणार नाही.','Record Diwali bonus payouts from accumulated anamat.')}</p>${btn(t('अनामत द्या','Pay anamat'),'anamatPayout','outline')}`)}`;
 }
 function advanceDialog(){showModal(t('अॅडव्हान्स द्या','Give an advance'),`<div class="formgrid">${select('aCustomer',t('शेतकरी','Farmer'),customerOptions())}${input('aAmount',t('अॅडव्हान्स रक्कम','Advance amount'),'','number','step="0.01" min="0.01"')}${input('aInstallment',t('दर १० दिवसांनी कपात','Repayment per term'),'','number','step="0.01" min="0"')}${input('aTermInterest',t('टर्मसाठी व्याज (%)','Interest for this term (%)'),'','number','step="0.0001" min="0" max="100"')}${input('aDate',t('तारीख','Date'),today(),'date')}${input('aNote',t('तपशील (ऐच्छिक)','Notes'))}</div><div class="notice" style="margin-top:14px">${t('इथे दिलेला टर्म दर प्रथम लागू होईल. रिकामे असल्यास शेतकऱ्याचा टर्म दर, नसल्यास डेअरीचा वार्षिक दर वापरला जाईल.','Advance term rate overrides farmer term rate; blank falls back to farmer default, then dairy annual policy.')}</div>`,btn(t('अॅडव्हान्स जतन','Save advance'),'saveAdvance','primary'))}
@@ -2705,13 +2760,13 @@ peopleWorkersPage=async function(...args){await originalPeopleWorkersPage(...arg
 
 const originalHomePage=homePage;
 homePage=async function(...args){
- await originalHomePage(...args);
+ if(await originalHomePage(...args)===false)return;
  if(state.page!=='home')return;
  const view=$('#view');if(!view)return;
  const card=`<section class="panel home-actions"><div class="panelhead"><h2>${t('आज करावयाची कामे','Pending actions')}</h2>
- <span class="small-muted">${t('संबंधित पान उघडा','Open a workspace')}</span></div>
+ <span class="small-muted owner-desktop-hint">${t('संबंधित पान उघडा','Open a workspace')}</span></div>
  <div class="home-action-grid">
- <button data-page="milk" class="home-action"><span>◉</span><b>${t('दूध तपासणी','Milk checking')}</b><small id="homePendingMilk">${t('तपासणी संख्या पाहत आहोत…','Checking pending records…')}</small></button>
+ <button data-action="openCheck" class="home-action"><span>◉</span><b>${t('दूध तपासणी','Milk checking')}</b><small id="homePendingMilk">${t('तपासणी संख्या पाहत आहोत…','Checking pending records…')}</small></button>
  <button data-page="billing" class="home-action"><span>₹</span><b>${t('शेतकरी देयके','Farmer payments')}</b><small>${t('१०-दिवसांचा हिशोब','10-day settlement')}</small></button>
  <button data-page="payroll" class="home-action"><span>♙</span><b>${t('कर्मचारी पगार','Employee salaries')}</b><small id="homePendingSalary">${t('पगार पत्रक पाहत आहोत…','Checking payroll drafts…')}</small></button>
  <button data-page="customers" class="home-action"><span>⌖</span><b>${t('लोक व केंद्रे','People & Centres')}</b><small>${t('शेतकरी, कर्मचारी व केंद्र तयार करा','Create farmers, workers and centres')}</small></button></div></section>`;
@@ -2793,7 +2848,7 @@ Object.assign(state,termFor(today()));return go(state.page)},
  close:closeModal,
  mobileMenu:()=>{const menu=$('#mobileMoreDialog');if(menu&&!menu.open){
    if(['customers','peopleWorkers','centers','messages'].includes(state.page))state.moreCategory='people';
-   else if(['rates','advances','reports','assistant'].includes(state.page))state.moreCategory='business';
+   else if(['feed','billing','payroll','rebates','rates','advances','reports','assistant'].includes(state.page))state.moreCategory='business';
    else if(state.page==='settings')state.moreCategory='system';
    buildNav();menu.showModal();}},
  mobileMoreCategory:el=>{if(['people','business','system'].includes(el.dataset.category)){

@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v381-owner-pin-only";
+const CACHE_NAME = "dairyai-shell-v382-owner-adaptive";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
@@ -14,6 +14,7 @@ const SHELL_ASSETS = [
   "/owner-keyboard-navigation.js",
   "/remembered-login.css",
   "/owner-mobile-v364.css",
+  "/owner-adaptive.css",
   "/print-bills.js",
   "/i18n.js",
   "/styles.css",

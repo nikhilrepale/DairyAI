@@ -31,14 +31,14 @@ function ownerNavigation(role = 'OWNER', page = 'home', actions = '') {
   return nodes;
 }
 
-test('mobile owner navigation has four daily tools plus a visible More button', () => {
+test('mobile owner navigation has three primary tabs with remaining tools in header menu', () => {
   const nodes = ownerNavigation();
   const nav = nodes.get('#mobileNav').innerHTML;
-  assert.equal((nav.match(/<button /g)||[]).length, 5);
-  for (const page of ['home','milk','feed','billing'])
+  assert.equal((nav.match(/<button /g)||[]).length, 3);
+  for (const page of ['home','milk','billing'])
     assert.match(nav, new RegExp(`data-page="${page}"`));
-  assert.match(nav, /data-action="mobileMenu"/);
-  assert.match(nav, /aria-controls="mobileMoreDialog"/);
+  assert.doesNotMatch(nav, /data-action="mobileMenu"/);
+  assert.match(read('index.html'), /id="ownerMoreTop"[^>]+data-action="mobileMenu"/);
 });
 
 test('mobile More groups related tools instead of showing one cluttered menu', () => {
@@ -47,10 +47,10 @@ test('mobile More groups related tools instead of showing one cluttered menu', (
     assert.match(people.get('#mobileMoreItems').innerHTML, new RegExp(`data-page="${page}"`));
   assert.doesNotMatch(people.get('#mobileMoreItems').innerHTML, /data-page="rates"/);
   const business=ownerNavigation('OWNER','rates',`handlers.mobileMoreCategory({dataset:{category:'business'}})`);
-  for(const page of ['rates','advances','reports','assistant'])
+  for(const page of ['feed','billing','payroll','rebates','rates','advances','reports','assistant'])
     assert.match(business.get('#mobileMoreItems').innerHTML,new RegExp(`data-page="${page}"`));
   assert.match(business.get('#mobileMoreItems').innerHTML,/aria-current="page"/);
-  assert.match(business.get('#mobileNav').innerHTML,/id="ownerMoreBottom"[^>]+class="active"/);
+  assert.doesNotMatch(business.get('#mobileNav').innerHTML,/aria-current="page"/);
   const system=ownerNavigation('OWNER','home',`handlers.mobileMoreCategory({dataset:{category:'system'}})`);
   assert.match(system.get('#mobileMoreItems').innerHTML,/data-page="settings"/);
   assert.match(system.get('#mobileMoreItems').innerHTML,/data-action="checkAppUpdate"/);
@@ -81,7 +81,7 @@ test('mobile layout protects smaller screens, table scrolling and sticky actions
   assert.match(css, /\.scrolltable/);
   assert.match(css, /overflow-x:auto/);
   assert.match(css, /\.studio-savebar,\.farmer-editor-save\{bottom:calc\(68px/);
-  assert.match(sw, /dairyai-shell-v381-owner-pin-only/);
+  assert.match(sw, /dairyai-shell-v382-owner-adaptive/);
   assert.match(sw, /"\/owner-mobile-v364\.css"/);
   assert.match(sw, /"\/remembered-login\.js"/);
 });

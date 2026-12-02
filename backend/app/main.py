@@ -186,13 +186,14 @@ def deployment_version():
         'farmer_join': 'onboarding/join.js',
         'farmer_dashboard': 'ecosystem/app.js',
         'owner_dashboard': 'app.js',
+        'owner_adaptive_css': 'owner-adaptive.css',
         'platform_setup': 'platform-admin/setup.js',
         'service_worker': 'service-worker.js',
     }
     def digest(relative):
         file = root / relative
         return hashlib.sha256(file.read_bytes()).hexdigest()[:12] if file.is_file() else 'MISSING'
-    return {'release': RELEASE, 'pwa_release': '381',
+    return {'release': RELEASE, 'pwa_release': '382',
             'assets': {name: digest(path) for name, path in assets.items()}}
 
 
@@ -1205,6 +1206,31 @@ def pwa_update_script():
 @app.get("/styles.css")
 def css():
     return FileResponse(FRONTEND / "styles.css", media_type="text/css")
+
+
+@app.get("/owner-mobile-v364.css", include_in_schema=False)
+def owner_mobile_styles():
+    return FileResponse(FRONTEND / "owner-mobile-v364.css", media_type="text/css")
+
+
+@app.get("/owner-keyboard-navigation.js", include_in_schema=False)
+def owner_keyboard_script():
+    return FileResponse(FRONTEND / "owner-keyboard-navigation.js", media_type="application/javascript")
+
+
+@app.get("/remembered-login.js", include_in_schema=False)
+def remembered_login_script():
+    return FileResponse(FRONTEND / "remembered-login.js", media_type="application/javascript")
+
+
+@app.get("/remembered-login.css", include_in_schema=False)
+def remembered_login_styles():
+    return FileResponse(FRONTEND / "remembered-login.css", media_type="text/css")
+
+
+@app.get("/owner-adaptive.css", include_in_schema=False)
+def owner_adaptive_styles():
+    return FileResponse(FRONTEND / "owner-adaptive.css", media_type="text/css", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/scan-review-v328.css", include_in_schema=False)

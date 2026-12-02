@@ -1,0 +1,119 @@
+/* Owner shell only. Layout changes never recreate an active form or call APIs. */
+.owner-mobile-summary,.owner-term-mobile{display:none}
+@media screen and (min-width:721px) and (max-width:1023px){
+  #shell .sidebar{width:76px;flex:0 0 76px;padding-inline:8px}
+  #shell .sidebar .brand{justify-content:center;padding-inline:0}
+  #shell .sidebar .brand>div:last-child,#shell .sidebar .navbutton>span:not(.symbol),#shell .sidebar .side-foot,#shell .sidebar .sidebar-more{display:none}
+  #shell .sidebar .navbutton{justify-content:center;padding-inline:0;min-height:48px}
+  #shell .sidebar .navbutton[data-action="toggleMoreNav"]{display:none}
+  #shell .owner-more-head{display:inline-grid;place-items:center}
+  #shell .workspace{min-width:0;padding-inline:20px}
+}
+@media screen and (max-width:720px){
+  #shell .mobile-nav{grid-template-columns:repeat(3,minmax(0,1fr));padding-bottom:calc(8px + env(safe-area-inset-bottom));padding-top:8px}
+  #shell .mobile-nav button{min-height:48px;font-size:12px;line-height:1.25}
+  #shell .mobile-nav button.active{background:#eaf5ed;border-radius:12px}
+  #shell .workspace{padding-bottom:calc(100px + env(safe-area-inset-bottom));min-width:0}
+  #shell .topbar{margin-bottom:8px}
+  #shell .topbar .iconbutton{width:44px;min-width:44px;height:44px}
+  #shell .view{gap:12px}
+  #shell .btn,#shell .chip,#shell .tab,#shell .field input,#shell .field select{min-height:48px}
+  #shell input:not([type=checkbox]):not([type=radio]),#shell select,#shell textarea,#dialog input:not([type=checkbox]):not([type=radio]),#dialog select,#dialog textarea{font-size:16px}
+  #shell .owner-desktop-hint{display:none}
+  #view[data-owner-page="home"]{display:flex;flex-direction:column}
+  #view[data-owner-page="home"] .owner-home-hero{order:-3;gap:12px;min-height:0;padding:17px}
+  #view[data-owner-page="home"] .home-actions{order:-2;margin:0}
+  #view[data-owner-page="home"] .owner-home-stats{display:none}
+  .owner-mobile-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;width:100%;color:white}
+  .owner-mobile-summary>div:first-child{grid-column:1/-1}
+  .owner-mobile-summary small,.owner-mobile-summary strong{display:block;overflow-wrap:anywhere}
+  .owner-mobile-summary small{font-size:12px;color:#d6efdf;margin-bottom:4px}
+  .owner-mobile-summary strong{font-size:20px;line-height:1.2}
+  .owner-mobile-summary>div:first-child strong{font-size:30px}
+  #shell .home-action-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #shell .home-action{min-height:76px;padding:10px;box-shadow:none}
+  #shell .home-action>span{font-size:17px}
+  #shell .home-action small{font-size:11px}
+  #shell .owner-term-desktop{display:none}
+  .owner-term-mobile{display:grid;gap:8px;margin:10px 0}
+  .owner-term-card>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+  .owner-term-card .card-numbers{flex-shrink:0;text-align:right}
+  #shell .auto-range{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #shell .auto-range>.btn,#shell .auto-range>.date-range-error{grid-column:1/-1}
+  #shell .quick-milk-form{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  #shell .quick-milk-form .field:nth-child(-n+3){grid-column:1/-1;grid-row:auto}
+  #shell .quick-milk-form .field:nth-child(n+4){grid-column:auto;grid-row:auto}
+  #shell .quick-milk-form [type=submit]{grid-column:1/-1;min-width:0;white-space:normal}
+  #shell .quick-milk-form input{width:100%;padding-inline:8px}
+  #shell .entry-head{flex-direction:column;align-items:stretch;gap:10px}
+  #shell .entry-head .actions{width:100%;flex-wrap:wrap}
+  #shell .workflow-filterbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #shell .workflow-filterbar .field{min-width:0;order:0}
+  #shell .workflow-filterbar .field:nth-child(2){grid-column:1/-1;order:1}
+  #shell .workflow-sheet .scrolltable{overflow:visible}
+  #shell .workflow-sheet .workflow-table{display:block;width:100%;min-width:0;max-width:100%;border:0}
+  #shell .workflow-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  #shell .workflow-table tbody{display:grid;gap:10px}
+  #shell .workflow-table tr{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;padding:12px;border:1px solid var(--line);border-radius:14px;background:white}
+  #shell .workflow-table td{display:block;padding:0;min-width:0;border:0;text-align:left;white-space:normal}
+  #shell .workflow-table td:nth-child(1){grid-column:span 1;align-self:center}
+  #shell .workflow-table td:nth-child(2){grid-column:span 5;align-self:center;overflow-wrap:anywhere}
+  #shell .workflow-table td:nth-child(n+3):nth-child(-n+5){grid-column:span 2}
+  #shell .workflow-table td:nth-child(6),#shell .workflow-table td:nth-child(7){grid-column:span 3}
+  #shell .workflow-table td:nth-child(8),#shell .workflow-table td[colspan]{grid-column:1/-1}
+  #shell .workflow-table td[data-review-label]::before{content:attr(data-review-label);display:block;color:var(--muted);font-size:12px;margin-bottom:4px}
+  #shell .workflow-table input[data-cell]{width:100%;height:48px;font-size:16px}
+  #shell .workflow-table td:last-child .btn{width:100%;white-space:normal}
+  #shell .workflow-table tr.workflow-row-vague{border-color:#c58d37;background:#fffaf0}
+  #shell .workflow-volume-hint{font-size:11px;overflow-wrap:anywhere}
+  #shell .workflow-history{position:static;margin:0}
+  #shell .toast,.toast{bottom:calc(84px + env(safe-area-inset-bottom))}
+  #dialog{position:fixed;inset:auto 0 0;margin:0;width:100%;max-width:none;max-height:90dvh;border-radius:22px 22px 0 0}
+  #dialog .dialog-inner{padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+  #dialog .dialog-foot .btn{min-height:48px;flex:1 1 auto}
+  #shell .workspace-tabbar .workspace-tab{min-height:56px}
+}
+@media screen and (max-width:360px){
+  #shell .topbar .iconbutton{width:40px;min-width:40px;height:44px}
+  #shell .owner-term-card{padding:10px;gap:6px}
+}
+.owner-directory-cards{display:none}
+@media screen and (max-width:720px){
+  #shell .owner-home-desktop-heading{display:none}
+  .owner-mobile-summary>.owner-summary-heading{grid-column:1/-1}
+  .owner-mobile-summary>.owner-summary-heading h2{margin:0 0 5px;color:white;font-size:18px}
+  .owner-mobile-summary>div:nth-child(2){grid-column:1/-1}
+  .owner-mobile-summary>div:nth-child(2) strong{font-size:30px}
+  #shell .owner-term-mobile{display:block}
+  .owner-term-mobile summary{cursor:pointer;min-height:48px;display:list-item;padding:14px 10px;border:1px solid var(--line);border-radius:10px;color:var(--green);font-weight:700}
+  .owner-term-card-list{display:grid;gap:8px;margin-top:8px}
+  #shell .farmer-register-scroll,#shell .farmer-register-hint{display:none}
+  .owner-directory-cards{display:grid;gap:10px}
+  .owner-directory-card,.owner-advance-card{display:grid;gap:8px;border:1px solid var(--line);border-radius:13px;background:#fff;padding:12px;min-width:0}
+  .owner-directory-card .record-card{border:0;padding:0;min-height:48px;align-items:center}
+  .owner-directory-card .record-card>span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+  .owner-directory-card .card-numbers{max-width:44%;text-align:right;overflow-wrap:anywhere}
+  #shell .owner-feed-ledger{max-height:none;overflow:visible}
+  #shell .owner-feed-ledger table{display:block;width:100%;min-width:0}
+  #shell .owner-feed-ledger thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  #shell .owner-feed-ledger tbody{display:grid;gap:10px}
+  #shell .owner-feed-ledger tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:12px;background:white;border:1px solid var(--line);border-radius:13px}
+  #shell .owner-feed-ledger td{display:block;padding:0;min-width:0;border:0;white-space:normal;text-align:left;overflow-wrap:anywhere;position:static}
+  #shell .owner-feed-ledger td:nth-child(2),#shell .owner-feed-ledger td:nth-child(7),#shell .owner-feed-ledger td[colspan]{grid-column:1/-1}
+  #shell .owner-feed-ledger td:nth-child(2){grid-row:1;font-weight:700}
+  #shell .owner-feed-ledger td[data-owner-label]::before{content:attr(data-owner-label);display:block;color:var(--muted);font-size:12px;margin-bottom:4px}
+  #shell .owner-feed-ledger td:last-child .btn{width:100%}
+  #shell .owner-feed-ledger td:last-child small{display:block;margin-top:4px}
+}
+.owner-rate-quick{display:none}
+@media screen and (max-width:720px){
+  .owner-rate-quick{display:grid;gap:10px;padding:12px}
+  .owner-rate-quick h3,.owner-rate-quick p{margin:0}
+  .owner-rate-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .owner-rate-fields label{display:grid;gap:4px;font-size:13px;min-width:0}
+  .owner-rate-fields label:last-child{grid-column:1/-1}
+  .owner-rate-fields select,.owner-rate-fields input{min-width:0;width:100%;min-height:48px;border:1px solid var(--line);border-radius:9px;background:white;padding:8px;color:var(--ink)}
+  #shell .studio-main:not(.owner-matrix-open) .studio-scroll{display:none}
+  #shell .studio-main:not(.owner-matrix-open) .studio-footer>span:first-child{display:none}
+  #shell .studio-savebar{bottom:calc(70px + env(safe-area-inset-bottom))}
+}

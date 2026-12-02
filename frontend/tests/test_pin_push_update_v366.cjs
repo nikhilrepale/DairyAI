@@ -66,8 +66,8 @@ test('all roles expose manual PWA update checks, and installed version is inspec
   assert.match(update,/reg\.update\(\)/);
   assert.match(update,/pending\.postMessage\(\{type:'DAIRYAI_ACTIVATE_UPDATE'\}\)/);
   assert.match(update,/if\(collector&&!confirm\(/); // never reload offline drafts without consent
-    assert.match(main,/'pwa_release': '381'/);
-    assert.match(sw,/dairyai-shell-v381-owner-pin-only/);
+    assert.match(main,/'pwa_release': '382'/);
+    assert.match(sw,/dairyai-shell-v382-owner-adaptive/);
   assert.match(sw,/"\/pwa-update\.js"/);
   assert.match(farmer,/get\('inbox'\)==='1'\?'messages':'home'/);
 });
