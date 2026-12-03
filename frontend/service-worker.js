@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v382-owner-adaptive";
+const CACHE_NAME = "dairyai-shell-v383-farmer-simple";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
@@ -23,6 +23,7 @@ const SHELL_ASSETS = [
   "/farmer-manifest.json",
   "/ecosystem/farmer.html",
   "/ecosystem/farmer-experience.css",
+  "/ecosystem/farmer-landscape.svg",
   "/ecosystem/app.js",
   "/onboarding/join.js",
   "/onboarding/staff.js",
