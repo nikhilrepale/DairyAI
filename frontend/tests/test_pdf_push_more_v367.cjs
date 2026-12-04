@@ -41,7 +41,7 @@ test('farmer app downloads authenticated PDFs instead of opening blocked popups'
   assert.match(farmer,/link\.download=filename/);
   assert.match(farmer,/\/api\/v3\/farmer\/bills\.pdf/);
   assert.match(farmer,/\/api\/v3\/farmer\/advance-request\.pdf/);
-  assert.match(farmer,/id="billStart" value="\$\{esc\(dateOffset\(-40\)\)\}"/);
+  assert.match(farmer,/type="hidden" id="billStart"/);
   assert.doesNotMatch(farmer,/window\.open\('','_blank'\)/);
   assert.match(route,/@router\.get\('\/farmer\/bills\.pdf'\)/);
   assert.match(route,/@router\.get\('\/farmer\/advance-request\.pdf'\)/);

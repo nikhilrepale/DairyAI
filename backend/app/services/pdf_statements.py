@@ -141,49 +141,67 @@ def build_farmer_bills_pdf(dairy, bills):
             story.append(PageBreak())
         story.extend([
             _label(dairy, s['title']),
-            _label('दूध बिल / Finalized milk settlement', s['heading']),
+            _label('दूध बिल', s['heading']),
             _label(f"टर्म: {entry['start']} ते {entry['end']}", s['body']),
             Spacer(1, 8),
-            _table([[ _label('रोल / Farmer', s['body']),
+            _table([[ _label('रोल', s['body']),
                       _label(f"{b.get('code', '')} - {b.get('name', '')}" +
                              (f" | केंद्र: {b['center_name']}" if b.get('center_name') else ''), s['heading'])]],
                    [100, width - 100]),
             Spacer(1, 8),
-            _label('दूध नोंदी / Milk entries', s['heading']),
+            _label('दूध नोंदी', s['heading']),
         ])
-        rows = [[_label(x, s['small']) for x in
-                 ('दिनांक / पाळी', 'लिटर', 'FAT / SNF', 'दर', 'रक्कम')]]
+        # Keep each recorded line, including multiple collections in one shift.
+        rows = [[_label('दिनांक', s['small']), _label('सकाळ', s['center']), '', '', '', '',
+                 _label('संध्याकाळ', s['center']), '', '', '', ''],
+                [''] + [_label(x, s['small']) for x in ('लिटर', 'फॅट', 'एसएनएफ', 'दर', 'रक्कम') * 2]]
+        grouped = {}
         for line in b.get('milk_lines') or []:
-            rows.append([_label(f"{line.get('date', '')}  {line.get('session', '')}", s['small']),
-                         _label(_number(line.get('litres'), 3), s['right']),
-                         _label(f"{_number(line.get('fat'))} / {_number(line.get('snf'))}", s['right']),
-                         _label(_number(line.get('rate')), s['right']),
-                         _label(_number(line.get('amount')), s['right'])])
-        if len(rows) == 1:
-            rows.append([_label('दूध नोंदी नाहीत / No milk entries', s['small']), '', '', '', ''])
-        story.append(_table(rows, [width * x for x in (.27, .13, .22, .15, .23)], header=True))
+            day = str(line.get('date', ''))
+            shift = str(line.get('session', '')).lower()
+            if shift not in ('morning', 'evening'):
+                # Unknown shifts remain visible, never silently dropped.
+                day += ' ' + shift
+            grouped.setdefault(day, {'morning': [], 'evening': []})['evening' if shift == 'evening' else 'morning'].append(line)
+        for day, shifts in sorted(grouped.items()):
+            for index in range(max(map(len, shifts.values()))):
+                row = [_label(day, s['small'])]
+                for shift in ('morning', 'evening'):
+                    lines = shifts[shift]
+                    line = lines[index] if index < len(lines) else None
+                    row.extend([_label(_number(line.get(k), 3 if k == 'litres' else 2), s['small']) if line else ''
+                                for k in ('litres', 'fat', 'snf', 'rate', 'amount')])
+                rows.append(row)
+        if not grouped:
+            rows.append([_label('नोंदी नाहीत', s['small'])] + [''] * 10)
+        grid = _table(rows, [width * .16] + [width * .084] * 10, header=True,
+                      extra=[('SPAN', (1, 0), (5, 0)), ('SPAN', (6, 0), (10, 0)),
+                             ('LEFTPADDING', (0, 0), (-1, -1), 2), ('RIGHTPADDING', (0, 0), (-1, -1), 2),
+                             ('TOPPADDING', (0, 0), (-1, -1), 2), ('BOTTOMPADDING', (0, 0), (-1, -1), 2)])
+        grid.repeatRows = 2
+        story.append(grid)
 
         feeds = b.get('feed_lines') or []
         if feeds:
-            story.append(_label('पशुखाद्य खरेदी / Cattle feed purchases', s['heading']))
-            feeds_rows = [[_label(h, s['small']) for h in ('दिनांक', 'नोंद / Record', 'रक्कम')]]
+            story.append(_label('पशुखाद्य खरेदी', s['heading']))
+            feeds_rows = [[_label(h, s['small']) for h in ('दिनांक', 'नोंद', 'रक्कम')]]
             feeds_rows += [[_label(f.get('date', ''), s['small']),
                             _label(f.get('reference') or f.get('sale_id') or '-', s['small']),
                             _label(_money(f.get('amount')), s['right'])] for f in feeds]
             story.append(_table(feeds_rows, [width * x for x in (.3, .43, .27)], header=True))
 
-        additions = [('दूध दर फरक / Difference', 'difference_amount'),
-                     ('वर्षअखेर रिबेट / Rebate', 'year_end_bonus'),
-                     ('विशेष बक्षीस / Bonus', 'special_bonus')]
-        deductions = [('पशुखाद्य / Feed', 'feed_amount'),
-                      ('अग्रिम / Advance', 'advance_principal'),
-                      ('व्याज / Interest', 'advance_interest'),
-                      ('अनामत / Anamat', 'anamat_amount'),
-                      ('मागील बाकी / Previous balance', 'opening_carry_forward'),
-                      ('व्यवस्थापन शुल्क / Service fee', 'platform_fee_collected')]
-        summary = [[_label('एकूण लिटर / Total litres', s['body']),
-                    _label(_number(b.get('litres'), 3) + ' L', s['right'])],
-                   [_label('दूध रक्कम / Milk amount', s['body']),
+        additions = [('दूध दर फरक', 'difference_amount'),
+                     ('वर्षअखेर रिबेट', 'year_end_bonus'),
+                     ('विशेष बक्षीस', 'special_bonus')]
+        deductions = [('पशुखाद्य', 'feed_amount'),
+                      ('अग्रिम', 'advance_principal'),
+                      ('व्याज', 'advance_interest'),
+                      ('अनामत', 'anamat_amount'),
+                      ('मागील बाकी', 'opening_carry_forward'),
+                      ('व्यवस्थापन शुल्क', 'platform_fee_collected')]
+        summary = [[_label('एकूण लिटर', s['body']),
+                    _label(_number(b.get('litres'), 3) + ' लि.', s['right'])],
+                   [_label('दूध रक्कम', s['body']),
                     _label(_money(b.get('milk_amount')), s['right'])]]
         for title, key in additions:
             if Decimal(str(b.get(key) or 0)) != 0:
@@ -191,14 +209,14 @@ def build_farmer_bills_pdf(dairy, bills):
         for title, key in deductions:
             if Decimal(str(b.get(key) or 0)) != 0:
                 summary.append([_label(title, s['body']), _label('- ' + _money(b[key]), s['right'])])
-        summary.append([_label('अंतिम देय / Net payable', s['heading']),
+        summary.append([_label('निव्वळ देय रक्कम', s['heading']),
                         _label(_money(b.get('payable')), s['right'])])
-        story.extend([_label('हिशोब / Settlement summary', s['heading']),
+        story.extend([_label('हिशोब', s['heading']),
                       _table(summary, [width * .65, width * .35],
                              extra=[('BACKGROUND', (0, -1), (-1, -1), _PALE),
                                     ('LINEABOVE', (0, -1), (-1, -1), 0.9, _GREEN)]),
                       Spacer(1, 24),
-                      _label('शेतकरी सही / Farmer signature: ________________________', s['small'])])
+                      _label('शेतकरी सही: ________________________', s['small'])])
     return _pdf(story)
 
 

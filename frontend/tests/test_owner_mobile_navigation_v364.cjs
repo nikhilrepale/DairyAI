@@ -35,7 +35,7 @@ test('mobile owner navigation has three primary tabs with remaining tools in hea
   const nodes = ownerNavigation();
   const nav = nodes.get('#mobileNav').innerHTML;
   assert.equal((nav.match(/<button /g)||[]).length, 3);
-  for (const page of ['home','milk','billing'])
+  for (const page of ['home','milk','feed'])
     assert.match(nav, new RegExp(`data-page="${page}"`));
   assert.doesNotMatch(nav, /data-action="mobileMenu"/);
   assert.match(read('index.html'), /id="ownerMoreTop"[^>]+data-action="mobileMenu"/);
@@ -81,7 +81,7 @@ test('mobile layout protects smaller screens, table scrolling and sticky actions
   assert.match(css, /\.scrolltable/);
   assert.match(css, /overflow-x:auto/);
   assert.match(css, /\.studio-savebar,\.farmer-editor-save\{bottom:calc\(68px/);
-  assert.match(sw, /dairyai-shell-v382-owner-adaptive/);
+  assert.match(sw, /dairyai-shell-v384-responsive-ux/);
   assert.match(sw, /"\/owner-mobile-v364\.css"/);
   assert.match(sw, /"\/remembered-login\.js"/);
 });
