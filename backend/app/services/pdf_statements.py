@@ -29,7 +29,7 @@ def _fonts():
     for name, file in [('DairyDeva', 'NotoSansDevanagari-Regular.ttf'),
                        ('DairyDevaBold', 'NotoSansDevanagari-Bold.ttf')]:
         if name not in pdfmetrics.getRegisteredFontNames():
-            pdfmetrics.registerFont(TTFont(name, str(_FONT_DIR / file)))
+            pdfmetrics.registerFont(TTFont(name, str(_FONT_DIR / file), shapable=True))
 
 
 def _money(value):
@@ -72,7 +72,7 @@ def _styles():
         'title': ParagraphStyle('DairyTitle', fontName='DairyDevaBold', fontSize=16,
                                 leading=23, textColor=_GREEN, spaceAfter=4, shaping=1),
         'heading': ParagraphStyle('DairyHeading', fontName='DairyDevaBold', fontSize=11,
-                                  leading=17, textColor=_INK, spaceBefore=10, spaceAfter=5,
+                                  leading=17, textColor=_INK, spaceBefore=6, spaceAfter=3,
                                   shaping=1),
         'body': ParagraphStyle('DairyBody', fontName='DairyDeva', fontSize=9, leading=15,
                                textColor=_INK, shaping=1),
@@ -91,8 +91,8 @@ def _table(rows, widths, *, header=False, extra=None):
         ('VALIGN', (0, 0), (-1, -1), 'TOP'),
         ('LEFTPADDING', (0, 0), (-1, -1), 7),
         ('RIGHTPADDING', (0, 0), (-1, -1), 7),
-        ('TOPPADDING', (0, 0), (-1, -1), 5),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+        ('TOPPADDING', (0, 0), (-1, -1), 3),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
         ('LINEBELOW', (0, -1), (-1, -1), 0.6, colors.HexColor('#dce8de')),
     ]
     if header:
@@ -186,7 +186,7 @@ def build_farmer_bills_pdf(dairy, bills):
             story.append(_label('पशुखाद्य खरेदी', s['heading']))
             feeds_rows = [[_label(h, s['small']) for h in ('दिनांक', 'नोंद', 'रक्कम')]]
             feeds_rows += [[_label(f.get('date', ''), s['small']),
-                            _label(f.get('reference') or f.get('sale_id') or '-', s['small']),
+                            _label(' / '.join(f"{i.get('product', 'पशुखाद्य')} · {i.get('quantity', '')} { {'BAG':'पोते','KG':'किलो','TON':'टन','LITRE':'लिटर'}.get(i.get('unit'),i.get('unit',''))}" for i in f.get('items', [])) or 'पशुखाद्य खरेदी', s['small']),
                             _label(_money(f.get('amount')), s['right'])] for f in feeds]
             story.append(_table(feeds_rows, [width * x for x in (.3, .43, .27)], header=True))
 
@@ -209,8 +209,9 @@ def build_farmer_bills_pdf(dairy, bills):
         for title, key in deductions:
             if Decimal(str(b.get(key) or 0)) != 0:
                 summary.append([_label(title, s['body']), _label('- ' + _money(b[key]), s['right'])])
-        summary.append([_label('निव्वळ देय रक्कम', s['heading']),
-                        _label(_money(b.get('payable')), s['right'])])
+        payable = Decimal(str(b.get('payable') or 0))
+        summary.append([_label('शेतकऱ्याकडून येणे बाकी' if payable < 0 else 'शेतकऱ्याला देय रक्कम' if payable > 0 else 'हिशोब शून्य', s['heading']),
+                        _label(_money(abs(payable)), s['right'])])
         story.extend([_label('हिशोब', s['heading']),
                       _table(summary, [width * .65, width * .35],
                              extra=[('BACKGROUND', (0, -1), (-1, -1), _PALE),

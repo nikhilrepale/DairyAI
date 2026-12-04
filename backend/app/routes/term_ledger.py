@@ -492,7 +492,7 @@ def _feed_post(db, ctx, sale, farmer_id, amount, detail):
 def _feed_notice(db, ctx, farmer_id: int, sale_id: int, message: str,
                  kind: str = 'FEED_EDITED'):
     notify_feed(db, ctx, farmer_id, sale_id, kind,
-                'पशुखाद्य नोंद बदलली', message)
+                'पशुखाद्य नोंद रद्द झाली' if kind == 'FEED_VOIDED' else 'पशुखाद्य नोंद बदलली', message)
 
 
 def _feed_summary(sale, items, products):
@@ -672,7 +672,7 @@ def void_feed_sale(sale_id: int, body: FeedVoidIn, ctx: OwnerDep,
     _feed_notice(db, ctx, farmer.id, sale.id,
         f'पशुखाद्य विक्री #{sale.id} पूर्णपणे रद्द झाली | दिनांक {sale.sale_date}. '
         f'रद्द झालेले पशुखाद्य: {details}. ₹{sale.total_amount} ची पूर्वीची देय रक्कम '
-        f'तुमच्या खात्यात परत जमा केली; या विक्रीवरील आता देय ₹0. कारण: {sale.void_reason}')
+        f'तुमच्या खात्यात परत जमा केली; या विक्रीवरील आता देय ₹0. कारण: {sale.void_reason}', kind='FEED_VOIDED')
     record_audit(db, ctx.dairy.id, ctx.user.id, 'term_feed_sale_voided',
                  'feed_sale', sale.id, {'date': str(sale.sale_date),
                  'farmer_id': farmer.id, 'total': str(sale.total_amount),

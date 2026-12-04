@@ -396,7 +396,15 @@ def list_collections(
     rows = q.order_by(V3MilkCollection.id.desc()).limit(limit+1).all()
     more = len(rows) > limit
     rows = rows[:limit]
-    return {'rows': [collection_json(c, test, valuation) for c, test, valuation in rows],
+    result = [collection_json(c, test, valuation) for c, test, valuation in rows]
+    if context.membership.role == 'FARMER' and result:
+        corrected = {r[0] for r in db.query(V3Notification.collection_id).filter(
+            V3Notification.dairy_id == context.dairy.id, V3Notification.farmer_id == f_id,
+            V3Notification.collection_id.in_([r['id'] for r in result]),
+            V3Notification.kind.like('MILK_CORRECTED%')).distinct().all()}
+        for row in result:
+            row['corrected'] = row['id'] in corrected
+    return {'rows': result,
             'count': len(rows), 'next_cursor': rows[-1][0].id if more else None}
 
 
@@ -689,3 +697,20 @@ def farmer_summary(context: EcosystemDep, start: date, end: date, db: Session = 
     return {'start': str(start), 'end': str(end), 'litres': str(aggregates[0]),
             'milk_earnings': str(aggregates[1]), 'collections': aggregates[2],
             'status': 'UNFINALIZED_PILOT', 'note': 'Collection earnings only; not a finalized payable bill'}
+
+
+@router.get('/farmer/dashboard')
+def farmer_dashboard(context: EcosystemDep, start: date, end: date, db: Session = Depends(get_db)):
+    """One authenticated read for the farmer dashboard; reuse scoped queries."""
+    if context.membership.role != 'FARMER':
+        raise HTTPException(403, 'Farmer role required')
+    if end < start or (end-start).days > 34:
+        raise HTTPException(422, 'Choose at most 35 days')
+    from .centers import farmer_self_profile
+    from .finance_v39 import farmer_term_statement
+    return {
+        'collections': list_collections(context=context, start=start, end=end, limit=500, cursor=None, db=db),
+        'summary': farmer_summary(context, start, end, db),
+        'profile': farmer_self_profile(context, db),
+        'finance': farmer_term_statement(context, start, end, db),
+    }

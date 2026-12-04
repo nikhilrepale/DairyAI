@@ -72,12 +72,12 @@ test('farmer has no separate notification enable button, and registration is aut
   assert.match(app,/Notification\.requestPermission\(\)/);
 });
 
-test('V384 advertises a new PWA version to installed clients',()=>{
-  assert.match(read('backend/app/main.py'),/'pwa_release': '384'/);
-  assert.match(read('frontend/pwa-update.js'),/RELEASE='384'/);
-  assert.match(read('frontend/service-worker.js'),/dairyai-shell-v384/);
+test('V386 advertises a new PWA version to installed clients',()=>{
+  assert.match(read('backend/app/main.py'),/'pwa_release': '386'/);
+  assert.match(read('frontend/pwa-update.js'),/RELEASE='386'/);
+  assert.match(read('frontend/service-worker.js'),/dairyai-shell-v386/);
   assert.doesNotMatch(read('frontend/service-worker.js'),/cache\.addAll\(SHELL_ASSETS\)/);
-  assert.match(read('frontend/ecosystem/farmer.html'),/app\.js\?v=384-responsive-ux/);
+  assert.match(read('frontend/ecosystem/farmer.html'),/app\.js\?v=386-farmer-efficiency/);
 });
 
 test('one missing optional cached asset does not prevent service worker from installing',async()=>{

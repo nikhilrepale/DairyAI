@@ -65,10 +65,10 @@ const btn=(text,action,css='outline',extra='')=>`<button class="btn ${css}" data
 const input=(id,label,value='',type='text',extra='')=>`<div class="field"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${clean(value)}" ${extra}></div>`;
 const select=(id,label,options,value)=>`<div class="field"><label for="${id}">${label}</label><select id="${id}">${options.map(o=>`<option value="${clean(o[0])}" ${String(o[0])===String(value)?'selected':''}>${clean(o[1])}</option>`).join('')}</select></div>`;
 const customerOptions=()=>[['',t('शेतकरी निवडा','Select farmer')],...state.customers.map(c=>[c.id,`${c.code} · ${c.name}`])];
-const productOptions=()=>[['',t('पशुखाद्य निवडा','Select feed')],...state.products.map(p=>[p.id,`${p.product_name} · ${p.unit}`])];
+const productOptions=()=>[['',t('पशुखाद्य निवडा','Select feed')],...state.products.map(p=>[p.id,`${p.product_name} · ${({BAG:t('पोते','BAG'),KG:t('किलो','KG'),TON:t('टन','TON'),LITRE:t('लिटर','LITRE')})[p.unit]||p.unit}`])];
 const jsonField=(r,key)=>r.field_values?.[key]?.corrected_value??r.field_values?.[key]?.value??'';
 const amountColor=(amount)=>Number(amount)<0?'negative':'positive';
-const showModal=(title,content,foot='')=>{const d=$('#dialog');$('#dialogBody').innerHTML=`<div class="dialog-inner"><div class="dialog-title"><h2>${title}</h2><button class="iconbutton" data-action="close" aria-label="Close">×</button></div><div>${content}</div>${foot?`<div class="dialog-foot">${btn(t('रद्द','Cancel'),'close')}${foot}</div>`:''}</div>`;if(!d.open)d.showModal()};
+const showModal=(title,content,foot='',includeCancel=true)=>{const d=$('#dialog');$('#dialogBody').innerHTML=`<div class="dialog-inner"><div class="dialog-title"><h2>${title}</h2><button class="iconbutton" data-action="close" aria-label="Close">×</button></div><div>${content}</div>${foot?`<div class="dialog-foot">${includeCancel?btn(t('रद्द','Cancel'),'close'):''}${foot}</div>`:''}</div>`;if(!d.open)d.showModal()};
 const closeModal=()=>{$('#dialog').close()};
 const value=id=>$('#'+id)?.value??'';
 const check=id=>$('#'+id)?.checked??false;
@@ -856,19 +856,16 @@ async function editTermFeed(button){
  if(!row.editable)throw Error(t('अंतिम टर्म बदलता येत नाही','Finalized term is locked'));
  await Promise.all([refreshCustomers(),refreshProducts()]);
  const saleRows=state.feedRows.filter(x=>x.sale_id===row.sale_id);
- showModal(t('पशुखाद्य विक्री दुरुस्त करा','Correct feed sale')+' #'+row.sale_id,
-  `<div class="feed-correction-detail"><b>${clean(row.date)}</b> · ${clean(row.code)} · ${clean(row.name)}<br>
-  ${t('आधीची नोंद','Original')}: ${clean(row.product)} · ${clean(row.quantity)} ${clean(row.unit)} × ${money(row.price)} = ${money(row.line_total)}</div>
-  <div class="formgrid">${select('feedEditCustomer',t('शेतकरी (संपूर्ण पावती)','Farmer (whole receipt)'),customerOptions(),row.farmer_id)}
-  ${select('feedEditProduct',t('पशुखाद्य प्रकार','Feed product'),productOptions(),row.product_id)}
-  ${input('feedEditQty',t('प्रमाण','Quantity'),row.quantity,'number','min="0.001" step="0.001" required')}
-  <div class="feed-correction-price"><span>${t('नोंदणीकृत विक्री दर','Catalog selling price')}</span><strong id="feedEditRate">—</strong><small>${t('दर येथे बदलता येत नाही','Rate is read-only')}</small></div></div>
-  <div class="feed-correction-total"><span>${t('नवीन ओळीची रक्कम','Revised line amount')}</span><strong id="feedEditAmount">—</strong></div>
-  ${saleRows.length>1?`<p class="notice">${t('ही पावती एकूण','This receipt has')} ${row.sale_item_count} ${t('प्रकारांची आहे. शेतकरी बदलल्यास संपूर्ण पावती त्याच शेतकऱ्याला हस्तांतरित होईल.','items. Reassignment moves all items to the new farmer.')}</p>`:''}
-  <label class="feed-reason">${t('बदलाचे कारण (आवश्यक)','Correction reason (required)')}<textarea id="feedEditReason" rows="2" maxlength="200" placeholder="${t('उदा. चुकीचा शेतकरी / चुकीचा प्रकार','e.g. Wrong farmer / wrong product')}"></textarea></label>
-  <p class="small-muted">${t('बदल जतन झाल्यावर जुना व नवीन शेतकरी यांना तारखेसह खात्यातील बदलाची माहिती मिळेल.','Saving posts ledger corrections and sends dated notices to both affected farmers.')}</p>`,
-  btn('✔ '+t('बदलाची पुष्टी करा','Confirm correction'),'confirmFeedRevision','primary',`data-id="${row.item_id}"`)+
-  btn('✕ '+t('चुकीची संपूर्ण विक्री रद्द करा','Void entire sale'),'voidTermFeed','danger',`data-id="${row.item_id}"`));
+ showModal(t('पशुखाद्य नोंद बदला','Edit feed sale'),
+  `<p class="small-muted">${clean(row.date)}</p><div class="formgrid">${select('feedEditCustomer',t('शेतकरी','Farmer'),customerOptions(),row.farmer_id)}
+  ${select('feedEditProduct',t('पशुखाद्य','Feed product'),productOptions(),row.product_id)}
+  ${input('feedEditQty',t('प्रमाण','Quantity'),Number(row.quantity),'number','min="0.001" step="0.001" required')}
+  <div class="feed-correction-price"><span>${t('विक्री दर','Selling rate')}</span><strong id="feedEditRate">—</strong></div></div>
+  <div class="feed-correction-total"><span>${t('एकूण रक्कम','Line amount')}</span><strong id="feedEditAmount">—</strong></div>
+  ${Number(row.sale_item_count)>1?`<p class="notice">${t('शेतकरी बदलल्यास संपूर्ण पावती हस्तांतरित होईल. नोंद हटवल्यास सर्व वस्तू रद्द होतील.','Changing farmer transfers the entire receipt; deleting cancels all items.')}</p>`:''}
+  <label class="feed-reason">${t('बदलाचे कारण','Reason')}<textarea id="feedEditReason" rows="1" maxlength="200" required></textarea></label>`,
+  btn(t('बदल जतन करा','Save changes'),'confirmFeedRevision','primary',`data-id="${row.item_id}"`)+
+  btn(t('नोंद हटवा','Delete receipt'),'voidTermFeed','danger',`data-id="${row.item_id}"`),false);
  $('#feedEditProduct').addEventListener('change',feedEditPreview);
  $('#feedEditQty').addEventListener('input',feedEditPreview);
  $('#feedEditCustomer').addEventListener('change',feedEditPreview);
@@ -877,7 +874,7 @@ async function editTermFeed(button){
 function feedEditPreview(){
  const p=state.products.find(x=>x.id===Number(value('feedEditProduct'))),q=Number(value('feedEditQty'));
  const rate=$('#feedEditRate'),sum=$('#feedEditAmount');if(!rate||!sum)return;
- rate.textContent=p?money(p.selling_price)+' / '+clean(p.unit):'—';
+ rate.textContent=p?money(p.selling_price)+' / '+clean(({BAG:t('पोते','BAG'),KG:t('किलो','KG'),TON:t('टन','TON'),LITRE:t('लिटर','LITRE')})[p.unit]||p.unit):'—';
  sum.textContent=p&&Number.isFinite(q)&&q>0?money(q*Number(p.selling_price)):'—';
 }
 async function confirmFeedRevision(button){

@@ -14,6 +14,7 @@ function switchAdminTab(tab){
 }
 root.querySelectorAll('[data-admin-tab]').forEach(b=>b.onclick=()=>switchAdminTab(b.dataset.adminTab));
 switchAdminTab('people');
+if(!window.DairyAIPlatformOnboarding){show("नवीन डेअरी: Reload the page.",true);}
 window.DairyAIPlatformOnboarding?.mount({api,dairies,selected,show,onCreated:async id=>{dairies=(await api('/api/platform/dairies')).dairies;selected=id;layout();await selectDairy(id);}});
 $('staffAdvanced').addEventListener('toggle',e=>{if(e.target.open&&selected)window.DairyAIPlatformSetup?.render(selected)});
 $('logout').onclick=()=>{token=null;sessionStorage.removeItem(tokenKey);login()};root.querySelectorAll('[data-dairy]').forEach(el=>el.onclick=()=>selectDairy(Number(el.dataset.dairy)));

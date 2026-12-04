@@ -4,7 +4,7 @@ from calendar import monthrange
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from ..models import (Customer, ScanBatch, ScanRow, FeedSale, LedgerEntry,
     DairyFinancialPolicy, Advance, AnamatEntry, CustomerBill, BillingPeriod,
     FeedSaleItem, MilkDispatch, OperatingExpense, DairyCenter)
@@ -66,11 +66,11 @@ class SettlementService:
         milk_lines.sort(key=lambda r: (r['date'], str(r['session']), str(r['milk_type'])))
         litres = sum((dec(r['litres']) for r in milk_lines), Decimal(0))
         milk = sum((cash(r['amount']) for r in milk_lines), ZERO)
-        feed_sales = self.db.query(FeedSale).filter(
+        feed_sales = self.db.query(FeedSale).options(selectinload(FeedSale.items).joinedload(FeedSaleItem.product)).filter(
             FeedSale.dairy_id == self.dairy_id, FeedSale.customer_id == customer.id,
             FeedSale.sale_date.between(start,end), FeedSale.voided_at.is_(None)).all()
         feed = sum((cash(s.total_amount) for s in feed_sales), ZERO)
-        feed_lines = [{'date':iso(s.sale_date),'sale_id':s.id,'amount':str(cash(s.total_amount))} for s in feed_sales]
+        feed_lines = [{'date':iso(s.sale_date),'sale_id':s.id,'amount':str(cash(s.total_amount)), 'items':[{'product':i.product.product_name if i.product else 'पशुखाद्य', 'quantity':str(i.quantity), 'unit':i.product.unit if i.product else '', 'amount':str(cash(i.line_total))} for i in s.items]} for s in feed_sales]
         # Legacy manual feed purchases are debits without FeedSale.
         manual_feed = self.db.query(LedgerEntry).filter(
             LedgerEntry.dairy_id==self.dairy_id, LedgerEntry.customer_id==customer.id,

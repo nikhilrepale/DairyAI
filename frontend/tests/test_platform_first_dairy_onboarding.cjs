@@ -59,3 +59,10 @@ test('existing dairy retains listing and exposes second owner flow',()=>{
   assert.match(view.container.innerHTML,/additionalOwnerForm/);
   assert.match(view.container.innerHTML,/Existing dairy/);
 });
+
+test('admin HTML loads onboarding before app bootstrap',()=>{
+  const html=fs.readFileSync(path.resolve(__dirname,'../platform-admin/index.html'),'utf8');
+  const onboarding=html.indexOf('src="/platform-admin/dairy-onboarding.js?v=385"');
+  const app=html.indexOf('src="/platform-admin/app.js?v=385"');
+  assert.ok(onboarding>=0 && app>onboarding);
+});

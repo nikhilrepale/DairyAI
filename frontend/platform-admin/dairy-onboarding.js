@@ -51,6 +51,7 @@
       if(!form)return;
       form.addEventListener('submit',async event=>{
         event.preventDefault();
+        if(form.querySelector('button[type="submit"]').disabled)return;
         if(!form.reportValidity())return;
         const button=form.querySelector('button[type="submit"]');
         const feedback=form.querySelector('.onboard-feedback');
