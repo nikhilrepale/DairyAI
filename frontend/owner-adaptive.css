@@ -141,3 +141,19 @@
  #shell .v384-settlement .row{width:100%}
  #shell .studio-grid input{width:65px;min-height:42px}
 }
+
+/* V387: paired shift columns; keep the page vertically scrollable on phones. */
+#shell .term-sheet th,#shell .term-sheet td{box-sizing:border-box}
+#shell .term-sheet thead tr:first-child th{height:38px;padding:7px 4px}
+#shell .term-sheet thead .term-shift-head th{top:38px;padding:5px 3px;font-size:11px}
+#shell .term-sheet .term-date-cell,#shell .term-sheet .term-shift-head th:not(.term-roll):not(.term-person){min-width:65px;width:65px}
+#shell .term-day-start{border-left:1px solid #c5dacb}
+#shell .term-editor-actions #termSaveStatus{flex-basis:100%}
+@media(max-width:720px){
+ #shell .term-sheet .term-roll{width:36px;min-width:36px;max-width:36px;padding:5px 2px}
+ #shell .term-sheet .term-person{left:36px;width:112px;min-width:112px;max-width:112px;padding:7px 4px;white-space:normal}
+ #shell .term-sheet .term-person strong{font-size:12px}
+ #shell .term-sheet .term-date-cell{padding:3px}
+ #shell .term-sheet .term-litres{min-width:0;width:100%;padding:7px 3px}
+ #shell .term-sheet-wrap{touch-action:pan-x pan-y;overscroll-behavior:auto}
+}

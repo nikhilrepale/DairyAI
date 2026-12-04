@@ -649,18 +649,19 @@ function termGroups(){const grouped=new Map();for(const r of state.ledgerRows){
  if(!grouped.has(key))grouped.set(key,{key,farmer_id:r.farmer_id,code:r.code,name:r.name,center_id:r.center_id,shift:r.shift,milk_type:r.milk_type,byDate:new Map()});
  grouped.get(key).byDate.set(r.date,r);
  }
- for(const extra of state.ledgerExtraFarmers||[]){const key=`${extra.farmer_id}|${extra.shift}|${extra.milk_type}`;
+ for(const extra of state.ledgerExtraFarmers||[]){const key=`${extra.farmer_id}|${extra.milk_type}`;
   if(!grouped.has(key))grouped.set(key,{...extra,key,byDate:new Map()});}
  return [...grouped.values()];}
 function centerLabel(centerId){return state.centers.find(c=>Number(c.id)===Number(centerId))?.name||t('केंद्र अज्ञात','Unknown center')}
-function termGridRows(){const days=termDates(state.ledgerStart,state.ledgerEnd);
- return termGroups().map((g,i)=>`<tr data-term-group="${clean(g.key)}"><th scope="row" class="term-roll">${clean(g.code)}</th>
- <td class="term-person"><strong>${clean(g.name)}</strong><small>${clean(centerLabel(g.center_id))} · ${g.shift==='morning'?t('सकाळ','Morning'):t('संध्याकाळ','Evening')} · ${g.milk_type==='cow'?t('गाय','Cow'):t('म्हैस','Buffalo')}</small></td>
- ${days.map((day,j)=>{const r=g.byDate.get(day);return `<td class="term-date-cell">${r?`<button class="term-litres ${r.editable?'':'term-locked'} ${r.state==='SENT'?'term-sent':''}" type="button" data-term-open="${r.id}" data-term-row="${i}" data-term-col="${j}" data-term-cell aria-label="${clean(g.code)} ${day}: ${clean(r.litres)} L" title="${r.editable?t('Enter = संपादन','Enter to edit'):t('अंतिम टर्म — बदल बंद','Finalized term is locked')}">${num(r.litres)}<small>L</small></button>`:`<button class="term-litres term-add-cell" type="button" data-term-new="${clean(g.key)}" data-term-day="${day}" data-term-row="${i}" data-term-col="${j}" data-term-cell aria-label="${clean(g.name)} ${day} ${t('नवीन दूध नोंद','Add milk entry')}">＋</button>`}</td>`}).join('')}</tr>`).join('');}
+function termGridRows(){const days=termDates(state.ledgerStart,state.ledgerEnd),pairs=new Map();
+ for(const g of termGroups()){const key=`${g.farmer_id}|${g.milk_type}`;if(!pairs.has(key))pairs.set(key,{...g,shifts:{}});pairs.get(key).shifts[g.shift]=g;}
+ return [...pairs.values()].map((g,i)=>`<tr data-term-group="${clean(g.farmer_id+'|'+g.milk_type)}"><th scope="row" class="term-roll">${clean(g.code)}</th>
+ <td class="term-person"><strong>${clean(g.name)}</strong><small>${clean(centerLabel(g.center_id))} · ${g.milk_type==='cow'?t('गाय','Cow'):t('म्हैस','Buffalo')}</small></td>
+ ${days.map((day,j)=>['morning','evening'].map((shift,k)=>{const key=`${g.farmer_id}|${shift}|${g.milk_type}`,r=g.shifts[shift]?.byDate.get(day),locked=state.ledgerLockedDates?.some(p=>p.start<=day&&day<=p.end);return `<td class="term-date-cell ${k===0?'term-day-start':''}">${r?`<button class="term-litres ${r.editable?'':'term-locked'} ${r.state==='SENT'?'term-sent':''}" type="button" data-term-open="${r.id}" data-term-row="${i}" data-term-col="${j*2+k}" data-term-cell ${r.editable?'':'data-term-locked'}>${num(r.litres)}<small>${t('लि.','L')}</small></button>`:`<button class="term-litres term-add-cell" type="button" data-term-new="${clean(key)}" data-term-day="${day}" data-term-row="${i}" data-term-col="${j*2+k}" data-term-cell ${locked?'disabled data-term-locked':''}>＋</button>`}</td>`}).join('')).join('')}</tr>`).join('');}
 function termGridBody(){const days=termDates(state.ledgerStart,state.ledgerEnd);
  return `<div class="term-worksheet"><div class="term-sheet-wrap" id="termSheetWrap" tabindex="0" aria-label="Date-wise milk register">
- <table class="term-sheet"><thead><tr><th class="term-roll">${t('रोल','Roll')}</th><th class="term-person">${t('शेतकरी / सत्र','Farmer / shift')}</th>
- ${days.map(d=>`<th title="${d}">${Number(d.slice(-2))}<small>${d.slice(5,7)}</small></th>`).join('')}</tr></thead><tbody id="termGridBody">${termGridRows()||`<tr><td colspan="${days.length+2}">${t('या तारखांसाठी नोंदी नाहीत','No entries in this date range')}</td></tr>`}</tbody></table></div>
+ <table class="term-sheet"><thead><tr><th class="term-roll">${t('रोल','Roll')}</th><th class="term-person">${t('शेतकरी','Farmer')}</th>
+ ${days.map(d=>`<th colspan="2" title="${d}">${Number(d.slice(-2))}/${d.slice(5,7)}</th>`).join('')}</tr><tr class="term-shift-head"><th class="term-roll"></th><th class="term-person"></th>${days.map(()=>`<th>${t('सकाळ','Morning')}</th><th>${t('संध्या.','Evening')}</th>`).join('')}</tr></thead><tbody id="termGridBody">${termGridRows()||`<tr><td colspan="${days.length*2+2}">${t('या तारखांसाठी नोंदी नाहीत','No entries in this date range')}</td></tr>`}</tbody></table></div>
  <aside class="term-inspector" id="termInspector"><div class="term-inspector-empty">${t('नोंद निवडा','Select an entry')}<small>${t('लिटरच्या सेलवर क्लिक करा किंवा Enter दाबा. शेतकऱ्याची माहिती येथे दिसेल.','Click or press Enter on a litre cell to inspect a farmer.')}</small></div></aside></div>
  <div class="term-foot"><span id="ledgerResultCount">${state.ledgerRows.length} ${t('नोंदी लोड झाल्या','records loaded')}${state.ledgerNext!==null?' · '+t('आणखी उपलब्ध','more available'):''}</span>
  ${state.ledgerNext!==null?btn(t('आणखी नोंदी','Load more'),'ledgerMore','outline'):''}<small>${t('← → ↑ ↓ ने सेल निवडा · Enter / F2 = उघडा · Ctrl+S = जतन','Arrow keys navigate · Enter/F2 opens · Ctrl+S saves')}</small></div>
@@ -686,6 +687,7 @@ function termEditorPosition(){const editor=$('#termQuickEditor'),button=state.le
  editor.style.left=Math.max(12,Math.min(window.innerWidth-width-12,rect.left-85))+'px';
  const height=editor.getBoundingClientRect().height||270;editor.style.top=(rect.bottom+height+12<window.innerHeight?rect.bottom+7:Math.max(8,rect.top-height-7))+'px';}
 function termCloseEditor(force=false){const el=$('#termQuickEditor');if(!el||el.hidden)return true;
+ if(!force&&termSaving)return false;
  if(!force&&el.classList.contains('ledger-dirty')&&!confirm(t('जतन न केलेली दुरुस्ती रद्द करायची?','Discard unsaved correction?')))return false;
  el.hidden=true;el.classList.remove('ledger-dirty');state.ledgerNewCell=null;state.ledgerNewRequestId=null;clearTimeout(state.ledgerPreviewTimer);return true;}
 function termOpenEditor(id){const r=state.ledgerRows.find(x=>x.id===Number(id));if(!r)return;
@@ -695,28 +697,28 @@ function termOpenEditor(id){const r=state.ledgerRows.find(x=>x.id===Number(id));
  const editor=$('#termQuickEditor');editor.hidden=false;editor.classList.remove('ledger-dirty');
  editor.innerHTML=`<div class="term-editor-heading"><b>${clean(r.code)} · ${clean(r.date)} · ${r.shift==='morning'?t('सकाळ','Morning'):t('संध्याकाळ','Evening')}</b><button type="button" data-term-cancel aria-label="Close">×</button></div>
  <div class="term-editor-fields"><label>${t('लिटर','Litres')}<input data-term-input="litres" type="number" min="0.001" max="200" step="0.001" value="${clean(r.litres)}"></label>
- <label>FAT (%)<input data-term-input="fat" type="number" min="0.001" max="15" step="0.001" value="${clean(r.fat??'')}"></label>
- <label>SNF (%)<input data-term-input="snf" type="number" min="0.001" max="20" step="0.001" value="${clean(r.snf??'')}"></label></div>
+ <label>${t('फॅट','FAT')} (%)<input data-term-input="fat" type="number" min="0.001" max="15" step="0.001" value="${clean(r.fat??'')}"></label>
+ <label>${t('एस.एन.एफ.','SNF')} (%)<input data-term-input="snf" type="number" min="0.001" max="20" step="0.001" value="${clean(r.snf??'')}"></label></div>
  <div class="term-editor-amount"><span>${t('रक्कम (सर्व्हर गणना)','Amount (server calculation)')}</span><output id="termAmountPreview">${r.amount!==null?money(r.amount):'—'}</output></div>
  <label class="term-editor-reason">${t('बदलाचे कारण','Reason for correction')}<input id="termReason" maxlength="200" placeholder="${t('उदा. मशीन रीडिंग दुरुस्त','e.g. Corrected analyzer reading')}"></label>
- <div class="term-editor-actions"><span id="termSaveStatus" role="status"></span><button type="button" class="btn outline" data-term-cancel>${t('रद्द','Cancel')}</button><button class="btn primary" type="button" id="termSaveButton">${t('जतन करा','Save')}</button></div>`;
+ <div class="term-editor-actions"><span id="termSaveStatus" role="status"></span><button type="button" class="btn outline" id="termSaveOnly">${t('जतन करा','Save')}</button><button class="btn primary" type="button" id="termSaveButton">${t('जतन करा व पुढे','Save and next')}</button></div>`;
  editor.querySelectorAll('[data-term-cancel]').forEach(b=>b.onclick=()=>termCloseEditor());
  editor.querySelectorAll('[data-term-input]').forEach(input=>input.addEventListener('input',()=>{editor.classList.add('ledger-dirty');termSchedulePreview();}));
- $('#termSaveButton').onclick=()=>run(termSaveInline);
- editor.addEventListener('keydown',termEditorKeys);termEditorPosition();editor.querySelector('[data-term-input="litres"]').focus();editor.querySelector('[data-term-input="litres"]').select();}
-function termOpenNewCell(button){const group=termGroups().find(g=>g.key===button.dataset.termNew),day=button.dataset.termDay;
+ termBindSave(termSaveInline);
+ editor.onkeydown=termEditorKeys;termEditorPosition();editor.querySelector('[data-term-input="litres"]').focus();editor.querySelector('[data-term-input="litres"]').select();}
+function termOpenNewCell(button){const [fid,shift,type]=button.dataset.termNew.split('|');const groups=termGroups();const base=groups.find(g=>String(g.farmer_id)===fid&&g.milk_type===type);const group=groups.find(g=>g.key===button.dataset.termNew)||(base?{...base,key:button.dataset.termNew,shift}:null),day=button.dataset.termDay;
  if(!group||!day||!termCloseEditor())return;
  if(state.ledgerLockedDates?.some(p=>p.start<=day&&day<=p.end))throw Error(t('या तारखेचा हिशोब अंतिम झाला आहे','This billing period is finalized'));
  state.ledgerNewCell={key:group.key,day,group};state.ledgerActiveId=null;
  const editor=$('#termQuickEditor');editor.hidden=false;editor.classList.remove('ledger-dirty');
- editor.innerHTML=`<div class="term-editor-heading"><b>${clean(group.name)} · ${clean(centerLabel(group.center_id))} · ${day}</b><button type="button" data-term-cancel aria-label="Close">×</button></div>
- <p class="small-muted">${t('रिकामा दिवस · आधीची नोंद असेल तर नवीन जतन होणार नाही.','Empty date · duplicate entries are rejected.')}</p>
- <div class="term-editor-fields"><label>${t('लिटर','Litres')}<input data-term-input="litres" type="number" min="0.001" max="200" step="0.001"></label><label>FAT<input data-term-input="fat" type="number" step="0.001" min="0.001" max="15"></label><label>SNF<input data-term-input="snf" type="number" step="0.001" min="0.001" max="20"></label></div>
- <p class="small-muted">${t('जतन → तपासणी · दर व रक्कम पुष्टी झाल्यावर सर्व्हरवर मोजली जाते.','Save → Check. Server prices the entry after quality approval.')}</p>
- <div class="term-editor-actions"><span id="termSaveStatus" role="status"></span><button class="btn outline" data-term-cancel>${t('रद्द','Cancel')}</button><button class="btn primary" id="termSaveButton">${t('नवीन नोंद जतन करा','Save new entry')}</button></div>`;
+ editor.innerHTML=`<div class="term-editor-heading"><b>${clean(group.name)} · ${clean(centerLabel(group.center_id))} · ${day} · ${group.shift==='morning'?t('सकाळ','Morning'):t('संध्याकाळ','Evening')}</b><button type="button" data-term-cancel aria-label="Close">×</button></div>
+
+ <div class="term-editor-fields"><label>${t('लिटर','Litres')}<input data-term-input="litres" type="number" min="0.001" max="200" step="0.001"></label><label>${t('फॅट','FAT')}<input data-term-input="fat" type="number" step="0.001" min="0.001" max="15"></label><label>${t('एस.एन.एफ.','SNF')}<input data-term-input="snf" type="number" step="0.001" min="0.001" max="20"></label></div>
+
+ <div class="term-editor-actions"><span id="termSaveStatus" role="status"></span><button type="button" class="btn outline" id="termSaveOnly">${t('जतन करा','Save')}</button><button class="btn primary" id="termSaveButton">${t('जतन करा व पुढे','Save and next')}</button></div>`;
  editor.querySelectorAll('[data-term-cancel]').forEach(b=>b.onclick=()=>termCloseEditor());
  editor.querySelectorAll('[data-term-input]').forEach(input=>input.oninput=()=>editor.classList.add('ledger-dirty'));
- $('#termSaveButton').onclick=()=>run(termSaveNewCell);editor.addEventListener('keydown',termEditorKeys);
+ termBindSave(termSaveNewCell);editor.onkeydown=termEditorKeys;
  termEditorPosition();editor.querySelector('[data-term-input="litres"]').focus();}
 async function termSaveNewCell(){const item=state.ledgerNewCell;if(!item)return;
  const fields=termEditorBody();if(!(Number(fields.litres)>0&&Number(fields.litres)<=200))throw Error(t('१ ते २०० लिटर भरा','Enter valid litres'));
@@ -731,10 +733,18 @@ async function termSaveNewCell(){const item=state.ledgerNewCell;if(!item)return;
  $('#ledgerResultCount').textContent=`${state.ledgerRows.length} ${t('नोंदी लोड झाल्या','records loaded')}`;
  toast(t('उशिराची नोंद जतन झाली · तपासणी बाकी','Backdated entry saved · quality approval pending'));
 }
+let termSaving=false;
+function termBindSave(save){$('#termSaveButton').onclick=()=>run(()=>termCommit(save,true));$('#termSaveOnly').onclick=()=>run(()=>termCommit(save,false));}
+async function termCommit(save,next){if(termSaving)return;const editor=$('#termQuickEditor');if(!editor||editor.hidden)return;
+ const current=state.ledgerNewCell?$(`#termGridBody [data-term-new="${state.ledgerNewCell.key}"][data-term-day="${state.ledgerNewCell.day}"]`):$(`#termGridBody [data-term-open="${state.ledgerActiveId}"]`);
+ const row=Number(current?.dataset.termRow),col=Number(current?.dataset.termCol);termSaving=true;
+ const controls=[...editor.querySelectorAll('button,input')];controls.forEach(x=>x.disabled=true);
+ try{await save();if(next&&editor.hidden&&Number.isFinite(row)&&Number.isFinite(col)){const target=[...$$('#termGridBody [data-term-cell]')].find(b=>Number(b.dataset.termRow)>row&&Number(b.dataset.termCol)===col&&!b.hasAttribute('data-term-locked'));if(target){target.scrollIntoView({block:'nearest',inline:'nearest'});termSaving=false;target.click();}}}
+ finally{termSaving=false;controls.forEach(x=>x.disabled=false);}}
 function termEditorKeys(e){if(e.key==='Escape'){e.preventDefault();termCloseEditor();return;}
- if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();void run(state.ledgerNewCell?termSaveNewCell:termSaveInline);return;}
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();void run(()=>termCommit(state.ledgerNewCell?termSaveNewCell:termSaveInline,true));return;}
  if(e.key==='Enter'){e.preventDefault();const fields=[...$('#termQuickEditor').querySelectorAll('[data-term-input],#termReason')];const i=fields.indexOf(e.target);
- if(i>=0&&i<fields.length-1){fields[i+1].focus();fields[i+1].select?.();}else void run(state.ledgerNewCell?termSaveNewCell:termSaveInline);}}
+ if(i>=0&&i<fields.length-1){fields[i+1].focus();fields[i+1].select?.();}else void run(()=>termCommit(state.ledgerNewCell?termSaveNewCell:termSaveInline,true));}}
 function termEditorBody(){const el=$('#termQuickEditor');return Object.fromEntries(['litres','fat','snf'].map(k=>[k,el.querySelector(`[data-term-input="${k}"]`)?.value.trim()||'']));}
 function termValidatedValues(r){const f=termEditorBody(),litres=Number(f.litres),fat=f.fat===''?null:Number(f.fat),snf=f.snf===''?null:Number(f.snf);
  if(!(litres>0&&litres<=200)||!Number.isFinite(litres))throw Error(t('लिटर ० ते २०० दरम्यान भरा','Litres must be >0 and ≤200'));
@@ -789,7 +799,7 @@ function termAddFarmer(){
 function termAddFarmerConfirm(){const c=state.customers.find(f=>f.id===Number(value('termFarmerPick')));if(!c||!c.center_id)throw Error(t('केंद्र असलेला शेतकरी निवडा','Select a farmer assigned to a centre'));
  const extra={farmer_id:c.id,code:c.code,name:c.name,center_id:c.center_id,shift:value('termFarmerShift'),milk_type:value('termFarmerType')};
  state.ledgerExtraFarmers=state.ledgerExtraFarmers||[];if(!state.ledgerExtraFarmers.some(x=>x.farmer_id===extra.farmer_id&&x.shift===extra.shift&&x.milk_type===extra.milk_type))state.ledgerExtraFarmers.push(extra);
- closeModal();$('#termGridBody').innerHTML=termGridRows();$('#termGridBody').querySelector(`[data-term-group="${extra.farmer_id}|${extra.shift}|${extra.milk_type}"] [data-term-new]`)?.focus();}
+ closeModal();$('#termGridBody').innerHTML=termGridRows();$('#termGridBody').querySelector(`[data-term-group="${extra.farmer_id}|${extra.milk_type}"] [data-term-new]`)?.focus();}
 async function termLedgerPage(){const args={start:state.ledgerStart,end:state.ledgerEnd,q:state.ledgerQ,limit:100};
  const data=await api(`/api/v3/owner/term-ledger/milk?${qs(args)}`);if(state.page!=='check'||state.workflowStage!=='TERM')return;
  state.ledgerRows=data.rows;state.ledgerNext=data.next_offset;state.ledgerOffset=0;state.ledgerActiveId=null;
@@ -1071,8 +1081,8 @@ function scanFastEditorMarkup(r){const matched=state.customers.find(c=>c.id===r.
  return `<tr id="scanFastEditorRow" class="scan-fast-edit-row"><td colspan="8"><div class="scan-fast-edit"><div class="scan-fast-edit-head"><strong>${clean(r.extracted_code||r.id)} · ${t('फोटोशी तुलना / दुरुस्ती','Compare with photo / edit')}</strong><button type="button" id="scanFastClose" aria-label="Close">×</button></div>
  <div class="scan-fast-edit-fields"><label>${t('शेतकरी जुळवा','Matched farmer')}<select id="scanFastFarmer"><option value="">${t('शेतकरी निवडा','Choose farmer')}</option>${state.customers.map(c=>`<option value="${c.id}" ${c.id===r.customer_id?'selected':''}>${clean(c.code)} · ${clean(c.name)}</option>`).join('')}</select></label>
  <label>${t('लिटर','Litres')}<input data-scan-edit="quantity" type="number" min="0.001" max="200" step="0.001" value="${clean(r.quantity??'')}"></label>
- <label>FAT<input data-scan-edit="fat" type="number" min="0.001" max="15" step="0.001" value="${clean(r.fat??'')}"></label>
- <label>SNF<input data-scan-edit="snf" type="number" min="0.001" max="20" step="0.001" value="${clean(r.snf??'')}"></label>
+ <label>${t('फॅट','FAT')}<input data-scan-edit="fat" type="number" min="0.001" max="15" step="0.001" value="${clean(r.fat??'')}"></label>
+ <label>${t('एस.एन.एफ.','SNF')}<input data-scan-edit="snf" type="number" min="0.001" max="20" step="0.001" value="${clean(r.snf??'')}"></label>
  <div class="scan-fast-money"><small>${t('अंदाजित रक्कम · अंतिम दर Checking मध्ये','Amount preview · approved in Checking')}</small><output id="scanFastAmount">${r.calculated_amount==null?'—':money(r.calculated_amount)}</output></div></div>
  <details class="scan-fast-more" ${!r.milk_type||!r.collection_date||!r.session?'open':''}><summary>${t('तारीख / सत्र / दुधाचा प्रकार','Date / shift / milk type')}</summary><div class="scan-fast-edit-fields">
  <label>${t('तारीख','Date')}<input id="scanFastDate" type="date" value="${clean(r.collection_date||state.scanTransferDate)}"></label>

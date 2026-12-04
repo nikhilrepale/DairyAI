@@ -251,9 +251,9 @@
     if(role==='farmer'&&!document.hidden&&state.token&&'Notification' in window&&Notification.permission==='granted'){
       void initFarmerPush();
     }
-    if(role==='farmer' && state.farmerInboxLoaded && state.farmerTab==='messages' && document.visibilityState==='visible' &&
-        Date.now()-lastInboxCheck>=300_000){
-      lastInboxCheck=Date.now();void refreshFarmerInbox();
+    if(role==='farmer' && state.token && document.visibilityState==='visible' &&
+        Date.now()-lastInboxCheck>=5000){
+      lastInboxCheck=Date.now();invalidateInboxReads();void refreshFarmerInbox();
     }
   });
   // The shared role-aware install invitation is provided by /pwa-install.js.
@@ -286,6 +286,8 @@
   const readCache=new Map(), readPending=new Map();
   let cacheGeneration=0;
   function invalidateFarmerReads(){cacheGeneration++;readCache.clear();readPending.clear()}
+  function invalidateInboxReads(){for(const path of ['/api/v3/notifications','/api/v3/messages/mine'])readCache.delete(state.token+'|'+path)}
+  window.addEventListener('online',()=>{if(role==='farmer'&&state.token&&!document.hidden){invalidateInboxReads();void refreshFarmerInbox()}});
   async function api(path, method='GET', body){
     if(role!=='farmer'||method!=='GET')return requestApi(path,method,body);
     if(path==='/api/v3/me')return requestApi(path,method,body);
@@ -489,7 +491,7 @@
       root.querySelectorAll('[data-farmer-panel]').forEach(node=>{node.hidden=node.dataset.farmerPanel!==next});
       root.querySelectorAll('[data-farmer-tab]').forEach(node=>{const active=node.dataset.farmerTab===next||(node.dataset.farmerTab==='account'&&['records','bills','advance','advance-form'].includes(next));node.classList.toggle('active',active);node.setAttribute('aria-selected',String(active))});
       if(next==='messages' && !demo && (!state.farmerInboxLoaded || Date.now()-lastInboxCheck>300_000)){
-        lastInboxCheck=Date.now();void refreshFarmerInbox();
+        lastInboxCheck=Date.now();invalidateInboxReads();void refreshFarmerInbox();
       }
       if(next==='bills')void showBillTerm();
       updateUnreadBadge();window.scrollTo?.(0,0);
