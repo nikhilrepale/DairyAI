@@ -68,7 +68,7 @@ const customerOptions=()=>[['',t('शेतकरी निवडा','Select fa
 const productOptions=()=>[['',t('पशुखाद्य निवडा','Select feed')],...state.products.map(p=>[p.id,`${p.product_name} · ${({BAG:t('पोते','BAG'),KG:t('किलो','KG'),TON:t('टन','TON'),LITRE:t('लिटर','LITRE')})[p.unit]||p.unit}`])];
 const jsonField=(r,key)=>r.field_values?.[key]?.corrected_value??r.field_values?.[key]?.value??'';
 const amountColor=(amount)=>Number(amount)<0?'negative':'positive';
-const showModal=(title,content,foot='',includeCancel=true)=>{const d=$('#dialog');$('#dialogBody').innerHTML=`<div class="dialog-inner"><div class="dialog-title"><h2>${title}</h2><button class="iconbutton" data-action="close" aria-label="Close">×</button></div><div>${content}</div>${foot?`<div class="dialog-foot">${includeCancel?btn(t('रद्द','Cancel'),'close'):''}${foot}</div>`:''}</div>`;if(!d.open)d.showModal()};
+const showModal=(title,content,foot='',includeCancel=true)=>{const d=$('#dialog');$('#dialogBody').innerHTML=`<div class="dialog-inner"><div class="dialog-title"><h2>${title}</h2><button class="iconbutton" data-action="close" aria-label="${t('बंद करा','Close')}">×</button></div><div>${content}</div>${foot?`<div class="dialog-foot">${foot}</div>`:''}</div>`;if(!d.open)d.showModal()};
 const closeModal=()=>{$('#dialog').close()};
 const value=id=>$('#'+id)?.value??'';
 const check=id=>$('#'+id)?.checked??false;
@@ -1401,7 +1401,7 @@ function rateMatrix(chart){const entries=chart?.entries||[];
  ${fats.map(f=>`<tr><th>${clean(f)}</th>${cols.map(s=>{const v=entries.find(e=>String(e.fat_value)===f&&(s==='—'||String(e.snf_value)===s));return `<td>${v?money(v.rate):'—'}</td>`}).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 // V3.35 Rate Chart Studio: local edits are drafts; active chart rows are immutable.
-const rateStudio={model:null,base:null,sourceId:null,charts:[],selected:null,loading:false,dirty:false,legacy:null,mobileMatrixOpen:true};
+const rateStudio={model:null,base:null,sourceId:null,charts:[],selected:null,loading:false,dirty:false,legacy:null,mobileMatrixOpen:true,zoom:100};
 const studioKey=(fat,snf)=>`${chartCoordinate(fat)}|${chartCoordinate(snf)}`;
 // Keep these limits aligned with MilkEntryCalculationIn (FAT <= 15, SNF <= 20).
 const STUDIO_AXIS_MAX={fat:15,snf:20};
@@ -1413,10 +1413,12 @@ const studioAxisKey=(raw,max,label)=>{
 };
 const studioRateValid=val=>/^\d{1,8}(?:\.\d{1,4})?$/.test(String(val).trim())&&Number(val)>=0;
 const studioClone=m=>({fats:[...m.fats],snfs:[...m.snfs],rates:{...m.rates},name:m.name,milk_type:m.milk_type,
- effective_from:m.effective_from,match_policy:m.match_policy});
+ effective_from:m.effective_from,match_policy:m.match_policy,sample:!!m.sample});
 function studioNextDay(iso){const d=new Date(iso+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)}
-function studioEmpty(type){return {name:`Milk rate chart · ${type==='cow'?'Cow':'Buffalo'}`,milk_type:type,effective_from:today(),
- match_policy:'EXACT_MATCH',fats:['3.5','3.6','3.7'],snfs:['8.4','8.5','8.6'],rates:{}}}
+const defaultRateAxes=()=>({fats:Array.from({length:31},(_,i)=>chartCoordinate((20+i)/10)),snfs:Array.from({length:21},(_,i)=>chartCoordinate((70+i)/10))});
+function studioEmpty(type){const axes=defaultRateAxes(),rates={};
+ for(const f of axes.fats)for(const s of axes.snfs)rates[studioKey(f,s)]=(40+(Number(f)-3.5)*5+(Number(s)-8.5)*3).toFixed(2);
+ return {name:t('नमुना दरपत्रक','Sample rate chart'),milk_type:type,effective_from:today(),match_policy:'EXACT_MATCH',...axes,rates,sample:true};}
 function studioFromChart(chart){
  const rates={},fats=new Set(),snfs=new Set();
  for(const e of chart.entries||[]){
@@ -1449,12 +1451,12 @@ function studioRefreshDirty(){
  const count=m.fats.length*m.snfs.length;
  const missing=m.fats.flatMap(f=>m.snfs.filter(s=>!studioRateValid(m.rates[studioKey(f,s)]))).length;
  const banner=$('#studioCounts');if(banner)banner.textContent=`${count} ${t('दर','rates')} · ${missing} ${t('रिकामे / चुकीचे','missing / invalid')} · ${rateStudio.dirty?t('बदल जतन नाहीत','unsaved changes'):t('बदल नाहीत','no changes')}`;
- const button=$('#studioSave');if(button)button.disabled=state.session?.role!=='OWNER'||rateStudio.loading||!count||missing>0||!m.name.trim()||!m.effective_from;
+ const button=$('#studioSave');if(button)button.disabled=state.session?.role!=='OWNER'||rateStudio.loading||!count||missing>0||!m.name.trim()||!m.effective_from||(m.sample&&!$('#studioSampleReviewed')?.checked);
  const warning=$('#studioWarning');if(warning){warning.hidden=!missing;warning.textContent=`${missing} ${t('दर भरणे किंवा दुरुस्त करणे आवश्यक आहे','rates need values or corrections before saving')}`}
 }
 function studioNextAxis(kind){
  const values=kind==='fat'?rateStudio.model.fats:rateStudio.model.snfs;
- const max=STUDIO_AXIS_MAX[kind],fallback=kind==='fat'?3.5:8.4;
+ const max=STUDIO_AXIS_MAX[kind],fallback=kind==='fat'?2:7;
  if(!values.length)return chartCoordinate(fallback);
  const largest=Math.max(...values.map(Number));
  if(largest>=max)return '';
@@ -1465,13 +1467,13 @@ function studioGridHtml(){
  const m=rateStudio.model;
  if(!m)return '';
  const nextFat=studioNextAxis('fat'),nextSnf=studioNextAxis('snf');
- const rowHtml=m.snfs.map((s,i)=>`<tr><th class="studio-axis" scope="row">${clean(s)}</th>${m.fats.map((f,j)=>{
+ const rowHtml=m.snfs.map((s,i)=>`<tr><th class="studio-axis" data-axis-snf="${clean(s)}" scope="row">${Number(s).toFixed(Math.max(1,(s.split('.')[1]||'').length))}</th>${m.fats.map((f,j)=>{
   const k=studioKey(f,s),val=m.rates[k]??'',bad=!studioRateValid(val),active=rateStudio.selected===k;
   const shade=bad?'':Number(val)<35?'low':Number(val)<40?'middle':Number(val)<45?'high':'highest';
   return `<td class="studio-cell ${shade} ${bad?'studio-unfilled':''} ${active?'studio-active':''}" data-cell-key="${clean(k)}"><input data-studio-rate data-row="${i}" data-col="${j}" data-fat="${clean(f)}" data-snf="${clean(s)}" inputmode="decimal" autocomplete="off" aria-label="FAT ${clean(f)} SNF ${clean(s)} ${t('दर रुपये','rate rupees')}" value="${clean(val)}" /></td>`;
  }).join('')}<td class="studio-axis-extension" aria-hidden="true"></td></tr>`).join('');
- return `<div class="studio-scroll" id="studioScroll" tabindex="0" aria-label="FAT SNF rate table">
- <table class="studio-grid"><thead><tr><th class="studio-axis studio-corner" scope="col">SNF ↓ / FAT →</th>${m.fats.map(f=>`<th scope="col">${clean(f)}</th>`).join('')}
+ return `<div class="studio-scroll" id="studioScroll" data-zoom="${rateStudio.zoom}" tabindex="0" aria-label="FAT SNF rate table">
+ <table class="studio-grid"><thead><tr><th class="studio-axis studio-corner" scope="col">SNF ↓ / FAT →</th>${m.fats.map(f=>`<th scope="col" data-axis-fat="${clean(f)}">${Number(f).toFixed(Math.max(1,(f.split('.')[1]||'').length))}</th>`).join('')}
  <th scope="col" class="studio-axis-add-head"><span>FAT ${t('नवा स्तंभ','new column')} · ≤${STUDIO_AXIS_MAX.fat}</span><div class="studio-axis-inline">
  <input id="studioNewFat" data-studio-axis-input="fat" type="text" inputmode="decimal" maxlength="8" value="${clean(nextFat)}" placeholder="≤${STUDIO_AXIS_MAX.fat}" aria-label="${t('नवीन FAT मूल्य','New FAT value')}" />
  <button type="button" data-action="studioAddFat" aria-label="${t('FAT स्तंभ जोडा','Add FAT column')}" title="${t('FAT स्तंभ जोडा','Add FAT column')}">＋</button></div></th></tr></thead><tbody>${rowHtml}
@@ -1492,13 +1494,15 @@ function studioVersions(){
 function studioMobileRateHtml(m){
  const [fat,snf]=(rateStudio.selected||'').split('|');
  const f=m.fats.includes(fat)?fat:m.fats[0],v=m.snfs.includes(snf)?snf:m.snfs[0];
- const options=(values,selected)=>values.map(x=>`<option value="${clean(x)}" ${x===selected?'selected':''}>${clean(x)}</option>`).join('');
+ const options=(values,selected)=>values.map(x=>`<option value="${clean(x)}" ${x===selected?'selected':''}>${Number(x).toFixed(Math.max(1,(x.split('.')[1]||'').length))}</option>`).join('');
  return `<div class="owner-rate-quick"><h3>${t('एक दर शोधा व बदला','Find and edit a rate')}</h3>
  <div class="owner-rate-fields"><label>FAT<select id="ownerRateFat" aria-label="FAT">${options(m.fats,f)}</select></label>
  <label>SNF<select id="ownerRateSnf" aria-label="SNF">${options(m.snfs,v)}</select></label>
  <label>${t('दर ₹/लिटर','Rate ₹/litre')}<input id="ownerRateValue" inputmode="decimal" autocomplete="off" value="${clean(f&&v?m.rates[studioKey(f,v)]??'':'')}" ${f&&v?'':'disabled'}></label></div>
- <p class="small-muted">${t('बदल मसुद्यात जतन होतो; सर्व दर तपासून सक्रिय करा.','Edits update the draft; review all rates before publishing.')}</p>
- <button type="button" id="ownerRateMatrixToggle" class="btn outline" aria-expanded="${rateStudio.mobileMatrixOpen}" aria-controls="studioScroll">${rateStudio.mobileMatrixOpen?t('पूर्ण तक्ता लपवा','Hide full matrix'):t('पूर्ण तक्ता पहा / FAT-SNF जोडा','Open full matrix / add FAT-SNF')}</button></div>`;
+ <div class="studio-jump-tools"><button type="button" id="studioNextFat" class="btn outline small">${t('पुढील फॅट →','Next FAT →')}</button><button type="button" id="studioNextSnf" class="btn outline small">${t('पुढील एस.एन.एफ. ↓','Next SNF ↓')}</button></div>
+ <div class="studio-jump-tools"><button type="button" id="studioZoomOut" class="btn outline small" aria-label="Zoom out">−</button><strong id="studioZoomLabel">${rateStudio.zoom}%</strong><button type="button" id="studioZoomIn" class="btn outline small" aria-label="Zoom in">＋</button></div>
+ <div class="studio-jump-tools"><label>${t('नवीन फॅट','New FAT')}<input id="studioJumpFat" inputmode="decimal" value="${clean(studioNextAxis('fat'))}"></label><button type="button" id="studioAddFatNear" class="btn outline small">＋ ${t('स्तंभ','Column')}</button><label>${t('नवीन एस.एन.एफ.','New SNF')}<input id="studioJumpSnf" inputmode="decimal" value="${clean(studioNextAxis('snf'))}"></label><button type="button" id="studioAddSnfNear" class="btn outline small">＋ ${t('ओळ','Row')}</button></div>
+ </div>`;
 }
 function studioMobileRateSync(){
  const f=$('#ownerRateFat'),s=$('#ownerRateSnf'),v=$('#ownerRateValue'),m=rateStudio.model;
@@ -1521,7 +1525,7 @@ function studioRender(){
  <div class="studio-page">
  <div class="studio-heading"><div><h2>${t('दूध दर तक्ता · संपादन स्टुडिओ','Milk Rate Chart Studio')}</h2>
  <p>${t('संपूर्ण दर एकाच ठिकाणी पहा · सेल निवडा आणि दर लिहा · Enter/बाणांनी पुढे जा','See the entire chart, click a rate, and navigate with Enter or arrow keys')}</p></div>
- <div class="studio-head-actions">${btn('📷 '+t('फोटोवरून दरपत्रक','Scan rate chart'),'chartScan','outline')}${btn('＋ '+t('नवीन रिकामा तक्ता','New blank chart'),'studioBlank','outline')}</div></div>
+ <div class="studio-head-actions">${btn('📷 '+t('फोटोवरून दरपत्रक','Scan rate chart'),'chartScan','outline')}${btn('＋ '+t('नवीन नमुना तक्ता','New sample chart'),'studioBlank','outline')}</div></div>
  <div class="tabs" role="tablist" aria-label="${t('दुधाचा प्रकार','Milk category')}">${[['cow',t('गाय','Cow')],['buffalo',t('म्हैस','Buffalo')]].map(([v,l])=>`<button role="tab" aria-selected="${state.rateMilk===v}" class="tab ${state.rateMilk===v?'active':''}" data-action="studioMilkType" data-value="${v}">${l}</button>`).join('')}</div>
  <div class="studio-config">
   <div class="studio-current-status" role="status">${rateStudio.charts.find(c=>c.status==='ACTIVE')?
@@ -1537,6 +1541,8 @@ function studioRender(){
 
   <div class="studio-tools"><div class="studio-toolgroup"><strong>${t('FAT × SNF दर','FAT × SNF rates')}</strong><span class="small-muted" id="studioCounts"></span></div>
   <div class="studio-toolgroup"><button class="btn outline small" data-action="studioUndo">↶ ${t('बदल रद्द करा','Reset changes')}</button><button class="btn outline small" data-action="studioCopy">⧉ ${t('Excel मध्ये कॉपी','Copy to Excel')}</button></div></div>
+  ${m.sample?`<div class="notice warn">${t('हे फक्त नमुना दर आहेत. प्रत्यक्ष डेअरी दर तपासल्याशिवाय सक्रिय करू नका.','Illustrative rates only. Verify actual dairy prices before activation.')}</div><label class="studio-review"><input type="checkbox" id="studioSampleReviewed">${t('मी सर्व प्रत्यक्ष दर तपासले आहेत','I have verified all actual rates')}</label>`:''}
+  ${studioMobileRateHtml(m)}
   ${studioGridHtml()}
   <div class="studio-footer"><span>${t('↑ ↓ ← → : हलवा · Tab/Enter : पुढील सेल · Excel मधून अनेक सेल पेस्ट करा','Arrows to move · Tab/Enter next · Paste a range from Excel')}</span><span id="studioWarning" class="studio-warning" hidden></span></div>
  </section>
@@ -1548,13 +1554,21 @@ function studioRender(){
  <div class="actions"><button id="studioSave" class="btn primary" data-action="studioSave" ${userIsOwner?'':'disabled'}>${t('✓ जतन करा आणि सक्रिय करा','Save & activate')}</button></div></div>
  </div>`;
  studioRefreshDirty();studioShowSelected();studioMobileRateSync();
+ const initial=studioMobileRateCell();if(initial)studioPickInput(initial);
  const toggle=$('#ownerRateMatrixToggle');if(toggle)toggle.onclick=()=>{
   rateStudio.mobileMatrixOpen=!rateStudio.mobileMatrixOpen;
   toggle.closest('.studio-main')?.classList.toggle('owner-matrix-open',rateStudio.mobileMatrixOpen);
   toggle.setAttribute('aria-expanded',String(rateStudio.mobileMatrixOpen));
   toggle.textContent=rateStudio.mobileMatrixOpen?t('पूर्ण तक्ता लपवा','Hide full matrix'):t('पूर्ण तक्ता पहा / FAT-SNF जोडा','Open full matrix / add FAT-SNF');
  };
- const selectRate=()=>{const cell=studioMobileRateCell();if(cell)studioPickInput(cell);};
+ const selectRate=()=>{const cell=studioMobileRateCell();if(cell){studioPickInput(cell);cell.scrollIntoView({block:'nearest',inline:'center'});}};
+ const zoomBy=delta=>{rateStudio.zoom=Math.max(75,Math.min(150,rateStudio.zoom+delta));$('#studioScroll').dataset.zoom=rateStudio.zoom;$('#studioZoomLabel').textContent=rateStudio.zoom+'%';selectRate();};
+ $('#studioZoomOut').onclick=()=>zoomBy(-25);$('#studioZoomIn').onclick=()=>zoomBy(25);
+ const stepSelect=(id,axis)=>{const el=$(id),i=axis.indexOf(el.value);if(i<axis.length-1){el.value=axis[i+1];selectRate();}};
+ $('#studioNextFat').onclick=()=>stepSelect('#ownerRateFat',m.fats);$('#studioNextSnf').onclick=()=>stepSelect('#ownerRateSnf',m.snfs);
+ $('#studioAddFatNear').onclick=()=>run(()=>{ $('#studioNewFat').value=value('studioJumpFat');studioStep('fat');});
+ $('#studioAddSnfNear').onclick=()=>run(()=>{ $('#studioNewSnf').value=value('studioJumpSnf');studioStep('snf');});
+ if($('#studioSampleReviewed'))$('#studioSampleReviewed').onchange=studioRefreshDirty;
  if($('#ownerRateFat'))$('#ownerRateFat').onchange=selectRate;
  if($('#ownerRateSnf'))$('#ownerRateSnf').onchange=selectRate;
  const mobileRate=$('#ownerRateValue');if(mobileRate)mobileRate.oninput=()=>{
@@ -1577,7 +1591,7 @@ function studioPickInput(input){
  if(!input||!rateStudio.model)return;
  $$('.studio-active').forEach(e=>e.classList.remove('studio-active'));
  rateStudio.selected=studioKey(input.dataset.fat,input.dataset.snf);
- input.closest('td')?.classList.add('studio-active');studioShowSelected();studioMobileRateSync();
+ input.closest('td')?.classList.add('studio-active');$$('.studio-axis-selected').forEach(e=>e.classList.remove('studio-axis-selected'));$$('[data-axis-fat],[data-axis-snf]').filter(e=>e.dataset.axisFat===input.dataset.fat||e.dataset.axisSnf===input.dataset.snf).forEach(e=>e.classList.add('studio-axis-selected'));studioShowSelected();studioMobileRateSync();
 }
 function studioStep(kind){
  const m=rateStudio.model,axis=kind==='fat'?m.fats:m.snfs,id=kind==='fat'?'studioNewFat':'studioNewSnf';
@@ -1598,6 +1612,7 @@ function studioCopyGrid(){
 }
 async function studioSave(){
  const m=rateStudio.model;if(rateStudio.loading)return;
+ if(m.sample&&!$('#studioSampleReviewed')?.checked)throw Error(t('प्रत्यक्ष दर तपासा','Verify actual rates first'));
  const entries=[];
  if(!m.name.trim()||!m.effective_from)throw Error(t('नाव आणि तारीख आवश्यक','Name and date required'));
  for(const s of m.snfs)for(const f of m.fats){
@@ -1732,7 +1747,7 @@ function chartEditorHtml(data){
 function editChartDialog(){const c=state.currentChart;const data=c?{fats:[...new Set(c.entries.map(e=>String(e.fat_value)))].sort((a,b)=>Number(a)-Number(b)),
  snfs:[...new Set(c.entries.map(e=>String(e.snf_value)))].sort((a,b)=>Number(a)-Number(b)),
  cells:c.entries.map(e=>({...e,confidence:1})),name:`${c.name} · ${t('नवीन आवृत्ती','New version')}`,milk_type:c.milk_type,
- effective_from:today(),match_policy:c.match_policy}:{fats:['3.5','3.6','3.7'],snfs:['8.4','8.5','8.6'],cells:[],name:'Milk rate chart',milk_type:state.rateMilk,effective_from:today()};
+ effective_from:today(),match_policy:c.match_policy}:{...defaultRateAxes(),cells:[],name:'Milk rate chart',milk_type:state.rateMilk,effective_from:today()};
  state.chartDraft=data;showModal(t('दरपत्रक संपादित करा','Edit rate chart'),chartEditorHtml(data));}
 function rebuildGrid(){const d=state.chartDraft||{};if(!d)return;
  // Validate before touching the visible table so invalid input cannot erase edits.

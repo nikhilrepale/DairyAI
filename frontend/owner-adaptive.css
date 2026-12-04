@@ -157,3 +157,23 @@
  #shell .term-sheet .term-litres{min-width:0;width:100%;padding:7px 3px}
  #shell .term-sheet-wrap{touch-action:pan-x pan-y;overscroll-behavior:auto}
 }
+
+/* V388: shared rate editor, bounded grid with frozen axes and adjustable cell sizes. */
+#shell .owner-rate-quick{display:grid;gap:8px;padding:12px}
+#shell .owner-rate-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
+#shell .owner-rate-fields label{display:grid;gap:4px;min-width:0}
+#shell .owner-rate-fields input,#shell .owner-rate-fields select{width:100%;min-width:0}
+#shell .studio-jump-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#shell .studio-jump-tools label{display:grid;gap:3px;max-width:115px}
+#shell .studio-jump-tools input{width:100%;min-width:0}
+#shell .studio-review{display:flex;align-items:center;gap:8px;padding:10px}
+#shell .studio-review input{width:auto;min-height:0}
+#shell .studio-main .studio-scroll{max-height: min(55vh,560px);overflow:auto;touch-action:pan-x pan-y;overscroll-behavior:auto}
+#shell .studio-scroll{--rate-width:76px;--rate-height:42px;--rate-font:14px}
+#shell .studio-scroll[data-zoom="75"]{--rate-width:54px;--rate-height:36px;--rate-font:12px}
+#shell .studio-scroll[data-zoom="125"]{--rate-width:95px;--rate-height:48px;--rate-font:16px}
+#shell .studio-scroll[data-zoom="150"]{--rate-width:114px;--rate-height:56px;--rate-font:18px}
+#shell .studio-scroll .studio-grid th:not(.studio-axis-add-head),#shell .studio-scroll .studio-grid td.studio-cell{min-width:var(--rate-width);height:var(--rate-height);font-size:var(--rate-font)}
+#shell .studio-scroll .studio-grid input[data-studio-rate]{width:var(--rate-width);min-height:0;height:var(--rate-height);font-size:var(--rate-font)}
+#shell .studio-scroll .studio-grid .studio-axis-selected{background:#176747;color:white}
+#shell .studio-scroll .studio-grid .studio-axis{min-width:70px}

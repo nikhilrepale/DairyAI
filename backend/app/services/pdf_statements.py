@@ -8,6 +8,12 @@ from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from pathlib import Path
 import re
+import logging
+from functools import wraps
+from threading import RLock
+
+_PDF_LOCK = RLock()
+_LOG = logging.getLogger(__name__)
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
@@ -64,24 +70,24 @@ def _label(value, style):
     return Paragraph(html, style)
 
 
-def _styles():
+def _styles(shaping=True):
     # TrueType files are shipped with the backend so Render does not depend on
     # fonts installed on its ephemeral Linux image.
     _fonts()
     return {
         'title': ParagraphStyle('DairyTitle', fontName='DairyDevaBold', fontSize=16,
-                                leading=23, textColor=_GREEN, spaceAfter=4, shaping=1),
+                                leading=23, textColor=_GREEN, spaceAfter=4, shaping=int(shaping)),
         'heading': ParagraphStyle('DairyHeading', fontName='DairyDevaBold', fontSize=11,
                                   leading=17, textColor=_INK, spaceBefore=6, spaceAfter=3,
-                                  shaping=1),
+                                  shaping=int(shaping)),
         'body': ParagraphStyle('DairyBody', fontName='DairyDeva', fontSize=9, leading=15,
-                               textColor=_INK, shaping=1),
+                               textColor=_INK, shaping=int(shaping)),
         'small': ParagraphStyle('DairySmall', fontName='DairyDeva', fontSize=8, leading=12,
-                                textColor=_INK, shaping=1),
+                                textColor=_INK, shaping=int(shaping)),
         'right': ParagraphStyle('DairyRight', fontName='DairyDeva', fontSize=9,
-                                leading=15, alignment=TA_RIGHT, shaping=1),
+                                leading=15, alignment=TA_RIGHT, shaping=int(shaping)),
         'center': ParagraphStyle('DairyCenter', fontName='DairyDevaBold', fontSize=9,
-                                 leading=14, alignment=TA_CENTER, shaping=1),
+                                 leading=14, alignment=TA_CENTER, shaping=int(shaping)),
     }
 
 
@@ -124,7 +130,21 @@ def _pdf(story):
     return buffer.getvalue()
 
 
-def build_farmer_bills_pdf(dairy, bills):
+def _retry_pdf(builder):
+    @wraps(builder)
+    def wrapped(*args, **kwargs):
+        # ReportLab font objects are shared; serialize document builds.
+        with _PDF_LOCK:
+            try:
+                return builder(*args, **kwargs, shaping=True)
+            except Exception:
+                _LOG.exception("PDF shaping/rendering failed; retrying without shaping")
+                return builder(*args, **kwargs, shaping=False)
+    return wrapped
+
+
+@_retry_pdf
+def build_farmer_bills_pdf(dairy, bills, *, shaping=True):
     """One combined PDF, one farmer/term starts on a fresh page.
 
     ``bills`` is a sequence of {start, end, snapshot}. Use only finalized
@@ -132,7 +152,7 @@ def build_farmer_bills_pdf(dairy, bills):
     """
     if not bills:
         raise ValueError('No finalized farmer bills to export')
-    s = _styles()
+    s = _styles(shaping)
     width = A4[0] - 72
     story = []
     for i, entry in enumerate(bills):
@@ -186,7 +206,7 @@ def build_farmer_bills_pdf(dairy, bills):
             story.append(_label('पशुखाद्य खरेदी', s['heading']))
             feeds_rows = [[_label(h, s['small']) for h in ('दिनांक', 'नोंद', 'रक्कम')]]
             feeds_rows += [[_label(f.get('date', ''), s['small']),
-                            _label(' / '.join(f"{i.get('product', 'पशुखाद्य')} · {i.get('quantity', '')} { {'BAG':'पोते','KG':'किलो','TON':'टन','LITRE':'लिटर'}.get(i.get('unit'),i.get('unit',''))}" for i in f.get('items', [])) or 'पशुखाद्य खरेदी', s['small']),
+                            _label(' / '.join(f"{i.get('product', 'पशुखाद्य')} · {i.get('quantity', '')} { {'BAG':'पोते','KG':'किलो','TON':'टन','LITRE':'लिटर'}.get(i.get('unit'),i.get('unit',''))}" for i in (f.get('items') or [])) or 'पशुखाद्य खरेदी', s['small']),
                             _label(_money(f.get('amount')), s['right'])] for f in feeds]
             story.append(_table(feeds_rows, [width * x for x in (.3, .43, .27)], header=True))
 
@@ -221,9 +241,10 @@ def build_farmer_bills_pdf(dairy, bills):
     return _pdf(story)
 
 
-def build_advance_request_pdf(dairy, farmer_name, farmer_code, amount, requested_on: date):
+@_retry_pdf
+def build_advance_request_pdf(dairy, farmer_name, farmer_code, amount, requested_on: date, *, shaping=True):
     """Non-binding printable application only; never records or approves an advance."""
-    s = _styles()
+    s = _styles(shaping)
     story = [
         _label(dairy, s['title']),
         _label('अग्रिम रक्कम मागणी अर्ज / Advance request', s['heading']),

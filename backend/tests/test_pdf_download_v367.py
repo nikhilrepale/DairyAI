@@ -86,3 +86,18 @@ def test_owner_and_farmer_pdf_endpoints_are_scoped_and_finalized_only():
                                        Decimal('500'),db)
         assert failure.value.status_code==403
     engine.dispose()
+
+
+def test_pdf_render_retry_rebuilds_without_shaping(monkeypatch):
+    from app.services import pdf_statements as pdf
+    original = pdf._pdf
+    attempts = []
+    def fail_once(story):
+        attempts.append(story[0].style.shaping)
+        if len(attempts) == 1:
+            raise RuntimeError('simulated shaping failure')
+        return original(story)
+    monkeypatch.setattr(pdf, '_pdf', fail_once)
+    result = pdf.build_advance_request_pdf('चाचणी', 'सारिका', '1', 500, date(2026, 12, 4))
+    assert attempts == [1, 0]
+    assert result.startswith(b'%PDF-')

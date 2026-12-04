@@ -193,7 +193,7 @@ def deployment_version():
     def digest(relative):
         file = root / relative
         return hashlib.sha256(file.read_bytes()).hexdigest()[:12] if file.is_file() else 'MISSING'
-    return {'release': RELEASE, 'pwa_release': '387',
+    return {'release': RELEASE, 'pwa_release': '388',
             'assets': {name: digest(path) for name, path in assets.items()}}
 
 
