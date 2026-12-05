@@ -21,3 +21,7 @@ alembic>=1.13,<2
 firebase-admin>=6.5,<8
 reportlab[shaping]>=4.4.9,<5
 uharfbuzz>=0.40,<1
+
+# DairyAI V390 telemetry (matching SDK/exporter versions)
+opentelemetry-sdk==1.42.1
+opentelemetry-exporter-otlp-proto-http==1.42.1

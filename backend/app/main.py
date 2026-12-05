@@ -15,7 +15,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.orm import Session
 
-from .database import get_db
+from .database import get_db, engine
+from .telemetry import install_database_metrics
 from .models import (
     Customer, DairyCenter, CenterFarmer, DairyMembership, InventoryItem, LedgerEntry, MilkRateChart, RateRule,
     ScanBatch, ScanRow, ScanRowCorrection,
@@ -56,6 +57,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 install_api_monitoring(app)
+install_database_metrics(engine)
 # The optional initial-admin bootstrap runs after Render's Alembic migration.
 # It is inert once DAIRYAI_BOOTSTRAP_ADMIN_PASSWORD has been removed.
 app.add_event_handler("startup", bootstrap_platform_admin)

@@ -1,0 +1,28 @@
+name: DairyAI performance
+on:
+  workflow_dispatch:
+  deployment_status:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.event_name == 'workflow_dispatch' || (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'production')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: grafana/setup-k6-action@v1
+      - run: k6 run tests/performance/smoke.js
+        env:
+          BASE_URL: ${{ vars.PRODUCTION_URL }}
+          FARMER_TOKEN: ${{ secrets.FARMER_TEST_TOKEN }}
+          OWNER_TOKEN: ${{ secrets.OWNER_TEST_TOKEN }}
+          COLLECTOR_TOKEN: ${{ secrets.COLLECTOR_TEST_TOKEN }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TEST_TOKEN }}
+          TERM_START: ${{ vars.TEST_TERM_START }}
+          TERM_END: ${{ vars.TEST_TERM_END }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: performance-${{ github.run_id }}
+          path: performance-summary.json
+          retention-days: 90
