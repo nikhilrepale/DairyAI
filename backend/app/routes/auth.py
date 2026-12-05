@@ -110,7 +110,7 @@ def login(body: LoginIn, response: Response, db: Session = Depends(get_db)):
         .filter(
             or_(
                 func.lower(User.email) == identifier.lower(),
-                User.phone == identifier,
+                (User.phone == identifier) & (User.account_kind == "OWNER"),
             )
         )
         .first()
@@ -278,7 +278,7 @@ def add_membership(
         raise HTTPException(403, "Managers can only add operators")
     identifier = body.identifier.strip()
     user = db.query(User).filter(
-        or_(func.lower(User.email) == identifier.lower(), User.phone == identifier)
+        or_(func.lower(User.email) == identifier.lower(), (User.phone == identifier) & (User.account_kind == "OWNER"))
     ).first()
     if user is None or not user.active:
         raise HTTPException(404, "Register the user's account before adding a membership")

@@ -210,8 +210,8 @@ def platform_create_collector(dairy_id:int,body:CollectorCreate,admin:PlatformDe
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
     center=db.query(DairyCenter).filter_by(dairy_id=dairy_id,id=body.center_id,active=True).first()
     if not center:raise HTTPException(404,'Center not found in this dairy')
-    if db.query(User.id).filter_by(phone=phone).first():raise HTTPException(409,'Mobile already belongs to an account; review before linking')
-    user=User(name=body.name.strip(),phone=phone,password_hash=hash_password(body.password))
+    if db.query(User.id).filter_by(phone=phone, account_kind="COLLECTOR").first():raise HTTPException(409,'Mobile already belongs to an account; review before linking')
+    user=User(name=body.name.strip(),phone=phone,account_kind="COLLECTOR",password_hash=hash_password(body.password))
     db.add(user);db.flush()
     db.add(DairyMembership(dairy_id=dairy_id,user_id=user.id,role='COLLECTOR'))
     db.add(CenterCollector(dairy_id=dairy_id,center_id=center.id,user_id=user.id))

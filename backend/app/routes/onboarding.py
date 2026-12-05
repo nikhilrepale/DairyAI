@@ -600,8 +600,8 @@ def otp_start(body:OtpStart,db:Session=Depends(get_db)):
                     dairy_id=dairy.id, phone=phone, active=True).all()
                 if len(matches) == 1 and fixed_demo_farmer_otp(
                         db, dairy.id, matches[0].id, phone) is not None:
-                    # A staff-owned phone must never be enrolled as a farmer.
-                    user = db.query(User).filter_by(phone=phone).first()
+                    # Only inspect the separate farmer account.
+                    user = db.query(User).filter_by(phone=phone, account_kind="FARMER").first()
                     if user is not None and db.query(DairyMembership).filter(
                             DairyMembership.user_id == user.id,
                             DairyMembership.role != 'FARMER').first():
@@ -620,9 +620,9 @@ class OtpVerify(BaseModel):
 
 def create_farmer_account(db:Session,challenge:FarmerOtpChallenge):
     farmer=active_farmer(db,challenge.dairy_id,challenge.farmer_id)
-    user=db.query(User).filter_by(phone=challenge.phone).first()
+    user=db.query(User).filter_by(phone=challenge.phone, account_kind="FARMER").first()
     if user is None:
-        user=User(name=farmer.name,phone=challenge.phone,
+        user=User(name=farmer.name,phone=challenge.phone,account_kind="FARMER",
                   password_hash=hash_password(secrets.token_urlsafe(40)),active=True)
         db.add(user)
         db.flush()

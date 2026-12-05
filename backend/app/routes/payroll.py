@@ -159,7 +159,7 @@ def _bind_payroll_collector(db: Session, ctx, body: CollectorWorkerIn, *, existi
         raise HTTPException(404, 'Assign an active dairy collection center first')
     user = (db.query(User).filter_by(id=body.collector_user_id).with_for_update().first()
             if body.collector_user_id else
-            db.query(User).filter_by(phone=body.phone.strip()).with_for_update().first())
+            db.query(User).filter_by(phone=body.phone.strip(), account_kind="COLLECTOR").with_for_update().first())
     if user:
         membership = db.query(DairyMembership).filter_by(
             user_id=user.id, dairy_id=ctx.dairy.id, role='COLLECTOR', active=True).first()
@@ -171,7 +171,7 @@ def _bind_payroll_collector(db: Session, ctx, body: CollectorWorkerIn, *, existi
         # A dairy owner must not know or choose the collector's login credential.
         # An admin-issued WhatsApp invitation is required to set their first PIN.
         # Random placeholder credentials cannot be guessed or used to sign in.
-        user = User(name=body.full_name.strip(), phone=body.phone.strip(), active=True,
+        user = User(name=body.full_name.strip(), phone=body.phone.strip(), account_kind="COLLECTOR", active=True,
                     password_hash=hash_password(secrets.token_urlsafe(48)))
         db.add(user)
         db.flush()

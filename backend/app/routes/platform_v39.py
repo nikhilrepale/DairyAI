@@ -82,7 +82,7 @@ def _new_owner(db:Session,body:NewOwnerIn):
         raise HTTPException(422,'Enter an owner name and a valid 10-digit Indian mobile number')
     if email and (len(email)>255 or not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email)):
         raise HTTPException(422,'Enter a valid owner email address or leave it blank')
-    if db.query(User.id).filter(User.phone==phone).first():
+    if db.query(User.id).filter(User.phone==phone, User.account_kind=="OWNER").first():
         raise HTTPException(409,'This mobile number already belongs to a user. No new owner was created.')
     if email and db.query(User.id).filter(func.lower(User.email)==email).first():
         raise HTTPException(409,'This email already belongs to a user. No new owner was created.')

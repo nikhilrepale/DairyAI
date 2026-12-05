@@ -115,7 +115,7 @@ def update_staff_phone(dairy_id: int, user_id: int, body: PhoneEdit,
                        admin: PlatformDep, db: Session = Depends(get_db)):
     member, user = member_for(db, dairy_id, user_id, lock=True)
     phone = safe_phone(body.phone)
-    conflict = db.query(User.id).filter(User.phone == phone, User.id != user.id).first()
+    conflict = db.query(User.id).filter(User.phone == phone, User.account_kind == user.account_kind, User.id != user.id).first()
     if conflict:
         raise HTTPException(409, 'Phone already assigned to another account')
     old_phone = user.phone

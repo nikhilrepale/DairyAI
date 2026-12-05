@@ -24,6 +24,12 @@ def run_migrations_offline():
 
 def run_migrations_online():
     with engine.connect() as connection:
+        # SQLite batch table rebuilds require foreign keys disabled on this
+        # migration connection only. Validate all references before committing.
+        sqlite = connection.dialect.name == "sqlite"
+        if sqlite:
+            connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            connection.commit()
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
@@ -31,6 +37,8 @@ def run_migrations_online():
         )
         with context.begin_transaction():
             context.run_migrations()
+            if sqlite and connection.exec_driver_sql("PRAGMA foreign_key_check").first():
+                raise RuntimeError("Migration left invalid foreign key references")
 
 if context.is_offline_mode():
     run_migrations_offline()

@@ -53,7 +53,7 @@ def create_account(body: AccountIn, context: OwnerOnly, db: Session = Depends(ge
         raise HTTPException(404, 'Farmer not found in this dairy')
     try:validate_regular_password(body.password)
     except ValueError as exc:raise HTTPException(422,str(exc)) from exc
-    user = User(name=body.name.strip(), email=body.email.strip().lower(), password_hash=hash_password(body.password))
+    user = User(name=body.name.strip(), account_kind=body.role, email=body.email.strip().lower(), password_hash=hash_password(body.password))
     try:
         db.add(user)
         db.flush()

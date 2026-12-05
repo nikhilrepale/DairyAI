@@ -123,14 +123,14 @@ def owner_collectors(ctx: Manage, db: Session = Depends(get_db)):
 def owner_create_collector(body: OwnerCollectorIn, ctx: Manage, db: Session = Depends(get_db)):
     """Owner creates or reassigns a password-based collector, no platform admin needed.
 
-    Never take over an existing farmer, staff or another dairy's phone number.
+    Use a separate collector account; never take over another dairy's collector.
     """
     center = db.query(DairyCenter).filter_by(id=body.center_id,
                         dairy_id=ctx.dairy.id, active=True).first()
     if center is None:
         raise HTTPException(404, 'Active center not found in your dairy')
     phone = body.phone.strip()
-    user = db.query(User).filter_by(phone=phone).first()
+    user = db.query(User).filter_by(phone=phone, account_kind="COLLECTOR").first()
     if user is not None:
         membership = db.query(DairyMembership).filter_by(
             dairy_id=ctx.dairy.id, user_id=user.id, role='COLLECTOR', active=True).first()
@@ -140,7 +140,7 @@ def owner_create_collector(body: OwnerCollectorIn, ctx: Manage, db: Session = De
     else:
         # Collector PIN is created by the recipient through administrator invitation.
         # Never store a password chosen by the dairy owner.
-        user = User(name=body.name.strip(), phone=phone,
+        user = User(name=body.name.strip(), phone=phone, account_kind="COLLECTOR",
                     password_hash=hash_password(secrets.token_urlsafe(48)), active=True)
         db.add(user)
         db.flush()

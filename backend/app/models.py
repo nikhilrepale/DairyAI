@@ -28,13 +28,14 @@ class User(Base):
     id = Column(Integer, primary_key=True)
     name = Column(String(120), nullable=False)
     phone = Column(String(30), nullable=True)
+    account_kind = Column(String(20), nullable=False, default="OWNER", server_default="OWNER")
     email = Column(String(255), nullable=True)
     password_hash = Column(String(255), nullable=False)
     active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     memberships = relationship("DairyMembership", back_populates="user")
     __table_args__ = (
-        UniqueConstraint("phone", name="uq_users_phone"),
+        UniqueConstraint("phone", "account_kind", name="uq_users_phone_kind"),
         UniqueConstraint("email", name="uq_users_email"),
     )
 
