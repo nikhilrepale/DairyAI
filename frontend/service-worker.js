@@ -1,10 +1,11 @@
-const CACHE_NAME = "dairyai-shell-v389-role-accounts";
+const CACHE_NAME = "dairyai-shell-v392-offline-first";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
   "/collector/",
   "/farmer/",
   "/pwa-install.js",
+  "/offline-status.js",
   "/pwa-update.js",
   "/owner/manifest.webmanifest",
   "/collector/manifest.webmanifest",

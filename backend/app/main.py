@@ -1186,6 +1186,18 @@ def ui_prototype():
     return FileResponse(FRONTEND / "prototype.html")
 
 
+@app.get("/offline-status.js", include_in_schema=False)
+def offline_status_script():
+    return FileResponse(FRONTEND / "offline-status.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/offline-status.js", include_in_schema=False)
+def offline_status_script():
+    return FileResponse(FRONTEND / "offline-status.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/app.js")
 def js():
     return FileResponse(FRONTEND / "app.js", media_type="application/javascript")

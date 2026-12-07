@@ -10,10 +10,10 @@
     if (!global.indexedDB) return Promise.reject(Error('या फोनमध्ये सुरक्षित ऑफलाइन नोंदवही उपलब्ध नाही'));
     if (opened) return opened;
     opened = new Promise((resolve, reject) => {
-      const request = indexedDB.open(NAME, 1);
+      const request = indexedDB.open(NAME, 2);
       request.onupgradeneeded = () => {
         const db = request.result;
-        ['meta', 'snapshots', 'drafts', 'pending'].forEach(name => {
+        ['meta', 'snapshots', 'drafts', 'pending', 'feed_pending'].forEach(name => {
           if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'key' });
         });
         const pending = request.transaction.objectStore('pending');
@@ -81,6 +81,11 @@
   const pending = (scope) => transaction('pending', 'readonly', (s, done) => {
     const r = s.index('scope').getAll(scope); r.onsuccess = () => done(r.result || []);
   });
+  const feedPending = scope => transaction('feed_pending', 'readonly', (s, done) => {
+    const r = s.getAll(); r.onsuccess = () => done((r.result || []).filter(x => x.scope === scope));
+  });
+  const enqueueFeed = record => put('feed_pending', record);
+  const removeFeed = key => remove('feed_pending', key);
   async function enqueue(record) {
     const db = await open();
     return new Promise((resolve, reject) => {
@@ -126,5 +131,5 @@
     return !!(await navigator.storage.persist());
   }
   global.DairyAICollectorOffline = Object.freeze({ open, get, put, remove, scopeId, rowKey, baseKey,
-    saveRows, snapshots, drafts, allDrafts, pending, enqueue, exportBackup, askForDurableStorage });
+    saveRows, snapshots, drafts, allDrafts, pending, enqueue, feedPending, enqueueFeed, removeFeed, exportBackup, askForDurableStorage });
 })(window);

@@ -831,6 +831,60 @@ def collector_feed_sale(body:FeedSaleIn,
     return {'created':created,'sale_id':sale.id,'total_amount':str(sale.total_amount)}
 
 
+class CollectorFeedBatchIn(BaseModel):
+    sales: list[FeedSaleIn] = Field(min_length=1, max_length=50)
+
+
+@router.post('/collector/feed-sales/batch')
+def collector_feed_sales_batch(body: CollectorFeedBatchIn, ctx: EcosystemDep,
+                              db: Session = Depends(get_db)):
+    """Idempotent, partial-success batch for feed sales queued by offline collectors."""
+    if ctx.membership.role != 'COLLECTOR':
+        raise HTTPException(403, 'Collector role required')
+    assigned_center(db, ctx)
+    from ..services.feed_inventory import FeedInventoryService, FeedInventoryError, payload_fingerprint
+    from ..models import FeedSaleItem, FeedProduct
+    results = []
+    keys = [sale.idempotency_key for sale in body.sales]
+    if len(keys) != len(set(keys)):
+        raise HTTPException(422, 'Each feed sale needs a unique idempotency key')
+    for sale_body in body.sales:
+        result = {'idempotency_key': sale_body.idempotency_key, 'customer_id': sale_body.customer_id}
+        try:
+            require_farmer_access(db, ctx, sale_body.customer_id)
+            sale, created = FeedInventoryService(db, ctx.dairy.id, ctx.user.id).sell(
+                sale_body.model_dump(), payload_fingerprint(sale_body.model_dump(mode='json')),
+                allow_price_override=False)
+            if created:
+                lines = db.query(FeedSaleItem, FeedProduct).join(
+                    FeedProduct, FeedProduct.id == FeedSaleItem.product_id).filter(
+                    FeedSaleItem.sale_id == sale.id, FeedSaleItem.dairy_id == ctx.dairy.id,
+                    FeedProduct.dairy_id == ctx.dairy.id).all()
+                summary = ', '.join(f'{product.product_name} {line.quantity} {product.unit}' for line, product in lines)
+                from ..services.feed_notifications import notify_feed
+                notify_feed(db, ctx, sale.customer_id, sale.id, 'FEED_SALE',
+                            'पशुखाद्य विक्री नोंदली',
+                            f'{sale.sale_date} | पशुखाद्य: {summary} | कपात ₹{sale.total_amount}')
+            db.commit()
+            result.update(state='confirmed', created=created, sale_id=sale.id,
+                          total_amount=str(sale.total_amount))
+        except HTTPException as exc:
+            db.rollback()
+            result.update(state='conflict' if exc.status_code in (403, 404, 409) else 'invalid',
+                          status_code=exc.status_code, error=str(exc.detail))
+        except FeedInventoryError as exc:
+            db.rollback()
+            result.update(state='conflict' if exc.status_code in (409, 403, 404) else 'invalid',
+                          status_code=exc.status_code, error=str(exc))
+        except IntegrityError:
+            db.rollback()
+            result.update(state='conflict', status_code=409, error='Feed sale conflicts with an existing transaction')
+        results.append(result)
+    return {'results': results,
+            'confirmed': sum(x.get('state') == 'confirmed' for x in results),
+            'needs_review': sum(x.get('state') != 'confirmed' for x in results)}
+
+
 @router.get('/owner/quality-grid')
 def owner_quality_grid(
     ctx: EcosystemDep,

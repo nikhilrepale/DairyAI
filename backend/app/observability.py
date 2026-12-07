@@ -12,13 +12,15 @@ import os
 import re
 import sys
 import time
+import traceback
+from pathlib import Path
 from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-RELEASE = "390"
+RELEASE = "391"
 _log = logging.getLogger("dairyai.api")
 if not _log.handlers:
     handler = logging.StreamHandler(sys.stdout)
@@ -29,7 +31,7 @@ _log.propagate = False
 
 
 def _mode() -> str:
-    choice = os.getenv("DAIRYAI_API_LOG_REQUESTS", "all").strip().lower()
+    choice = os.getenv("DAIRYAI_API_LOG_REQUESTS", "errors").strip().lower()
     return choice if choice in {"errors", "all", "off"} else "errors"
 
 
@@ -48,11 +50,11 @@ def _safe_path(request: Request) -> str:
     return path[:200]  # No query strings, credentials, or URL fragments.
 
 
-def _emit(status: int, method: str, path: str, elapsed: float, request_id: str, *, exception_type: str | None = None) -> None:
+def _emit(status: int, method: str, path: str, elapsed: float, request_id: str, *, exception_type: str | None = None, stacktrace: str | None = None) -> None:
     from .telemetry import telemetry
     telemetry.record(method, path, status, elapsed)
     mode = _mode()
-    if mode == "off" or (mode == "errors" and status < 400 and elapsed < _slow_threshold()):
+    if mode == "off" or (mode == "errors" and status < 500):
         return
     level = logging.ERROR if status >= 500 else logging.WARNING if status >= 400 else logging.INFO
     event = {
@@ -68,9 +70,17 @@ def _emit(status: int, method: str, path: str, elapsed: float, request_id: str, 
     }
     if exception_type:
         event["exception_type"] = exception_type
-    if status < 400 and elapsed >= _slow_threshold():
-        event["slow"] = True
+    if stacktrace:
+        event["stacktrace"] = stacktrace
     _log.log(level, json.dumps(event, ensure_ascii=False, separators=(",", ":")))
+
+
+def _safe_trace(exc: Exception) -> str | None:
+    # Never serialize exception messages, source lines, locals or SQL parameters.
+    if os.getenv("DAIRYAI_LOG_TRACEBACKS", "1") != "1":
+        return None
+    frames = traceback.extract_tb(exc.__traceback__, limit=40)
+    return "\n".join([f"{Path(f.filename).name}:{f.lineno} in {f.name}" for f in frames] + [type(exc).__name__])
 
 
 def install_api_monitoring(app: FastAPI) -> None:
@@ -98,11 +108,7 @@ def install_api_monitoring(app: FastAPI) -> None:
                 span.set_status(Status(StatusCode.ERROR))
             _emit(500, request.method, _safe_path(request),
                   (time.perf_counter()-started)*1000, request_id,
-                  exception_type=type(exc).__name__)
-            # Don't leak exception messages/DB parameters in a public API response.
-            if (os.getenv("DAIRYAI_LOG_TRACEBACKS", "0") == "1" and
-                    os.getenv("DAIRYAI_ENV", "production").lower() != "production"):
-                _log.exception("Request %s failed", request_id)
+                  exception_type=type(exc).__name__, stacktrace=_safe_trace(exc))
             return JSONResponse(status_code=500,
                     content={"detail":"Internal server error", "request_id":request_id},
                     headers={"X-Request-ID":request_id})

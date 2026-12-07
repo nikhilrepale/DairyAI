@@ -1,0 +1,19 @@
+# DairyAI V391 — setup
+Apply after V390. No migration. Render: DAIRYAI_API_LOG_REQUESTS=errors, DAIRYAI_LOG_TRACEBACKS=1. The latter now emits only filename, line, function and exception class; no raw exception message or locals. Existing unrelated logs and handled 500 responses may not have stack traces. Keep --no-access-log if appropriate. Metrics still cover all /api requests; latency is until response headers. Rotate any exposed token.
+
+## Grafana
+Import dairyai-errors.json (Loki) and dairyai-latency.json (Prometheus) separately via Dashboards > New > Import. Select existing data sources. Search box is a regex, default .*; expand log rows for stack frames. Table extraction assumes Loki returns a Line field; if not, select the actual log-body field in Transformations > Extract fields. Metric names match V390's observed histogram; check http_route and http_response_status_code labels in Explore. Dashboard queries aggregate the selected datasource, so use the dedicated DairyAI datasource or add your actual service label to selectors if shared. No live Grafana validation performed.
+
+## Alerts
+Create Grafana-managed rules manually, evaluation every 1m, pending 5m. Email contact point, no-data state Normal for sparse traffic (separate uptime alert). Use instant PromQL:
+
+Latency: histogram_quantile(0.95,sum by (le,http_route)(rate(dairyai_api_duration_milliseconds_bucket[5m]))) > 1000 and on(http_route) sum by(http_route)(increase(dairyai_api_duration_milliseconds_count[5m])) >= 20
+
+5xx ratio: (sum(rate(dairyai_api_duration_milliseconds_count{http_response_status_code=~"5.."}[5m])) / sum(rate(dairyai_api_duration_milliseconds_count[5m]))) > 0.01 and sum(increase(dairyai_api_duration_milliseconds_count[5m])) >= 20
+
+Use separate thresholds for PDF/export APIs; verify label names and test alerts. These are initial targets, not measured baselines.
+
+## Agent
+Create a separate Grafana Cloud access policy token with logs:read only, scoped to this stack. In GitHub Settings > Secrets and variables > Actions set variables LOKI_URL (Loki base URL from connection details, typically https://logs-...grafana.net), LOKI_USER (numeric Loki instance ID), GEMINI_MODEL (optional, default gemini-2.5-flash). Secrets LOKI_READ_TOKEN and INCIDENT_GEMINI_API_KEY (separate Gemini key). Do not reuse the OTLP write token. Confirm model availability and budget. Source snippets and sanitized incident data are sent to Gemini; enable only if acceptable under your data policy.
+
+Enable Actions and Settings > Actions > General > Allow GitHub Actions to create and approve pull requests (workflow only creates draft PRs, never approves). Protect default branch: require PR review and passing checks, disallow bypass; Render deploy only from default branch. Run Actions > DairyAI incident agent > Run workflow on default branch. Hourly schedule scans last hour, one incident per run; no errors means no AI call. Manual route input allows a diagnosis request for latency but does not fetch metrics or select source without stack frames. Grafana alert emails are independent; no automatic latency-triggered agent yet. Review incident-report.json artifact. Only small edits to allowlisted non-financial modules are proposed; most core DairyAI files are intentionally excluded, so diagnosis-only is expected frequently. No generated code is executed in the workflow. AST syntax and git apply checks are not regression tests. Run existing tests in a separate secret-free CI job before merge; GITHUB_TOKEN-created PRs may not trigger ordinary PR workflows, so manually dispatch CI or use a restricted GitHub App if needed. Do not give agent production secrets. Duplicate identical patches are suppressed while branch exists; differing proposals can still duplicate incidents. Disable schedule if costs or noise increase. No automatic deployment or rollback.

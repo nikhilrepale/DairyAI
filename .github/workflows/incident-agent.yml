@@ -1,0 +1,72 @@
+name: DairyAI incident agent
+on:
+  workflow_dispatch:
+    inputs:
+      route:
+        description: Optional exact API route for investigation
+        required: false
+        type: string
+  schedule:
+    - cron: '17 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: dairyai-incident-agent
+  cancel-in-progress: false
+jobs:
+  investigate:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Investigate recent errors
+        env:
+          LOKI_URL: ${{ vars.LOKI_URL }}
+          LOKI_USER: ${{ vars.LOKI_USER }}
+          LOKI_TOKEN: ${{ secrets.LOKI_READ_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.INCIDENT_GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
+          INCIDENT_ROUTE: ${{ inputs.route }}
+        run: python monitoring/incident_agent.py
+      - name: Save proposal
+        run: git diff -- backend/app > incident.patch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: incident-proposal
+          path: |
+            incident.patch
+            incident-report.json
+          retention-days: 14
+  review:
+    needs: investigate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: incident-proposal
+      - name: Open draft PR if a proposal exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -s incident.patch ]; then exit 0; fi
+          git apply --check incident.patch
+          git apply incident.patch
+          git config user.name 'dairyai-incident-agent'
+          git config user.email 'dairyai-incident-agent@users.noreply.github.com'
+          branch="incident-agent/$(sha256sum incident.patch | cut -c1-20)"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then exit 0; fi
+          git switch -c "$branch"
+          git add backend/app
+          git commit -m 'Propose incident fix (unverified)'
+          gh auth setup-git
+          git push origin "$branch"
+          gh pr create --draft --title 'AI incident fix — review required' --body 'Unverified AI proposal. Inspect the workflow artifact, run regression tests and approve manually. Never merge without review.' --base '${{ github.event.repository.default_branch }}' --head "$branch"

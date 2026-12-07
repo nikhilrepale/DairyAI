@@ -22,7 +22,7 @@ class Telemetry:
         from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
         from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
         from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
-        resource = Resource.create({'service.name': os.getenv('OTEL_SERVICE_NAME', 'dairyai-backend'), 'service.version': '390'})
+        resource = Resource.create({'service.name': os.getenv('OTEL_SERVICE_NAME', 'dairyai-backend'), 'service.version': '391'})
         self.providers = []
         try:
             self.metrics = MeterProvider(resource=resource, metric_readers=[PeriodicExportingMetricReader(OTLPMetricExporter(timeout=5))])

@@ -9,7 +9,7 @@
     const bytes=new Uint8Array(16);if(globalThis.crypto&&typeof crypto.getRandomValues==='function')crypto.getRandomValues(bytes);else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
     const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;};
  const state={token:sessionStorage.getItem('dairyai-collector-token'),center:null,shift:localStorage.getItem('dairyai-collector-shift')||((new Date()).getHours()<14?'morning':'evening'),date:now(),rows:[],cursor:null,offlineOffset:0,term:'',active:-1,col:1,loading:false,busy:new Set(),lastLatency:null,error:'',message:'',requestKeys:new Map(),searchAbort:null,requestSeq:0,voice:null,
-     scope:null,device:null,directory:[],cacheAvailable:false,storageError:'',queueItems:[],queueMap:new Map(),draftMap:new Map(),writes:new Map(),syncing:false,server:'unknown',authRequired:false,reconnectWired:false,view:'milk',lastBatchReceipt:null,todayProgress:null,todayKey:'',todayFilter:'all',todayBusy:false,todayRefreshPending:false,todayError:'',localSearchSequence:0,localSearchSeq:0,feedTerm:'',baselines:new Map(),todayExpanded:new Set(),todayExpansionInitialized:false};
+     scope:null,device:null,directory:[],cacheAvailable:false,storageError:'',queueItems:[],queueMap:new Map(),draftMap:new Map(),writes:new Map(),syncing:false,server:'unknown',authRequired:false,reconnectWired:false,view:'milk',lastBatchReceipt:null,todayProgress:null,todayKey:'',todayFilter:'all',todayBusy:false,todayRefreshPending:false,todayError:'',localSearchSequence:0,localSearchSeq:0,feedTerm:'',feedSyncing:false,baselines:new Map(),todayExpanded:new Set(),todayExpansionInitialized:false};
  const sample=[{id:11,code:'101',name:'गणेश पाटील',milk_category:'COW1',litres:'8.500',collection_id:11,version:1,status:'RECEIVED'},{id:12,code:'102',name:'सुनिता शिंदे',milk_category:'COW2',litres:'7.000',collection_id:12,version:1,status:'RECEIVED'},{id:13,code:'103',name:'विठ्ठल जाधव',milk_category:'BUFFALO',litres:null,collection_id:null,version:null,status:'EMPTY'},{id:14,code:'104',name:'मंगला कदम',milk_category:'COW1',litres:'6.500',collection_id:14,version:1,status:'RECEIVED'},{id:15,code:'105',name:'राहुल मोरे',milk_category:'COW2',litres:null,collection_id:null,version:null,status:'EMPTY'}];
  async function api(path,method='GET',body,signal){
    const ctrl=new AbortController(), timeout=setTimeout(()=>ctrl.abort(),12000);
@@ -150,7 +150,7 @@
  }
  function shell(){root.innerHTML=`<div class="collectorApp">
   <header class="mobileHead"><div><div class="logo">◈ DairyAI <span>दूध संकलक</span></div><div id="centerLabel" class="centerLabel">${esc(state.center?.name||'केंद्र')}</div></div>
-    <span class="online" role="status">${demo?'नमुना':'● जोडलेले'}</span></header>
+    <span class="online" role="status">${demo?'नमुना':'DairyAI'}</span></header>
   <main class="collectorMain">
     <div class="collectorDayHead"><div><h1>दूध संकलक</h1><p>नोंद करा · जतन करा · स्थिती पहा</p></div><div class="collectorTopActions"><button id="addFarmer" type="button" class="collectorAddFarmer">＋ शेतकरी जोडा</button><button type="button" id="advancedToggle" class="collectorMore" aria-label="अधिक पर्याय" aria-expanded="false">⋯</button></div></div>
     <div class="collectorTabs" role="tablist" aria-label="दैनिक काम"><button type="button" data-collector-view="milk" role="tab" class="active" aria-selected="true">🥛 <span>दूध नोंद</span></button><button type="button" data-collector-view="feed" role="tab" aria-selected="false">▣ <span>पशुखाद्य विक्री</span></button><button type="button" data-collector-view="today" role="tab" aria-selected="false">☷ <span>आजच्या नोंदी</span><span id="pendingTabCount" aria-label="फोनवर प्रलंबित नोंदी" hidden></span></button></div>
@@ -169,24 +169,21 @@
       <div class="todayFilters" aria-label="व्यवहार प्रकार"><button type="button" data-today-filter="all" class="active">सर्व</button><button type="button" data-today-filter="milk">दूध</button><button type="button" data-today-filter="feed">पशुखाद्य</button></div>
       <label class="todaySearch"><span>शोधा</span><input id="todaySearch" placeholder="रोल / नाव" inputmode="search" autocomplete="off"></label>
       <div id="todayRecords" class="todayRecords"></div>
-      <div class="todaySyncActions"><button type="button" id="syncNow" class="bulkPrimary">⟳ फोनवरील नोंदी पाठवा</button></div>
-      <div id="syncProgress" class="syncProgress" role="status" aria-live="polite"></div>
-      <div id="syncReceipt" class="syncReceipt" role="status" aria-live="polite" hidden></div>
-      <button type="button" id="receiptButton" class="outline" hidden>स्थिती पहा</button>
+      <div id="syncProgress" class="syncProgress" role="status" aria-live="polite" hidden></div><div id="syncReceipt" class="syncReceipt" role="status" aria-live="polite" hidden></div>
     </section>
     <div id="advancedTools" class="collectorAdvanced" hidden><h3>अधिक साधने</h3>
       <div class="collectorAdvancedActions"><button type="button" id="changeCollectorPassword" class="outline">PIN बदला</button><button type="button" id="collectorCheckUpdate" class="outline">↻ अ‍ॅप अपडेट तपासा</button><button id="backupCsv" class="outline" type="button">CSV बॅकअप</button><button id="restoreCsv" class="outline" type="button">बॅकअप परत</button><button id="reviewIssues" class="outline" type="button">संघर्ष तपासा</button><button id="machineHelp" class="outline" type="button">CSV आयात</button></div>
       <input id="restoreFile" type="file" accept=".csv,text/csv" hidden><input id="csvFile" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" hidden>
     </div>
     <div id="feedPanel" hidden><div class="todayHeader"><div><h2>पशुखाद्य विक्री</h2><p>नवीन विक्री · बदल फक्त मालक करेल</p></div></div>
-      <p class="feedNetworkTip">पशुखाद्य विक्रीसाठी इंटरनेट आवश्यक आहे. सर्व्हरवर जतन झाल्यावरच विक्री पूर्ण समजा. आजच्या नोंदीमध्ये पावती दिसेल.</p><div id="feedReceipt" class="feedReceipt" role="status" aria-live="polite" hidden></div>
+      <p class="feedNetworkTip">नोंद सुरक्षितपणे जतन होईल. सर्व्हरवर उपलब्ध साठा आणि दर तपासल्यानंतरच अंतिम विक्री नोंदेल.</p><div id="feedReceipt" class="feedReceipt" role="status" aria-live="polite" hidden></div>
       <label class="todaySearch">शेतकरी शोधा<input id="feedFarmerSearch" placeholder="रोल नंबर / शेतकरी नाव" inputmode="search" autocomplete="off"></label>
       <div id="feedRows" class="register"></div></div>
   </main>
   <footer class="keypadArea"><div class="saveInfo"><span id="selectedLabel">रोल निवडा</span><span id="total">—</span></div><div class="keypad" id="keypad"><button data-num="1">1</button><button data-num="2">2</button><button data-num="3">3</button><button id="saveNext" class="nextKey">जतन करा<br>आणि पुढे →</button><button data-num="4">4</button><button data-num="5">5</button><button data-num="6">6</button><button data-num="7">7</button><button data-num="8">8</button><button data-num="9">9</button><button data-num=".">.</button><button data-num="0">0</button><button data-num="back">⌫</button></div></footer>
   <div id="dialog" class="overlay" hidden><div id="dialogBody" class="sheet" role="dialog" aria-modal="true"></div></div></div>`;
  document.querySelectorAll('[data-collector-view]').forEach(b=>b.onclick=()=>setCollectorView(b.dataset.collectorView));
- $('#receiptButton').onclick=showReceipt;$('#changeCollectorPassword').onclick=changeCollectorPassword;
+ $('#changeCollectorPassword').onclick=changeCollectorPassword;
  $('#collectorCheckUpdate').onclick=()=>window.DairyAIUpdate?.check(true);
  $('#advancedToggle').onclick=()=>{const el=$('#advancedTools');el.hidden=!el.hidden;$('#advancedToggle').setAttribute('aria-expanded',String(!el.hidden));};
  $('#feedFarmerSearch').oninput=e=>{state.feedTerm=e.target.value.trim();renderFeedFarmers();};
@@ -195,7 +192,7 @@
  $('#farmerSearch').oninput=e=>{state.term=e.target.value.trim();void loadLocalSearch()};
  $('#clearSearch').onclick=()=>{if(!canDiscard())return;$('#farmerSearch').value='';state.term='';void loadLocalSearch()};
  $('#more').onclick=()=>void loadLocalSearch(true);$('#saveNext').onclick=()=>void saveActive(true);
- $('#syncNow').onclick=()=>void syncQueue();$('#backupCsv').onclick=downloadBackup;$('#reviewIssues').onclick=showConflicts;
+ $('#backupCsv').onclick=downloadBackup;$('#reviewIssues').onclick=showConflicts;
  $('#restoreCsv').onclick=()=>$('#restoreFile').click();$('#restoreFile').onchange=e=>{if(e.target.files[0])recoverBackup(e.target.files[0]);e.target.value=''};
  $('#addFarmer').onclick=registerModal;$('#machineHelp').onclick=()=>$('#csvFile').click();$('#csvFile').onchange=e=>{if(e.target.files[0])importCsv(e.target.files[0]);e.target.value=''};
  $('#todayRefresh').onclick=()=>void refreshToday(true);$('#todaySearch').oninput=renderToday;
@@ -238,7 +235,7 @@
      loadDevice(device);sessionStorage.setItem('dairyai-v312-approved-scope',state.scope);
      shell();await load();void refreshToday();
      if(state.cacheAvailable)store.askForDurableStorage().catch(()=>{});
-     syncQueue();
+     void syncAllQueues();
    }catch(e){
      if(e.status===401||e.status===403){state.token=null;sessionStorage.removeItem('dairyai-collector-token');sessionStorage.removeItem('dairyai-v312-approved-scope');login();$('#authError').hidden=false;$('#authError').textContent=e.status===401?'सत्र संपले. PIN टाकून पुन्हा लॉगिन करा.':e.message;return;}
      const approved=verified ? (cached && verified.user_id===cached.user_id && verified.dairy_id===cached.dairy_id)
@@ -493,7 +490,7 @@
  function paintStatus(i){const node=$('#rs-'+i),row=state.rows[i];if(node&&row){const [label,kind]=localLabel(row);node.textContent=row.error?'⚠ '+row.error:label;node.title=row.error||label;node.className='rstatus '+(row.error?'err':kind);}}
  function updateSelected(){const r=state.rows[state.active];$('#selectedLabel').textContent=r?`रोल ${r.code} · ${r.name}`:'रोल निवडा';$('.collectorApp')?.classList.toggle('has-selection',!!r);document.querySelectorAll('.rrow').forEach((n,i)=>n.classList.toggle('on',i===state.active))}
  function canDiscard(){return state.cacheAvailable || !state.rows.some(r=>r.dirty) || window.confirm('फोनवर जतन न झालेल्या नोंदी रद्द करायच्या?')}
- function updateOnline(){const el=$('.online');if(el&&!demo){const down=!navigator.onLine||state.server==='unreachable';el.textContent=down?'● सर्व्हर बंद · ऑफलाइन':'● सर्व्हर उपलब्ध';el.classList.toggle('offline',down);}updateStats();}
+ function updateOnline(){const el=$('.online');if(el&&!demo){el.textContent='DairyAI';el.classList.remove('offline');}updateStats();}
  function updateTotal(){const num=state.rows.reduce((s,r)=>s+Number(r.draft??r.litres??0),0);$('#total').textContent=`दाखवलेले: ${num.toFixed(2)} L`}
  function selectCell(i,col){const changed=state.active!==Number(i);state.active=Number(i);state.col=Number(col);if(changed)renderRows();else updateSelected();}
  function focusGrid(row,col){if(!state.rows.length)return;row=Math.max(0,Math.min(state.rows.length-1,row));if(state.active!==row){state.active=row;renderRows();}const next=$(`[data-row="${row}"] [data-col="${col}"]`)||$(`[data-row="${row}"] [data-col="1"]`);if(next){next.focus({preventScroll:true});next.scrollIntoView({block:'nearest'});if(next.tagName==='INPUT')next.select()}}
@@ -579,6 +576,7 @@
  async function refreshLocal() {
    if(!state.cacheAvailable||!state.scope) return;
    state.queueItems=await store.pending(state.scope);
+   state.feedQueue=await store.feedPending(state.scope);
    const drafts=await store.drafts(state.scope,state.date,state.shift);
    state.queueMap=new Map(state.queueItems.filter(x=>x.collection_date===state.date&&x.shift===state.shift).map(x=>[x.farmer_id,x]));
    state.draftMap=new Map(drafts.map(x=>[x.farmer_id,x]));
@@ -672,18 +670,9 @@
    const conflicts=(state.queueItems||[]).filter(x=>x.status==='REVIEW').length;
    const visible=state.rows.filter(x=>x.collection_id&&x.localState!=='queued'&&x.localState!=='review').length;
    const drafts=state.rows.filter(x=>x.localState==='draft').length;
-   el.innerHTML=`<strong>✓ ${visible} सर्व्हरवर</strong> · <strong>◉ ${saved} फोनवर बाकी</strong>${drafts?` · <strong>◷ ${drafts} मसुदे</strong>`:''}${conflicts?` · <strong class="dangerText">⚠ ${conflicts} तपासा</strong>`:''}`;
+   el.textContent='';
    const banner=$('#syncBanner');
-   if(banner){
-     const down=!navigator.onLine||state.server==='unreachable';
-     banner.hidden=!(down||saved||conflicts||state.storageError);
-     banner.className='syncBanner '+(state.storageError?'bad':conflicts?'warning':down?'offline':'pending');
-     banner.textContent=state.storageError?(navigator.onLine?'फोन स्टोरेज वापरता येत नाही · ऑनलाइन सर्व्हर जतन चालू. ऑफलाइन जतन उपलब्ध नाही.':'⚠ फोन स्टोरेज बंद आहे; ऑफलाइन जतन उपलब्ध नाही. ')+state.storageError:
-       down?`${saved} नोंदी फोनवर सुरक्षित आहेत; सर्व्हर बंद/इंटरनेट नाही. काम चालू ठेवा.`:
-       conflicts?`⚠ ${conflicts} नोंदी तपासाव्या लागतील. बाकीच्या नोंदी सुरक्षित आहेत.`:
-       `${saved} नोंदी पाठवायच्या बाकी आहेत. Sync Now दाबा.`;
-     if(state.authRequired){banner.hidden=false;banner.textContent='सत्र संपले. नोंदी फोनवर सुरक्षित आहेत. ';const b=document.createElement('button');b.textContent='पुन्हा लॉगिन';b.className='reauthButton';b.onclick=()=>{state.token=null;sessionStorage.removeItem('dairyai-collector-token');login()};banner.append(b);}
-   }
+   if(banner){const down=!navigator.onLine||state.server==='unreachable';banner.hidden=!down;banner.className='syncBanner offline';banner.textContent=down?'इंटरनेट किंवा सर्व्हर उपलब्ध नाही. नोंदी या फोनवर सुरक्षित जतन होत आहेत.':'';}
  }
  async function saveAll() {
    if(state.syncing)return;
@@ -705,7 +694,7 @@
      visible.set(f.id,{...f,...byId.get(f.id),draft:draft.quantity_litres,draftFat:draft.collector_fat??'',draftSnf:draft.collector_snf??'',dirty:true});
    }
    const items=[...visible.values()].filter(r=>r.dirty && r.status!=='PRICED');
-   if(!items.length){notification('नवीन बदल नाहीत. फोनवर बाकी नोंदी असतील तर Sync Now दाबा.');await showReceipt();return;}
+   if(!items.length){notification('नवीन बदल नाहीत.');await showReceipt();return;}
    let stored=0,invalid=0;
    for(const row of items){
      try{await queueRow(row);stored++;}catch(e){row.error=e.message;invalid++;paintStatus(state.rows.indexOf(row));}
@@ -750,11 +739,40 @@
    }catch(error){const el=$('#syncReceipt');if(el)el.textContent='नोंदींची स्थिती मिळाली नाही: '+error.message;}
  }
  function wireReconnect() {
-   window.addEventListener('online',()=>{state.server='unknown';updateOnline();syncQueue();});
+   window.addEventListener('online',()=>{state.server='unknown';updateOnline();void syncAllQueues();});
    window.addEventListener('offline',()=>{state.server='unreachable';updateOnline();});
-   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.token){syncQueue();if(state.view==='today')refreshToday(true)}});
-   // Timers are best-effort while open. Browser background sync is not guaranteed.
-   setInterval(()=>{if(!document.hidden&&state.token&&navigator.onLine)syncQueue();},12000);
+   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.token&&navigator.onLine){void syncAllQueues();if(state.view==='today')refreshToday(true)}});
+   window.addEventListener('pageshow',()=>{if(state.token&&navigator.onLine)void syncAllQueues();});
+   window.addEventListener('focus',()=>{if(state.token&&navigator.onLine)void syncAllQueues();});
+ }
+ async function syncAllQueues(){
+   await syncQueue();
+   await syncFeedQueue();
+ }
+ async function syncFeedQueue(){
+   if(state.feedSyncing||demo||!state.scope||!state.token||state.authRequired||!navigator.onLine||!state.cacheAvailable)return;
+   let queue=[];
+   try{queue=(await store.feedPending(state.scope)).filter(x=>x.status==='QUEUED');}
+   catch(error){state.storageError=error.message;updateStats();return;}
+   if(!queue.length)return;
+   state.feedSyncing=true;
+   try{
+     for(let offset=0;offset<queue.length;offset+=25){
+       const chunk=queue.slice(offset,offset+25);
+       const response=await api('/api/v3/collector/feed-sales/batch','POST',{sales:chunk.map(x=>x.payload)});
+       for(const pending of chunk){
+         const result=response.results?.find(x=>x.idempotency_key===pending.payload.idempotency_key);
+         if(result?.state==='confirmed')await store.removeFeed(pending.key);
+         else await store.enqueueFeed({...pending,status:'REVIEW',last_error:result?.error||'विक्रीची पुष्टी मिळाली नाही'});
+       }
+     }
+     state.feedQueue=await store.feedPending(state.scope);
+     if(state.feedQueue.some(x=>x.status==='REVIEW'))notification('एक पशुखाद्य नोंद मालकाकडून तपासणे आवश्यक आहे.',true);
+     if(state.view==='today')void refreshToday(true);
+   }catch(error){
+     if(error.status===401||error.status===403)state.authRequired=true;
+     state.server='unreachable';updateOnline();
+   }finally{state.feedSyncing=false;}
  }
  function syncPayload(p) {
    return {client_request_id:p.client_request_id,farmer_id:p.farmer_id,
@@ -827,9 +845,9 @@
      state.server='online';updateOnline();state.todayKey='';renderToday();void refreshToday(true);await showReceipt();
      notification(`✓ ${confirmed} सर्व्हरवर जतन. ${review?review+' नोंदी तपासाव्या लागतील.':'सर्व प्रलंबित नोंदी पाठवल्या.'}`);
    }catch(error){
-     if(error.status===401){state.authRequired=true;notification('सत्र संपले. फोनवरील नोंदी सुरक्षित आहेत. पुन्हा लॉगिन करून Sync Now दाबा.',true);}
+     if(error.status===401){state.authRequired=true;notification('सत्र संपले. फोनवरील नोंदी सुरक्षित आहेत. पुन्हा लॉगिन केल्यावर स्वयंचलित पाठवणी पुन्हा सुरू होईल.',true);}
      else if(error.status===403){state.authRequired=true;notification('केंद्र/परवानगी बदलली. नोंदी सुरक्षित आहेत; व्यवस्थापकाला सांगा.',true);}
-     else{state.server='unreachable';notification('सर्व्हरपर्यंत नोंदी पाठवता आल्या नाहीत. फोनवरील नोंदी सुरक्षित आहेत. Sync Now नंतर पुन्हा प्रयत्न करा.',true);}
+     else{state.server='unreachable';notification('सर्व्हरपर्यंत नोंदी पोहोचल्या नाहीत. फोनवरील नोंदी सुरक्षित आहेत; इंटरनेट उपलब्ध झाल्यावर पुन्हा प्रयत्न होईल.',true);}
      updateOnline();
    }finally{
      state.syncing=false;
@@ -890,7 +908,7 @@
        if(status==='DRAFT')await store.put('drafts',{...item,status:'DRAFT'});
        else await store.enqueue(item);
      }
-     await load();notification(`${prepared.length} नोंदी फोनवर परत आणल्या. Sync Now नंतरच सर्व्हर पुष्टी होईल.`);
+     await load();notification(`${prepared.length} नोंदी फोनवर परत आणल्या. इंटरनेट उपलब्ध झाल्यावर सर्व्हर पुष्टी आपोआप होईल.`);
    }catch(e){notification('बॅकअप आयात: '+e.message,true);}
  }
  async function downloadBackup() {
@@ -1017,15 +1035,16 @@
    if(!farmer||!Number.isSafeInteger(Number(farmer.id))||Number(farmer.id)<=0){
      notification('शेतकरी सापडला नाही. पुन्हा शोधून निवडा.',true);return;
    }
-   if(!demo&&(!navigator.onLine||!state.token)){
-     notification('पशुखाद्य विक्रीसाठी इंटरनेट आणि लॉगिन आवश्यक आहे. विक्री जतन झालेली नाही.',true);return;
-   }
+   if(!demo&&!state.token){notification('नोंद करण्यासाठी आधी लॉगिन करा.',true);return;}
    try{
      // A previous failed milk search must not prevent a new network attempt.
-     const response=demo?{products:[
-       {id:1,name:'कापूस पेंड',unit:'BAG',price:'150.00',available:'100'},
-       {id:2,name:'मका पशुखाद्य',unit:'KG',price:'35.00',available:'50'}
-     ]}:await api('/api/v3/collector/feed-products');
+     let response;
+     if(demo)response={products:[{id:1,name:'कापूस पेंड',unit:'BAG',price:'150.00',available:'100'},{id:2,name:'मका पशुखाद्य',unit:'KG',price:'35.00',available:'50'}]};
+     else {
+       let onlineError=null;
+       if(navigator.onLine){try{response=await api('/api/v3/collector/feed-products');if(state.cacheAvailable&&state.scope)await store.put('meta',{key:'feed-products:'+state.scope,products:response.products,updated_at:new Date().toISOString()});}catch(ex){onlineError=ex;}}
+       if(!response){const cached=state.cacheAvailable&&state.scope?await store.get('meta','feed-products:'+state.scope):null;response={products:cached?.products||[]};if(!cached)throw onlineError||Error('पशुखाद्य यादी पहिल्यांदा इंटरनेट असताना उघडा; त्यानंतर ऑफलाइन नोंद करता येईल.');}
+     }
      const products=(response.products||[]).filter(p=>Number(p.available)>0);
      const allProducts=response.products||[];
      const productById=new Map(products.map(p=>[String(p.id),p]));
@@ -1070,15 +1089,16 @@
          idempotency_key:savedKey,items:[{product_id:order.productId,quantity:order.quantity}]};
        button.disabled=true;button.textContent='सर्व्हरवर विक्री जतन करत आहोत…';error.hidden=true;
        try{
-         const result=await api('/api/v3/collector/feed-sales','POST',body);
+         if(!state.cacheAvailable||!state.scope)throw Error('या फोनवर सुरक्षित ऑफलाइन जतन उपलब्ध नाही. इंटरनेट जोडून पुन्हा प्रयत्न करा.');
+         const pending={key:body.idempotency_key,scope:state.scope,payload:body,status:'QUEUED',created_at:new Date().toISOString(),farmer_name:farmer.name,farmer_code:farmer.code,product_name:order.product.name,quantity:order.quantity,unit:order.product.unit,estimated_amount:order.amount};
+         await store.enqueueFeed(pending);
+         state.feedQueue=await store.feedPending(state.scope);
          closeOverlay();
-         state.todayKey='';state.todayExpanded.add(Number(farmer.id));void refreshToday(true);
-         const receipt=$('#feedReceipt');if(receipt){receipt.hidden=false;receipt.innerHTML=`<strong>✓ सर्व्हरवर विक्री जतन झाली</strong><span>${esc(farmer.code)} · ${esc(farmer.name)} · ₹${Number(result.total_amount).toFixed(2)} · पावती #${Number(result.sale_id)}</span><button type="button" id="feedViewToday">आजच्या नोंदी पहा ›</button>`;$('#feedViewToday').onclick=()=>setCollectorView('today');}
-         notification(`✓ पशुखाद्य विक्री सर्व्हरवर जतन झाली · रोल ${farmer.code} · ₹${Number(result.total_amount).toFixed(2)} · पावती #${result.sale_id}${result.created===false?' (आधीच जतन केलेली)':''}`);
-       }catch(ex){
-         error.hidden=false;
-         error.textContent=(ex.status===409?'साठा किंवा बिल कालावधी तपासा. ':'')+ex.message+' · पुन्हा प्रयत्न करताना हीच विनंती सुरक्षितपणे पाठवली जाईल.';
-       }finally{button.disabled=false;button.textContent='पशुखाद्य विक्री जतन करा';}
+         if(navigator.onLine)void syncFeedQueue();
+         const receipt=$('#feedReceipt');if(receipt){receipt.hidden=false;receipt.textContent='पशुखाद्य नोंद फोनमध्ये सुरक्षित जतन झाली. इंटरनेट उपलब्ध झाल्यावर सर्व्हरवर पुष्टी होईल.';}
+         notification('पशुखाद्य नोंद जतन झाली.');
+       }catch(ex){error.hidden=false;error.textContent=ex.message;}
+       finally{button.disabled=false;button.textContent='पशुखाद्य विक्री जतन करा';}
      };
    }catch(ex){notification('पशुखाद्य साठा/दर मिळाले नाहीत: '+ex.message,true);}
  }
