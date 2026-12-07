@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v392-offline-first";
+const CACHE_NAME = "dairyai-shell-v393-navigation-offline";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
@@ -66,32 +66,68 @@ self.addEventListener("activate", event => {
   self.clients.claim();
 });
 
+// Role application routes are navigation entry points, not server-rendered
+// sub-pages. When offline, any in-app URL under a role scope must reopen that
+// role's cached application shell so the client-side navigation can render it.
+const ROLE_SHELLS = [
+  { test: path => path === "/" || path.startsWith("/owner/"), shell: "/owner/" },
+  { test: path => path.startsWith("/collector/"), shell: "/collector/" },
+  { test: path => path.startsWith("/farmer/"), shell: "/farmer/" },
+  { test: path => path === "/ecosystem/collector.html", shell: "/ecosystem/collector.html" },
+  { test: path => path === "/ecosystem/farmer.html", shell: "/ecosystem/farmer.html" }
+];
+
+function roleShellFor(path) {
+  return ROLE_SHELLS.find(item => item.test(path))?.shell || null;
+}
+
 self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
-  if (
-    request.method !== "GET" ||
-    url.origin !== self.location.origin ||
-    !SHELL_ASSETS.includes(url.pathname) ||
-    request.headers.has("Authorization")
-  ) return;
+  if (request.method !== "GET" || url.origin !== self.location.origin ||
+      request.headers.has("Authorization")) return;
 
-  event.respondWith(
-    fetch(request).then(response => {
-      if (response.ok && response.type === "basic") {
-        const copy = response.clone();
-        event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put(request, copy)));
+  // Network-first for navigations: preserve normal server routing online, but
+  // fall back to the correct cached role shell when offline. Never cache API
+  // responses or authenticated data as HTML navigation documents.
+  if (request.mode === "navigate") {
+    const shellPath = roleShellFor(url.pathname);
+    if (!shellPath) return;
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request);
+        if (response.ok && response.type === "basic" &&
+            (response.headers.get("content-type") || "").includes("text/html")) {
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(shellPath, response.clone());
+        }
+        return response;
+      } catch (_) {
+        const cache = await caches.open(CACHE_NAME);
+        const cached = await cache.match(shellPath) || await cache.match(url.pathname);
+        if (cached) return cached;
+        return new Response("हे पान ऑफलाइन उपलब्ध नाही. इंटरनेट जोडून पुन्हा प्रयत्न करा.", {
+          status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" }
+        });
       }
-      return response;
-    }).catch(async () => {
-      const cached = await caches.match(request) || await caches.match(request, {ignoreSearch: true});
-      if (cached) return cached;
-      return new Response("DairyAI लोड करण्यासाठी इंटरनेटशी पुन्हा जोडणी करा.", {
-        status: 503,
-        headers: {"Content-Type": "text/plain; charset=utf-8"}
-      });
-    })
-  );
+    })());
+    return;
+  }
+
+  if (!SHELL_ASSETS.includes(url.pathname)) return;
+  event.respondWith(fetch(request).then(response => {
+    if (response.ok && response.type === "basic") {
+      const copy = response.clone();
+      event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put(request, copy)));
+    }
+    return response;
+  }).catch(async () => {
+    const cached = await caches.match(request) || await caches.match(request, {ignoreSearch: true});
+    if (cached) return cached;
+    return new Response("DairyAI लोड करण्यासाठी इंटरनेटशी पुन्हा जोडणी करा.", {
+      status: 503, headers: {"Content-Type": "text/plain; charset=utf-8"}
+    });
+  }));
 });
 
 // Firebase must be configured synchronously during service-worker evaluation.

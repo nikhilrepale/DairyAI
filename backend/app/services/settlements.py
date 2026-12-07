@@ -7,7 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 from ..models import (Customer, ScanBatch, ScanRow, FeedSale, LedgerEntry,
     DairyFinancialPolicy, Advance, AnamatEntry, CustomerBill, BillingPeriod,
-    FeedSaleItem, MilkDispatch, OperatingExpense, DairyCenter)
+    FeedSaleItem, MilkDispatch, OperatingExpense, DairyCenter, FarmerMasterProfile)
 
 CENT = Decimal('0.01')
 ZERO = Decimal('0.00')
@@ -79,15 +79,32 @@ class SettlementService:
         feed += sum((-cash(e.amount) for e in manual_feed), ZERO)
         feed_lines.extend({'date':iso(e.entry_date),'reference':e.reference,'amount':str(-cash(e.amount))} for e in manual_feed)
         policy = self.policy(end)
+        profile = self.db.query(FarmerMasterProfile).filter_by(
+            dairy_id=self.dairy_id, farmer_id=customer.id).first()
         anamat = ZERO
+        anamat_rate_details = []
         for row in milk_lines:
-            row_policy=self.policy(date.fromisoformat(row['date']))
-            if not row_policy or not row_policy.anamat_enabled: continue
-            if row['milk_type'] == 'cow' and row_policy.anamat_cow_rate is not None: rate = row_policy.anamat_cow_rate
-            elif row['milk_type'] == 'buffalo' and row_policy.anamat_buffalo_rate is not None: rate = row_policy.anamat_buffalo_rate
-            else: rate = row_policy.anamat_rate
-            anamat += cash(dec(row['litres'])*dec(rate))
+            row_day = date.fromisoformat(row['date'])
+            row_policy = self.policy(row_day)
+            farmer_rate = dec(profile.bachat_per_litre) if profile else ZERO
+            effective_from = profile.financial_effective_from if profile else None
+            if farmer_rate > ZERO and (effective_from is None or effective_from <= row_day):
+                rate = farmer_rate
+            elif not row_policy or not row_policy.anamat_enabled:
+                rate = ZERO
+            elif row['milk_type'] == 'cow' and row_policy.anamat_cow_rate is not None:
+                rate = row_policy.anamat_cow_rate
+            elif row['milk_type'] == 'buffalo' and row_policy.anamat_buffalo_rate is not None:
+                rate = row_policy.anamat_buffalo_rate
+            else:
+                rate = row_policy.anamat_rate
+            line_amount = cash(dec(row['litres']) * dec(rate))
+            anamat += line_amount
+            anamat_rate_details.append({'date':row['date'],'rate':str(cash(dec(rate))),
+                                        'litres':str(dec(row['litres'])),'amount':str(line_amount)})
         anamat = cash(anamat)
+        anamat_rate = cash(anamat / litres) if litres > ZERO else ZERO
+
         advances = self.db.query(Advance).filter(
             Advance.dairy_id == self.dairy_id, Advance.customer_id == customer.id,
             Advance.advance_date <= end, Advance.outstanding > 0).order_by(Advance.advance_date, Advance.id).all()
@@ -116,7 +133,7 @@ class SettlementService:
             BillingPeriod.status=='FINALIZED',BillingPeriod.end_date < start
         ).order_by(BillingPeriod.end_date.desc()).first()
         opening_carry=cash((previous.snapshot or {}).get('carry_forward',0)) if previous else ZERO
-        payable=cash(milk-feed-principal_total-interest_total-anamat-opening_carry)
+        payable=cash(milk-feed-principal_total-interest_total+anamat-opening_carry)
         # The same configuration is prefetched once per requested term, not once per farmer.
         key=(start,end)
         if key not in self._term_adjustments:
@@ -124,18 +141,47 @@ class SettlementService:
             self._term_adjustments[key]=TermAdjustments(self.db,self.dairy_id,start,end)
         additional=self._term_adjustments[key].for_farmer(
             customer.id, milk_lines, payable, litres)
+        difference_amount = dec(additional['difference_amount'])
+        rebate_amount = dec(additional['annual_rebate'])
+        advance_outstanding_before = sum((dec(r['opening_principal']) for r in repayments), ZERO)
+        advance_outstanding_after = sum((dec(r['closing_principal']) for r in repayments), ZERO)
+        positive_difference = cash(max(ZERO, difference_amount))
+        difference_deduction = cash(max(ZERO, -difference_amount))
+        application_charges = dec(additional['platform_fee_collected'])
+        other_deductions = cash(difference_deduction + opening_carry)
+        total_earnings = cash(milk + anamat + positive_difference + rebate_amount)
+        total_deductions = cash(feed + principal_total + interest_total + application_charges + other_deductions)
+        
         accumulated = self.db.query(func.coalesce(func.sum(AnamatEntry.amount),0)).filter(
             AnamatEntry.dairy_id == self.dairy_id, AnamatEntry.customer_id == customer.id).scalar()
+        difference_lines = additional.get('difference_lines') or []
+        if litres > ZERO and difference_lines:
+            weighted_difference = sum((dec(line.get('per_litre',0)) * dec(next((r['litres'] for r in milk_lines if r['scan_row_id'] == line.get('scan_row_id')),0)) for line in difference_lines),ZERO)
+            difference_rate = cash(weighted_difference / litres)
+        else:
+            difference_rate = ZERO
+
         return {
             'customer_id':customer.id, 'code':customer.code,'name':customer.name,
             'center_id':customer.center_id, 'center_name':self._center_name(customer.center_id),
             'payout_method': customer.payout_method,
             'phone':customer.phone,'start':iso(start),'end':iso(end),
-            'litres':str(litres),'milk_amount':str(cash(milk)), 'milk_lines':milk_lines,
-            'feed_amount':str(cash(feed)),'feed_lines':feed_lines,
-            'advance_principal':str(cash(principal_total)), 'advance_interest':str(cash(interest_total)),
-            'repayments':repayments,'anamat_amount':str(anamat),
-            'anamat_balance':str(cash(accumulated)), 'opening_carry_forward':str(opening_carry),
+            'litres':str(litres),'eligible_milk_litres':str(litres),'milk_amount':str(cash(milk)), 'milk_lines':milk_lines,
+            'anamat_rate':str(anamat_rate),'anamat_amount':str(anamat),'anamat_rate_details':anamat_rate_details,
+            'difference_rate':str(difference_rate),
+            'difference_amount':str(difference_amount),'rebate_amount':str(rebate_amount),
+            'other_earnings':str(ZERO),'feed_amount':str(cash(feed)),'feed_lines':feed_lines,
+            'feed_deduction':str(cash(feed)),
+            'advance_principal':str(cash(principal_total)),'advance_installment':str(cash(principal_total)),
+            'advance_interest':str(cash(interest_total)),
+            'application_charges':str(application_charges),'other_deductions':str(other_deductions),
+            'total_earnings':str(total_earnings),'total_deductions':str(total_deductions),
+            'final_payable':str(cash(dec(additional['payable']))),
+            'advance_outstanding_before':str(cash(advance_outstanding_before)),
+            'advance_outstanding_after':str(cash(advance_outstanding_after)),
+            'advance_outstanding':str(cash(advance_outstanding_after)),
+            'repayments':repayments,'anamat_balance':str(cash(accumulated)),
+            'opening_carry_forward':str(opening_carry),
             **additional,
             'has_activity':bool(milk_lines or feed_lines or advances or opening_carry or dec(additional['annual_rebate'])),
             'policy_version':policy.version if policy else None,
@@ -181,12 +227,12 @@ class SettlementService:
                 farmer=farmers.get(fid)
                 if farmer is None:continue
                 for item in lines:
-                    results.append({'id':item['v3_collection_id'],'source':'V3',
-                        'date':item['date'],'customer_id':fid,'code':farmer.code,
-                        'name':farmer.name,'quantity':item['litres'],
-                        'fat':item['fat'],'snf':item['snf'],'session':item['session'],
-                        'milk_type':item['milk_type'],'rate':item['rate'],
-                        'amount':item['amount'],'chart_id':item['chart_id']})
+                    results.append({"id":item["v3_collection_id"],"source":"V3",
+                        "date":item["date"],"customer_id":fid,"code":farmer.code,
+                        "name":farmer.name,"quantity":item["litres"],
+                        "fat":item["fat"],"snf":item["snf"],"session":item["session"],
+                        "milk_type":item["milk_type"],"rate":item["rate"],
+                        "amount":item["amount"],"chart_id":item["chart_id"]})
         return sorted(results,key=lambda r:(r['date'],str(r['code'])),reverse=True)
 
     def business_report(self,start,end):

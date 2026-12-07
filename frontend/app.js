@@ -1340,7 +1340,7 @@ function prefillStockRates(row){if(!row)return;const p=state.products.find(p=>Nu
 async function saveBulkStock(){const rows=$$('.bulk-row').map(row=>({product_id:Number(row.querySelector('.stock-product').value),quantity:row.querySelector('.stock-quantity').value,purchase_rate:row.querySelector('.stock-buy').value,
  selling_price:row.querySelector('.stock-sell').value===''?null:row.querySelector('.stock-sell').value}));
  if(rows.some(r=>!r.product_id||!r.quantity||Number(r.quantity)<=0||r.purchase_rate===''||Number(r.purchase_rate)<0||r.selling_price===''||Number(r.selling_price)<0))throw Error(t('प्रत्येक ओळीत पशुखाद्य, प्रमाण, खरेदी दर आणि विक्री दर भरा','Fill product, quantity, purchase rate and selling rate on every row'));
- await post('/api/v2/feed/stock/bulk',{purchase_date:value('stockDate'),idempotency_key:crypto.randomUUID(),items:rows});closeModal();toast(t('साठा जतन झाला','Stock saved'));await go('feed')}
+ await post('/api/v2/feed/stock/bulk',{purchase_date:value('stockDate'),idempotency_key:milkRequestId(),items:rows});closeModal();toast(t('साठा जतन झाला','Stock saved'));await go('feed')}
 function manualSaleDialog(preserved={}){showModal(t('शेतकऱ्याला पशुखाद्य विक्री','Sell feed to a farmer'),`<div class="formgrid">
  <label class="field"><span>${t('रोल / नाव / केंद्र शोधा','Find roll, name or centre')}</span><input id="saleFarmerSearch" placeholder="${t('उदा. 12 किंवा शेतकऱ्याचे नाव','e.g. 12 or farmer name')}" autocomplete="off"></label>
  <label class="field"><span>${t('शेतकरी निवडा · केंद्र तपासा','Select farmer · check centre')}</span><select id="saleCustomer" size="5" required></select></label>

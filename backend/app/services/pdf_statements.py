@@ -43,7 +43,7 @@ def _money(value):
         n = Decimal(str(value if value is not None else '0'))
         if not n.is_finite():
             raise ValueError('Non-finite bill amount')
-        return f'Rs. {n:,.2f}'
+        return f'₹ {n:,.2f}'
     except (InvalidOperation, ValueError, TypeError) as exc:
         raise ValueError('Invalid finalized bill amount') from exc
 
@@ -210,33 +210,40 @@ def build_farmer_bills_pdf(dairy, bills, *, shaping=True):
                             _label(_money(f.get('amount')), s['right'])] for f in feeds]
             story.append(_table(feeds_rows, [width * x for x in (.3, .43, .27)], header=True))
 
-        additions = [('दूध दर फरक', 'difference_amount'),
-                     ('वर्षअखेर रिबेट', 'year_end_bonus'),
-                     ('विशेष बक्षीस', 'special_bonus')]
-        deductions = [('पशुखाद्य', 'feed_amount'),
-                      ('अग्रिम', 'advance_principal'),
-                      ('व्याज', 'advance_interest'),
-                      ('अनामत', 'anamat_amount'),
-                      ('मागील बाकी', 'opening_carry_forward'),
-                      ('व्यवस्थापन शुल्क', 'platform_fee_collected')]
-        summary = [[_label('एकूण लिटर', s['body']),
-                    _label(_number(b.get('litres'), 3) + ' लि.', s['right'])],
-                   [_label('दूध रक्कम', s['body']),
-                    _label(_money(b.get('milk_amount')), s['right'])]]
-        for title, key in additions:
-            if Decimal(str(b.get(key) or 0)) != 0:
-                summary.append([_label(title, s['body']), _label('+ ' + _money(b[key]), s['right'])])
-        for title, key in deductions:
-            if Decimal(str(b.get(key) or 0)) != 0:
-                summary.append([_label(title, s['body']), _label('- ' + _money(b[key]), s['right'])])
-        payable = Decimal(str(b.get('payable') or 0))
-        summary.append([_label('शेतकऱ्याकडून येणे बाकी' if payable < 0 else 'शेतकऱ्याला देय रक्कम' if payable > 0 else 'हिशोब शून्य', s['heading']),
-                        _label(_money(abs(payable)), s['right'])])
-        story.extend([_label('हिशोब', s['heading']),
-                      _table(summary, [width * .65, width * .35],
-                             extra=[('BACKGROUND', (0, -1), (-1, -1), _PALE),
-                                    ('LINEABOVE', (0, -1), (-1, -1), 0.9, _GREEN)]),
-                      Spacer(1, 24),
+        earnings = [[_label('जमा रक्कम', s['heading']), _label('रक्कम', s['right'])],
+                    [_label('दूध रक्कम', s['body']), _label(_money(b.get('milk_amount')), s['right'])],
+                    [_label('बचत व अनामत', s['body']), _label(_money(b.get('anamat_amount')), s['right'])],
+                    [_label('फरकातून नफा', s['body']), _label(_money(max(Decimal('0'), Decimal(str(b.get('difference_amount') or 0)))), s['right'])],
+                    [_label('बक्षीस / रिबेट', s['body']), _label(_money(b.get('rebate_amount', b.get('annual_rebate',0))), s['right'])]]
+        earnings.append([_label('एकूण जमा', s['heading']), _label(_money(b.get('total_earnings')), s['right'])])
+
+        deductions = [[_label('कपात', s['heading']), _label('रक्कम', s['right'])]]
+        deduction_rows = [('पशुखाद्य',b.get('feed_amount',0)),
+                          ('उचल हप्ता',b.get('advance_principal',0)),
+                          ('उचल व्याज',b.get('advance_interest',0)),
+                          ('इतर · अर्ज शुल्क',b.get('application_charges',0)),
+                          ('इतर कपात',b.get('other_deductions',0))]
+        for title, amount in deduction_rows:
+            if Decimal(str(amount or 0)) != 0:
+                deductions.append([_label(title, s['body']), _label(_money(amount), s['right'])])
+        if Decimal(str(b.get('advance_outstanding_after', b.get('advance_outstanding',0)) or 0)) != Decimal('0'):
+            deductions.append([_label('उचल बाकी', s['body']), _label(_money(b.get('advance_outstanding_after',0)), s['right'])])
+        deductions.append([_label('एकूण कपात', s['heading']), _label(_money(b.get('total_deductions')), s['right'])])
+
+        payable = Decimal(str(b.get('final_payable', b.get('payable',0)) or 0))
+        final_label = 'शेतकऱ्याकडून येणे बाकी' if payable < 0 else 'शेतकऱ्याला देय रक्कम' if payable > 0 else 'हिशोब पूर्ण'
+        final_table = [[_label(final_label, s['heading']), _label(_money(abs(payable)), s['right'])]]
+        story.extend([_label('जमा रक्कम', s['heading']),
+                      _table(earnings, [width * .65,width * .35], header=True,
+                             extra=[('BACKGROUND',(0,-1),(-1,-1),_PALE)]),
+                      _label('कपात', s['heading']),
+                      _table(deductions, [width * .65,width * .35], header=True,
+                             extra=[('BACKGROUND',(0,-1),(-1,-1),_PALE)]),
+                      _label('अंतिम हिशोब', s['heading']),
+                      _table(final_table, [width * .65,width * .35],
+                             extra=[('BACKGROUND',(0,0),(-1,-1),_PALE),
+                                    ('LINEABOVE',(0,0),(-1,0),1,_GREEN)]),
+                      Spacer(1,24),
                       _label('शेतकरी सही: ________________________', s['small'])])
     return _pdf(story)
 

@@ -416,8 +416,8 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
             db.add(AnamatEntry(dairy_id=context.dairy.id,customer_id=item['customer_id'],
               entry_date=body.end,amount=dec(item['anamat_amount']),entry_type='withheld',
               reference=f'bill-{bill.id}-anamat',created_by=context.user.id))
-            LedgerService(db,context.dairy.id).post(item['customer_id'],'anamat_withheld',-dec(item['anamat_amount']),
-                'Anamat withholding',f'bill-{bill.id}-anamat',body.end)
+            LedgerService(db,context.dairy.id).post(item['customer_id'],'anamat_withheld',dec(item['anamat_amount']),
+                'Anamat savings credit',f'bill-{bill.id}-anamat',body.end)
     if dec(preview.get('owner_subscription_due',0))>0:
         db.add(PlatformSubscriptionInvoice(dairy_id=context.dairy.id,period_id=period.id,
             amount=dec(preview['owner_subscription_due']),status='DUE'))

@@ -11,17 +11,16 @@ from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
 HEADERS = (
-    'Roll No', 'Farmer Name', 'Centre', 'Term Start', 'Term End', 'Litres', 'Milk Amount',
-    'Difference', 'Annual Rebate', 'Special Bonus', 'Cattle Feed', 'Advance',
-    'Interest', 'Anamat', 'Previous Balance', 'Management Fee', 'Net Payable',
-    'Amount to Pay', 'Carry Forward',
+    'Roll No','Farmer Name','Centre','Term Start','Term End','Litres','Milk Amount',
+    'Anamat Savings','Anamat Rate / L','Difference Profit','Rebate / Bonus',
+    'Cattle Feed','Advance Installment','Advance Interest','Application Charges','Other Deductions',
+    'Total Earnings','Total Deductions','Final Payable','Amount to Pay','Carry Forward','Remaining Advance','Previous Balance'
 )
 FIELDS = (
-    'code', 'name', 'center_name', None, None, 'litres', 'milk_amount',
-    'difference_amount', 'year_end_bonus', 'special_bonus', 'feed_amount',
-    'advance_principal', 'advance_interest', 'anamat_amount',
-    'opening_carry_forward', 'platform_fee_collected', 'payable', 'payout',
-    'carry_forward',
+    'code','name','center_name',None,None,'litres','milk_amount','anamat_amount','anamat_rate',
+    'difference_amount','rebate_amount','feed_amount','advance_principal','advance_interest',
+    'application_charges','other_deductions','total_earnings','total_deductions','payable','payout',
+    'carry_forward','advance_outstanding_after','opening_carry_forward'
 )
 
 
@@ -68,14 +67,14 @@ def build_settlement_xlsx(bills: list[dict], start: str, end: str) -> bytes:
             else: values.append(bill.get(field) or '0')
         rows.append(f'<row r="{row_index}">'+''.join(
             _cell(i,row_index,val,numeric=(i>=6)) for i,val in enumerate(values,1))+'</row>')
-    widths=[15,32,22,16,16,12,18,16,17,16,16,16,16,16,18,18,18,18,17]
+    widths=[15,32,22,16,16,12,18,18,16,18,17,16,18,17,18,18,18,18,18,18,18,18,18]
     cols=''.join(f'<col min="{i}" max="{i}" width="{w}" customWidth="1"/>'
                  for i,w in enumerate(widths,1))
     worksheet=('<?xml version="1.0" encoding="UTF-8"?>'
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
       '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
       '<cols>'+cols+'</cols><sheetData>'+''.join(rows)+'</sheetData>'
-      f'<autoFilter ref="A1:S{len(bills)+1}"/></worksheet>')
+      f'<autoFilter ref="A1:W{len(bills)+1}"/></worksheet>')
     types=('<?xml version="1.0" encoding="UTF-8"?>'
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'

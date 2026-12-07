@@ -4,6 +4,7 @@
   'use strict';
   const role = document.body.dataset.view;
   const demo = new URLSearchParams(location.search).get('demo') === '1' || document.body.dataset.demo === '1';
+  const uuid=()=>{if(globalThis.crypto&&typeof crypto.randomUUID==='function')return crypto.randomUUID();const bytes=new Uint8Array(16);if(globalThis.crypto&&typeof crypto.getRandomValues==='function')crypto.getRandomValues(bytes);else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')};
   const state = { session: null, token: demo ? null : sessionStorage.getItem('dairyai-v3-token'), shift:'morning',
     farmerId:null, rows:[], pending:[], pendingCursor:null, daySummary:null, farmers:[], notifications:[], start:dateOffset(-9),end:dateOffset(0),profile:null,error:'',message:'' };
   const root = document.getElementById('app');
@@ -53,7 +54,7 @@
       try{await api('/api/v3/collections','POST',{
         farmer_id:Number(root.querySelector('#farmerId').value),collection_date:dateOffset(0),
         shift:state.shift,milk_type:form.get('milk_type'),quantity_litres:String(form.get('quantity')),
-        client_request_id:crypto.randomUUID(),
+        client_request_id:uuid(),
       });state.message='दूध नोंद यशस्वी · Farmer notification saved';state.error='';await refreshRecent()}
       catch(err){showError(err)}finally{btn.disabled=false}
     };
