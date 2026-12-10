@@ -1,0 +1,6 @@
+results/*
+!results/.gitkeep
+scripts/fixtures.local.json
+config/tenants.local.json
+__pycache__/
+*.pyc

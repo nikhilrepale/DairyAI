@@ -1,0 +1,12 @@
+[
+  {"dairy_code":"K6TEST01","owner_token":"replace","collector_tokens":["replace-1","replace-2"],"farmer_token":"replace","farmer_id":101,"billing_period_id":null,"farmer_ids":[101,102,103]},
+  {"dairy_code":"K6TEST02","owner_token":"replace","collector_tokens":["replace-1","replace-2"],"farmer_token":"replace","farmer_id":201,"billing_period_id":null,"farmer_ids":[201,202,203]},
+  {"dairy_code":"K6TEST03","owner_token":"replace","collector_tokens":["replace-1","replace-2"],"farmer_token":"replace","farmer_id":301,"billing_period_id":null,"farmer_ids":[301,302,303]},
+  {"dairy_code":"K6TEST04","owner_token":"replace","collector_tokens":["replace-1","replace-2"],"farmer_token":"replace","farmer_id":401,"billing_period_id":null,"farmer_ids":[401,402,403]},
+  {"dairy_code":"K6TEST05","owner_token":"replace","collector_tokens":["replace-1","replace-2"],"farmer_token":"replace","farmer_id":501,"billing_period_id":null,"farmer_ids":[501,502,503]},
+  {"dairy_code":"K6TEST06","owner_token":"replace","collector_tokens":["replace-1","replace-2"],"farmer_token":"replace","farmer_id":601,"billing_period_id":null,"farmer_ids":[601,602,603]},
+  {"dairy_code":"K6TEST07","owner_token":"replace","collector_tokens":["replace-1","replace-2"],"farmer_token":"replace","farmer_id":701,"billing_period_id":null,"farmer_ids":[701,702,703]},
+  {"dairy_code":"K6TEST08","owner_token":"replace","collector_tokens":["replace-1","replace-2"],"farmer_token":"replace","farmer_id":801,"billing_period_id":null,"farmer_ids":[801,802,803]},
+  {"dairy_code":"K6TEST09","owner_token":"replace","collector_tokens":["replace-1","replace-2"],"farmer_token":"replace","farmer_id":901,"billing_period_id":null,"farmer_ids":[901,902,903]},
+  {"dairy_code":"K6TEST10","owner_token":"replace","collector_tokens":["replace-1","replace-2"],"farmer_token":"replace","farmer_id":1001,"billing_period_id":null,"farmer_ids":[1001,1002,1003]}
+]
