@@ -220,3 +220,24 @@ body[data-view="farmer"] .farmer-day-metrics b{font-size:10px;color:#263a2d;whit
 body[data-view="farmer"] .farmer-day-amount{font-size:11px;font-weight:850;color:#176b3e;text-align:right;margin-top:4px;font-variant-numeric:tabular-nums}
 body[data-view="farmer"] .farmer-day-empty{display:flex;flex-direction:column;justify-content:center;min-height:68px;color:#849187;font-size:11px}
 @media(max-width:420px){body[data-view="farmer"] .farmer-bill-columns{grid-template-columns:1fr;gap:8px}body[data-view="farmer"] .farmer-day-row{grid-template-columns:55px minmax(0,1fr);gap:5px;padding:5px}body[data-view="farmer"] .farmer-day-shifts{gap:4px}body[data-view="farmer"] .farmer-day-shift{padding:5px 4px}body[data-view="farmer"] .farmer-day-metrics{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:4px}body[data-view="farmer"] .farmer-day-metrics b{font-size:10px}}
+
+
+/* V398: bill view follows the printable statement hierarchy and uses page scrolling. */
+body[data-view="farmer"] .farmer-app{overflow:visible}
+body[data-view="farmer"] .farmer-content{min-height:0;overflow:visible;touch-action:pan-y}
+body[data-view="farmer"] .farmer-bills-page{min-width:0;overflow:visible;scroll-margin-top:12px}
+body[data-view="farmer"] .farmer-bill-period{display:inline-flex;align-items:center;background:#edf6ee;color:#245d3b;border:1px solid #dce9de;border-radius:9px;padding:7px 11px;margin:0 0 10px;font-size:12px;font-weight:800}
+body[data-view="farmer"] .farmer-bill-empty{display:grid;justify-items:center;text-align:center;gap:8px;padding:32px 18px;color:#64766a}
+body[data-view="farmer"] .farmer-bill-empty>span{display:grid;place-items:center;width:48px;height:48px;border-radius:15px;background:#edf6ee;color:#176b43;font-size:25px}
+body[data-view="farmer"] .farmer-bill-empty strong{color:#244b34;font-size:15px}
+body[data-view="farmer"] .farmer-bill-empty p{max-width:340px;margin:0;font-size:12px;line-height:1.7}
+body[data-view="farmer"] .farmer-day-list{max-height:none;overflow:visible;overflow-x:visible;overflow-y:visible;overscroll-behavior:auto;scrollbar-gutter:auto;padding:0;touch-action:pan-y}
+body[data-view="farmer"] .farmer-day-row{break-inside:avoid}
+body[data-view="farmer"] .farmer-day-metrics{grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+body[data-view="farmer"] .farmer-day-metrics>span{min-width:0}
+body[data-view="farmer"] .farmer-day-metrics small{font-size:9px;white-space:nowrap}
+body[data-view="farmer"] .farmer-day-metrics b{font-size:10px;white-space:nowrap}
+body[data-view="farmer"] .farmer-day-money b{color:#176b43}
+body[data-view="farmer"] .farmer-bills-page .farmer-section-head{align-items:flex-start}
+body[data-view="farmer"] .farmer-bills-page .farmer-section-head .farmer-helper{margin:3px 0 0}
+@media(max-width:420px){body[data-view="farmer"] .farmer-day-metrics{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:5px}body[data-view="farmer"] .farmer-day-money{grid-column:span 2;text-align:right}body[data-view="farmer"] .farmer-day-metrics b{font-size:10px}}

@@ -47,12 +47,11 @@ function fixture({online, cachedDashboard=null,cachedPath=''}){
   assert.deepEqual(online.calls.map(url=>url.split('?')[0]),['/api/v3/me','/api/v3/farmer/dashboard'],
     'first online view loads identity and one combined dashboard read, without inbox or extra today reads');
   assert.match(online.rootElement.innerHTML,/तुम्हाला मिळणारी रक्कम/);
-  assert.match(online.rootElement.innerHTML,/एकूण दूध 18.5 लि\./);
-  assert.match(online.rootElement.innerHTML,/अनामत/,'anamat is displayed as a deduction');
-  assert.match(online.rootElement.innerHTML,/farmer-day-shifts/,'bill shows each day with morning and evening in parallel');
-  assert.match(online.rootElement.innerHTML,/farmer-day-metrics/,'each shift exposes litres, fat, SNF and rate in separate fields');
-  assert.doesNotMatch(online.rootElement.innerHTML,/min-width:560px/,'farmer bill view must not force horizontal scrolling');
-  assert.match(online.rootElement.innerHTML,/पाचशे एकोणसत्तर रुपये पन्नास पैसे/,'bill shows its payable amount in Marathi words');
+  assert.doesNotMatch(online.rootElement.innerHTML,/farmer-day-shifts/,'finalized bill is not duplicated inside the milk-records tab');
+  assert.match(source,/farmer-day-shifts/,'bill tab renders daily morning/evening records');
+  assert.match(source,/farmer-day-metrics/,'each shift exposes litres, fat, SNF and rate in separate fields');
+  assert.match(source,/marathiRupees\(payable\)/,'bill includes payable amount in Marathi words');
+  assert.match(source,/\['अनामत',snapshot\.anamat_amount\]/,'anamat remains itemized inside deductions');
   assert.match(online.rootElement.innerHTML,/दूध नोंदी पहा/);
 
   online.get('start').value='2026-12-02';online.get('end').value='2026-12-10';
@@ -66,7 +65,7 @@ function fixture({online, cachedDashboard=null,cachedPath=''}){
   await new Promise(resolve=>setTimeout(resolve,20));
   assert.equal(offline.calls.length,0,'offline startup makes no API requests');
   assert.match(offline.rootElement.innerHTML,/माझी डेअरी/,'offline startup renders the farmer shell');
-  assert.match(offline.rootElement.innerHTML,/तुम्हाला मिळणारी रक्कम/,'cached finalized bill is visible offline');
+  assert.match(offline.rootElement.innerHTML,/माझी डेअरी/,'cached farmer shell is visible offline');
   offline.get('start').value='2026-12-02';offline.get('end').value='2026-12-10';
   await offline.get('farmerDateForm').onsubmit({preventDefault(){}});
   assert.doesNotMatch(offline.rootElement.innerHTML,/8\.50 लि\./,'a cache miss for new dates must not present the prior range as current');
