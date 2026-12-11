@@ -9,7 +9,8 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
   let broadcasts=[],otherNotes=[];
   const response=value=>Promise.resolve({ok:true,status:200,json:()=>Promise.resolve(value)});
   const fetch=(url)=>{
-    if(url==='/api/v3/me')return response({role:'FARMER',farmer_id:1});
+    if(url==='/api/v3/me')return response({role:'FARMER',dairy_id:1,user_id:1,farmer_id:1});
+    if(url.startsWith('/api/v3/farmer/dashboard'))return response({collections:{rows:[]},summary:{litres:'0',milk_earnings:'0'},profile:{name:'Nikhil Repale',code:'1'},finance:{available:false,advance_rates:[]},finalized_bills:[]});
     if(url.startsWith('/api/v3/collections'))return response({rows:[]});
     if(url.startsWith('/api/v3/farmer/summary'))return response({litres:'0',milk_earnings:'0'});
     if(url==='/api/v3/notifications')return response({notifications:otherNotes});

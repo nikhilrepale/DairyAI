@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v393-navigation-offline";
+const CACHE_NAME = "dairyai-shell-v394-farmer-offline";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
@@ -26,6 +26,7 @@ const SHELL_ASSETS = [
   "/ecosystem/farmer-experience.css",
   "/ecosystem/farmer-landscape.svg",
   "/ecosystem/app.js",
+  "/ecosystem/farmer-offline.js",
   "/onboarding/join.js",
   "/onboarding/staff.js",
   "/ecosystem/marathi-typing.js",

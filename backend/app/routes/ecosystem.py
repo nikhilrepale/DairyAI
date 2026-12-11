@@ -616,17 +616,22 @@ def farmer_bills(context: EcosystemDep, start: date = Query(...),
     if end < start or (end - start).days > 366:
         raise HTTPException(422, 'Select a valid range of at most 367 days')
     farmer_id = farmer_scope(context, db)
+    return {'dairy_name': context.dairy.name, 'farmer_id': farmer_id,
+            'bills': _farmer_bills_for_range(context.dairy.id, farmer_id, start, end, db)}
+
+
+def _farmer_bills_for_range(dairy_id, farmer_id, start, end, db):
+    """Return only finalized snapshots wholly contained in an authorized range."""
     records = (db.query(CustomerBill, BillingPeriod)
                .join(BillingPeriod, BillingPeriod.id == CustomerBill.period_id)
-               .filter(CustomerBill.dairy_id == context.dairy.id,
-                       BillingPeriod.dairy_id == context.dairy.id,
+               .filter(CustomerBill.dairy_id == dairy_id,
+                       BillingPeriod.dairy_id == dairy_id,
                        CustomerBill.customer_id == farmer_id,
                        BillingPeriod.status == 'FINALIZED',
                        BillingPeriod.start_date >= start,
                        BillingPeriod.end_date <= end)
                .order_by(BillingPeriod.start_date.desc(), CustomerBill.id.desc()).all())
-    return {'dairy_name': context.dairy.name, 'farmer_id': farmer_id,
-            'bills': [{'id': b.id, 'period_id': p.id,
+    return [{'id': b.id, 'period_id': p.id,
                        'start': p.start_date.isoformat(), 'end': p.end_date.isoformat(),
                        'milk_amount': str(b.milk_amount),
                        'feed_amount': str(b.feed_amount),
@@ -634,7 +639,7 @@ def farmer_bills(context: EcosystemDep, start: date = Query(...),
                        'advance_interest': str(b.advance_interest),
                        'anamat_amount': str(b.anamat_amount),
                        'payable': str(b.payable), 'snapshot': b.snapshot}
-                      for b, p in records]}
+                      for b, p in records]
 
 
 @router.get('/farmer/bills.pdf')
@@ -708,9 +713,16 @@ def farmer_dashboard(context: EcosystemDep, start: date, end: date, db: Session 
         raise HTTPException(422, 'Choose at most 35 days')
     from .centers import farmer_self_profile
     from .finance_v39 import farmer_term_statement
+    farmer_id = farmer_scope(context, db)
+    finance = farmer_term_statement(context, start, end, db)
+    if finance.get('status') == 'FINALIZED' and finance.get('bill'):
+        finalized_bills = [{'start': start.isoformat(), 'end': end.isoformat(), 'snapshot': finance['bill']}]
+    else:
+        finalized_bills = _farmer_bills_for_range(context.dairy.id, farmer_id, start, end, db)
     return {
         'collections': list_collections(context=context, start=start, end=end, limit=500, cursor=None, db=db),
         'summary': farmer_summary(context, start, end, db),
         'profile': farmer_self_profile(context, db),
-        'finance': farmer_term_statement(context, start, end, db),
+        'finance': finance,
+        'finalized_bills': finalized_bills,
     }

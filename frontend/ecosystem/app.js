@@ -12,7 +12,7 @@
     const farmerIcons={home:'<path d="M3 10l9-7 9 7v10h-6v-7H9v7H3z"/>',account:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',messages:'<path d="M21 11a9 9 0 0 1-9 9H3l2-5a9 9 0 1 1 16-4z"/>',bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',profile:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>'};
   const farmerIcon=name=>`<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${farmerIcons[name]}</svg>`;
   const state = { session: null, token: demo ? null : sessionStorage.getItem('dairyai-farmer-token'), shift:'morning',
-    farmerId:null, rows:[], pending:[], pendingCursor:null, daySummary:null, farmers:[], notifications:[], broadcasts:[], start:billTerm().start,end:billTerm().end,profile:null,finance:null,error:'',message:'',farmerTab:new URLSearchParams(location.search).get('inbox')==='1'?'messages':'home',pendingNoticeId:/^\d+$/.test(new URLSearchParams(location.search).get('notice')||'')?new URLSearchParams(location.search).get('notice'):null,farmerInboxLoaded:false, inboxOpen:false, seenIds:new Set(), pushConfigured:false };
+    farmerId:null, rows:[], todayRows:null, finalizedBills:[], loadedRange:null, pending:[], pendingCursor:null, daySummary:null, farmers:[], notifications:[], broadcasts:[], start:billTerm().start,end:billTerm().end,profile:null,finance:null,error:'',message:'',offlineDataUsed:false,farmerTab:new URLSearchParams(location.search).get('inbox')==='1'?'messages':'home',pendingNoticeId:/^\d+$/.test(new URLSearchParams(location.search).get('notice')||'')?new URLSearchParams(location.search).get('notice'):null,farmerInboxLoaded:false, inboxOpen:false, seenIds:new Set(), pushConfigured:false };
   // A granted browser permission is enough to register automatically on every
   // new app session. Deduplicate concurrent attempts and refresh periodically.
   let pushRegistrationPromise=null, pushLastRegisteredAt=0, pushMessageUnsubscribe=null;
@@ -59,6 +59,30 @@
     return {start:iso(day<=10?1:day<=20?11:21),end:iso(day<=10?10:day<=20?20:new Date(y,m+1,0).getDate())};
   }
   let billOffset=0,billRequest=0;
+  function farmerBillMarkup(snapshot, start, end){
+    if(!snapshot)return '';
+    const payable=Number(snapshot.final_payable??snapshot.payable??0);
+    const label=payable<0?'डेअरीला द्यायची रक्कम':payable>0?'तुम्हाला मिळणारी रक्कम':'हिशोब शून्य';
+    const difference=Number(snapshot.difference_amount||0);
+    const credit=[['दूधाची रक्कम',snapshot.milk_amount],['अनामत बचत',snapshot.anamat_amount],
+      ['दूध दरातील फरक',difference>0?difference:0],['बक्षीस',snapshot.special_bonus],
+      ['वार्षिक परतावा',snapshot.year_end_bonus??snapshot.annual_rebate??snapshot.rebate_amount],['इतर जमा',snapshot.other_earnings]];
+    const otherDeductions=Number(snapshot.other_deductions??snapshot.opening_carry_forward??0);
+    const debit=[['पशुखाद्य',snapshot.feed_amount],['उचल हप्ता',snapshot.advance_principal],
+      ['उचलीचे व्याज',snapshot.advance_interest],['डेअरी शुल्क',snapshot.platform_fee_collected??snapshot.application_charges],
+      ['दूध दरातील फरक',difference<0?Math.abs(difference):0],['मागील बाकी व इतर कपात',Math.max(0,otherDeductions-Math.max(0,-difference))]];
+    const creditTotal=credit.reduce((sum,[,value])=>sum+Number(value||0),0);
+    const debitTotal=debit.reduce((sum,[,value])=>sum+Number(value||0),0);
+    const amountRows=items=>items.filter(([,v])=>Number(v||0)!==0).map(([title,value])=>`<div><span>${title}</span><b>${currency(value)}</b></div>`).join('');
+    const lines=snapshot.milk_lines||[];
+    const milkLines=lines.map(row=>`<div class="farmer-menu-row farmer-bill-entry"><span><b>${esc(row.date)}</b><small>${row.session==='morning'?'सकाळ':row.session==='evening'?'संध्याकाळ':esc(row.session||'')} · ${esc(row.milk_type==='buffalo'?'म्हशीचे दूध':row.milk_type==='cow'?'गायीचे दूध':'दूध')} · ${esc(row.litres)} लि. · फॅट ${esc(row.fat)} · एस.एन.एफ. ${esc(row.snf)} · दर ${currency(row.rate)}</small></span><strong>${currency(row.amount)}</strong></div>`).join('');
+    return `<section class="farmer-section farmer-final-bill"><h2>अंतिम बिल</h2><p class="farmer-helper">${esc(start)} ते ${esc(end)} · एकूण दूध ${esc(snapshot.litres||'0')} लि.</p>
+      <div class="farmer-final-payable"><span>${label}</span><strong>${currency(Math.abs(payable))}</strong></div>
+      <div class="farmer-amount-breakdown"><h3>जमा</h3>${amountRows(credit)}<div class="farmer-bill-total"><span>एकूण जमा</span><b>${currency(creditTotal)}</b></div>
+      <h3>कपात</h3>${amountRows(debit)}<div class="farmer-bill-total"><span>एकूण कपात</span><b>${currency(debitTotal)}</b></div>
+      ${Number(snapshot.advance_outstanding_after??snapshot.advance_outstanding??0)?`<div><span>पुढील हप्त्यासाठी उचल बाकी</span><b>${currency(snapshot.advance_outstanding_after??snapshot.advance_outstanding)}</b></div>`:''}</div>
+      <details class="farmer-bill-lines"><summary>दूध नोंदी पहा (${lines.length})</summary>${milkLines||'<p class="farmer-helper">दूध नोंदी उपलब्ध नाहीत.</p>'}</details></section>`;
+  }
   async function showBillTerm(){
     const host=document.getElementById('farmerBillResult');if(!host)return;
     const term=billTerm(billOffset),request=++billRequest;
@@ -66,14 +90,21 @@
     document.getElementById('billTermLabel').textContent=term.start+' ते '+term.end;
     document.getElementById('billNext').disabled=billOffset===0;
     const download=document.getElementById('farmerBillsPdf');download.disabled=true;
+    const cached=state.finalizedBills.find(item=>item.start===term.start&&item.end===term.end);
+    if(cached){host.innerHTML=farmerBillMarkup(cached.snapshot,term.start,term.end);download.disabled=false;return}
+    if(term.start===state.start&&term.end===state.end&&state.finance&&state.finance.status!=='FINALIZED'){
+      host.textContent='या कालावधीचे अंतिम बिल अजून तयार झालेले नाही.';return;
+    }
     host.textContent='बिल तपासत आहोत…';
     try{
       const result=await api('/api/v3/farmer/bills?start='+term.start+'&end='+term.end);
       if(request!==billRequest||!host.isConnected)return;
       const b=result.bills?.[0];if(!b){host.textContent='या कालावधीचे अंतिम बिल उपलब्ध नाही.';return}
-      const snap=b.snapshot||{};
-      const fields=[['एकूण दूध (लि.)',snap.litres],['दूध रक्कम',b.milk_amount],['पशुखाद्य कपात',b.feed_amount],['उचल कपात',b.advance_principal],['व्याज',b.advance_interest],['अनामत',b.anamat_amount],['दूध दर फरक',snap.difference_amount],['बक्षीस',snap.special_bonus],['रिबेट',snap.year_end_bonus],['व्यवस्थापन शुल्क',snap.platform_fee_collected],['मागील बाकी',snap.opening_carry_forward]];
-      host.innerHTML=`<div class="v384-net"><small>${Number(b.payable)<0?'शेतकऱ्याकडून येणे बाकी':Number(b.payable)===0?'हिशोब शून्य':'शेतकऱ्याला देय रक्कम'}</small><strong>${currency(Math.abs(Number(b.payable)))}</strong></div><div class="farmer-amount-breakdown">${fields.filter(([,v],i)=>i<2||Number(v)!==0&&v!=null).map(([k,v],i)=>`<div><span>${k}</span><b>${v==null?'—':i===0?esc(v):currency(v)}</b></div>`).join('')}</div><details><summary>दररोजच्या दूध नोंदी</summary>${(snap.milk_lines||[]).map(r=>`<div class="farmer-menu-row"><span>${esc(r.date)} · ${r.session==='morning'?'सकाळ':r.session==='evening'?'संध्याकाळ':esc(r.session)}<small> · ${esc(r.litres)} लि. · फॅट ${esc(r.fat)} · एस.एन.एफ. ${esc(r.snf)} · दर ${esc(r.rate)}</small></span><strong>${currency(r.amount)}</strong></div>`).join('')||'नोंदी उपलब्ध नाहीत'}</details>`;
+      const snap={...(b.snapshot||{}),milk_amount:b.snapshot?.milk_amount??b.milk_amount,
+        feed_amount:b.snapshot?.feed_amount??b.feed_amount,advance_principal:b.snapshot?.advance_principal??b.advance_principal,
+        advance_interest:b.snapshot?.advance_interest??b.advance_interest,anamat_amount:b.snapshot?.anamat_amount??b.anamat_amount,
+        final_payable:b.snapshot?.final_payable??b.payable};
+      host.innerHTML=farmerBillMarkup(snap,term.start,term.end);
       download.disabled=false;
     }catch(e){if(request===billRequest&&host.isConnected)host.textContent='बिल मिळाले नाही. पुन्हा प्रयत्न करा.'}
   }
@@ -246,16 +277,20 @@
   // If the farmer returns to the app after 5 minutes, refresh once. This is
   // not Firebase/FCM; it avoids two API calls every eight seconds per farmer.
   let lastInboxCheck=Date.now();
+  function refreshFarmerOnResume(){
+    if(role==='farmer'&&document.visibilityState==='visible'&&
+        (farmerRefreshPending||Date.now()-lastResumeRefresh>=300000)){
+      farmerRefreshPending=false;lastResumeRefresh=Date.now();invalidateFarmerReads();void loadRole(true);
+    }
+  }
+  window.addEventListener('pageshow',refreshFarmerOnResume);
   document.addEventListener('visibilitychange',()=>{
     // Android may grant notification permission from Settings while the PWA is
     // in the background. Synchronize the token when the farmer comes back.
     if(role==='farmer'&&!document.hidden&&state.token&&'Notification' in window&&Notification.permission==='granted'){
       void initFarmerPush();
     }
-    if(role==='farmer' && state.token && document.visibilityState==='visible' &&
-        Date.now()-lastInboxCheck>=5000){
-      lastInboxCheck=Date.now();invalidateInboxReads();void refreshFarmerInbox();
-    }
+    refreshFarmerOnResume();
   });
   // The shared role-aware install invitation is provided by /pwa-install.js.
   navigator.serviceWorker?.addEventListener('message',event=>{if(event.data?.type==='DAIRYAI_OPEN_INBOX'&&role==='farmer'){
@@ -288,27 +323,61 @@
   let cacheGeneration=0;
   function invalidateFarmerReads(){cacheGeneration++;readCache.clear();readPending.clear()}
   function invalidateInboxReads(){for(const path of ['/api/v3/notifications','/api/v3/messages/mine'])readCache.delete(state.token+'|'+path)}
-  window.addEventListener('online',()=>{if(role==='farmer'&&state.token&&!document.hidden){invalidateInboxReads();void refreshFarmerInbox()}});
+  const OFFLINE_SESSION_KEY='dairyai-farmer-offline-session';
+  function validFarmerSession(value){return !!value&&value.role==='FARMER'&&Number(value.dairy_id)>0&&Number(value.user_id)>0&&Number(value.farmer_id)>0}
+  function readFarmerOfflineSession(){try{const value=JSON.parse(sessionStorage.getItem(OFFLINE_SESSION_KEY)||'null');return validFarmerSession(value)?value:null}catch(_e){return null}}
+  function saveFarmerOfflineSession(value){if(!validFarmerSession(value))return;try{sessionStorage.setItem(OFFLINE_SESSION_KEY,JSON.stringify({role:'FARMER',dairy:value.dairy,dairy_id:value.dairy_id,user_id:value.user_id,farmer_id:value.farmer_id,name:value.name}))}catch(_e){}}
+  let farmerDeviceId='';
+  function farmerOfflineScope(){
+    if(role!=='farmer'||!validFarmerSession(state.session))return '';
+    if(!farmerDeviceId){try{farmerDeviceId=localStorage.getItem('dairyai-farmer-device')||'';if(!farmerDeviceId){farmerDeviceId=uuid();localStorage.setItem('dairyai-farmer-device',farmerDeviceId)}}catch(_e){farmerDeviceId='session-device'}}
+    return `d${state.session.dairy_id}:u${state.session.user_id}:f${state.session.farmer_id}:${farmerDeviceId}`;
+  }
+  const persistentFarmerRead=async path=>{const scope=farmerOfflineScope();if(!scope||!window.DairyAIFarmerOffline)return undefined;try{return await window.DairyAIFarmerOffline.get(scope,path)}catch(_e){return undefined}};
+  let lastResumeRefresh=Date.now(), farmerRefreshPending=false, farmerRefreshPromise=null;
+  window.addEventListener('online',()=>{if(role==='farmer'&&(state.token||state.session)){farmerRefreshPending=true;if(!document.hidden){farmerRefreshPending=false;lastResumeRefresh=Date.now();invalidateFarmerReads();void loadRole(true)}}});
+  async function refreshFarmerToken(){
+    if(farmerRefreshPromise)return farmerRefreshPromise;
+    farmerRefreshPromise=(async()=>{
+      const response=await fetch('/api/v3/onboarding/session/refresh',{method:'POST',credentials:'same-origin',cache:'no-store'});
+      if(!response.ok)throw new Error('सत्राची मुदत संपली. इंटरनेट जोडून पुन्हा उघडा.');
+      const refreshed=await response.json();state.token=refreshed.access_token;sessionStorage.setItem('dairyai-farmer-token',state.token);
+      return state.token;
+    })().finally(()=>{farmerRefreshPromise=null});
+    return farmerRefreshPromise;
+  }
   async function api(path, method='GET', body){
     if(role!=='farmer'||method!=='GET')return requestApi(path,method,body);
     if(path==='/api/v3/me')return requestApi(path,method,body);
-    const key=state.token+'|'+path, hit=readCache.get(key);
-    if(hit&&hit.until>Date.now())return hit.value;
+    const pendingKey=state.token+'|'+path;let key=pendingKey;const hit=readCache.get(key);
+    const online=navigator.onLine!==false;
+    if(hit&&(hit.until>Date.now()||!online)){if(!online)state.offlineDataUsed=true;return hit.value}
     if(readPending.has(key))return readPending.get(key);
+    if(!online){const saved=await persistentFarmerRead(path);if(saved!==undefined){state.offlineDataUsed=true;readCache.set(key,{value:saved,until:0});return saved}throw new Error('या फोनवर ही माहिती जतन केलेली नाही. इंटरनेट जोडल्यावर पुन्हा उघडा.');}
     const generation=cacheGeneration;
-    const task=requestApi(path,method,body).then(value=>{
+    const task=requestApi(path,method,body).then(async value=>{
       if(generation===cacheGeneration){
         if(readCache.size>=80)readCache.delete(readCache.keys().next().value);
         const ttl=path.startsWith('/api/v3/farmer/bills?')&&value.bills?.length?600000:60000;
         readCache.set(key,{value,until:Date.now()+ttl});
+        const scope=farmerOfflineScope();if(scope&&window.DairyAIFarmerOffline)await window.DairyAIFarmerOffline.put(scope,path,value).catch(()=>{});
       }return value;
-    }).finally(()=>{if(readPending.get(key)===task)readPending.delete(key)});
-    readPending.set(key,task);return task;
+    }).catch(async error=>{
+      if(error.status===401&&navigator.onLine!==false){
+        try{await refreshFarmerToken();key=state.token+'|'+path;const value=await requestApi(path,method,body);if(generation===cacheGeneration){readCache.set(key,{value,until:Date.now()+60000});const scope=farmerOfflineScope();if(scope&&window.DairyAIFarmerOffline)await window.DairyAIFarmerOffline.put(scope,path,value).catch(()=>{})}return value}
+        catch(_refreshError){throw error}
+      }
+      if(error.status===401||error.status===403||error.status===404)throw error;
+      const saved=await persistentFarmerRead(path);
+      if(saved!==undefined){state.offlineDataUsed=true;readCache.set(key,{value:saved,until:0});return saved;}
+      throw error;
+    }).finally(()=>{if(readPending.get(pendingKey)===task)readPending.delete(pendingKey)});
+    readPending.set(pendingKey,task);return task;
   }
   async function requestApi(path, method='GET', body){
     const r=await fetch(path,{method,headers:{'Authorization':'Bearer '+state.token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
     let out;try{out=await r.json()}catch{out={detail:`HTTP ${r.status}`}}
-    if(!r.ok){const rid=r.headers.get('x-request-id');throw new Error((typeof out.detail==='string'?out.detail:JSON.stringify(out.detail||r.status))+(rid?' · Ref '+rid:''));}
+    if(!r.ok){const rid=r.headers.get('x-request-id'),error=new Error((typeof out.detail==='string'?out.detail:JSON.stringify(out.detail||r.status))+(rid?' · Ref '+rid:''));error.status=r.status;throw error;}
     return out;
   }
   const fName=id=>state.farmers.find(x=>x.id===id)?.name||`Farmer #${id}`;
@@ -396,22 +465,18 @@
     </article>`).join('')||'<div class="farmer-empty">या कालावधीत दूध नोंदी नाहीत.</div>';
     const alertMessage=state.error?`<p class="farmer-notice error" role="alert">${esc(state.error)}</p>`:'';
     const messageMessage=state.message?`<p class="farmer-notice success" role="status">${esc(state.message)}</p>`:'';
+    const billPayable=Number(bill?.final_payable??bill?.payable??0);
     const summaryCard=`<section class="farmer-hero" aria-label="दूध कमाईचा सारांश">
-       <div class="farmer-hero-heading"><span>${isFinal?'अंतिम देय रक्कम':'या कालावधीतील दूध कमाई'}</span><span class="farmer-hero-icon">₹</span></div>
-       <div class="farmer-hero-amount">${currency(isFinal?bill.payable:totalMilk)}</div>
+       <div class="farmer-hero-heading"><span>${isFinal?(billPayable<0?'डेअरीला द्यायची रक्कम':'तुम्हाला मिळणारी रक्कम'):'या कालावधीतील दूध कमाई'}</span><span class="farmer-hero-icon">₹</span></div>
+       <div class="farmer-hero-amount">${currency(isFinal?Math.abs(billPayable):totalMilk)}</div>
        <p>${esc(state.start)} ते ${esc(state.end)}</p><p>${isFinal?'अंतिम बिल':'अंतिम देय रक्कम नाही'}</p>
       </section>`;
     const advanceOutstanding=Array.isArray(state.finance?.advance_rates)&&!state.finance?.loadFailed?(state.finance.advance_rates).reduce((sum,a)=>sum+Number(a.outstanding||0),0):null;
     const advanceDisplay=advanceOutstanding===null?'उपलब्ध नाही':currency(advanceOutstanding);
+    const visibleBills=state.finalizedBills.length?state.finalizedBills:(isFinal?[{start:state.start,end:state.end,snapshot:bill}]:[]);
+    const selectedBills=visibleBills.length?visibleBills.map(item=>farmerBillMarkup(item.snapshot,item.start,item.end)).join(''):
+      `<section class="farmer-section farmer-final-bill"><h2>अंतिम बिल</h2><p class="farmer-helper">या निवडलेल्या तारखांसाठी अंतिम बिल उपलब्ध नाही. अंतिम बिल तयार झाल्यावर ते येथे दिसेल.</p></section>`;
     const shiftCard=shift=>{const list=todayRows.filter(r=>r.shift===shift);const pending=list.some(r=>r.amount==null);return `<button type="button" class="farmer-shift" data-go-tab="records"><span>${shift==='morning'?'☀ सकाळ':'☾ संध्याकाळ'}</span><strong>${list.length?list.reduce((a,r)=>a+Number(r.litres||0),0).toFixed(2)+' लि.':'—'}</strong><small>${state.todayUnavailable?'माहिती उपलब्ध नाही':!list.length?'नोंद नाही':pending?'तपासणी बाकी':currency(list.reduce((a,r)=>a+Number(r.amount||0),0))}</small></button>`};
-    const deductions=isFinal?`<div class="farmer-amount-breakdown">
-         <div><span>दूध फरक</span><b>${currency(bill.difference_amount||0)}</b></div>
-         <div><span>अनामत कपात</span><b>${currency(bill.anamat_amount||0)}</b></div>
-         <div><span>रिबेट</span><b>${currency(bill.year_end_bonus||0)}</b></div>
-         <div><span>बक्षीस</span><b>${currency(bill.special_bonus||0)}</b></div>
-         <div><span>व्यवस्थापन शुल्क</span><b>${currency(bill.platform_fee_collected||0)}</b></div>
-         <div class="farmer-total"><span>अंतिम देय</span><b>${currency(bill.payable)}</b></div>
-        </div>`:`<p class="farmer-helper">या कालावधीचे अंतिम बिल तयार झालेले नाही. दूध कमाई ही अंदाजित देय रक्कम नाही. अनामत, अ‍ॅडव्हान्स आणि इतर कपाती अंतिम बिलात दिसतील.</p>`;
     root.innerHTML=`<div class="farmer-app"><header class="farmer-topbar">
        <div class="farmer-mark" aria-hidden="true">✦</div><div><div class="farmer-brand">माझी डेअरी</div><div class="farmer-byline">शेतकऱ्यांसाठी सोपा दूध हिशोब</div></div>
        <button class="farmer-bell" id="farmerBell" type="button" aria-label="नवीन संदेश">${farmerIcon("bell")}<span data-unread-count hidden></span></button><button class="farmer-profile-button" type="button" data-go-tab="profile" aria-label="माझे खाते">${farmerIcon("profile")}</button><button class="farmer-refresh" id="farmerRefresh" type="button" aria-label="हिशोब पुन्हा तपासा" title="पुन्हा तपासा">↻</button></header>
@@ -435,7 +500,7 @@
          <label>शेवट<input id="end" type="date" value="${esc(state.end)}" required></label>
          <button class="farmer-action" type="submit">पाहा</button></form>
          <div class="farmer-term-stats"><span>एकूण ${totalLitres.toFixed(2)} लि.</span><b>${currency(totalMilk)} दूध कमाई</b></div>
-         ${values(rows)}</section><section class="farmer-section"><h2>हिशोब व कपात</h2>${deductions}</section>
+         ${values(rows)}${selectedBills}</section>
        </section>
        <section class="farmer-tab-panel" data-farmer-panel="account" hidden>
          <h2 class="farmer-home-heading">माझा हिशोब</h2>
@@ -486,7 +551,6 @@
        </nav></div>`;
     updateUnreadBadge();
     if(!demo)void initFarmerPush();
-    if(!demo&&!state.farmerInboxLoaded)void refreshFarmerInbox();
     function switchTab(next){
       state.farmerTab=next;
       root.querySelectorAll('[data-farmer-panel]').forEach(node=>{node.hidden=node.dataset.farmerPanel!==next});
@@ -520,13 +584,13 @@
       finally{const button=document.getElementById('farmerTestPush');if(button)button.disabled=false}
     });
     root.querySelector('#farmerCheckUpdate')?.addEventListener('click',()=>window.DairyAIUpdate?.check(true));
-    root.querySelector('#farmerRefresh').onclick=()=>{if(!demo){invalidateFarmerReads();void loadRole()}};
+    root.querySelector('#farmerRefresh').onclick=()=>{if(!demo){invalidateFarmerReads();void loadRole(true)}};
     const refresh=root.querySelector('#farmerRefreshInbox');if(refresh)refresh.onclick=()=>{lastInboxCheck=Date.now();invalidateFarmerReads();void refreshFarmerInbox()};
     const filter=root.querySelector('#farmerDateForm');if(filter)filter.onsubmit=async e=>{
       e.preventDefault();const start=root.querySelector('#start').value,end=root.querySelector('#end').value;
       if(!start||!end||end<start||((new Date(end)-new Date(start))/86400000)>34){
         state.error='कृपया योग्य तारीख निवडा (कमाल ३५ दिवस).';farmerPage();return;}
-      state.start=start;state.end=end;state.farmerTab='records';state.error='';await loadRole();
+      state.start=start;state.end=end;state.farmerTab='records';state.error='';await loadRole(true);
     };
     const moveBill=delta=>{billOffset=Math.max(0,billOffset+delta);void showBillTerm()};
     root.querySelector('#billPrev').onclick=()=>moveBill(1);
@@ -542,7 +606,8 @@
     const print=root.querySelector('#printStatement');if(print)print.onclick=printStatement;
     const logout=root.querySelector('#farmerLogout');if(logout)logout.onclick=async()=>{
       if(!demo)await fetch('/api/v3/onboarding/session/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});
-      invalidateFarmerReads();state.token=null;sessionStorage.removeItem('dairyai-farmer-token');state.farmerInboxLoaded=false;state.notifications=[];state.broadcasts=[];state.rows=[];state.profile=null;state.finance=null;state.summary=null;state.todayRows=[];state.session=null;state.seenIds.clear();loginPage();
+      const scope=farmerOfflineScope();if(scope&&window.DairyAIFarmerOffline)await window.DairyAIFarmerOffline.clearScope(scope).catch(()=>{});
+      invalidateFarmerReads();state.token=null;sessionStorage.removeItem('dairyai-farmer-token');sessionStorage.removeItem(OFFLINE_SESSION_KEY);state.farmerInboxLoaded=false;state.notifications=[];state.broadcasts=[];state.rows=[];state.finalizedBills=[];state.profile=null;state.finance=null;state.summary=null;state.todayRows=null;state.session=null;state.seenIds.clear();loginPage();
     };
     switchTab(state.farmerTab);
   }
@@ -563,26 +628,37 @@
       }catch(err){const el=root.querySelector('#login-error');el.hidden=false;el.textContent=err.message}
     };
   }
-  async function loadRole(){
+  async function loadRole(skipSessionCheck=false){
+    state.offlineDataUsed=false;
     if(demo){state.session={role:role.toUpperCase()};state.farmers=sampleFarmers;state.rows=role==='farmer'?sampleRows.filter(r=>r.farmer_id===105):sampleRows;state.pending=sampleRows.filter(r=>r.status==='RECEIVED');state.pendingCursor=null;state.daySummary={litres:'24.450',confirmed_amount:'327.25',pending_quality:2};state.farmerId=105;state.notifications=demoNotes.map(n=>({...n,created_at:new Date().toISOString()}));state.profile={name:'सुनिता पाटील',code:'105',milk_category:'COW1',bachat_per_litre:'1.00',government_farmer_id:'MH-SAMPLE-105',cow_ids:['COW-SAMPLE-01'],verified:true};state.summary={litres:'23.700',milk_earnings:'908.85'};state.finance={available:false,advance_rates:[]};
     } else {
       if(!state.token && role==='farmer'){
-        try{const r=await fetch('/api/v3/onboarding/session/refresh',{method:'POST',credentials:'same-origin',cache:'no-store'});
+        if(navigator.onLine!==false){try{const r=await fetch('/api/v3/onboarding/session/refresh',{method:'POST',credentials:'same-origin',cache:'no-store'});
           if(r.ok){const data=await r.json();state.token=data.access_token;sessionStorage.setItem('dairyai-farmer-token',state.token)}
-        }catch(_ignored){} // Offline or expired session: show a real sign-in form.
+        }catch(_ignored){}} // Offline or expired session: use the same-device cached identity if available.
+        else state.session=readFarmerOfflineSession();
       }
-      if(!state.token){loginPage();return}
+      if(!state.token&&!state.session){loginPage();return}
       try{
-        try{state.session=await api('/api/v3/me')}
+        if(role==='farmer'&&navigator.onLine===false){
+          state.session=state.session||readFarmerOfflineSession();
+          if(!validFarmerSession(state.session))throw new Error('ऑफलाइन वापरासाठी या फोनवर खाते माहिती उपलब्ध नाही. इंटरनेट जोडून अॅप एकदा उघडा.');
+          state.offlineDataUsed=true;
+        }else if(!(skipSessionCheck&&role==='farmer'&&state.token&&validFarmerSession(state.session)))try{state.session=await api('/api/v3/me')}
         catch(err){
           if(role!=='farmer')throw err;
-          const r=await fetch('/api/v3/onboarding/session/refresh',{method:'POST',credentials:'same-origin',cache:'no-store'});
-          if(!r.ok){invalidateFarmerReads();state.token=null;sessionStorage.removeItem('dairyai-farmer-token');loginPage();return}
-          const data=await r.json();state.token=data.access_token;sessionStorage.setItem('dairyai-farmer-token',state.token);
-          state.session=await api('/api/v3/me');
+          const saved=readFarmerOfflineSession();
+          if(saved&&(!err.status||err.status>=500)){state.session=saved;state.offlineDataUsed=true}
+          else if(err.status===401){
+            const r=await fetch('/api/v3/onboarding/session/refresh',{method:'POST',credentials:'same-origin',cache:'no-store'});
+            if(!r.ok){invalidateFarmerReads();state.token=null;sessionStorage.removeItem('dairyai-farmer-token');loginPage();return}
+            const data=await r.json();state.token=data.access_token;sessionStorage.setItem('dairyai-farmer-token',state.token);
+            state.session=await api('/api/v3/me');
+          }else throw err;
         }
         const allowed=role==='collector'?['COLLECTOR','OWNER','MANAGER']:role==='owner'?['OWNER','MANAGER','TESTER']:['FARMER'];
         if(!allowed.includes(state.session.role))throw new Error(`Your ${state.session.role} account cannot open the ${role} interface`);
+        if(role==='farmer'&&!state.offlineDataUsed)saveFarmerOfflineSession(state.session);
         if(role!=='farmer'){
           const farmers=await api('/api/v3/farmers?limit=50');state.farmers=farmers.farmers;
           state.farmerId=state.farmerId||state.farmers[0]?.id;
@@ -600,14 +676,15 @@
         }
         else{
           const qs=`start=${state.start}&end=${state.end}`;
-          const {collections,summary,profile,finance}=await api('/api/v3/farmer/dashboard?'+qs);
-          state.rows=collections.rows;state.summary=summary;state.profile=profile;state.finance=finance;
-          const now=dateOffset(0);state.todayRows=state.start<=now&&state.end>=now?collections.rows.filter(r=>r.collection_date===now):(await api('/api/v3/collections?start='+now+'&end='+now+'&limit=500').catch(()=>({rows:null}))).rows;
-          state.todayUnavailable=state.todayRows===null;
+          const {collections,summary,profile,finance,finalized_bills=[]}=await api('/api/v3/farmer/dashboard?'+qs);
+          state.rows=collections.rows;state.summary=summary;state.profile=profile;state.finance=finance;state.finalizedBills=finalized_bills;state.loadedRange=state.start+'|'+state.end;
+          const now=dateOffset(0);if(state.start<=now&&state.end>=now){state.todayRows=collections.rows.filter(r=>r.collection_date===now);state.todayUnavailable=false}
+          else state.todayUnavailable=!Array.isArray(state.todayRows);
           // Inbox is lazy loaded when its tab is opened, not on every visit.
         }
         state.error='';
       }catch(err){
+        if(role==='farmer'&&state.loadedRange!==state.start+'|'+state.end){state.rows=[];state.summary=null;state.finance=null;state.finalizedBills=[];}
         if(String(err.message||err).includes('cannot open')){
           invalidateFarmerReads();state.token=null;sessionStorage.removeItem('dairyai-farmer-token');
           state.error=String(err.message||err);loginPage();return;
@@ -615,7 +692,7 @@
         showError(err);return
       }
     }
-    if(role==='collector')collectorPage();else if(role==='owner')ownerPage();else {farmerPage();if(!demo&&!state.farmerInboxLoaded)void refreshFarmerInbox();}
+    if(role==='collector')collectorPage();else if(role==='owner')ownerPage();else farmerPage();
   }
   loadRole();
 })();

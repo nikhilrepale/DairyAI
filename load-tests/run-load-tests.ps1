@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory=$true)][ValidateSet('smoke','rush','offline-sync','dashboard','reports','spike','endurance')][string]$Scenario,
+  [Parameter(Mandatory=$true)][ValidateSet('smoke','steady','rush','offline-sync','dashboard','reports','spike','endurance')][string]$Scenario,
   [Parameter(Mandatory=$true)][string]$BaseUrl,
   [string]$TenantConfigPath,
   [switch]$StagingConfirmed
@@ -15,8 +15,9 @@ if ($productionUri.Scheme -ne 'https' -or $productionUri.AbsolutePath -ne '/' -o
 if ($TenantConfigPath) {
   try { $tenantJson=Get-Content -LiteralPath $TenantConfigPath -Raw; $tenantData=ConvertFrom-Json -InputObject $tenantJson }
   catch { throw 'TenantConfigPath must point to a readable JSON array.' }
-  if (@($tenantData).Count -ne 10) { throw 'TenantConfigPath must contain exactly 10 tenant entries for the target workload.' }
-  if (@($tenantData.dairy_code | Select-Object -Unique).Count -ne 10) { throw 'TenantConfigPath must contain 10 unique dairy_code values.' }
+  $tenantCount=@($tenantData).Count
+  if ($tenantCount -notin @(10,20,50)) { throw 'TenantConfigPath must contain 10, 20, or 50 tenant entries.' }
+  if (@($tenantData.dairy_code | Select-Object -Unique).Count -ne $tenantCount) { throw 'TenantConfigPath must contain unique dairy_code values.' }
   foreach ($tenant in $tenantData) {
     $farmerIds=@($tenant.farmer_ids)
     if ($tenant.owner_token -notmatch '^[^.]+\.[^.]+\.[^.]+$' -or

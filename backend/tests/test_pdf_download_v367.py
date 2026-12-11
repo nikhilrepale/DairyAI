@@ -16,7 +16,7 @@ from app.database import Base
 from app.models import (Dairy, User, Customer, BillingPeriod, CustomerBill,
                         V3FarmerLogin)
 from app.routes.experience import download_finalized_bills_pdf
-from app.routes.ecosystem import download_farmer_bills_pdf, farmer_advance_request_pdf
+from app.routes.ecosystem import download_farmer_bills_pdf, farmer_advance_request_pdf, farmer_dashboard
 from app.services.pdf_statements import build_farmer_bills_pdf
 
 
@@ -30,6 +30,17 @@ def test_pdf_builder_marathi_and_multi_farmer():
         {'start':'2026-11-01','end':'2026-11-10','snapshot':dict(snapshot,code='010')}])
     assert result.startswith(b'%PDF-') and result.rstrip().endswith(b'%%EOF')
     assert len(result)>10_000
+
+
+def test_mixed_marathi_and_latin_runs_shape_without_reportlab_type1_failure():
+    from app.services.pdf_statements import _label, _styles
+    styles=_styles(shaping=True)
+    for label in ('शेतकरी सही: ________________________',
+                  'केंद्र: MH1 / तारीख 2026-12-01',
+                  'तुम्हाला मिळणारी रक्कम रु. 5,935.00',
+                  'सकाळ / गाय / फॅट 4.2'):
+        width,height=_label(label,styles['body']).wrap(500,700)
+        assert width<=500 and height>0
 
 
 def test_owner_and_farmer_pdf_endpoints_are_scoped_and_finalized_only():
@@ -73,6 +84,10 @@ def test_owner_and_farmer_pdf_endpoints_are_scoped_and_finalized_only():
 
         member=SimpleNamespace(role='FARMER')
         farmer_context=SimpleNamespace(dairy=dairy,user=user,membership=member)
+        dashboard=farmer_dashboard(farmer_context,date(2026,11,1),date(2026,11,10),db)
+        assert dashboard['finance']['status']=='FINALIZED'
+        assert len(dashboard['finalized_bills'])==1
+        assert dashboard['finalized_bills'][0]['snapshot']==snapshot
         result=download_farmer_bills_pdf(farmer_context,date(2026,11,1),date(2026,11,10),db)
         assert result.media_type=='application/pdf' and result.body.startswith(b'%PDF-')
         advance=farmer_advance_request_pdf(farmer_context,Decimal('20000'),db)

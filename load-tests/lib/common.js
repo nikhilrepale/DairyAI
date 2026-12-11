@@ -4,7 +4,7 @@ import { check, sleep } from 'k6';
 export const BASE = (__ENV.BASE_URL || '').replace(/\/$/, '');
 export const TIMEOUT = __ENV.REQUEST_TIMEOUT || '30s';
 export const MAX_VUS=Number(__ENV.MAX_VUS||25);
-if(!Number.isInteger(MAX_VUS)||MAX_VUS<1||MAX_VUS>25)throw new Error('MAX_VUS must be an integer from 1 through 25.');
+if(!Number.isInteger(MAX_VUS)||MAX_VUS<1||MAX_VUS>100)throw new Error('MAX_VUS must be an integer from 1 through 100.');
 export const THINK_TIME=Number(__ENV.THINK_TIME_SECONDS||2);
 if(!Number.isFinite(THINK_TIME)||THINK_TIME<0.5||THINK_TIME>10)throw new Error('THINK_TIME_SECONDS must be between 0.5 and 10.');
 export const TERM_START = __ENV.TERM_START || new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
@@ -12,15 +12,24 @@ export const TERM_END = __ENV.TERM_END || new Date().toISOString().slice(0, 10);
 let TENANTS=[];
 try { TENANTS=JSON.parse(__ENV.LOAD_TEST_TENANTS||'[]'); } catch (_) { throw new Error('LOAD_TEST_TENANTS must contain a JSON array.'); }
 if (!Array.isArray(TENANTS)) throw new Error('LOAD_TEST_TENANTS must contain a JSON array.');
+export const TENANT_COUNT=TENANTS.length||1;
+export const COLLECTION_ENTRIES_PER_HOUR=Number(__ENV.COLLECTION_ENTRIES_PER_HOUR||TENANT_COUNT*100);
+if(!Number.isInteger(COLLECTION_ENTRIES_PER_HOUR)||COLLECTION_ENTRIES_PER_HOUR<1)throw new Error('COLLECTION_ENTRIES_PER_HOUR must be a positive integer.');
+const tenantCoverageVUs=Math.min(TENANT_COUNT,MAX_VUS);
+const defaultCollectorVUs=Math.max(Math.min(20,MAX_VUS),Math.floor(MAX_VUS*0.8),tenantCoverageVUs);
+export const COLLECTOR_VUS=Number(__ENV.COLLECTOR_VUS||defaultCollectorVUs);
+if(!Number.isInteger(COLLECTOR_VUS)||COLLECTOR_VUS<1||COLLECTOR_VUS>MAX_VUS)throw new Error('COLLECTOR_VUS must be an integer from 1 through MAX_VUS.');
+export const OWNER_VUS=Number(__ENV.OWNER_VUS||Math.min(5,MAX_VUS));
+if(!Number.isInteger(OWNER_VUS)||OWNER_VUS<1||OWNER_VUS>MAX_VUS)throw new Error('OWNER_VUS must be an integer from 1 through MAX_VUS.');
 if (TENANTS.length && TENANTS.some(t=>!t.dairy_code||!t.owner_token||!Array.isArray(t.collector_tokens)||!t.collector_tokens.length||!Array.isArray(t.farmer_ids)||!t.farmer_ids.length))
   throw new Error('Each tenant needs dairy_code, owner_token, collector_tokens and farmer_ids.');
-if (TENANTS.length && (TENANTS.length!==10 || new Set(TENANTS.map(t=>t.dairy_code)).size!==10 ||
+if (TENANTS.length && (![10,20,50].includes(TENANTS.length) || new Set(TENANTS.map(t=>t.dairy_code)).size!==TENANTS.length ||
     TENANTS.some(t=>t.collector_tokens.length<2 || !t.farmer_token ||
       !Number.isInteger(Number(t.farmer_id)) || !t.farmer_ids.includes(Number(t.farmer_id)) ||
       t.farmer_ids.length<100 || new Set(t.farmer_ids.map(Number)).size!==t.farmer_ids.length ||
       t.farmer_ids.some(id=>!Number.isInteger(Number(id))||Number(id)<1)) ||
     new Set(TENANTS.flatMap(t=>t.farmer_ids.map(Number))).size!==TENANTS.reduce((n,t)=>n+t.farmer_ids.length,0)))
-  throw new Error('Ten-dairy config needs 10 unique dairies, two collectors, farmer auth, and 100 unique farmer IDs per dairy.');
+  throw new Error('Tenant config needs 10, 20, or 50 unique dairies, two collectors, farmer auth, and 100 unique farmer IDs per dairy.');
 const vuIndex = () => typeof __VU==='undefined' ? 0 : Math.max(0, Number(__VU)-1);
 const WRITE_DATE_WINDOW_DAYS=9000;
 export const tenant = () => TENANTS.length ? TENANTS[vuIndex()%TENANTS.length] : null;

@@ -8,7 +8,7 @@
  const uuid=()=>{if(globalThis.crypto&&typeof crypto.randomUUID==='function')return crypto.randomUUID();
     const bytes=new Uint8Array(16);if(globalThis.crypto&&typeof crypto.getRandomValues==='function')crypto.getRandomValues(bytes);else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
     const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;};
- const state={token:sessionStorage.getItem('dairyai-collector-token'),center:null,shift:localStorage.getItem('dairyai-collector-shift')||((new Date()).getHours()<14?'morning':'evening'),date:now(),rows:[],cursor:null,offlineOffset:0,term:'',active:-1,col:1,loading:false,busy:new Set(),lastLatency:null,error:'',message:'',requestKeys:new Map(),searchAbort:null,requestSeq:0,voice:null,
+ const state={token:sessionStorage.getItem('dairyai-collector-token'),center:null,shift:localStorage.getItem('dairyai-collector-shift')||((new Date()).getHours()<14?'morning':'evening'),date:now(),rows:[],cursor:null,offlineOffset:0,term:'',active:-1,col:1,loading:false,busy:new Set(),lastLatency:null,error:'',message:'',requestKeys:new Map(),requestAttempts:new Set(),searchAbort:null,requestSeq:0,voice:null,
      scope:null,device:null,directory:[],cacheAvailable:false,storageError:'',queueItems:[],queueMap:new Map(),draftMap:new Map(),writes:new Map(),syncing:false,server:'unknown',authRequired:false,reconnectWired:false,view:'milk',lastBatchReceipt:null,todayProgress:null,todayKey:'',todayFilter:'all',todayBusy:false,todayRefreshPending:false,todayError:'',localSearchSequence:0,localSearchSeq:0,feedTerm:'',feedSyncing:false,baselines:new Map(),todayExpanded:new Set(),todayExpansionInitialized:false};
  const sample=[{id:11,code:'101',name:'गणेश पाटील',milk_category:'COW1',litres:'8.500',collection_id:11,version:1,status:'RECEIVED'},{id:12,code:'102',name:'सुनिता शिंदे',milk_category:'COW2',litres:'7.000',collection_id:12,version:1,status:'RECEIVED'},{id:13,code:'103',name:'विठ्ठल जाधव',milk_category:'BUFFALO',litres:null,collection_id:null,version:null,status:'EMPTY'},{id:14,code:'104',name:'मंगला कदम',milk_category:'COW1',litres:'6.500',collection_id:14,version:1,status:'RECEIVED'},{id:15,code:'105',name:'राहुल मोरे',milk_category:'COW2',litres:null,collection_id:null,version:null,status:'EMPTY'}];
  async function api(path,method='GET',body,signal){
@@ -624,7 +624,7 @@
      collector_fat:fat,collector_snf:snf,
      operation:row.collection_id?'CORRECT':'CREATE',collection_id:row.collection_id||null,
      expected_version:row.collection_id?row.version:null,
-     client_request_id:prev?.client_request_id||state.draftMap.get(row.id)?.client_request_id||uuid(),updated_at:new Date().toISOString(),
+     client_request_id:prev?.client_request_id||state.draftMap.get(row.id)?.client_request_id||uuid(),sync_attempted:prev?.sync_attempted===true,updated_at:new Date().toISOString(),
      status:'QUEUED',last_error:''};
    await store.enqueue(next); // Resolves only after IndexedDB commit.
    state.queueMap.set(row.id,next);
@@ -649,11 +649,15 @@
      collector_fat:fat,collector_snf:snf,
      operation:row.collection_id?'CORRECT':'CREATE',
      ...(row.collection_id?{collection_id:row.collection_id,expected_version:row.version}:{})};
-   const reconciled=await api('/api/v3/collector/collections/reconcile','POST',{entries:[payload]});
-   const first=reconciled.results?.[0];
-   if(first?.state==='conflict')throw Error(first.error||'ही नोंद आधी सर्व्हरवर आहे; पुन्हा लोड करून तपासा');
-   let confirmed=first;
-   if(first?.state!=='confirmed'){
+   let confirmed;
+   if(state.requestAttempts.has(identity)){
+     const reconciled=await api('/api/v3/collector/collections/reconcile','POST',{entries:[payload]});
+     const first=reconciled.results?.[0];
+     if(first?.state==='conflict')throw Error(first.error||'ही नोंद आधी सर्व्हरवर आहे; पुन्हा लोड करून तपासा');
+     if(first?.state==='confirmed')confirmed=first;
+   }
+   if(!confirmed){
+     state.requestAttempts.add(identity);
      const sent=await api('/api/v3/collector/collections/batch','POST',{entries:[payload]});
      confirmed=sent.results?.[0];
    }
@@ -661,7 +665,7 @@
    const record=confirmed.record;
    row.collection_id=record.id;row.version=record.version;row.status=record.status;
    row.litres=record.litres;row.draft=record.litres;row.collector_fat=record.collector_fat??fat;row.collector_snf=record.collector_snf??snf;row.draftFat=row.collector_fat??'';row.draftSnf=row.collector_snf??'';row.localState='';row.error='';row.dirty=false;
-   state.requestKeys.delete(identity);renderRows();
+   state.requestKeys.delete(identity);state.requestAttempts.delete(identity);renderRows();
    return record;
  }
  function updateStats() {
@@ -822,27 +826,40 @@
    let confirmed=0, review=0;
    try{
      for(let offset=0;offset<queue.length;offset+=50){
-       let chunk=queue.slice(offset,offset+50);
-       const prior=await api('/api/v3/collector/collections/reconcile','POST',{entries:chunk.map(syncPayload)});
-       const remaining=[];
-       for(let i=0;i<chunk.length;i++){
-         const p=chunk[i],out=prior.results.find(x=>x.client_request_id===p.client_request_id);
-         if(out?.state==='confirmed'){await confirmLocal(p,out.record);confirmed++;}
-         else if(out?.state==='conflict'){await flagReview(p,out.error||'नोंद आधीच सर्व्हरवर वेगळी आहे');review++;}
-         else remaining.push(p);
+       const chunk=queue.slice(offset,offset+50);
+       const uncertain=chunk.filter(p=>p.sync_attempted!==false);
+       let remaining=chunk.filter(p=>p.sync_attempted===false);
+       if(uncertain.length){
+         const prior=await api('/api/v3/collector/collections/reconcile','POST',{entries:uncertain.map(syncPayload)});
+         const priorById=new Map((prior.results||[]).map(x=>[x.client_request_id,x]));
+         for(const p of uncertain){
+           const out=priorById.get(p.client_request_id);
+           if(out?.state==='confirmed'){await confirmLocal(p,out.record);confirmed++;}
+           else if(out?.state==='conflict'){await flagReview(p,out.error||'नोंद आधीच सर्व्हरवर वेगळी आहे');review++;}
+           else remaining.push(p);
+         }
        }
        if(!remaining.length)continue;
        for(const p of remaining){const row=state.rows.find(r=>r.id===p.farmer_id);
          if(row&&p.collection_date===state.date&&p.shift===state.shift){row.localState='syncing';paintStatus(state.rows.indexOf(row));}}
-       const result=await api('/api/v3/collector/collections/batch','POST',{entries:remaining.map(syncPayload)});
+       const attempted=[];
        for(const p of remaining){
+         const marked={...p,sync_attempted:true};
+         await store.put('pending',marked);
+         const itemIndex=state.queueItems.findIndex(x=>x.key===p.key);
+         if(itemIndex>=0)state.queueItems[itemIndex]=marked;
+         state.queueMap.set(marked.farmer_id,marked);
+         attempted.push(marked);
+       }
+       const result=await api('/api/v3/collector/collections/batch','POST',{entries:attempted.map(syncPayload)});
+       for(const p of attempted){
          const out=result.results.find(x=>x.client_request_id===p.client_request_id);
          if(out?.state==='confirmed'){await confirmLocal(p,out.record);confirmed++;}
          else {await flagReview(p,out?.error||'नोंद जतन झाली नाही. तपासा.');review++;}
        }
        const label=$('#syncProgress');if(label)label.textContent=`${confirmed} नोंदी सर्व्हरवर पुष्टी · ${review} तपासा`;
      }
-     state.server='online';updateOnline();state.todayKey='';renderToday();void refreshToday(true);await showReceipt();
+     state.server='online';updateOnline();state.todayKey='';renderToday();if(state.view==='today')void refreshToday(true);
      notification(`✓ ${confirmed} सर्व्हरवर जतन. ${review?review+' नोंदी तपासाव्या लागतील.':'सर्व प्रलंबित नोंदी पाठवल्या.'}`);
    }catch(error){
      if(error.status===401){state.authRequired=true;notification('सत्र संपले. फोनवरील नोंदी सुरक्षित आहेत. पुन्हा लॉगिन केल्यावर स्वयंचलित पाठवणी पुन्हा सुरू होईल.',true);}

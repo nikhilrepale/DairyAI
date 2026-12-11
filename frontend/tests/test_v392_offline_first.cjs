@@ -13,7 +13,7 @@ assert(collector.includes('store.enqueueFeed(pending)'), 'feed sale must be pers
 assert(offline.includes("indexedDB.open(NAME, 2)"), 'existing IndexedDB must be upgraded');
 assert(offline.includes("'feed_pending'"), 'feed outbox store must exist');
 assert(!collector.includes('id="syncNow"'), 'manual sync button must not be rendered');
-assert(worker.includes('dairyai-shell-v392-offline-first'), 'service worker cache must be versioned');
+assert(worker.includes('dairyai-shell-v394-farmer-offline'), 'service worker cache must be versioned for the farmer offline reads');
 assert(owner.includes('/offline-status.js?v=392'), 'owner gets the single offline warning');
 assert(farmer.includes('/offline-status.js?v=392'), 'farmer gets the single offline warning');
-console.log('V392 offline-first static checks passed');
+console.log('V394 farmer offline-first static checks passed');

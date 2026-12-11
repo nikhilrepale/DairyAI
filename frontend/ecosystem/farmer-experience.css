@@ -78,6 +78,17 @@ body[data-view="farmer"] .farmer-section .notify p{font-size:12px;line-height:1.
 @media(max-width:390px){body[data-view="farmer"] .farmer-content{padding:15px 12px}body[data-view="farmer"] .farmer-topbar{padding:13px 15px}body[data-view="farmer"] .farmer-hero{padding:18px}body[data-view="farmer"] .farmer-section{padding:16px}body[data-view="farmer"] .farmer-row-symbol{width:32px;height:32px}}
 @media(min-width:720px){body[data-view="farmer"] .farmer-app{margin:16px auto;border-radius:22px;overflow:clip;min-height:calc(100dvh - 32px)}body[data-view="farmer"] .farmer-bottom-nav{bottom:0}}
 @media(prefers-reduced-motion:reduce){body[data-view="farmer"] *,body[data-view="farmer"] *::before{transition:none!important}}
+body[data-view="farmer"] .farmer-final-bill{margin:18px 0 0;border-color:#d5e5d7;background:#fbfdfb}
+body[data-view="farmer"] .farmer-final-payable{display:grid;gap:5px;padding:15px;border-radius:13px;background:#e9f4e9;color:#174b30}
+body[data-view="farmer"] .farmer-final-payable span{font-size:13px;font-weight:700}
+body[data-view="farmer"] .farmer-final-payable strong{font-size:25px;font-weight:850;font-variant-numeric:tabular-nums}
+body[data-view="farmer"] .farmer-final-bill .farmer-amount-breakdown h3{margin:17px 0 3px;font-size:14px;color:#315b3f}
+body[data-view="farmer"] .farmer-final-bill .farmer-bill-total{font-weight:850;color:#174b30;background:#f1f7f1;padding-inline:9px}
+body[data-view="farmer"] .farmer-bill-lines{margin-top:14px;border-top:1px solid #e3ece4}
+body[data-view="farmer"] .farmer-bill-lines>summary{padding:13px 0;color:#175b3a;font-weight:750;cursor:pointer}
+body[data-view="farmer"] .farmer-bill-entry{min-height:0;padding:11px 10px;background:#f8faf8}
+body[data-view="farmer"] .farmer-bill-entry small{display:block;margin-top:5px;color:#536b59;font-size:12px;line-height:1.55}
+body[data-view="farmer"] .farmer-bill-entry strong{white-space:nowrap}
 
 /* 2026-11 Farmer inbox and documents */
 .dairyai-edited{border-left:4px solid #d97706;background:#fff7ed}

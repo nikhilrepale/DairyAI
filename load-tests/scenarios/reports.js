@@ -1,7 +1,7 @@
-import { get, post, ids, TOKEN, TERM_START, TERM_END, MAX_VUS, think, milkWorkItem, BILLING_PERIOD_ID, BILLING_PERIODS_CONFIGURED } from '../lib/common.js';
+import { get, post, ids, TOKEN, TERM_START, TERM_END, MAX_VUS, OWNER_VUS, think, milkWorkItem, BILLING_PERIOD_ID, BILLING_PERIODS_CONFIGURED } from '../lib/common.js';
 import { check } from 'k6';
 const farmers=()=>ids(__ENV.FARMER_IDS);
-const ownerVUs=Math.min(5,MAX_VUS),collectorVUs=MAX_VUS-ownerVUs;
+const ownerVUs=Math.min(OWNER_VUS,MAX_VUS),collectorVUs=MAX_VUS-ownerVUs;
 export const options={scenarios:{reports:{executor:'ramping-vus',startVUs:1,stages:[{duration:'30s',target:ownerVUs},{duration:'2m',target:ownerVUs},{duration:'30s',target:0}]}},
  thresholds:{http_req_failed:['rate<0.01'],checks:['rate>0.99'],'http_req_duration{api:owner_billing_preview}':['p(95)<30000'],
  'http_req_duration{api:owner_billing_history}':['p(95)<500'],'http_req_duration{api:owner_reports}':['p(95)<30000'],
