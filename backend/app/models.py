@@ -829,6 +829,7 @@ class PlatformDairyPricing(Base):
     effective_from = Column(Date, nullable=False)
     farmer_term_fee = Column(Numeric(12, 2), nullable=False, default=0)
     owner_term_fee = Column(Numeric(12, 2), nullable=False, default=0)
+    collection_cycle = Column(String(10), nullable=False, default='LEGACY', server_default='LEGACY')
     accepted_at = Column(DateTime(timezone=True), nullable=True)
     accepted_by = Column(Integer, ForeignKey('users.id'), nullable=True)
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
@@ -1064,3 +1065,17 @@ class StaffPinState(Base):
     pin_enabled_at = Column(DateTime(timezone=True), nullable=False)
     failed_attempts = Column(Integer, nullable=False, default=0)
     locked_until = Column(DateTime(timezone=True), nullable=True)
+
+
+class PlatformRemittance(Base):
+    __tablename__ = 'platform_remittances'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    period_id = Column(Integer, ForeignKey('billing_periods.id'), nullable=False, unique=True)
+    cycle_end = Column(Date, nullable=False)
+    farmer_amount = Column(Numeric(12,2), nullable=False)
+    owner_amount = Column(Numeric(12,2), nullable=False)
+    export_id = Column(Integer, ForeignKey('bank_payment_exports.id'), index=True)
+    paid_at = Column(DateTime(timezone=True))
+    payment_reference = Column(String(120))
+    __table_args__ = (CheckConstraint('farmer_amount >= 0 AND owner_amount >= 0', name='ck_remittance_amounts'),)

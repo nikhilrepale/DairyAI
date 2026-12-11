@@ -284,3 +284,6 @@ body[data-view="farmer"] .bill-term-nav strong{font-size:16px;line-height:1.5}
 body[data-view="farmer"] .bill-position{color:#52675a;font-size:12px}
 body[data-view="farmer"] .receipt-latest.bill-owed{background:#fff3e5;color:#854315}
 body[data-view="farmer"] .receipt-latest.bill-owed>small{color:#854315}
+
+/* Keep the sole profile action at the trailing edge of the farmer header. */
+body[data-view="farmer"] .farmer-topbar > .farmer-profile-button{margin-inline-start:auto;flex-shrink:0}

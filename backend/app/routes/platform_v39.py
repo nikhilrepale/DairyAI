@@ -3,7 +3,7 @@ from datetime import date,datetime,timedelta,timezone
 from decimal import Decimal
 import re
 import secrets
-from typing import Annotated
+from typing import Annotated, Literal
 
 import jwt
 from fastapi import APIRouter,Depends,HTTPException
@@ -169,6 +169,7 @@ def platform_dairy_farmers(dairy_id:int,admin:PlatformDep,db:Session=Depends(get
 
 
 class DairyPricingIn(BaseModel):
+    collection_cycle:Literal['MONTHLY','YEARLY']='MONTHLY'
     effective_from:date
     farmer_term_fee:Decimal=Field(ge=0,le=100000,max_digits=12,decimal_places=2)
     owner_term_fee:Decimal=Field(ge=0,le=100000,max_digits=12,decimal_places=2)
@@ -189,7 +190,7 @@ def set_pricing(dairy_id:int,body:DairyPricingIn,admin:PlatformDep,db:Session=De
     if db.query(PlatformDairyPricing.id).filter_by(dairy_id=dairy_id,effective_from=body.effective_from).first():
         raise HTTPException(409,'A pricing version exists on this date; use a new effective date')
     row=PlatformDairyPricing(dairy_id=dairy_id,effective_from=body.effective_from,
-        farmer_term_fee=body.farmer_term_fee,owner_term_fee=body.owner_term_fee,created_by=admin.id)
+        farmer_term_fee=body.farmer_term_fee,owner_term_fee=body.owner_term_fee,collection_cycle=body.collection_cycle,created_by=admin.id)
     db.add(row);db.flush()
     record_audit(db,dairy_id,admin.id,'platform_pricing_set','platform_pricing',row.id,
         {'farmer_term_fee':str(row.farmer_term_fee),'owner_term_fee':str(row.owner_term_fee),'date':str(row.effective_from)})
@@ -228,9 +229,10 @@ def charges(dairy_id:int,admin:PlatformDep,db:Session=Depends(get_db)):
         PlatformSubscriptionInvoice.dairy_id==dairy_id).order_by(BillingPeriod.end_date.desc()).limit(30).all()
     allocations=db.query(PlatformFeeAllocation.period_id,func.sum(PlatformFeeAllocation.amount)).filter_by(
         dairy_id=dairy_id).group_by(PlatformFeeAllocation.period_id).all()
-    return {'pricing':[{'effective_from':str(p.effective_from),'farmer_term_fee':str(p.farmer_term_fee),
+    from ..services.platform_remittance import history
+    return {'remittances':history(db,dairy_id),'pricing':[{'effective_from':str(p.effective_from),'farmer_term_fee':str(p.farmer_term_fee),
                 'owner_term_fee':str(p.owner_term_fee),
-                'accepted':bool(p.accepted_at)} for p in prices],
+                'accepted':bool(p.accepted_at),'collection_cycle':p.collection_cycle} for p in prices],
         'owner_invoices':[{'id':i.id,'period_start':str(p.start_date),'period_end':str(p.end_date),
              'amount':str(i.amount),'status':i.status} for i,p in invoices],
         'farmer_fee_allocations':[{'period_id':pid,'amount':str(v)} for pid,v in allocations]}
@@ -275,3 +277,57 @@ def mark_invoice_paid(invoice_id:int,admin:PlatformDep,db:Session=Depends(get_db
         {'amount':str(row.amount),'manual_only':True})
     db.commit()
     return {'id':row.id,'status':'PAID'}
+
+
+class RemittanceVerification(BaseModel):
+    reference:str=Field(min_length=4,max_length=120)
+    amount:Decimal=Field(gt=0,max_digits=14,decimal_places=2)
+
+@router.post('/dairies/{dairy_id}/remittances/{export_id}/verify')
+def verify_remittance(dairy_id:int,export_id:int,body:RemittanceVerification,admin:PlatformDep,db:Session=Depends(get_db)):
+    from ..models import PlatformRemittance
+    from ..services.platform_remittance import total
+    db.query(Dairy).filter_by(id=dairy_id).with_for_update().first()
+    rows=db.query(PlatformRemittance).filter_by(dairy_id=dairy_id,export_id=export_id).with_for_update().all()
+    if not rows or any(r.paid_at for r in rows):raise HTTPException(409,'Export missing or already verified')
+    if total(rows)!=body.amount:raise HTTPException(422,'Bank receipt amount does not match export')
+    ref=body.reference.strip().upper()
+    if len(ref)<4:raise HTTPException(422,'Enter bank transaction reference')
+    db.query(PlatformConfiguration).filter_by(id=1).with_for_update().first()
+    if db.query(PlatformRemittance).filter_by(payment_reference=ref).first():raise HTTPException(409,'Reference already used')
+    for r in rows:r.paid_at=datetime.now(timezone.utc);r.payment_reference=ref
+    record_audit(db,dairy_id,admin.id,'platform_remittance_verified','bank_payment_export',export_id,{'amount':str(body.amount),'reference':ref})
+    db.commit()
+    return {'status':'PAID'}
+
+@router.post('/dairies/{dairy_id}/remittances/{export_id}/release')
+def release_remittance(dairy_id:int,export_id:int,body:RemittanceVerification,admin:PlatformDep,db:Session=Depends(get_db)):
+    from ..models import PlatformRemittance
+    from ..services.platform_remittance import total
+    db.query(Dairy).filter_by(id=dairy_id).with_for_update().first()
+    rows=db.query(PlatformRemittance).filter_by(dairy_id=dairy_id,export_id=export_id).with_for_update().all()
+    if not rows or any(r.paid_at for r in rows) or total(rows)!=body.amount:raise HTTPException(409,'Cannot release export')
+    if len(body.reference.strip())<4:raise HTTPException(422,'Reconciliation note required')
+    for r in rows:r.export_id=None
+    record_audit(db,dairy_id,admin.id,'platform_remittance_released_after_nonpayment_check','bank_payment_export',export_id,{'amount':str(body.amount),'note':body.reference})
+    db.commit()
+    return {'status':'DUE'}
+
+
+class BulkFarmerPricingIn(FarmerPricingIn):
+    farmer_ids:list[int]=Field(min_length=1,max_length=1000)
+
+@router.post('/dairies/{dairy_id}/farmer-fees/bulk')
+def bulk_farmer_fees(dairy_id:int,body:BulkFarmerPricingIn,admin:PlatformDep,db:Session=Depends(get_db)):
+    if body.effective_from<date.today():raise HTTPException(409,'Choose a current or future rate')
+    no_finalized_from(db,dairy_id,body.effective_from)
+    ids=set(body.farmer_ids)
+    if len(ids)!=len(body.farmer_ids):raise HTTPException(422,'Duplicate farmer IDs')
+    found={r.id for r in db.query(Customer.id).filter(Customer.dairy_id==dairy_id,Customer.active.is_(True),Customer.id.in_(ids)).all()}
+    if found!=ids:raise HTTPException(404,'Farmer not found in dairy')
+    if db.query(PlatformFarmerFee.id).filter(PlatformFarmerFee.dairy_id==dairy_id,PlatformFarmerFee.customer_id.in_(ids),PlatformFarmerFee.effective_from==body.effective_from).first():raise HTTPException(409,'Some farmers already have a proposal for this date')
+    for farmer_id in ids:db.add(PlatformFarmerFee(dairy_id=dairy_id,customer_id=farmer_id,effective_from=body.effective_from,fee=body.fee,created_by=admin.id))
+    record_audit(db,dairy_id,admin.id,'platform_bulk_farmer_fee_proposed','dairy',dairy_id,{'farmer_ids':sorted(ids),'fee':str(body.fee),'effective_from':str(body.effective_from)})
+    try:db.commit()
+    except IntegrityError as exc:db.rollback();raise HTTPException(409,'Conflicting fee proposal') from exc
+    return {'count':len(ids)}

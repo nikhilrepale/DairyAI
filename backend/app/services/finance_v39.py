@@ -86,6 +86,8 @@ class TermAdjustments:
         before_fee = cash(dec(base_payable) + difference + total_bonus)
         override = selected_at(self.fees[farmer_id], self.start)
         default_fee = self.pricing.farmer_term_fee if self.pricing else ZERO
+        if self.pricing and self.pricing.collection_cycle != "LEGACY" and not override:
+            default_fee = ZERO  # individual accepted fee rule is required for new plans
         fee_due = cash(override.fee if override else default_fee) if dec(litres) > 0 else ZERO
         # Never send money to platform that has not actually been withheld from an eligible payout.
         fee_collected = min(fee_due, max(ZERO, before_fee))

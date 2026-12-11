@@ -72,7 +72,7 @@ def test_platform_token_does_not_work_as_dairy_token(scenario):
     assert proposals and proposals[0]['id']==cfg.json()['id']
     approved=api.post('/api/v2/finance/platform-fees/accept',headers=owner,json={
         'pricing_ids':[cfg.json()['id']],'farmer_override_ids':[],
-        'acknowledge':'I_ACCEPT_PLATFORM_FEES'})
+        'acknowledge':'I_ACCEPT_PLATFORM_FEES','farmer_authorization_confirmed':True})
     assert approved.status_code==200,approved.text
     assert api.post('/api/v2/finance/platform-fees/accept',headers=owner,json={
         'pricing_ids':[cfg.json()['id']],'farmer_override_ids':[],

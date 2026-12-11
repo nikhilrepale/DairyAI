@@ -97,7 +97,10 @@ def _method(bill, customer):
     return method if method in ('CASH', 'BANK') else 'BANK'
 
 
-def _prepare(db,dairy,period_id):
+def _prepare(db,dairy,period_id,remittances=None):
+    from ..models import PlatformRemittance
+    from ..services.platform_remittance import due_rows,total
+    remittances=due_rows(db,dairy.id) if remittances is None else remittances
     period=db.query(BillingPeriod).filter_by(id=period_id,dairy_id=dairy.id,status='FINALIZED').first()
     if period is None:raise HTTPException(409,'Finalize this billing period before generating bank payments')
     bills=db.query(CustomerBill,Customer).join(Customer,Customer.id==CustomerBill.customer_id).filter(
@@ -130,18 +133,23 @@ def _prepare(db,dairy,period_id):
                    for bill,_ in bills),Decimal('0.00'))
     if fee_total != billed_fee:
         raise HTTPException(409,'Fee ledger and finalized farmer bills do not reconcile')
-    if fee_total:
+    # Legacy terms retain their old export behavior; new accruals are paid only after cycle close.
+    if db.query(PlatformRemittance.id).filter_by(dairy_id=dairy.id,period_id=period.id).first():
+        fee_total=Decimal('0.00')
+    remittance_total=total(remittances)
+    if fee_total or remittance_total:
         config=db.get(PlatformConfiguration,1)
         if not config or not config.bank_details_encrypted:
             missing.append({'customer_id':None,'code':'PLATFORM','name':'Platform management',
                             'reason':'Platform beneficiary account missing'})
         elif source:
             dest=_decode(config.bank_details_encrypted)
-            rows.append({'debit_account':source['account_number'],'name':dest['beneficiary_name'],
-                'account':dest['account_number'],'ifsc':dest['ifsc'],'amount':fee_total,
-                'payment_mode':dest.get('payment_mode','NEFT'), 'mobile':'',
-                'code':'PLATFORM','bill_id':None,'customer_id':None})
-    if not source and (any(_bill_payout(b)>0 and _method(b,c)=='BANK' for b,c in bills) or fee_total>0):
+            for code,amount in [('PLATFORM',fee_total),('PLATFORM-SUBSCRIPTION',remittance_total)]:
+                if amount:rows.append({'debit_account':source['account_number'],'name':dest['beneficiary_name'],
+                    'account':dest['account_number'],'ifsc':dest['ifsc'],'amount':amount,
+                    'payment_mode':dest.get('payment_mode','NEFT'), 'mobile':'',
+                    'code':code,'bill_id':None,'customer_id':None})
+    if not source and (any(_bill_payout(b)>0 and _method(b,c)=='BANK' for b,c in bills) or fee_total>0 or remittance_total>0):
         missing.insert(0,{'customer_id':None,'code':'DAIRY','name':dairy.name,'reason':'Set dairy debit account'})
     return period,rows,missing,cash_bills
 
@@ -149,7 +157,9 @@ def _prepare(db,dairy,period_id):
 def payment_preview(period_id:int,context:OwnerDep,response:Response,payment_date:date|None=Query(None),db:Session=Depends(get_db)):
     response.headers['Cache-Control']='no-store'
     response.headers['Pragma']='no-cache'
-    period,rows,missing,cash_bills=_prepare(db,context.dairy,period_id)
+    from ..services.platform_remittance import due_rows,total as remittance_total
+    due=due_rows(db,context.dairy.id)
+    period,rows,missing,cash_bills=_prepare(db,context.dairy,period_id,due)
     total=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=period.id).all()
     eligible=sum(1 for x in total if _bill_payout(x)>0)
     platform_fee_total=sum((Decimal(str((x.snapshot or {}).get('platform_fee_collected',0))) for x in total),Decimal('0.00'))
@@ -169,6 +179,7 @@ def payment_preview(period_id:int,context:OwnerDep,response:Response,payment_dat
         'cash_assumed_settled':True,
         'cash_paid_count':len(cash_rows),'cash_outstanding':'0.00',
         'platform_fee_total':str(platform_fee_total),
+        'subscription_due':str(remittance_total(due)),
         'total':str(sum((r['amount'] for r in rows),Decimal('0.00'))),
         'exported_before':last is not None,
         # This is a read-only rendering of the actual export rows. Never reveal the
@@ -183,8 +194,14 @@ def payment_preview(period_id:int,context:OwnerDep,response:Response,payment_dat
         'format':'ICICI_PAB_VENDOR_19_COLUMNS_SAMPLE_MATCH','payment_date':str(payment_date or date.today())}
 
 @router.post('/billing/{period_id}/export')
-def download_bank_xlsx(period_id:int,context:OwnerDep,payment_date:date|None=Query(None),db:Session=Depends(get_db)):
-    period,rows,missing,_=_prepare(db,context.dairy,period_id)
+def download_bank_xlsx(period_id:int,context:OwnerDep,payment_date:date|None=Query(None),subscription_expected:Decimal|None=Query(None),db:Session=Depends(get_db)):
+    from ..models import Dairy
+    from ..services.platform_remittance import due_rows,total
+    db.query(Dairy).filter_by(id=context.dairy.id).with_for_update().first()
+    remittances=due_rows(db,context.dairy.id,lock=True)
+    if (remittances or subscription_expected is not None) and subscription_expected!=total(remittances):
+        raise HTTPException(409,'Subscription amount changed; reopen payment preview and confirm')
+    period,rows,missing,_=_prepare(db,context.dairy,period_id,remittances)
     if missing:raise HTTPException(409,{'message':'Complete bank details before exporting the full batch','missing':missing})
     if not rows:raise HTTPException(409,'No positive-payable farmers in this finalized period')
     selected_date=payment_date or date.today()
@@ -193,6 +210,7 @@ def download_bank_xlsx(period_id:int,context:OwnerDep,payment_date:date|None=Que
         beneficiary_count=len(rows),total_amount=sum((r['amount'] for r in rows),Decimal('0.00')),
         content_sha256=hashlib.sha256(data).hexdigest())
     db.add(item);db.flush()
+    for remittance in remittances:remittance.export_id=item.id
     record_audit(db,context.dairy.id,context.user.id,'bank_batch_downloaded','bank_payment_export',item.id,
         {'period_id':period.id,'count':len(rows),'amount':str(item.total_amount),'format':'ICICI_PAB_VENDOR_19_COLUMNS','payment_date':str(selected_date)})
     db.commit()

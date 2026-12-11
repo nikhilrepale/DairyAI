@@ -339,6 +339,8 @@ def billing_history(context:OwnerManagerDep,db:Session=Depends(get_db)):
 
 @router.post('/billing/finalize')
 def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db)):
+    from ..models import Dairy
+    db.query(Dairy).filter_by(id=context.dairy.id).with_for_update().first()
     existing=db.query(BillingPeriod).filter_by(dairy_id=context.dairy.id,start_date=body.start,end_date=body.end).first()
     if body.end > date.today():
         raise HTTPException(409,'Cannot finalize a period that has not ended yet')
@@ -365,7 +367,7 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
     preview=service.term_preview(body.start,body.end)
     from ..models import PlatformFeeAllocation,PlatformSubscriptionInvoice,PlatformConfiguration
     from ..services.finance_v39 import beneficiary_ready
-    if dec(preview['totals']['platform_fee_collected'])>0 and not beneficiary_ready(db):
+    if (dec(preview['totals']['platform_fee_collected'])>0 or dec(preview.get('owner_subscription_due',0))>0) and not beneficiary_ready(db):
         raise HTTPException(409,'Platform beneficiary bank account must be configured before finalizing deductions')
     period=existing or BillingPeriod(dairy_id=context.dairy.id,start_date=body.start,end_date=body.end)
     db.add(period);db.flush()
@@ -442,7 +444,12 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
             db.flush()
             db.add(V3OutboxEvent(dairy_id=context.dairy.id, notification_id=note.id,
                                  event_type='BILL_FINALIZED'))
-    if dec(preview.get('owner_subscription_due',0))>0:
+    from ..services.finance_v39 import TermAdjustments
+    from ..services.platform_remittance import accrue
+    pricing=TermAdjustments(db,context.dairy.id,body.start,body.end).pricing
+    if pricing and pricing.collection_cycle != 'LEGACY':
+        accrue(db,period,dec(preview['totals']['platform_fee_collected']),dec(preview.get('owner_subscription_due',0)),pricing.collection_cycle)
+    elif dec(preview.get('owner_subscription_due',0))>0:
         db.add(PlatformSubscriptionInvoice(dairy_id=context.dairy.id,period_id=period.id,
             amount=dec(preview['owner_subscription_due']),status='DUE'))
     period.status='FINALIZED';period.finalized_at=datetime.now(timezone.utc)

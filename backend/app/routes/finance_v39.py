@@ -191,7 +191,7 @@ def proposed_platform_fees(context: OwnerDep,db:Session=Depends(get_db)):
         Customer,Customer.id==PlatformFarmerFee.customer_id).filter(
         PlatformFarmerFee.dairy_id==did,PlatformFarmerFee.accepted_at.is_(None)).all()
     return {'dairy_pricing':[{'id':p.id,'effective_from':str(p.effective_from),
-        'farmer_term_fee':str(p.farmer_term_fee),'owner_term_fee':str(p.owner_term_fee)} for p in proposals],
+        'farmer_term_fee':str(p.farmer_term_fee),'owner_term_fee':str(p.owner_term_fee),'collection_cycle':p.collection_cycle} for p in proposals],
       'farmer_overrides':[{'id':r.id,'code':code,'name':name,'fee':str(r.fee),
         'effective_from':str(r.effective_from)} for r,code,name in overrides]}
 
@@ -200,6 +200,7 @@ class FeeAcceptanceIn(BaseModel):
     pricing_ids:list[int]=Field(default_factory=list,max_length=100)
     farmer_override_ids:list[int]=Field(default_factory=list,max_length=1000)
     acknowledge:str=Field(pattern='^I_ACCEPT_PLATFORM_FEES$')
+    farmer_authorization_confirmed:bool=False
 
 
 @router.post('/platform-fees/accept')
@@ -208,18 +209,28 @@ def accept_platform_fees(body:FeeAcceptanceIn,context:OwnerDep,db:Session=Depend
     if len(body.pricing_ids)!=len(set(body.pricing_ids)) or len(body.farmer_override_ids)!=len(set(body.farmer_override_ids)):
         raise HTTPException(422,'Duplicate fee rule IDs')
     did=context.dairy.id
+    from ..models import Dairy
+    db.query(Dairy).filter_by(id=did).with_for_update().first()
     p=db.query(PlatformDairyPricing).filter(PlatformDairyPricing.dairy_id==did,
         PlatformDairyPricing.id.in_(body.pricing_ids),PlatformDairyPricing.accepted_at.is_(None)).all() if body.pricing_ids else []
     f=db.query(PlatformFarmerFee).filter(PlatformFarmerFee.dairy_id==did,
         PlatformFarmerFee.id.in_(body.farmer_override_ids),PlatformFarmerFee.accepted_at.is_(None)).all() if body.farmer_override_ids else []
     if len(p)!=len(body.pricing_ids) or len(f)!=len(body.farmer_override_ids):
         raise HTTPException(409,'Some proposed fees are missing or were already accepted')
+    if (any(x.farmer_term_fee>0 for x in p) or any(x.fee>0 for x in f)) and not body.farmer_authorization_confirmed:
+        raise HTTPException(422,'Confirm documented farmer deduction authorization')
     now=datetime.now(timezone.utc)
     for rule in [*p,*f]:
-        if _is_locked(db,did,rule.effective_from):
+        if db.query(BillingPeriod.id).filter(BillingPeriod.dairy_id==did,BillingPeriod.status=='FINALIZED',BillingPeriod.end_date>=rule.effective_from).first():
             raise HTTPException(409,'Cannot approve charges retroactively for finalized periods')
         rule.accepted_at=now;rule.accepted_by=context.user.id
     record_audit(db,did,context.user.id,'platform_fees_accepted','dairy',did,
-        {'pricing_ids':body.pricing_ids,'override_ids':body.farmer_override_ids})
+        {'pricing_ids':body.pricing_ids,'override_ids':body.farmer_override_ids,'farmer_authorization_confirmed':body.farmer_authorization_confirmed})
     db.commit()
     return {'accepted_pricing':len(p),'accepted_overrides':len(f)}
+
+
+@router.get('/platform-fees/remittances')
+def owner_remittances(context:OwnerDep,db:Session=Depends(get_db)):
+    from ..services.platform_remittance import history
+    return {'remittances':history(db,context.dairy.id)}
