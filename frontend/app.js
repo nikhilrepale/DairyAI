@@ -66,7 +66,7 @@ async function api(path,method='GET',body=null){
  if(offline&&!isRead)throw new Error('ही कृती करण्यासाठी इंटरनेट जोडणी आवश्यक आहे.');
  if(isRead&&offline){
   if(sessionProbe&&cache){const saved=await cache.getSession(state.token).catch(()=>undefined);if(saved){state.session=saved;return saved}}
-  if(cacheableOwnerRead(path)&&cache){const saved=await cache.get(scope,path).catch(()=>undefined);if(saved!==undefined)return saved}
+  if(cacheableOwnerRead(path)&&cache){const saved=await cache.get(scope,path).catch(()=>undefined);if(saved!==undefined)return path.includes('/daily-summary?')?{...saved,__offlineCached:true}:saved}
   throw new Error('ही माहिती या फोनवर जतन केलेली नाही. इंटरनेट जोडल्यावर हे पान पुन्हा उघडा.');
  }
  const headers={};if(state.token)headers.Authorization=`Bearer ${state.token}`;
@@ -83,7 +83,7 @@ async function api(path,method='GET',body=null){
  }catch(error){
   if(isRead&&cache&&(!error.status||error.status>=500||error.status===408||error.status===429)){
    if(sessionProbe){const saved=await cache.getSession(state.token).catch(()=>undefined);if(saved){state.session=saved;return saved}}
-   if(cacheableOwnerRead(path)){const saved=await cache.get(scope,path).catch(()=>undefined);if(saved!==undefined)return saved}
+   if(cacheableOwnerRead(path)){const saved=await cache.get(scope,path).catch(()=>undefined);if(saved!==undefined)return path.includes('/daily-summary?')?{...saved,__offlineCached:true}:saved}
   }
   throw error;
  }
@@ -223,6 +223,14 @@ function decorateWorkspace(group){const view=$('#view');if(!view||view.querySele
  view.insertAdjacentHTML('afterbegin',workspaceTabs(group));}
 async function refreshCustomers(){state.customers=await api('/api/customers')}
 async function refreshProducts(){state.products=await api('/api/feed/products')}
+let ownerWarmRunning=false;
+async function warmOwnerOperations(){
+ if(ownerWarmRunning||!state.session||navigator.onLine===false)return;
+ ownerWarmRunning=true;const scope=ownerOfflineScope();
+ try{for(const path of ['/api/customers','/api/v3/centers','/api/feed/products']){if(scope!==ownerOfflineScope())break;await api(path).catch(()=>{});}}
+ finally{ownerWarmRunning=false;}
+}
+window.addEventListener('online',()=>void warmOwnerOperations());
 async function init(){
  if(!state.token){authPage();return;}
  try{state.session=await api('/api/auth/me');}
@@ -242,7 +250,7 @@ async function init(){
    });
  }
  $('#auth').hidden=true;$('#shell').hidden=false;void ownerFlushQueue();void ownerQueueStatus();
- if(navigator.onLine!==false){void Promise.allSettled(['/api/customers','/api/v3/centers','/api/feed/products','/api/feed/dashboard'].map(p=>api(p)));}
+ if(navigator.onLine!==false)void warmOwnerOperations();
  try{await go('home');}catch(e){
    // A failed dashboard load must never log out a successfully authenticated owner.
    const view=$('#view');if(view)view.textContent='लॉगिन यशस्वी झाले; मुख्यपृष्ठ लोड झाले नाही. कृपया Refresh करा.';
@@ -252,13 +260,13 @@ async function init(){
 let ownerLastLifecycleRefresh=0;
 function refreshOwnerPageAfterResume(){
  if(!state.session||!state.page||document.hidden||navigator.onLine===false||Date.now()-ownerLastLifecycleRefresh<30000)return;
- ownerLastLifecycleRefresh=Date.now();void go(state.page);
+ ownerLastLifecycleRefresh=Date.now();if(state.page==='home')void go('home');
 }
 window.addEventListener('online',refreshOwnerPageAfterResume);
 window.addEventListener('pageshow',refreshOwnerPageAfterResume);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOwnerPageAfterResume()});
 let registering=false, ownerUseFullLogin=false, ownerDeviceHintChecked=false, ownerDeviceHintPending=false;
-function authPage(){state.session=null;$('#shell').hidden=true;$('#auth').hidden=false;
+function authPage(){state.customers=[];state.products=[];state.centers=[];ownerMasterReads.clear();state.session=null;$('#shell').hidden=true;$('#auth').hidden=false;
  window.DairyAIRememberedLogin?.consumeHandoff('owner');
  const remembered=window.DairyAIRememberedLogin?.get('owner');
  if(!remembered&&!registering&&!ownerUseFullLogin&&!ownerDeviceHintChecked&&!ownerDeviceHintPending){
@@ -450,8 +458,8 @@ function savedMilkToChecking(result){
 }
 async function milkPage(){
  state.scanType='milk';
- const summary=await api(`/api/v3/owner/workflow/centers-summary?${qs({collection_date:state.entryDay,shift:state.entryShift})}`).catch(async e=>{if(navigator.onLine!==false)throw e;const data=await api('/api/v3/centers');return {offlineFallback:true,centers:data.centers.map(c=>({...c,check:null,ready:null,sent:null}))};});
- await refreshCustomers().catch(()=>{});
+ const summary=await api(`/api/v3/owner/workflow/centers-summary?${qs({collection_date:state.entryDay,shift:state.entryShift})}`).catch(async e=>{if(e.status===401||e.status===403)throw e;const data=await api('/api/v3/centers').catch(()=>({centers:[]}));return {offlineFallback:true,centers:(data.centers||[]).map(c=>({...c,check:null,ready:null,sent:null}))};});
+ state.customers=[];let masterAvailable=true;await refreshCustomers().catch(()=>{masterAvailable=false});
  if(state.page!=='milk')return;
  state.centers=summary.centers||[];
  const todo=summary.offlineFallback?'—':setMilkPendingFromSummary(summary);
@@ -461,6 +469,7 @@ async function milkPage(){
  ${btn('＋ '+t('नवीन नोंद','New entry')+' (N)','quickMilkDialog','outline')}
  ${btn('▤ '+t('मागील AI स्कॅन','Previous AI scans'),'openScanArchive','outline')}</div></section>
  ${milkTabs('milk')}
+ ${!masterAvailable||!state.centers.length?'<p class="notice">शेतकरी किंवा केंद्रांची यादी उपलब्ध नाही. नोंद करण्यापूर्वी इंटरनेट जोडून यादी मिळवा.</p>':''}
  <div class="entry-shifts"><span class="small-muted">${t('वेळ बदलणे (उशिराची नोंद)','Change shift for delayed entry')}</span>
  <button type="button" class="chip ${state.entryShift==='morning'?'active':''}" data-action="entryShift" data-value="morning">☀ सकाळ</button>
  <button type="button" class="chip ${state.entryShift==='evening'?'active':''}" data-action="entryShift" data-value="evening">☾ संध्याकाळ</button></div>
@@ -1393,9 +1402,9 @@ async function approveScan(){const b=state.scan;if(!b)return;const selected=b.ro
  else throw Error('Unsupported batch kind');
  state.scan=await api(`/api/scans/${b.batch_id}`);await go('scan');toast(result.errors?.length?result.errors.join('; '):t('नोंदी मंजूर झाल्या','Entries approved'));
 }
-async function feedPage(){await refreshProducts();const d=await api('/api/feed/dashboard').catch(e=>{if(navigator.onLine!==false||state.feedTab!=='sales')throw e;return null});let section='';
+async function feedPage(){state.products=[];let productsAvailable=true;await refreshProducts().catch(()=>{productsAvailable=false});const d=state.feedTab==='stock'?await api('/api/feed/dashboard').catch(e=>{if(e.status===401||e.status===403)throw e;return null}):null;let section='';
  const tabs=`<div class="tabs" role="tablist" aria-label="${t('पशुखाद्य विभाग','Cattle feed sections')}">${[['stock',t('साठा','Stock')],['sales',t('विक्री','Sales')],['history',t('इतिहास','History')]].map(([k,n])=>`<button role="tab" aria-selected="${state.feedTab===k}" class="tab ${state.feedTab===k?'active':''}" data-action="feedTab" data-value="${k}">${n}</button>`).join('')}</div>`;
- if(state.feedTab==='stock'){
+ if(state.feedTab==='stock'&&!d){section='<p class="notice">साठ्याची माहिती उपलब्ध नाही. विक्री विभाग वापरू शकता.</p>';}else if(state.feedTab==='stock'){
   section=`<div class="sectionline"><div class="small-muted">${t('उपलब्ध पशुखाद्य आणि किंमती','Available products and prices')}</div><div class="actions">${btn('＋ '+t('साठा भरा','Stock inward'),'bulkStock','primary')}${btn(t('नवीन प्रकार','New product'),'newProduct')}</div></div>
   <div class="stats">${stat(t('प्रकार','Products'),num(d.products.length),'','▣')}${stat(t('साठ्याची किंमत','Stock value'),money(d.total_inventory_value),t('सरासरी खरेदी खर्च','Average cost'),'₹')}${stat(t('कमी साठा','Low stock'),num(d.low_stock_alerts.length),'','⚠')}</div>
   ${table([t('पशुखाद्य','Product'),t('उपलब्ध','Available'),t('खरेदी दर','Buy rate'),t('विक्री दर','Sell rate'),t('स्थिती','Status')],d.products.map(p=>`<tr><td class="namecell">${clean(p.product_name)}<small style="display:block">${clean(p.product_code)}</small></td><td>${num(p.available_quantity)} ${clean(p.unit)}</td><td>${money(p.purchase_price)}</td><td>${money(p.selling_price)}</td><td>${p.low_stock?pill(t('कमी','Low'),'warn'):pill(t('ठीक','OK'))}</td></tr>`).join(''))}`;
@@ -1406,8 +1415,8 @@ async function feedPage(){await refreshProducts();const d=await api('/api/feed/d
   const history=await api('/api/feed/purchases?limit=50');
   section=table([t('तारीख','Date'),t('पशुखाद्य','Product'),t('प्रमाण','Quantity'),t('खरेदी दर','Buy rate')],history.map(p=>`<tr><td>${clean(p.purchase_date)}</td><td>${clean(p.product_name)}</td><td>${num(p.quantity)} ${clean(p.unit)}</td><td>${money(p.purchase_rate)}</td></tr>`).join(''));
  }
- $('#view').innerHTML=`<div class="sectionline"><p class="small-muted">${t('साठा आणि विक्रीसाठी स्वतंत्र सोपी स्क्रीन','Stock inward and farmer sales are separate tasks')}</p></div>${tabs}${panel(state.feedTab==='stock'?t('उपलब्ध पशुखाद्य','Available stock'):state.feedTab==='sales'?t('पशुखाद्य विक्री','Feed sales'):t('साठा आवक इतिहास','Stock inward history'),section)}`;
- if(state.feedTab==='sales'){bindFeedLedger();await feedLedgerLoad().catch(e=>{if(navigator.onLine!==false)throw e;$('#feedLedgerCount').textContent=t('जुन्या विक्री उपलब्ध नाहीत','Historical sales unavailable');});}
+ $('#view').innerHTML=`<div class="sectionline"><p class="small-muted">${t('साठा आणि विक्रीसाठी स्वतंत्र सोपी स्क्रीन','Stock inward and farmer sales are separate tasks')}</p></div>${tabs}${!productsAvailable?'<p class="notice">पशुखाद्य यादी उपलब्ध नाही. इंटरनेट जोडून यादी मिळवा.</p>':''}${panel(state.feedTab==='stock'?t('उपलब्ध पशुखाद्य','Available stock'):state.feedTab==='sales'?t('पशुखाद्य विक्री','Feed sales'):t('साठा आवक इतिहास','Stock inward history'),section)}`;
+ if(state.feedTab==='sales'){bindFeedLedger();await feedLedgerLoad().catch(e=>{if(e.status===401||e.status===403)throw e;$('#feedLedgerCount').textContent=t('जुन्या विक्री उपलब्ध नाहीत','Historical sales unavailable');});}
 }
 // Product catalog stores only the identity. Prices belong to incoming-stock entries.
 function newProductDialog(){showModal(t('नवीन पशुखाद्य','New feed product'),`<div class="formgrid">${input('fpName',t('पशुखाद्याचे नाव','Feed name'),'','','required maxlength="160"')}${select('fpUnit',t('एकक','Unit'),[['BAG',t('गोणी','Bag')],['KG',t('किलो','Kg')],['TON',t('टन','Ton')],['LITRE',t('लिटर','Litre')]])}</div><p class="small-muted">${t('खरेदी व विक्री दर साठा आवक करताना भरा.','Enter buying and selling prices when adding stock.')}</p>`,btn(t('पुढे · साठा आवक','Next · Stock arrival'),'saveProduct','primary'))}
@@ -2843,27 +2852,22 @@ centersPage=async function(...args){await originalCentersPage(...args);decorateW
 const originalPeopleWorkersPage=peopleWorkersPage;
 peopleWorkersPage=async function(...args){await originalPeopleWorkersPage(...args);decorateWorkspace('people');};
 
-const originalHomePage=homePage;
-homePage=async function(...args){
- if(await originalHomePage(...args)===false)return;
- if(state.page!=='home')return;
- const view=$('#view');if(!view)return;
- const card=`<section class="panel home-actions"><div class="panelhead"><h2>${t('आज करावयाची कामे','Pending actions')}</h2>
- <span class="small-muted owner-desktop-hint">${t('संबंधित पान उघडा','Open a workspace')}</span></div>
- <div class="home-action-grid">
- <button data-action="openCheck" class="home-action"><span>◉</span><b>${t('दूध तपासणी','Milk checking')}</b><small id="homePendingMilk">${t('तपासणी संख्या पाहत आहोत…','Checking pending records…')}</small></button>
- <button data-page="feed" class="home-action"><span>▣</span><b>${t('पशुखाद्य','Cattle feed')}</b></button><button data-page="rates" class="home-action"><span>⌗</span><b>${t('दर पत्रक','Rate chart')}</b></button><button data-page="billing" class="home-action"><span>₹</span><b>${t('शेतकरी देयके','Farmer payments')}</b><small>${t('१०-दिवसांचा हिशोब','10-day settlement')}</small></button>
- <button data-page="payroll" class="home-action"><span>♙</span><b>${t('कर्मचारी पगार','Employee salaries')}</b><small id="homePendingSalary">${t('पगार पत्रक पाहत आहोत…','Checking payroll drafts…')}</small></button>
- <button data-page="customers" class="home-action"><span>⌖</span><b>${t('लोक व केंद्रे','People & Centres')}</b><small>${t('शेतकरी, कर्मचारी व केंद्र तयार करा','Create farmers, workers and centres')}</small></button></div></section>`;
- view.insertAdjacentHTML('afterbegin',card);
- const tasks=[api(`/api/v3/owner/workflow/centers-summary?${qs({collection_date:state.entryDay,shift:state.entryShift})}`),
-   ['OWNER','MANAGER'].includes(state.session?.role)?api('/api/v2/payroll/runs'):Promise.resolve({runs:[]})];
- const done=await Promise.allSettled(tasks);if(state.page!=='home')return;
- const milk=$('#homePendingMilk'),salary=$('#homePendingSalary');
- if(milk)milk.textContent=done[0].status==='fulfilled'?t(`${(done[0].value.centers||[]).reduce((v,c)=>v+Number(c.check||0),0)} नोंदी बाकी`,
- `${(done[0].value.centers||[]).reduce((v,c)=>v+Number(c.check||0),0)} waiting for review`):t('पान उघडून तपासा','Open to check');
- if(salary)salary.textContent=done[1].status==='fulfilled'?t(`${(done[1].value.runs||[]).filter(x=>x.status==='DRAFT').length} मसुदे`,
- `${(done[1].value.runs||[]).filter(x=>x.status==='DRAFT').length} draft runs`):t('पान उघडून तपासा','Open to check');
+// Daily workspace: no term report or farmer table on the homepage.
+homePage=async function(){
+ const day=dairyDay(),scope=ownerOfflineScope();
+ const view=$('#view');
+ view.innerHTML=`<section class="daily-owner"><div class="daily-date">${clean(new Intl.DateTimeFormat(state.lang==='mr'?'mr-IN':'en-IN',{dateStyle:'long',timeZone:'Asia/Kolkata'}).format(new Date()))}</div>
+ <section class="panel daily-totals">${[['total','आजचे एकूण दूध','Today'],['morning','सकाळचे दूध','Morning'],['evening','संध्याकाळचे दूध','Evening']].map(([k,m,e])=>`<div><span>${t(m,e)}</span><strong id="daily-${k}">—</strong></div>`).join('')}</section>
+ <h2>${t('दैनंदिन कामकाज','Daily operations')}</h2><div class="daily-actions"><button data-page="milk"><b>${t('दूध नोंदी','Milk entries')}</b><small>${t('सकाळ / संध्याकाळ','Morning / evening')}</small><span aria-hidden="true">›</span></button><button data-page="feed"><b>${t('पशुखाद्य','Cattle feed')}</b><small>${t('विक्री व साठा','Sales and stock')}</small><span aria-hidden="true">›</span></button></div>
+ <p id="daily-note" class="small-muted" role="status"></p><section id="daily-review" class="panel" hidden></section></section>`;
+ const path=`/api/v3/owner/workflow/daily-summary?collection_date=${day}`;
+ const paint=(d,cached)=>{if(state.page!=='home'||scope!==ownerOfflineScope()||!$('#daily-total'))return;
+ for(const k of ['total','morning','evening'])$('#daily-'+k).textContent=num(d[k])+' लि.';
+ $('#daily-note').textContent=cached?'फोनमध्ये जतन केलेली माहिती · अद्ययावत असण्याची खात्री नाही':'';
+ const review=$('#daily-review');review.hidden=!d.check;review.innerHTML=d.check?`<button class="btn outline" data-action="openCheck">${t('तपासणीसाठी नोंदी','Review records')} · ${num(d.check)} ›</button>`:'';};
+ const saved=await window.DairyAIOwnerOffline?.get(scope,path).catch(()=>undefined);if(saved)paint(saved,true);
+ if(navigator.onLine===false){if(!saved&&$('#daily-note'))$('#daily-note').textContent='आजची माहिती फोनमध्ये उपलब्ध नाही.';return;}
+ try{const d=await api(path);paint(d,!!d.__offlineCached);}catch(e){if(!saved&&state.page==='home'&&$('#daily-note'))$('#daily-note').textContent='आजची माहिती मिळाली नाही. दूध नोंदी किंवा पशुखाद्य उघडा.';}
 };
 
 const handlers={

@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v407-subscriptions";
+const CACHE_NAME = "dairyai-shell-v408-daily-workspace";
 const SHELL_ASSETS = [
   "/",
   "/owner/",

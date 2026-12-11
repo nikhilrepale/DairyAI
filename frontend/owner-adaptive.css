@@ -179,3 +179,17 @@
 #shell .studio-scroll .studio-grid .studio-axis{min-width:70px}
 
 @media(max-width: 720px){#shell .mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}#shell .owner-more-head{display:none}#shell .mobile-nav button{font-size:11px;min-width:0}}
+
+/* v408: compact daily workspace, same actions on desktop and mobile. */
+.daily-owner{display:grid;gap:16px;min-width:0;max-width:1200px;margin:0 auto}
+.daily-owner h2{margin:0;font-size:1.15rem}
+.daily-date{color:#52685d;font-size:.9rem}
+.daily-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:18px;gap:12px;margin:0}
+.daily-totals>div{display:grid;gap:6px;min-width:0;padding-inline:10px;border-inline-end:1px solid #dce6df}
+.daily-totals>div:last-child{border:0}
+.daily-totals strong{font-size:clamp(1.1rem,2.4vw,1.8rem);color:#174b36;overflow-wrap:anywhere}
+.daily-totals span{font-size:.85rem;color:#52685d}
+.daily-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.daily-actions button{position:relative;text-align:start;background:#fff;border:1px solid #cbdad0;border-radius:12px;padding:20px 38px 20px 16px;min-height:88px;color:#174b36;display:grid;gap:5px;cursor:pointer}
+.daily-actions button b{font-size:1.15rem}.daily-actions button small{color:#52685d}.daily-actions button span{position:absolute;right:14px;top:35%;font-size:1.6rem}
+@media(max-width:560px){.daily-owner{gap:12px}.daily-totals{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px}.daily-totals>div:first-child{grid-column:1/-1;border:0;border-bottom:1px solid #dce6df;padding-bottom:10px}.daily-actions{grid-template-columns:1fr}.daily-actions button{min-height:72px;padding-block:14px}}

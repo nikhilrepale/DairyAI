@@ -65,6 +65,21 @@ def _row(record, farmer, quality=None, valuation=None):
     }
 
 
+@router.get('/daily-summary')
+def daily_summary(ctx: Staff, collection_date: date, db: Session = Depends(get_db)):
+    rows = db.query(V3MilkCollection.shift, func.sum(V3MilkCollection.quantity_litres),
+                    func.sum(case((V3MilkCollection.state == 'RECEIVED', 1), else_=0))).filter(
+        V3MilkCollection.dairy_id == ctx.dairy.id,
+        V3MilkCollection.collection_date == collection_date,
+        V3MilkCollection.state.in_(['RECEIVED', 'PRICED']),
+    ).group_by(V3MilkCollection.shift).all()
+    quantities = {shift: amount or Decimal('0') for shift, amount, _ in rows}
+    morning = quantities.get('morning', Decimal('0'))
+    evening = quantities.get('evening', Decimal('0'))
+    return {'morning': str(morning), 'evening': str(evening), 'total': str(morning + evening),
+            'check': sum(int(count or 0) for _, _, count in rows)}
+
+
 @router.get('/centers-summary')
 def center_summary(ctx: Staff, collection_date: date, shift: Literal['morning','evening'],
                    db: Session = Depends(get_db)):
