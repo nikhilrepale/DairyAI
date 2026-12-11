@@ -11,7 +11,9 @@
     const uuid=()=>{if(globalThis.crypto&&typeof crypto.randomUUID==='function')return crypto.randomUUID();const bytes=new Uint8Array(16);if(globalThis.crypto&&typeof crypto.getRandomValues==='function')crypto.getRandomValues(bytes);else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')};
     const farmerIcons={home:'<path d="M3 10l9-7 9 7v10h-6v-7H9v7H3z"/>',account:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',messages:'<path d="M21 11a9 9 0 0 1-9 9H3l2-5a9 9 0 1 1 16-4z"/>',bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',profile:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>'};
   const farmerIcon=name=>`<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${farmerIcons[name]}</svg>`;
-  const state = { session: null, token: demo ? null : sessionStorage.getItem('dairyai-farmer-token'), shift:'morning',
+  const sessionGet=key=>{try{return sessionStorage.getItem(key)}catch{return null}};
+  const sessionSet=(key,value)=>{try{sessionStorage.setItem(key,value)}catch{}};
+  const state = { session: null, token: demo ? null : sessionGet('dairyai-farmer-token'), shift:'morning',
     farmerId:null, rows:[], todayRows:null, finalizedBills:[], previousFinalizedBill:null, loadedRange:null, pending:[], pendingCursor:null, daySummary:null, farmers:[], notifications:[], broadcasts:[], start:billTerm().start,end:billTerm().end,profile:null,finance:null,error:'',message:'',offlineDataUsed:false,farmerTab:new URLSearchParams(location.search).get('inbox')==='1'?'messages':'home',pendingNoticeId:/^\d+$/.test(new URLSearchParams(location.search).get('notice')||'')?new URLSearchParams(location.search).get('notice'):null,farmerInboxLoaded:false, inboxOpen:false, seenIds:new Set(), pushConfigured:false };
   // A granted browser permission is enough to register automatically on every
   // new app session. Deduplicate concurrent attempts and refresh periodically.
@@ -358,16 +360,17 @@
     return `d${state.session.dairy_id}:u${state.session.user_id}:f${state.session.farmer_id}:${farmerDeviceId}`;
   }
   const persistentFarmerRead=async path=>{const scope=farmerOfflineScope();if(!scope||!window.DairyAIFarmerOffline)return undefined;try{return await window.DairyAIFarmerOffline.get(scope,path)}catch(_e){return undefined}};
-  let lastResumeRefresh=Date.now(), farmerRefreshPending=false, farmerRefreshPromise=null;
-  window.addEventListener('online',()=>{if(role==='farmer'&&(state.token||state.session)){farmerRefreshPending=true;if(!document.hidden){farmerRefreshPending=false;lastResumeRefresh=Date.now();invalidateFarmerReads();void loadRole(true)}}});
+  let lastResumeRefresh=Date.now(), farmerRefreshPending=false, farmerRefreshPromise=null, farmerRecovery=false, farmerLoadPromise=null, farmerSignedOut=false;
+  window.addEventListener('online',()=>{if(role==='farmer'&&!farmerSignedOut&&(state.token||state.session||farmerRecovery)){farmerRefreshPending=true;if(!document.hidden){farmerRefreshPending=false;lastResumeRefresh=Date.now();invalidateFarmerReads();void loadRole(true)}}});
   async function refreshFarmerToken(){
     if(farmerRefreshPromise)return farmerRefreshPromise;
-    farmerRefreshPromise=(async()=>{
+    const refresh=async()=>{
       const response=await fetch('/api/v3/onboarding/session/refresh',{method:'POST',credentials:'same-origin',cache:'no-store'});
-      if(!response.ok)throw new Error('सत्राची मुदत संपली. इंटरनेट जोडून पुन्हा उघडा.');
-      const refreshed=await response.json();state.token=refreshed.access_token;sessionStorage.setItem('dairyai-farmer-token',state.token);
+      if(!response.ok){const error=new Error('खाते पुन्हा उघडता आले नाही.');error.status=response.status;throw error;}
+      const refreshed=await response.json();if(!refreshed.access_token)throw new Error('Invalid session response');state.token=refreshed.access_token;sessionSet('dairyai-farmer-token',state.token);
       return state.token;
-    })().finally(()=>{farmerRefreshPromise=null});
+    };
+    farmerRefreshPromise=(navigator.locks?.request ? navigator.locks.request('dairyai-farmer-refresh',refresh) : refresh()).finally(()=>{farmerRefreshPromise=null});
     return farmerRefreshPromise;
   }
   async function api(path, method='GET', body){
@@ -620,6 +623,7 @@
     root.querySelector('#farmerNoticesList')?.addEventListener('click',e=>{const b=e.target.closest('[data-message-uid]');if(b)void openNoticeEntry(b.dataset.messageUid)});
     const print=root.querySelector('#printStatement');if(print)print.onclick=printStatement;
     const logout=root.querySelector('#farmerLogout');if(logout)logout.onclick=async()=>{
+      farmerSignedOut=true;farmerRecovery=false;
       if(!demo)await fetch('/api/v3/onboarding/session/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});
       const scope=farmerOfflineScope();if(scope&&window.DairyAIFarmerOffline)await window.DairyAIFarmerOffline.clearScope(scope).catch(()=>{});
       invalidateFarmerReads();state.token=null;sessionStorage.removeItem('dairyai-farmer-token');sessionStorage.removeItem(OFFLINE_SESSION_KEY);state.farmerInboxLoaded=false;state.notifications=[];state.broadcasts=[];state.rows=[];state.finalizedBills=[];state.profile=null;state.finance=null;state.summary=null;state.todayRows=null;state.session=null;state.seenIds.clear();loginPage();
@@ -627,12 +631,15 @@
     switchTab(state.farmerTab);
   }
   function showError(error){state.error=String(error.message||error);state.message='';if(role==='collector')collectorPage();else if(role==='owner')ownerPage();else farmerPage()}
-  function loginPage(){if(role==='farmer'&&!demo){
+  function loginPage(recover=false){if(role==='farmer'&&!demo){
+    farmerRecovery=recover;
     root.innerHTML=`<div class="panel login"><div class="farmer-login-art" aria-hidden="true"></div><div class="logo"><i>◒</i><span>माझी डेअरी</span></div>
-        <h2>तुमचा दूध हिशोब</h2>
+        <h2>${recover?'खाते जोडत आहे':'तुमचा दूध हिशोब'}</h2>
+        ${recover?'<p role="alert">इंटरनेट किंवा सर्व्हरशी संपर्क होत नाही. तुमचे खाते बंद झालेले नाही. पुन्हा प्रयत्न करा.</p>':''}
         <p class="sub">OTP, पासवर्ड किंवा डेअरी कोड लागत नाही.</p>
         <p>पहिल्यांदा अ‍ॅप सुरू करण्यासाठी डेअरीकडून आलेली वैयक्तिक WhatsApp लिंक उघडा आणि <b>खाते सुरू करा</b> दाबा.</p>
-        <p class="sub">त्याच फोनवर पुढे अ‍ॅप आपोआप उघडेल. नवीन फोन किंवा मुदत संपलेले सत्र असल्यास डेअरीकडून नवीन लिंक मागा.</p></div>`;
+        <p class="sub">त्याच फोनवर पुढे अ‍ॅप आपोआप उघडेल. नवीन फोन किंवा मुदत संपलेले सत्र असल्यास डेअरीकडून नवीन लिंक मागा.</p><button class="primary" id="farmerRetry" type="button">पुन्हा प्रयत्न करा</button></div>`;
+    root.querySelector('#farmerRetry').onclick=()=>{farmerSignedOut=false;void loadRole()};
     return;}root.innerHTML=`<div class="panel login"><div class="logo"><i>◒</i><span>DairyAI</span></div><h2 style="margin-top:32px">${role==='collector'?'Collector':role==='owner'?'Dairy owner / Tester':'Farmer'} login</h2><p class="sub">Use a pilot account created by the dairy owner.</p>${state.error?`<div class="alert error">${esc(state.error)}</div>`:""}<form id="login"><div class="field"><label>Email</label><input name="identifier" required type="email" autocomplete="username"></div><div class="field"><label>Password</label><input name="password" required type="password" autocomplete="current-password"></div><button type="submit" class="primary">Sign in</button><div class="alert error" id="login-error" hidden></div></form><div class="sep"></div><a class="link" href="${role}.html?demo=1">Preview sample interface →</a></div>`;
     root.querySelector('#login').onsubmit=async e=>{
       e.preventDefault();const data=Object.fromEntries(new FormData(e.target));try{
@@ -643,15 +650,23 @@
       }catch(err){const el=root.querySelector('#login-error');el.hidden=false;el.textContent=err.message}
     };
   }
-  async function loadRole(skipSessionCheck=false){
+  function loadRole(skipSessionCheck=false){
+    if(role!=='farmer'||demo)return loadRoleInternal(skipSessionCheck);
+    if(farmerLoadPromise)return farmerLoadPromise;
+    farmerLoadPromise=loadRoleInternal(skipSessionCheck).catch(()=>loginPage(true)).finally(()=>{farmerLoadPromise=null});
+    return farmerLoadPromise;
+  }
+  async function loadRoleInternal(skipSessionCheck=false){
     state.offlineDataUsed=false;
     if(demo){state.session={role:role.toUpperCase()};state.farmers=sampleFarmers;state.rows=role==='farmer'?sampleRows.filter(r=>r.farmer_id===105):sampleRows;state.pending=sampleRows.filter(r=>r.status==='RECEIVED');state.pendingCursor=null;state.daySummary={litres:'24.450',confirmed_amount:'327.25',pending_quality:2};state.farmerId=105;state.notifications=demoNotes.map(n=>({...n,created_at:new Date().toISOString()}));state.profile={name:'सुनिता पाटील',code:'105',milk_category:'COW1',bachat_per_litre:'1.00',government_farmer_id:'MH-SAMPLE-105',cow_ids:['COW-SAMPLE-01'],verified:true};state.summary={litres:'23.700',milk_earnings:'908.85'};state.finance={available:false,advance_rates:[]};
     } else {
       if(!state.token && role==='farmer'){
-        if(navigator.onLine!==false){try{const r=await fetch('/api/v3/onboarding/session/refresh',{method:'POST',credentials:'same-origin',cache:'no-store'});
-          if(r.ok){const data=await r.json();state.token=data.access_token;sessionStorage.setItem('dairyai-farmer-token',state.token)}
-        }catch(_ignored){}} // Offline or expired session: use the same-device cached identity if available.
-        else state.session=readFarmerOfflineSession();
+        if(farmerSignedOut){loginPage();return}
+        if(navigator.onLine===false){state.session=readFarmerOfflineSession();if(!state.session){loginPage(true);return}}
+        else try{await refreshFarmerToken()}catch(err){
+          if(err.status===401||err.status===403){state.session=null;sessionStorage.removeItem(OFFLINE_SESSION_KEY);loginPage();return}
+          loginPage(true);return;
+        }
       }
       if(!state.token&&!state.session){loginPage();return}
       try{
@@ -665,9 +680,10 @@
           const saved=readFarmerOfflineSession();
           if(saved&&(!err.status||err.status>=500)){state.session=saved;state.offlineDataUsed=true}
           else if(err.status===401){
-            const r=await fetch('/api/v3/onboarding/session/refresh',{method:'POST',credentials:'same-origin',cache:'no-store'});
-            if(!r.ok){invalidateFarmerReads();state.token=null;sessionStorage.removeItem('dairyai-farmer-token');loginPage();return}
-            const data=await r.json();state.token=data.access_token;sessionStorage.setItem('dairyai-farmer-token',state.token);
+            try{await refreshFarmerToken()}catch(refreshError){
+              if(refreshError.status===401||refreshError.status===403){invalidateFarmerReads();state.token=null;state.session=null;sessionStorage.removeItem('dairyai-farmer-token');sessionStorage.removeItem(OFFLINE_SESSION_KEY);loginPage();return}
+              loginPage(true);return;
+            }
             state.session=await api('/api/v3/me');
           }else throw err;
         }
@@ -704,9 +720,11 @@
           invalidateFarmerReads();state.token=null;sessionStorage.removeItem('dairyai-farmer-token');
           state.error=String(err.message||err);loginPage();return;
         }
+        if(role==='farmer'&&!validFarmerSession(state.session)){loginPage(true);return}
         showError(err);return
       }
     }
+    farmerRecovery=false;
     if(role==='collector')collectorPage();else if(role==='owner')ownerPage();else farmerPage();
   }
   loadRole();
