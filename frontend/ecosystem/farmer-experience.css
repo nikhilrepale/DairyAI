@@ -272,3 +272,15 @@ body[data-view="farmer"] .receipt-milk td,body[data-view="farmer"] .receipt-milk
 body[data-view="farmer"] .receipt-milk .receipt-date th{background:#edf6ee;color:#175b3a;text-align:left}
 
 .farmer-bottom-nav button{position:relative}.farmer-bottom-nav button [data-unread-count]{position:absolute;top:3px;right:18%;background:#b91c1c;color:white;border-radius:20px;padding:2px 5px;font-size:11px!important}.farmer-bottom-nav [hidden]{display:none!important}
+
+body[data-view="farmer"] .bill-term-picker{display:grid;gap:12px;margin:12px 0 16px;text-align:center;color:#175b3a}
+body[data-view="farmer"] .bill-term-picker label{font-size:13px;color:#52675a}
+body[data-view="farmer"] .bill-term-picker select{width:100%;min-height:44px;border:1px solid #dce8de;border-radius:10px;background:white;color:#175b3a;font:inherit;padding:8px 12px}
+body[data-view="farmer"] .bill-term-nav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;align-items:center}
+body[data-view="farmer"] .bill-term-nav button{height:44px;border:1px solid #dce8de;border-radius:50%;background:white;color:#175b3a;font-size:28px;line-height:1}
+body[data-view="farmer"] .bill-term-nav button:disabled{opacity:.35;cursor:default}
+body[data-view="farmer"] .bill-term-nav div{display:grid;gap:5px;overflow-wrap:anywhere}
+body[data-view="farmer"] .bill-term-nav strong{font-size:16px;line-height:1.5}
+body[data-view="farmer"] .bill-position{color:#52675a;font-size:12px}
+body[data-view="farmer"] .receipt-latest.bill-owed{background:#fff3e5;color:#854315}
+body[data-view="farmer"] .receipt-latest.bill-owed>small{color:#854315}

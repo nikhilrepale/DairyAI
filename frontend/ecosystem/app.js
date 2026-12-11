@@ -108,7 +108,7 @@
     if(state.previousFinalizedBill?.snapshot)return {...state.previousFinalizedBill,previous:true};
     return null;
   }
-  let billHistory=null, selectedBillKey='', historyPending=null, historyChecked=0;
+  let billDetailOpen=false, billHistory=null, selectedBillKey='', historyPending=null, historyChecked=0;
   const billKey=b=>`${b.start}|${b.end}`;
   async function loadBillHistory(force=false){
     if(demo)return;
@@ -129,16 +129,20 @@
     const all=billHistory===null?(latest?[latest]:[]):billHistory;
     const bills=[...new Map(all.filter(b=>b?.snapshot).map(b=>[billKey(b),b])).values()].sort((a,b)=>b.end.localeCompare(a.end));
     const bill=bills.find(b=>billKey(b)===selectedBillKey)||bills[0];
-    const detailOpen=!!selectedBillKey&&!!bill;
-    const dateLabel=b=>{const f=v=>new Date(v+'T12:00:00').toLocaleDateString('mr-IN',{day:'numeric',month:'short'});return `${f(b.start)} ते ${f(b.end)} ${b.end.slice(0,4)}`};
-    const amountLabel=b=>{const n=Number(b.snapshot.final_payable??b.snapshot.payable??0);return n<0?'डेअरीला द्यायचे':n>0?'तुम्हाला मिळणार':'हिशोब शून्य'};
+    const detailOpen=!!selectedBillKey&&!!bill&&billDetailOpen;
+    const dateLabel=b=>{const f=v=>new Date(v+'T12:00:00').toLocaleDateString('mr-IN',{day:'numeric',month:'long',year:'numeric'});return `${f(b.start)} ते ${f(b.end)}`};
+    const amountLabel=b=>{const n=Number(b.snapshot.final_payable??b.snapshot.payable??0);return n<0?'डेअरीला द्यायची रक्कम':n>0?'तुम्हाला मिळणारी रक्कम':'हिशोब शून्य'};
     const list=document.getElementById('farmerBillHistory');
     if(list){
-      const latestBill=bills[0];
-      const row=(b,i)=>`<button type="button" class="bill-history-row" data-bill-index="${i}"><span>${esc(dateLabel(b))}<small>${amountLabel(b)}</small></span><strong>${currency(Math.abs(Number(b.snapshot.final_payable??b.snapshot.payable??0)))} ›</strong></button>`;
-      list.innerHTML=detailOpen?'<button type="button" class="receipt-back">← सर्व बिले</button>':latestBill?`<div class="receipt-latest"><span>नवीन बिल · ${esc(dateLabel(latestBill))}</span><small>${amountLabel(latestBill)}</small><strong>${currency(Math.abs(Number(latestBill.snapshot.final_payable??latestBill.snapshot.payable??0)))}</strong><div class="receipt-litres">एकूण दूध ${esc(latestBill.snapshot.litres??0)} लि.</div><button type="button" class="farmer-action farmer-wide" data-bill-index="0">संपूर्ण बिल पहा ›</button></div>${bills.length>1?'<h3 class="receipt-history-title">मागील बिले</h3>':''}${bills.slice(1).map((b,i)=>row(b,i+1)).join('')}`:'';
-      list.querySelectorAll('[data-bill-index]').forEach(node=>node.onclick=()=>{selectedBillKey=billKey(bills[Number(node.dataset.billIndex)]);showLatestFarmerBill(false);list.scrollIntoView({block:'start'})});
-      list.querySelector('.receipt-back')?.addEventListener('click',()=>{selectedBillKey='';showLatestFarmerBill(false)});
+      const index=bills.indexOf(bill);
+      const months=[...new Set(bills.map(b=>b.end.slice(0,7)))];
+      const monthLabel=m=>new Date(m+'-01T12:00:00').toLocaleDateString('mr-IN',{month:'long',year:'numeric'});
+      list.innerHTML=detailOpen?'<button type="button" class="receipt-back">← बिल निवडा</button>':bill?`<div class="bill-term-picker"><label for="billMonth">महिना व वर्ष</label><select id="billMonth">${months.map(m=>`<option value="${esc(m)}" ${m===bill.end.slice(0,7)?'selected':''}>${esc(monthLabel(m))}</option>`).join('')}</select><div class="bill-term-nav"><button type="button" data-step="1" aria-label="मागील बिल" ${index===bills.length-1?'disabled':''}>‹</button><div><small>${index===0?'नवीन बिल':'मागील बिल'}</small><strong>${esc(dateLabel(bill))}</strong></div><button type="button" data-step="-1" aria-label="पुढील बिल" ${index===0?'disabled':''}>›</button></div><small class="bill-position">${index+1} / ${bills.length}</small></div><div class="receipt-latest ${Number(bill.snapshot.final_payable??bill.snapshot.payable??0)<0?'bill-owed':''}"><small>${amountLabel(bill)}</small><strong>${currency(Math.abs(Number(bill.snapshot.final_payable??bill.snapshot.payable??0)))}</strong><div class="receipt-litres">एकूण दूध ${esc(bill.snapshot.litres??0)} लि.</div><button type="button" class="farmer-action farmer-wide" data-open-bill>संपूर्ण बिल पहा ›</button></div>`:'';
+      const selectBill=(next,detail=false)=>{if(!next)return;selectedBillKey=billKey(next);billDetailOpen=detail;showLatestFarmerBill(false)};
+      list.querySelectorAll('[data-step]').forEach(node=>node.onclick=()=>selectBill(bills[index+Number(node.dataset.step)]));
+      list.querySelector('#billMonth')?.addEventListener('change',e=>selectBill(bills.find(b=>b.end.slice(0,7)===e.target.value)));
+      list.querySelector('[data-open-bill]')?.addEventListener('click',()=>{selectBill(bill,true);list.scrollIntoView({block:'start'})});
+      list.querySelector('.receipt-back')?.addEventListener('click',()=>selectBill(bill));
     }
     host.hidden=!!bill&&!detailOpen;
     if(download)download.hidden=!detailOpen;
@@ -608,7 +612,7 @@
       if(next==='messages' && !demo && (!state.farmerInboxLoaded || Date.now()-lastInboxCheck>300_000)){
         lastInboxCheck=Date.now();invalidateInboxReads();void refreshFarmerInbox();
       }
-      if(next==='bills')showLatestFarmerBill();
+      if(next==='bills'){selectedBillKey='';billDetailOpen=false;showLatestFarmerBill();}
       updateUnreadBadge();window.scrollTo?.(0,0);
     }
     root.querySelectorAll('[data-farmer-tab]').forEach(el=>el.onclick=()=>switchTab(el.dataset.farmerTab));
@@ -649,7 +653,7 @@
       farmerSignedOut=true;farmerRecovery=false;
       if(!demo)await fetch('/api/v3/onboarding/session/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});
       const scope=farmerOfflineScope();if(scope&&window.DairyAIFarmerOffline)await window.DairyAIFarmerOffline.clearScope(scope).catch(()=>{});
-      invalidateFarmerReads();state.token=null;sessionStorage.removeItem('dairyai-farmer-token');sessionStorage.removeItem(OFFLINE_SESSION_KEY);localStorage.removeItem(OFFLINE_SESSION_KEY);billHistory=null;selectedBillKey='';historyChecked=0;state.farmerInboxLoaded=false;state.notifications=[];state.broadcasts=[];state.rows=[];state.finalizedBills=[];state.profile=null;state.finance=null;state.summary=null;state.todayRows=null;state.session=null;state.seenIds.clear();loginPage();
+      invalidateFarmerReads();state.token=null;sessionStorage.removeItem('dairyai-farmer-token');sessionStorage.removeItem(OFFLINE_SESSION_KEY);localStorage.removeItem(OFFLINE_SESSION_KEY);billHistory=null;selectedBillKey='';billDetailOpen=false;historyChecked=0;state.farmerInboxLoaded=false;state.notifications=[];state.broadcasts=[];state.rows=[];state.finalizedBills=[];state.profile=null;state.finance=null;state.summary=null;state.todayRows=null;state.session=null;state.seenIds.clear();loginPage();
     };
     switchTab(state.farmerTab);
   }
@@ -688,7 +692,7 @@
         if(farmerSignedOut){loginPage();return}
         if(navigator.onLine===false){state.session=readFarmerOfflineSession();if(!state.session){loginPage(true);return}}
         else try{await refreshFarmerToken()}catch(err){
-          if(err.status===401||err.status===403){state.session=null;sessionStorage.removeItem(OFFLINE_SESSION_KEY);localStorage.removeItem(OFFLINE_SESSION_KEY);billHistory=null;selectedBillKey='';historyChecked=0;loginPage(false,err);return}
+          if(err.status===401||err.status===403){state.session=null;sessionStorage.removeItem(OFFLINE_SESSION_KEY);localStorage.removeItem(OFFLINE_SESSION_KEY);billHistory=null;selectedBillKey='';billDetailOpen=false;historyChecked=0;loginPage(false,err);return}
           loginPage(true,err);return;
         }
       }
@@ -705,7 +709,7 @@
           if(saved&&(!err.status||err.status>=500)){state.session=saved;state.offlineDataUsed=true}
           else if(err.status===401||err.status===403){
             try{await refreshFarmerToken()}catch(refreshError){
-              if(refreshError.status===401||refreshError.status===403){invalidateFarmerReads();state.token=null;state.session=null;sessionStorage.removeItem('dairyai-farmer-token');sessionStorage.removeItem(OFFLINE_SESSION_KEY);localStorage.removeItem(OFFLINE_SESSION_KEY);billHistory=null;selectedBillKey='';historyChecked=0;loginPage(false,refreshError);return}
+              if(refreshError.status===401||refreshError.status===403){invalidateFarmerReads();state.token=null;state.session=null;sessionStorage.removeItem('dairyai-farmer-token');sessionStorage.removeItem(OFFLINE_SESSION_KEY);localStorage.removeItem(OFFLINE_SESSION_KEY);billHistory=null;selectedBillKey='';billDetailOpen=false;historyChecked=0;loginPage(false,refreshError);return}
               loginPage(true,refreshError);return;
             }
             state.session=await api('/api/v3/me');
