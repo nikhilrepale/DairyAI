@@ -26,10 +26,12 @@ test('owner PDF route is finalized-only, tenant-scoped and allows every farmer i
   assert.match(route,/if customer_id is not None:/);
   assert.match(route,/media_type='application\/pdf'/);
   const pdf=read('backend/app/services/pdf_statements.py');
-  assert.match(pdf,/def build_farmer_bills_pdf\(dairy, bills\)/);
+  assert.match(pdf,/def build_farmer_bills_pdf\(dairy, bills, \*, shaping=True\)/);
   assert.match(pdf,/PageBreak\(\)/);
   assert.match(pdf,/milk_lines/);
-  assert.match(pdf,/feed_lines/);
+  assert.match(pdf,/landscape\(A4\)/);
+  assert.match(pdf,/payable_in_words/);
+  assert.match(pdf,/management_deduction/);
   assert.doesNotMatch(pdf,/bank_account|account_number|ifsc/i);
 });
 

@@ -64,6 +64,7 @@ def _policy_payload(policy) -> dict:
         "anamat_buffalo_rate": (
             str(policy.anamat_buffalo_rate) if policy.anamat_buffalo_rate is not None else None
         ),
+        "management_deduction": str(policy.management_deduction),
         "interest_enabled": policy.interest_enabled,
         "annual_interest_rate": str(policy.annual_interest_rate),
         "interest_period": policy.interest_period,

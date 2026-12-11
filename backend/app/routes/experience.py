@@ -18,14 +18,22 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import (Advance, AdvanceRepayment, AnamatEntry, BillingPeriod, Customer, FarmerMasterProfile,
     CashBillPayment, CustomerBill, DairyFinancialPolicy, FeedProduct, FeedSale, LedgerEntry, ScanRowCorrection,
-    MilkDispatch, OperatingExpense, ScanBatch, ScanRow)
+    MilkDispatch, OperatingExpense, ScanBatch, ScanRow, V3Notification, V3OutboxEvent)
 from ..security import TenantDep, OwnerManagerDep, OwnerDep
 from ..services.audit import record_audit
 from ..services.feed_inventory import FeedInventoryService, FeedInventoryError, payload_fingerprint
 from ..services.ledger import LedgerService
 from ..services.settlements import SettlementService, term_for, dec, cash, ZERO
+from ..services.amount_words import marathi_rupees
 
 router=APIRouter(prefix='/api/v2', tags=['simple dairy operations'])
+
+
+def _snapshot_with_payable_words(snapshot):
+    data = dict(snapshot or {})
+    amount = data.get('final_payable', data.get('payable', 0))
+    data.setdefault('payable_in_words', marathi_rupees(amount))
+    return data
 
 class DateRange(BaseModel):
     start:date
@@ -305,10 +313,10 @@ def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(..
     existing=db.query(BillingPeriod).filter_by(dairy_id=context.dairy.id,start_date=start,end_date=end,status='FINALIZED').first()
     if existing:
         bills=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=existing.id).all()
-        snapshots=[bill.snapshot for bill in bills]
+        snapshots=[_snapshot_with_payable_words(bill.snapshot) for bill in bills]
         total_keys=('litres','milk_amount','feed_amount','advance_principal','advance_interest',
                     'anamat_amount','difference_amount','annual_rebate','platform_fee_due',
-                    'platform_fee_collected','platform_fee_uncollected','payable')
+                    'platform_fee_collected','platform_fee_uncollected','management_deduction','payable')
         return {'start':str(start),'end':str(end),'bills':snapshots,
             'totals':{key:str(sum((dec(b.get(key,0)) for b in snapshots),ZERO)) for key in total_keys},
             'bill_count':len(snapshots),'status':'FINALIZED','period_id':existing.id,
@@ -387,8 +395,12 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
             db.add(PlatformFeeAllocation(dairy_id=context.dairy.id,bill_id=bill.id,
                 period_id=period.id,amount=dec(item['platform_fee_collected'])))
             LedgerService(db,context.dairy.id).post(item['customer_id'],'platform_management_fee',
-                -dec(item['platform_fee_collected']),f'Management fee withheld in bill #{bill.id}',
+                -dec(item['platform_fee_collected']),f'Application fee withheld in bill #{bill.id}',
                 f'bill-{bill.id}-platform-fee',body.end)
+        if dec(item.get('management_deduction', 0)):
+            LedgerService(db,context.dairy.id).post(item['customer_id'],'dairy_management_deduction',
+                -dec(item['management_deduction']),f'Dairy management expense withheld in bill #{bill.id}',
+                f'bill-{bill.id}-management-deduction',body.end)
         if dec(item['difference_amount']):
             LedgerService(db,context.dairy.id).post(item['customer_id'],'milk_difference_adjustment',
                 dec(item['difference_amount']),f'Per-litre adjustment for bill #{bill.id}',
@@ -416,8 +428,20 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
             db.add(AnamatEntry(dairy_id=context.dairy.id,customer_id=item['customer_id'],
               entry_date=body.end,amount=dec(item['anamat_amount']),entry_type='withheld',
               reference=f'bill-{bill.id}-anamat',created_by=context.user.id))
-            LedgerService(db,context.dairy.id).post(item['customer_id'],'anamat_withheld',dec(item['anamat_amount']),
+            LedgerService(db,context.dairy.id).post(item['customer_id'],'anamat_withheld',-dec(item['anamat_amount']),
                 'Anamat savings credit',f'bill-{bill.id}-anamat',body.end)
+        if item.get('has_activity'):
+            amount = abs(dec(item.get('payable', 0)))
+            direction = 'डेअरीकडून मिळणारी' if dec(item.get('payable', 0)) >= 0 else 'डेअरीला द्यायची'
+            note = V3Notification(
+                dairy_id=context.dairy.id, farmer_id=item['customer_id'],
+                billing_period_id=period.id, kind='BILL_FINALIZED', title='दूध बिल तयार आहे',
+                message=f'{body.start} ते {body.end} या कालावधीचे बिल तयार आहे. '
+                        f'{direction} रक्कम रु. {amount:,.2f}. बिल पाहण्यासाठी ही सूचना उघडा.')
+            db.add(note)
+            db.flush()
+            db.add(V3OutboxEvent(dairy_id=context.dairy.id, notification_id=note.id,
+                                 event_type='BILL_FINALIZED'))
     if dec(preview.get('owner_subscription_due',0))>0:
         db.add(PlatformSubscriptionInvoice(dairy_id=context.dairy.id,period_id=period.id,
             amount=dec(preview['owner_subscription_due']),status='DUE'))
@@ -437,7 +461,7 @@ def finalized_bills(period_id:int,context:OwnerManagerDep,db:Session=Depends(get
     if period is None:raise HTTPException(404,'Billing period not found')
     bills=db.query(CustomerBill).filter_by(period_id=period.id,dairy_id=context.dairy.id).all()
     return {'period_id':period.id,'start':str(period.start_date),'end':str(period.end_date),
-            'bills':[{'id':b.id,**b.snapshot} for b in bills]}
+            'bills':[{'id':b.id,**_snapshot_with_payable_words(b.snapshot)} for b in bills]}
 
 
 @router.get('/billing/{period_id}/bills.pdf')

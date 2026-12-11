@@ -12,6 +12,7 @@
      scope:null,device:null,directory:[],cacheAvailable:false,storageError:'',queueItems:[],queueMap:new Map(),draftMap:new Map(),writes:new Map(),syncing:false,server:'unknown',authRequired:false,reconnectWired:false,view:'milk',lastBatchReceipt:null,todayProgress:null,todayKey:'',todayFilter:'all',todayBusy:false,todayRefreshPending:false,todayError:'',localSearchSequence:0,localSearchSeq:0,feedTerm:'',feedSyncing:false,baselines:new Map(),todayExpanded:new Set(),todayExpansionInitialized:false};
  const sample=[{id:11,code:'101',name:'गणेश पाटील',milk_category:'COW1',litres:'8.500',collection_id:11,version:1,status:'RECEIVED'},{id:12,code:'102',name:'सुनिता शिंदे',milk_category:'COW2',litres:'7.000',collection_id:12,version:1,status:'RECEIVED'},{id:13,code:'103',name:'विठ्ठल जाधव',milk_category:'BUFFALO',litres:null,collection_id:null,version:null,status:'EMPTY'},{id:14,code:'104',name:'मंगला कदम',milk_category:'COW1',litres:'6.500',collection_id:14,version:1,status:'RECEIVED'},{id:15,code:'105',name:'राहुल मोरे',milk_category:'COW2',litres:null,collection_id:null,version:null,status:'EMPTY'}];
  async function api(path,method='GET',body,signal){
+   if(navigator.onLine===false)throw Object.assign(Error('इंटरनेट उपलब्ध नाही. फोनवरील नोंदी सुरक्षित आहेत.'),{offline:true});
    const ctrl=new AbortController(), timeout=setTimeout(()=>ctrl.abort(),12000);
    const external=()=>ctrl.abort();if(signal)signal.addEventListener('abort',external,{once:true});
    const ts=performance.now();
@@ -226,8 +227,14 @@
  async function start(){
    if(demo){state.center={id:1,name:'लोणी केंद्र'};state.directory=structuredClone(sample);shell();state.rows=structuredClone(sample);renderRows();return;}
    try{await initializeCache();state.cacheAvailable=true;}catch(e){state.cacheAvailable=false;state.storageError=e.message;}
-   if(!state.token){login();return;}
+   if(!state.token){if(navigator.onLine===false){await startOffline();return;}login();return;}
    const cached=await cachedDevice();let verified=null;
+   if(navigator.onLine===false){
+     const approved=cached&&store.scopeId(cached)===sessionStorage.getItem('dairyai-v312-approved-scope');
+     if(approved&&state.cacheAvailable){loadDevice(cached);state.server='unreachable';shell();await load();notification('फोनवरील शेतकरी यादी उघडली. इंटरनेट आल्यावर नोंदी आपोआप पाठवल्या जातील.');}
+     else{login();$('#authError').hidden=false;$('#authError').textContent='ऑफलाइन वापरासाठी या फोनवरील मंजूर सत्र उपलब्ध नाही. इंटरनेट जोडून पुन्हा उघडा.';}
+     return;
+   }
    try{
      verified=await api('/api/v3/me');
      if(verified.role!=='COLLECTOR')throw Object.assign(Error('हा स्क्रीन फक्त दूध संकलकासाठी आहे'),{status:403});
@@ -240,7 +247,7 @@
      if(e.status===401||e.status===403){state.token=null;sessionStorage.removeItem('dairyai-collector-token');sessionStorage.removeItem('dairyai-v312-approved-scope');login();$('#authError').hidden=false;$('#authError').textContent=e.status===401?'सत्र संपले. PIN टाकून पुन्हा लॉगिन करा.':e.message;return;}
      const approved=verified ? (cached && verified.user_id===cached.user_id && verified.dairy_id===cached.dairy_id)
        : (cached && store.scopeId(cached)===sessionStorage.getItem('dairyai-v312-approved-scope'));
-     if(approved&&state.cacheAvailable){loadDevice(cached);state.server='unreachable';shell();void loadBaselines();await load();notification('सर्व्हर बंद आहे. फोनवर ऑफलाइन काम सुरू ठेवता येईल.');}
+     if(approved&&state.cacheAvailable){loadDevice(cached);state.server='unreachable';shell();await load();notification('सर्व्हर बंद आहे. फोनवर ऑफलाइन काम सुरू ठेवता येईल.');}
      else {login();$('#authError').hidden=false;$('#authError').textContent='सर्व्हर उपलब्ध नाही; या फोनवर आधीची सुरक्षित सत्र-ओळख सापडली नाही.';}
    }
  }
@@ -567,11 +574,14 @@
    if(!state.cacheAvailable) return login();
    const device=await cachedDevice();
    if(!device || !Array.isArray(device.farmers) || !device.farmers.length) return login();
+   if(store.scopeId(device)!==sessionStorage.getItem('dairyai-v312-approved-scope')){
+     login();$('#authError').hidden=false;$('#authError').textContent='ऑफलाइन वापरासाठी या फोनवरील मंजूर सत्र उपलब्ध नाही. इंटरनेट जोडून पुन्हा उघडा.';return;
+   }
    loadDevice(device);
    state.server='unreachable';
    shell();
    await load();
-   notification('फोनवरील शेतकरी यादी उघडली. सर्व्हर सुरू झाल्यावर पुन्हा लॉगिन करून नोंदी पाठवा.');
+   notification('फोनवरील शेतकरी यादी उघडली. इंटरनेट आल्यावर नोंदी आपोआप पाठवल्या जातील.');
  }
  async function refreshLocal() {
    if(!state.cacheAvailable||!state.scope) return;

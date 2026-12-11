@@ -90,6 +90,22 @@ body[data-view="farmer"] .farmer-bill-entry{min-height:0;padding:11px 10px;backg
 body[data-view="farmer"] .farmer-bill-entry small{display:block;margin-top:5px;color:#536b59;font-size:12px;line-height:1.55}
 body[data-view="farmer"] .farmer-bill-entry strong{white-space:nowrap}
 
+/* Final settlement: visible inline, with morning and evening kept adjacent. */
+body[data-view="farmer"] .farmer-payable-words{font-size:13px;font-weight:650;line-height:1.6}
+body[data-view="farmer"] .farmer-bill-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+body[data-view="farmer"] .farmer-bill-columns .farmer-amount-breakdown{min-width:0}
+body[data-view="farmer"] .farmer-bill-columns .farmer-amount-breakdown>div{padding:8px 4px;font-size:12px}
+body[data-view="farmer"] .farmer-bill-shifts{margin-top:16px;overflow-x:auto}
+body[data-view="farmer"] .farmer-bill-shifts h3{margin:0 0 8px;font-size:14px;color:#315b3f}
+body[data-view="farmer"] .farmer-bill-shifts table{width:100%;border-collapse:collapse;font-size:11px}
+body[data-view="farmer"] .farmer-bill-shifts th,body[data-view="farmer"] .farmer-bill-shifts td{padding:7px 6px;text-align:left;vertical-align:top;border-bottom:1px solid #e2e9e2}
+body[data-view="farmer"] .farmer-bill-shifts thead th{background:#edf5ed;color:#315b3f}
+body[data-view="farmer"] .farmer-bill-shifts tbody th{white-space:nowrap;font-weight:700}
+body[data-view="farmer"] .farmer-shift-entry{display:flex;justify-content:space-between;gap:5px;margin:0 0 4px;line-height:1.45}
+body[data-view="farmer"] .farmer-shift-entry b{white-space:nowrap}
+body[data-view="farmer"] .farmer-advance-outstanding{display:flex;justify-content:space-between;gap:12px;padding:10px 0;color:#536b59;font-size:12px}
+@media(max-width:600px){body[data-view="farmer"] .farmer-bill-columns{gap:8px}body[data-view="farmer"] .farmer-bill-columns .farmer-amount-breakdown>div{font-size:11px}body[data-view="farmer"] .farmer-bill-shifts table{min-width:560px}}
+
 /* 2026-11 Farmer inbox and documents */
 .dairyai-edited{border-left:4px solid #d97706;background:#fff7ed}
 [data-farmer-panel="bills"] input{max-width:100%;min-height:44px}

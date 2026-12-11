@@ -17,12 +17,13 @@ _LOG = logging.getLogger(__name__)
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (KeepTogether, PageBreak, Paragraph, SimpleDocTemplate,
                                 Spacer, Table, TableStyle)
+from .amount_words import marathi_rupees
 
 
 _FONT_DIR = Path(__file__).resolve().parent / 'fonts'
@@ -65,25 +66,28 @@ def _label(value, style):
     # punctuation with the preceding run: ReportLab/HarfBuzz cannot shape a
     # single word that switches between a TTF face and a built-in Type1 face.
     latin = 'Helvetica-Bold' if style.fontName == 'DairyDevaBold' else 'Helvetica'
-    parts = re.findall(r'[\u0900-\u097f]+|[A-Za-z0-9₹]+|[^\u0900-\u097fA-Za-z0-9₹]+',
-                       str(value if value is not None else ''))
-    last_font = style.fontName
-    rendered = []
-    for index, part in enumerate(parts):
-        if re.search(r'[\u0900-\u097f]', part):
-            font = style.fontName
-            last_font = font
-        elif re.search(r'[A-Za-z0-9₹]', part):
-            font = latin
-            last_font = font
-        else:
-            font = last_font
-            if index == 0:
-                next_part = next((candidate for candidate in parts[1:] if candidate.strip()), '')
-                if re.search(r'[A-Za-z0-9₹]', next_part):
-                    font = latin
-        rendered.append(f'<font name="{font}">{escape(part)}</font>')
-    html = ''.join(rendered)
+    text = str(value if value is not None else '')
+    rendered_lines = []
+    for line in text.splitlines() or ['']:
+        parts = re.findall(r'[\u0900-\u097f]+|[A-Za-z0-9₹]+|[^\u0900-\u097fA-Za-z0-9₹]+', line)
+        last_font = style.fontName
+        rendered = []
+        for index, part in enumerate(parts):
+            if re.search(r'[\u0900-\u097f]', part):
+                font = style.fontName
+                last_font = font
+            elif re.search(r'[A-Za-z0-9₹]', part):
+                font = latin
+                last_font = font
+            else:
+                font = last_font
+                if index == 0:
+                    next_part = next((candidate for candidate in parts[1:] if candidate.strip()), '')
+                    if re.search(r'[A-Za-z0-9₹]', next_part):
+                        font = latin
+            rendered.append(f'<font name="{font}">{escape(part)}</font>')
+        rendered_lines.append(''.join(rendered))
+    html = '<br/>'.join(rendered_lines)
     return Paragraph(html, style)
 
 
@@ -105,6 +109,10 @@ def _styles(shaping=True):
                                 leading=16, alignment=TA_RIGHT, shaping=int(shaping)),
         'center': ParagraphStyle('DairyCenter', fontName='DairyDevaBold', fontSize=9,
                                  leading=14, alignment=TA_CENTER, shaping=int(shaping)),
+        'compact': ParagraphStyle('DairyCompact', fontName='DairyDeva', fontSize=8.3,
+                                  leading=10, textColor=_INK, shaping=int(shaping)),
+        'compact_bold': ParagraphStyle('DairyCompactBold', fontName='DairyDevaBold', fontSize=8.6,
+                                       leading=11, textColor=_INK, shaping=int(shaping)),
     }
 
 
@@ -130,17 +138,18 @@ def _table(rows, widths, *, header=False, extra=None):
 def _page_footer(canvas, doc):
     canvas.saveState()
     canvas.setStrokeColor(colors.HexColor('#cedfcf'))
-    canvas.line(36, 31, A4[0] - 36, 31)
+    page_width = doc.pagesize[0]
+    canvas.line(36, 31, page_width - 36, 31)
     canvas.setFont('Helvetica', 8)
     canvas.setFillColor(colors.HexColor('#64766b'))
     canvas.drawString(38, 18, 'DairyAI | Farmer Bill')
-    canvas.drawRightString(A4[0] - 38, 18, f'Page {doc.page}')
+    canvas.drawRightString(page_width - 38, 18, f'Page {doc.page}')
     canvas.restoreState()
 
 
-def _pdf(story):
+def _pdf(story, pagesize=A4):
     buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=36, rightMargin=36,
+    doc = SimpleDocTemplate(buffer, pagesize=pagesize, leftMargin=36, rightMargin=36,
                             topMargin=38, bottomMargin=46, title='DairyAI PDF',
                             author='DairyAI')
     doc.build(story, onFirstPage=_page_footer, onLaterPages=_page_footer)
@@ -162,15 +171,11 @@ def _retry_pdf(builder):
 
 @_retry_pdf
 def build_farmer_bills_pdf(dairy, bills, *, shaping=True):
-    """One combined PDF, one farmer/term starts on a fresh page.
-
-    ``bills`` is a sequence of {start, end, snapshot}. Use only finalized
-    snapshots already loaded under a dairy-scoped permission check.
-    """
+    """Compact landscape statements; each farmer/term starts on its own page."""
     if not bills:
         raise ValueError('No finalized farmer bills to export')
     s = _styles(shaping)
-    width = A4[0] - 72
+    width = A4[1] - 72
     story = []
     for i, entry in enumerate(bills):
         b = entry['snapshot']
@@ -178,101 +183,94 @@ def build_farmer_bills_pdf(dairy, bills, *, shaping=True):
             story.append(PageBreak())
         story.extend([
             _label(dairy, s['title']),
-            _label('दूध बिल', s['heading']),
-            _label(f"कालावधी: {entry['start']} ते {entry['end']}", s['body']),
-            Spacer(1, 6),
-            _table([[_label('शेतकरी', s['small']),
-                     _label(f"{b.get('name', '')} / क्र. {b.get('code', '')}" +
-                            (f" / केंद्र: {b['center_name']}" if b.get('center_name') else ''), s['body'])]],
-                   [85, width - 85]),
-            _label(f"एकूण दूध: {_number(b.get('litres'),3)} लिटर", s['body']),
-            Spacer(1, 8),
+            _table([[_label('दूध बिल', s['heading']),
+                     _label(f"कालावधी: {entry['start']} ते {entry['end']}", s['compact_bold'])]],
+                   [width * .5, width * .5], extra=[('BACKGROUND',(0,0),(-1,-1),_PALE)]),
+            _table([[_label('शेतकरी', s['compact_bold']),
+                     _label(f"{b.get('name', '')} · रोल क्र. {b.get('code', '')}" +
+                            (f" · केंद्र: {b['center_name']}" if b.get('center_name') else ''), s['compact']),
+                     _label(f"एकूण दूध: {_number(b.get('litres'),3)} लिटर", s['compact_bold'])]],
+                   [70, width - 200, 130]),
+            Spacer(1, 4), _label('सकाळ आणि संध्याकाळचे दूध', s['heading']),
         ])
-        payable = Decimal(str(b.get('final_payable', b.get('payable',0)) or 0))
-        final_label = 'डेअरीला द्यायची रक्कम' if payable < 0 else 'तुम्हाला मिळणारी रक्कम' if payable > 0 else 'हिशोब शून्य'
-        final_table = [[_label(final_label, s['heading']), _label(_money(abs(payable)), s['right'])]]
-        story.extend([_table(final_table, [width * .64,width * .36],
-                              extra=[('BACKGROUND',(0,0),(-1,-1),_PALE),
-                                     ('LINEABOVE',(0,0),(-1,0),1,_GREEN),
-                                     ('TOPPADDING',(0,0),(-1,-1),9),
-                                     ('BOTTOMPADDING',(0,0),(-1,-1),9)]),
-                      Spacer(1, 7), _label('दूध नोंदी', s['heading'])])
 
-        # A single readable row per collection keeps Marathi labels and values
-        # from being squeezed into the former 11-column morning/evening grid.
-        rows = [[_label(h, s['small']) for h in ('तारीख', 'पाळी / प्रकार', 'लिटर', 'फॅट', 'एस.एन.एफ.', 'दर', 'रक्कम')]]
+        by_date = {}
         for line in b.get('milk_lines') or []:
-            session = {'morning':'सकाळ', 'evening':'संध्याकाळ'}.get(str(line.get('session','')).lower(), str(line.get('session','')))
-            milk_type = {'cow':'गाय', 'buffalo':'म्हैस'}.get(str(line.get('milk_type','')).lower(), '')
-            shift_type = ' / '.join(part for part in (session, milk_type) if part) or '—'
-            rows.append([_label(line.get('date',''),s['small']), _label(shift_type,s['small']),
-                         _label(_number(line.get('litres'),3),s['right']),
-                         _label(_number(line.get('fat'),2),s['right']),
-                         _label(_number(line.get('snf'),2),s['right']),
-                         _label(_money(line.get('rate')),s['right']),
-                         _label(_money(line.get('amount')),s['right'])])
-        if len(rows)==1:
-            rows.append([_label('या कालावधीत दूध नोंदी नाहीत',s['small'])]+['']*6)
-        story.append(_table(rows, [width*x for x in (.19,.16,.105,.095,.11,.15,.19)], header=True,
-                            extra=[('LEFTPADDING',(0,0),(-1,-1),4),('RIGHTPADDING',(0,0),(-1,-1),4),
-                                   ('TOPPADDING',(0,0),(-1,-1),5),('BOTTOMPADDING',(0,0),(-1,-1),5)]))
-
-        feeds = b.get('feed_lines') or []
-        if feeds:
-            feeds_rows = [[_label(h, s['small']) for h in ('तारीख', 'खरेदी', 'रक्कम')]]
-            feeds_rows += [[_label(f.get('date', ''), s['small']),
-                            _label(' / '.join(f"{i.get('product', 'पशुखाद्य')} / {i.get('quantity', '')} { {'BAG':'पोते','KG':'किलो','TON':'टन','LITRE':'लिटर'}.get(i.get('unit'),i.get('unit',''))}" for i in (f.get('items') or [])) or 'पशुखाद्य खरेदी', s['small']),
-                            _label(_money(f.get('amount')), s['right'])] for f in feeds]
-            story.append(KeepTogether([_label('पशुखाद्य खरेदी', s['heading']),
-                                       _table(feeds_rows, [width * x for x in (.3, .43, .27)], header=True)]))
+            day = str(line.get('date') or '')
+            by_date.setdefault(day, {'morning': [], 'evening': []})
+            shift = str(line.get('session') or line.get('shift') or '').lower()
+            shift = 'evening' if shift in ('evening', 'pm', 'संध्याकाळ') else 'morning'
+            milk_type = {'cow':'गाय', 'buffalo':'म्हैस'}.get(str(line.get('milk_type','')).lower(), 'दूध')
+            by_date[day][shift].append(
+                f"{milk_type} {_number(line.get('litres'),3)} लि. · फॅट {_number(line.get('fat'),2)} "
+                f"· एस.एन.एफ. {_number(line.get('snf'),2)} · दर {_money(line.get('rate'))} "
+                f"· रक्कम {_money(line.get('amount'))}")
+        rows = [[_label('तारीख', s['compact_bold']), _label('सकाळ', s['compact_bold']),
+                 _label('संध्याकाळ', s['compact_bold'])]]
+        for day, shifts in sorted(by_date.items()):
+            rows.append([_label(day or '—', s['compact']),
+                         _label('\n'.join(shifts['morning']) or 'नोंद नाही', s['compact']),
+                         _label('\n'.join(shifts['evening']) or 'नोंद नाही', s['compact'])])
+        if len(rows) == 1:
+            rows.append([_label('या कालावधीत दूध नोंदी नाहीत', s['compact']), '', ''])
+        story.append(_table(rows, [85, (width - 85) / 2, (width - 85) / 2], header=True,
+                            extra=[('LEFTPADDING',(0,0),(-1,-1),5),('RIGHTPADDING',(0,0),(-1,-1),5),
+                                   ('TOPPADDING',(0,0),(-1,-1),3),('BOTTOMPADDING',(0,0),(-1,-1),3)]))
 
         difference = Decimal(str(b.get('difference_amount') or 0))
-        rebate = b.get('year_end_bonus', b.get('annual_rebate', b.get('rebate_amount',0)))
-        credit_rows = [('दूधाची रक्कम', b.get('milk_amount',0)),
-                       ('अनामत बचत', b.get('anamat_amount',0))]
-        credit_total = Decimal(str(b.get('milk_amount') or 0)) + Decimal(str(b.get('anamat_amount') or 0))
-        if difference > 0:
-            credit_rows.append(('दूध दरातील फरक', difference)); credit_total += difference
-        special_bonus = Decimal(str(b.get('special_bonus') or 0))
-        if special_bonus:
-            credit_rows.append(('विशेष बक्षीस', special_bonus)); credit_total += special_bonus
-        if Decimal(str(rebate or 0)):
-            credit_rows.append(('वार्षिक परतावा', rebate)); credit_total += Decimal(str(rebate))
-        other_earnings = Decimal(str(b.get('other_earnings') or 0))
-        if other_earnings:
-            credit_rows.append(('इतर जमा', other_earnings)); credit_total += other_earnings
-        earnings = [[_label('जमा', s['heading']), _label('रक्कम', s['right'])],
-                    *[[_label(title, s['body']), _label(_money(amount), s['right'])]
-                      for title, amount in credit_rows],
-                    [_label('एकूण जमा', s['heading']), _label(_money(credit_total), s['right'])]]
+        year_end = b.get('year_end_bonus')
+        special = Decimal(str(b.get('special_bonus') or 0))
+        rebate = Decimal(str(b.get('annual_rebate', b.get('rebate_amount', 0)) or 0))
+        if year_end is None:
+            year_end = rebate - special if special else rebate
+        credits = [('दूधाची रक्कम', b.get('milk_amount', 0)),
+                   ('दूध दरातील वाढ', max(Decimal('0'), difference)),
+                   ('वार्षिक परतावा', year_end), ('विशेष बक्षीस', special),
+                   ('इतर जमा', b.get('other_earnings', 0))]
+        other_deductions = Decimal(str(b.get('other_deductions', b.get('opening_carry_forward', 0)) or 0))
+        previous_carry = max(Decimal('0'), other_deductions - max(Decimal('0'), -difference))
+        deductions = [('अनामत बचत', b.get('anamat_amount', 0)),
+                      ('अॅप शुल्क', b.get('platform_fee_collected', b.get('application_charges', 0))),
+                      ('व्यवस्थापन / इंधन खर्च', b.get('management_deduction', 0)),
+                      ('पशुखाद्य', b.get('feed_amount', 0)),
+                      ('उचल हप्ता', b.get('advance_principal', 0)),
+                      ('उचलीचे व्याज', b.get('advance_interest', 0)),
+                      ('दूध दरातील कपात', max(Decimal('0'), -difference)),
+                      ('मागील बाकी', previous_carry)]
+        credit_total = sum((Decimal(str(amount or 0)) for _, amount in credits), Decimal('0'))
+        deduction_total = sum((Decimal(str(amount or 0)) for _, amount in deductions), Decimal('0'))
 
-        deductions = [[_label('कपात', s['heading']), _label('रक्कम', s['right'])]]
-        other_deductions = Decimal(str(b.get('other_deductions', b.get('opening_carry_forward',0)) or 0))
-        other_display = max(Decimal('0'), other_deductions - max(Decimal('0'), -difference))
-        deduction_rows = [('पशुखाद्य',b.get('feed_amount',0)),
-                          ('उचल हप्ता',b.get('advance_principal',0)),
-                          ('उचलीचे व्याज',b.get('advance_interest',0)),
-                          ('डेअरी शुल्क',b.get('platform_fee_collected',b.get('application_charges',0))),
-                          ('मागील बाकी व इतर कपात',other_display)]
-        if difference < 0:
-            deduction_rows.append(('दूध दरातील फरक', abs(difference)))
-        deduction_total = sum((Decimal(str(amount or 0)) for _, amount in deduction_rows), Decimal('0'))
-        for title, amount in deduction_rows:
-            if Decimal(str(amount or 0)) != 0:
-                deductions.append([_label(title, s['body']), _label(_money(amount), s['right'])])
-        deductions.append([_label('एकूण कपात', s['heading']), _label(_money(deduction_total), s['right'])])
-
-        story.extend([_label('रकमेचा तपशील', s['heading']),
-                      _table(earnings, [width * .65,width * .35], header=True,
-                             extra=[('BACKGROUND',(0,-1),(-1,-1),_PALE)]),
-                      _table(deductions, [width * .65,width * .35], header=True,
-                             extra=[('BACKGROUND',(0,-1),(-1,-1),_PALE)])])
-        outstanding = Decimal(str(b.get('advance_outstanding_after', b.get('advance_outstanding',0)) or 0))
+        def amount_table(title, items, total):
+            data = [[_label(title, s['compact_bold']), _label('रक्कम', s['compact_bold'])]]
+            data.extend([[_label(label, s['compact']), _label(_money(value), s['compact'])]
+                         for label, value in items if Decimal(str(value or 0)) != 0])
+            data.append([_label('एकूण', s['compact_bold']), _label(_money(total), s['compact_bold'])])
+            return _table(data, [width * .38, width * .12], header=True,
+                          extra=[('LEFTPADDING',(0,0),(-1,-1),5),('RIGHTPADDING',(0,0),(-1,-1),5),
+                                 ('TOPPADDING',(0,0),(-1,-1),3),('BOTTOMPADDING',(0,0),(-1,-1),3),
+                                 ('BACKGROUND',(0,-1),(-1,-1),_PALE)])
+        story.extend([Spacer(1, 5),
+                      _table([[amount_table('जमा', credits, credit_total),
+                               amount_table('कपात', deductions, deduction_total)]],
+                             [width / 2, width / 2],
+                             extra=[('VALIGN',(0,0),(-1,-1),'TOP'),
+                                    ('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),8)] )])
+        payable = Decimal(str(b.get('final_payable', b.get('payable', 0)) or 0))
+        final_label = ('डेअरीला द्यायची रक्कम' if payable < 0 else
+                       'तुम्हाला मिळणारी रक्कम' if payable > 0 else 'हिशोब शून्य')
+        story.extend([
+            _table([[_label(final_label, s['heading']),
+                     _label(_money(abs(payable)), s['right'])]], [width * .58, width * .42],
+                   extra=[('BACKGROUND',(0,0),(-1,-1),_PALE),
+                          ('LINEABOVE',(0,0),(-1,0),1,_GREEN),
+                          ('TOPPADDING',(0,0),(-1,-1),6),('BOTTOMPADDING',(0,0),(-1,-1),6)]),
+            _label(f"अक्षरी: {b.get('payable_in_words') or marathi_rupees(payable)} मात्र", s['compact_bold']),
+        ])
+        outstanding = Decimal(str(b.get('advance_outstanding_after', b.get('advance_outstanding', 0)) or 0))
         if outstanding:
-            story.append(_label(f"पुढील हप्त्यासाठी उचल बाकी: {_money(outstanding)}", s['body']))
-        story.extend([Spacer(1,10), _label('ही पावती अंतिम बिलावर आधारित आहे.', s['small']),
-                      Spacer(1,20), _label('शेतकरी सही: ________________________', s['small'])])
-    return _pdf(story)
+            story.append(_label(f"पुढील हप्त्यासाठी उचल बाकी: {_money(outstanding)}", s['compact']))
+        story.extend([Spacer(1, 6), _label('शेतकरी सही: ________________________', s['compact'])])
+    return _pdf(story, pagesize=landscape(A4))
 
 
 @_retry_pdf

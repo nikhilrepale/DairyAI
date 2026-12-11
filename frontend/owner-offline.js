@@ -1,0 +1,126 @@
+/* User-scoped, bounded IndexedDB read cache for the owner workspace. */
+(() => {
+  'use strict';
+  const DB_NAME = 'dairyai-owner-offline-v1';
+  const STORE = 'records';
+  const MAX_RECORDS = 80;
+  const MAX_RECORD_BYTES = 2 * 1024 * 1024;
+  const MAX_SCOPE_BYTES = 20 * 1024 * 1024;
+  let opening;
+
+  function db() {
+    if (!('indexedDB' in window)) return Promise.reject(new Error('IndexedDB unavailable'));
+    if (!opening) opening = new Promise((resolve, reject) => {
+      const request = indexedDB.open(DB_NAME, 1);
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains(STORE)) {
+          request.result.createObjectStore(STORE, {keyPath: 'key'});
+        }
+      };
+      request.onsuccess = () => {
+        const database = request.result;
+        database.onversionchange = () => { database.close(); opening = null; };
+        resolve(database);
+      };
+      request.onerror = () => reject(request.error || new Error('IndexedDB open failed'));
+      request.onblocked = () => reject(new Error('IndexedDB upgrade blocked'));
+    });
+    return opening;
+  }
+
+  function keyFor(scope, path) { return `read|${scope}|${path}`; }
+  async function get(scope, path) {
+    if (!scope) return undefined;
+    const database = await db();
+    return new Promise((resolve, reject) => {
+      const request = database.transaction(STORE, 'readonly').objectStore(STORE).get(keyFor(scope, path));
+      request.onsuccess = () => resolve(request.result?.value);
+      request.onerror = () => reject(request.error || new Error('IndexedDB read failed'));
+    });
+  }
+
+  async function put(scope, path, value) {
+    if (!scope) return false;
+    let serialized;
+    try { serialized = JSON.stringify(value); } catch (_) { return false; }
+    const bytes = new TextEncoder().encode(serialized).byteLength;
+    if (bytes > MAX_RECORD_BYTES) return false;
+    const database = await db();
+    const prefix = `read|${scope}|`;
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(STORE, 'readwrite');
+      const store = transaction.objectStore(STORE);
+      store.put({key: keyFor(scope, path), kind: 'read', scope, path, value, bytes, savedAt: Date.now()});
+      const request = store.getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      request.onsuccess = () => {
+        const records = request.result.sort((a, b) => b.savedAt - a.savedAt);
+        let used = 0;
+        records.forEach((record, index) => {
+          used += record.bytes || 0;
+          if (index >= MAX_RECORDS || used > MAX_SCOPE_BYTES) store.delete(record.key);
+        });
+      };
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = () => reject(transaction.error || new Error('IndexedDB write failed'));
+      transaction.onabort = () => reject(transaction.error || new Error('IndexedDB write aborted'));
+    });
+  }
+
+  async function tokenKey(token) {
+    if (!token || !globalThis.crypto?.subtle || !globalThis.TextEncoder) return '';
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function getSession(token) {
+    const fingerprint = await tokenKey(token);
+    if (!fingerprint) return undefined;
+    const database = await db();
+    return new Promise((resolve, reject) => {
+      const request = database.transaction(STORE, 'readonly').objectStore(STORE).get(`session|${fingerprint}`);
+      request.onsuccess = () => resolve(request.result?.value);
+      request.onerror = () => reject(request.error || new Error('IndexedDB session read failed'));
+    });
+  }
+
+  async function putSession(token, value) {
+    const fingerprint = await tokenKey(token);
+    if (!fingerprint) return false;
+    const database = await db();
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(STORE, 'readwrite');
+      transaction.objectStore(STORE).put({key: `session|${fingerprint}`, kind: 'session', value, savedAt: Date.now()});
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = () => reject(transaction.error || new Error('IndexedDB session write failed'));
+      transaction.onabort = () => reject(transaction.error || new Error('IndexedDB session write aborted'));
+    });
+  }
+
+  async function clearScope(scope) {
+    if (!scope) return;
+    const database = await db();
+    const prefix = `read|${scope}|`;
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(STORE, 'readwrite');
+      const store = transaction.objectStore(STORE);
+      const request = store.getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      request.onsuccess = () => request.result.forEach(key => store.delete(key));
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error || new Error('IndexedDB clear failed'));
+    });
+  }
+
+  async function clearSession(token) {
+    const fingerprint = await tokenKey(token);
+    if (!fingerprint) return;
+    const database = await db();
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction(STORE, 'readwrite');
+      transaction.objectStore(STORE).delete(`session|${fingerprint}`);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error || new Error('IndexedDB session clear failed'));
+    });
+  }
+
+  window.DairyAIOwnerOffline = Object.freeze({get, put, getSession, putSession, clearScope, clearSession});
+})();

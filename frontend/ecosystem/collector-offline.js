@@ -5,6 +5,7 @@
   'use strict';
   const NAME = 'dairyai-collector-offline-v312';
   const PREFIX = 'dairyai-offline-v312';
+  const SNAPSHOT_RETENTION_DAYS = 7;
   let opened;
   function open() {
     if (!global.indexedDB) return Promise.reject(Error('या फोनमध्ये सुरक्षित ऑफलाइन नोंदवही उपलब्ध नाही'));
@@ -64,6 +65,7 @@
       litres: row.litres ?? null, collector_fat:row.collector_fat??null, collector_snf:row.collector_snf??null, status: row.status || 'EMPTY' };
   }
   async function saveRows(scope, day, shift, rows) {
+    await pruneSnapshots(scope).catch(() => {});
     const db = await open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction('snapshots', 'readwrite'), store = tx.objectStore('snapshots');
@@ -86,6 +88,40 @@
   });
   const enqueueFeed = record => put('feed_pending', record);
   const removeFeed = key => remove('feed_pending', key);
+  function dairyToday() {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).formatToParts(new Date()).filter(p => p.type !== 'literal').map(p => [p.type, p.value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  }
+  async function pruneSnapshots(scope) {
+    const today = dairyToday(), marker = `snapshots-pruned:${scope}`;
+    const last = await get('meta', marker);
+    if (last?.day === today) return;
+    const cutoffDate = new Date(`${today}T00:00:00Z`);
+    cutoffDate.setUTCDate(cutoffDate.getUTCDate() - SNAPSHOT_RETENTION_DAYS + 1);
+    const cutoff = cutoffDate.toISOString().slice(0, 10);
+    const database = await open(), prefix = `${scope}|`;
+    await new Promise((resolve, reject) => {
+      const tx = database.transaction(['snapshots', 'meta'], 'readwrite');
+      const snapshots = tx.objectStore('snapshots');
+      const cursor = snapshots.openCursor(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      cursor.onsuccess = () => {
+        const entry = cursor.result;
+        if (!entry) {
+          tx.objectStore('meta').put({key: marker, day: today});
+          return;
+        }
+        const key = String(entry.key), first = key.indexOf('|'), second = key.indexOf('|', first + 1);
+        const savedDay = second > first ? key.slice(first + 1, second) : '';
+        if (/^\d{4}-\d{2}-\d{2}$/.test(savedDay) && savedDay < cutoff) entry.delete();
+        entry.continue();
+      };
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error || Error('जुनी ऑफलाइन यादी साफ करता आली नाही'));
+      tx.onabort = () => reject(tx.error || Error('जुनी ऑफलाइन यादी साफ करणे रद्द झाले'));
+    });
+  }
   async function enqueue(record) {
     const db = await open();
     return new Promise((resolve, reject) => {
@@ -131,5 +167,6 @@
     return !!(await navigator.storage.persist());
   }
   global.DairyAICollectorOffline = Object.freeze({ open, get, put, remove, scopeId, rowKey, baseKey,
-    saveRows, snapshots, drafts, allDrafts, pending, enqueue, feedPending, enqueueFeed, removeFeed, exportBackup, askForDurableStorage });
+    saveRows, snapshots, drafts, allDrafts, pending, enqueue, feedPending, enqueueFeed, removeFeed, exportBackup, askForDurableStorage,
+    snapshotRetentionDays: SNAPSHOT_RETENTION_DAYS });
 })(window);

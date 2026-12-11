@@ -63,7 +63,7 @@ def test_print_endpoint_restricts_dairy_and_draft():
             cells={node.attrib['r']:node for node in xml.iter() if node.tag.endswith('}c')}
             assert 'A2' in cells and 'P2' in cells
             assert '007' in ''.join(cells['A2'].itertext())
-            assert '380' in ''.join(cells['Q2'].itertext())
+            assert '380' in ''.join(cells['T2'].itertext())
         for wrong_period,wrong_tenant in [(draft.id,ctx),(period.id,SimpleNamespace(dairy=d2))]:
             with pytest.raises(HTTPException) as exc:
                 download_settlement_excel(wrong_period,wrong_tenant,db)

@@ -13,14 +13,16 @@ depends_on = None
 
 
 def upgrade():
-    op.alter_column('v3_notifications', 'collection_id',
-                    existing_type=sa.Integer(), nullable=True)
-    op.add_column('v3_notifications', sa.Column('feed_sale_id', sa.Integer(), nullable=True))
-    op.create_foreign_key('fk_v3_notices_feed_sale', 'v3_notifications',
-                          'feed_sales', ['feed_sale_id'], ['id'])
-    op.create_check_constraint('ck_v3_notice_one_source', 'v3_notifications',
-        '(collection_id IS NOT NULL AND feed_sale_id IS NULL) OR '
-        '(collection_id IS NULL AND feed_sale_id IS NOT NULL)')
+    # Batch mode is required by SQLite, where ALTER COLUMN and ADD CONSTRAINT
+    # are unavailable. It also keeps the same schema change on PostgreSQL.
+    with op.batch_alter_table('v3_notifications') as batch:
+        batch.alter_column('collection_id', existing_type=sa.Integer(), nullable=True)
+        batch.add_column(sa.Column('feed_sale_id', sa.Integer(), nullable=True))
+        batch.create_foreign_key('fk_v3_notices_feed_sale', 'feed_sales',
+                                 ['feed_sale_id'], ['id'])
+        batch.create_check_constraint('ck_v3_notice_one_source',
+            '(collection_id IS NOT NULL AND feed_sale_id IS NULL) OR '
+            '(collection_id IS NULL AND feed_sale_id IS NOT NULL)')
 
 
 def downgrade():

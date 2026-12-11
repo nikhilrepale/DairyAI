@@ -16,8 +16,10 @@ function fixture({online, cachedDashboard=null,cachedPath=''}){
     role:'FARMER',dairy:'चाचणी डेअरी',dairy_id:4,user_id:8,farmer_id:22,name:'सुनिता पाटील'})]]);
   const sessionStorage={getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};
   const bill={code:'22',name:'सुनिता पाटील',litres:'18.5',milk_amount:'740',anamat_amount:'18.5',
-    total_earnings:'758.50',feed_amount:'50',advance_principal:'100',advance_interest:'2',total_deductions:'152',
-    final_payable:'606.50',milk_lines:[{date:'2026-12-01',session:'morning',milk_type:'cow',litres:'8.5',fat:'4.2',snf:'8.5',rate:'40',amount:'340'}]};
+    total_earnings:'740',feed_amount:'50',advance_principal:'100',advance_interest:'2',total_deductions:'170.50',
+    final_payable:'569.50',payable_in_words:'पाचशे एकोणसत्तर रुपये पन्नास पैसे',
+    milk_lines:[{date:'2026-12-01',session:'morning',milk_type:'cow',litres:'8.5',fat:'4.2',snf:'8.5',rate:'40',amount:'340'},
+      {date:'2026-12-01',session:'evening',milk_type:'cow',litres:'10',fat:'4.1',snf:'8.4',rate:'40',amount:'400'}]};
   const dashboard={collections:{rows:[{collection_date:'2026-12-01',shift:'morning',litres:'8.5',amount:'340'}]},
     summary:{litres:'18.5',milk_earnings:'740'},profile:{name:'सुनिता पाटील',code:'22'},
     finance:{status:'FINALIZED',bill},finalized_bills:[{start:'2026-12-01',end:'2026-12-10',snapshot:bill}]};
@@ -46,6 +48,9 @@ function fixture({online, cachedDashboard=null,cachedPath=''}){
     'first online view loads identity and one combined dashboard read, without inbox or extra today reads');
   assert.match(online.rootElement.innerHTML,/तुम्हाला मिळणारी रक्कम/);
   assert.match(online.rootElement.innerHTML,/एकूण दूध 18.5 लि\./);
+  assert.match(online.rootElement.innerHTML,/अनामत बचत/,'anamat is displayed as a deduction');
+  assert.match(online.rootElement.innerHTML,/सकाळ आणि संध्याकाळच्या दूध नोंदी/,'bill shows both shifts side by side');
+  assert.match(online.rootElement.innerHTML,/पाचशे एकोणसत्तर रुपये पन्नास पैसे/,'bill shows its payable amount in Marathi words');
   assert.match(online.rootElement.innerHTML,/दूध नोंदी पहा/);
 
   online.get('start').value='2026-12-02';online.get('end').value='2026-12-10';
@@ -69,7 +74,7 @@ function fixture({online, cachedDashboard=null,cachedPath=''}){
   const worker=fs.readFileSync(path.join(root,'frontend/service-worker.js'),'utf8');
   const html=fs.readFileSync(path.join(root,'frontend/ecosystem/farmer.html'),'utf8');
   const offlineStore=fs.readFileSync(path.join(root,'frontend/ecosystem/farmer-offline.js'),'utf8');
-  assert.match(worker,/dairyai-shell-v394-farmer-offline/);
+  assert.match(worker,/dairyai-shell-v396-owner-offline-data/);
   assert.match(worker,/\/ecosystem\/farmer-offline\.js/);
   assert.match(html,/farmer-offline\.js\?v=394/);
   assert.match(offlineStore,/MAX_SCOPE_BYTES = 8 \* 1024 \* 1024/);

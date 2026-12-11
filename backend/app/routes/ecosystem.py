@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..services.fcm_push import register_push_token, push_config
+from ..services.amount_words import marathi_rupees
 from .centers import assigned_center, farmer_center, require_farmer_access
 from ..models import (
     Customer, CustomerBill, DairyMembership, MilkRateChart, User, BillingPeriod, CenterFarmer, DairyCenter, FarmerMasterProfile,
@@ -553,6 +554,7 @@ def notifications(context: EcosystemDep, limit: int = Query(40, ge=1, le=100),
     return {'notifications': [
         {'id': n.id, 'kind': n.kind, 'title': n.title, 'message': n.message,
          'collection_id': n.collection_id, 'feed_sale_id': n.feed_sale_id,
+         'billing_period_id': n.billing_period_id,
          'created_at': n.created_at.isoformat() if n.created_at else None}
         for n in notes]}
 
@@ -568,6 +570,17 @@ def notification_entry(notification_id: int, context: EcosystemDep,
         id=notification_id, dairy_id=context.dairy.id, farmer_id=farmer_id).first()
     if not note:
         raise HTTPException(404, 'Message not found')
+    if note.billing_period_id is not None:
+        period = db.query(BillingPeriod).filter_by(
+            id=note.billing_period_id, dairy_id=context.dairy.id, status='FINALIZED').first()
+        bill = db.query(CustomerBill).filter_by(
+            dairy_id=context.dairy.id, customer_id=farmer_id,
+            period_id=note.billing_period_id, status='FINALIZED').first()
+        if period is None or bill is None:
+            raise HTTPException(404, 'Finalized bill not found')
+        return {'notification_id': note.id, 'kind': note.kind,
+                'bill': {'start': period.start_date.isoformat(), 'end': period.end_date.isoformat(),
+                         'snapshot': _bill_snapshot_with_words(bill.snapshot)}}
     if note.feed_sale_id is not None:
         from ..models import FeedSale, FeedSaleItem
         sale = db.query(FeedSale).filter_by(id=note.feed_sale_id,
@@ -638,8 +651,33 @@ def _farmer_bills_for_range(dairy_id, farmer_id, start, end, db):
                        'advance_principal': str(b.advance_principal),
                        'advance_interest': str(b.advance_interest),
                        'anamat_amount': str(b.anamat_amount),
-                       'payable': str(b.payable), 'snapshot': b.snapshot}
+                       'payable': str(b.payable), 'snapshot': _bill_snapshot_with_words(b.snapshot)}
                       for b, p in records]
+
+
+def _bill_snapshot_with_words(snapshot):
+    data = dict(snapshot or {})
+    amount = data.get('final_payable', data.get('payable', 0))
+    data.setdefault('payable_in_words', marathi_rupees(amount))
+    return data
+
+
+def _latest_farmer_bill_before(dairy_id, farmer_id, before, db):
+    record = (db.query(CustomerBill, BillingPeriod)
+              .join(BillingPeriod, BillingPeriod.id == CustomerBill.period_id)
+              .filter(CustomerBill.dairy_id == dairy_id,
+                      BillingPeriod.dairy_id == dairy_id,
+                      CustomerBill.customer_id == farmer_id,
+                      BillingPeriod.status == 'FINALIZED',
+                      BillingPeriod.end_date < before)
+              .order_by(BillingPeriod.end_date.desc(), CustomerBill.id.desc()).first())
+    if not record:
+        return None
+    bill, period = record
+    return {'id': bill.id, 'period_id': period.id,
+            'start': period.start_date.isoformat(), 'end': period.end_date.isoformat(),
+            'milk_amount': str(bill.milk_amount), 'payable': str(bill.payable),
+            'snapshot': _bill_snapshot_with_words(bill.snapshot)}
 
 
 @router.get('/farmer/bills.pdf')
@@ -716,7 +754,8 @@ def farmer_dashboard(context: EcosystemDep, start: date, end: date, db: Session 
     farmer_id = farmer_scope(context, db)
     finance = farmer_term_statement(context, start, end, db)
     if finance.get('status') == 'FINALIZED' and finance.get('bill'):
-        finalized_bills = [{'start': start.isoformat(), 'end': end.isoformat(), 'snapshot': finance['bill']}]
+        finalized_bills = [{'start': start.isoformat(), 'end': end.isoformat(),
+                            'snapshot': _bill_snapshot_with_words(finance['bill'])}]
     else:
         finalized_bills = _farmer_bills_for_range(context.dairy.id, farmer_id, start, end, db)
     return {
@@ -725,4 +764,6 @@ def farmer_dashboard(context: EcosystemDep, start: date, end: date, db: Session 
         'profile': farmer_self_profile(context, db),
         'finance': finance,
         'finalized_bills': finalized_bills,
+        'previous_finalized_bill': _latest_farmer_bill_before(
+            context.dairy.id, farmer_id, start, db),
     }

@@ -5,6 +5,7 @@
 @media print{.sidebar,.mobile-nav,.topbar,.footer,.dialog-foot,.print-hide{display:none!important}.workspace{padding:0}.view{display:none}dialog{position:static;width:100%;height:auto;border:0;box-shadow:none;max-height:none;overflow:visible}.dialog-inner{padding:0}dialog::backdrop{display:none}}
 
 /* Owner-friendly one-thumb lists; the dense spreadsheet remains available on desktop. */
+.receipt-shift-table{overflow-x:auto;margin:10px 0}.receipt-shift-table table{width:100%;min-width:600px;border-collapse:collapse;font-size:11px}.receipt-shift-table th,.receipt-shift-table td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}.receipt-shift-table th{background:#edf5ed;text-align:left}.receipt-shift-table td div{margin-bottom:4px;line-height:1.45}
 .mobile-card-list{display:none}.desktop-table{display:block}
 .record-card{width:100%;border:1px solid var(--line);border-radius:13px;background:white;
  display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;padding:15px 13px;

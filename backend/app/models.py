@@ -198,6 +198,7 @@ class DairyFinancialPolicy(Base):
     anamat_rate = Column(Numeric(12, 4), nullable=False, default=0)
     anamat_cow_rate = Column(Numeric(12, 4), nullable=True)
     anamat_buffalo_rate = Column(Numeric(12, 4), nullable=True)
+    management_deduction = Column(Numeric(12, 2), nullable=False, default=0, server_default="0")
     interest_enabled = Column(Boolean, nullable=False, default=False)
     annual_interest_rate = Column(Numeric(8, 4), nullable=False, default=0)
     interest_period = Column(String(24), nullable=False, default="MONTHLY")
@@ -230,7 +231,8 @@ class DairyFinancialPolicy(Base):
         ),
         CheckConstraint(
             "(anamat_cow_rate IS NULL OR anamat_cow_rate >= 0) AND "
-            "(anamat_buffalo_rate IS NULL OR anamat_buffalo_rate >= 0) AND anamat_rate >= 0",
+            "(anamat_buffalo_rate IS NULL OR anamat_buffalo_rate >= 0) AND anamat_rate >= 0 "
+            "AND management_deduction >= 0",
             name="ck_dairy_financial_policy_anamat",
         ),
     )
@@ -686,6 +688,7 @@ class V3Notification(Base):
     farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
     collection_id = Column(Integer, ForeignKey('v3_milk_collections.id'), nullable=True)
     feed_sale_id = Column(Integer, ForeignKey('feed_sales.id'), nullable=True)
+    billing_period_id = Column(Integer, ForeignKey('billing_periods.id'), nullable=True, index=True)
     kind = Column(String(32), nullable=False)
     title = Column(String(160), nullable=False)
     message = Column(String(300), nullable=False)
@@ -693,6 +696,12 @@ class V3Notification(Base):
     __table_args__ = (
         Index('idx_v3_notifications_farmer', 'dairy_id', 'farmer_id', 'id'),
         UniqueConstraint('collection_id', 'kind', name='uq_v3_collection_notification'),
+        CheckConstraint(
+            '(collection_id IS NULL OR feed_sale_id IS NULL) AND '
+            '(collection_id IS NULL OR billing_period_id IS NULL) AND '
+            '(feed_sale_id IS NULL OR billing_period_id IS NULL)',
+            name='ck_v3_notice_one_source',
+        ),
     )
 
 class V3OutboxEvent(Base):

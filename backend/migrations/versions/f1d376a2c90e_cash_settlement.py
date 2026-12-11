@@ -13,10 +13,11 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column('customers', sa.Column('payout_method', sa.String(8), nullable=False,
-                                         server_default='BANK'))
-    op.create_check_constraint('ck_customer_payout_method', 'customers',
-                               "payout_method IN ('BANK','CASH')")
+    with op.batch_alter_table('customers') as batch:
+        batch.add_column(sa.Column('payout_method', sa.String(8), nullable=False,
+                                   server_default='BANK'))
+        batch.create_check_constraint('ck_customer_payout_method',
+                                      "payout_method IN ('BANK','CASH')")
     op.create_table('cash_bill_payments',
         sa.Column('id', sa.Integer(), primary_key=True),
         sa.Column('dairy_id', sa.Integer(), sa.ForeignKey('dairies.id'), nullable=False),
@@ -35,5 +36,6 @@ def upgrade():
 
 def downgrade():
     op.drop_table('cash_bill_payments')
-    op.drop_constraint('ck_customer_payout_method', 'customers', type_='check')
-    op.drop_column('customers', 'payout_method')
+    with op.batch_alter_table('customers') as batch:
+        batch.drop_constraint('ck_customer_payout_method', type_='check')
+        batch.drop_column('payout_method')

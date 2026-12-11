@@ -18,6 +18,7 @@ from app.database import Base
 from app.models import (
     Dairy, User, Customer, ScanBatch, ScanRow, V3MilkCollection,
     V3MilkQualityTest, V3MilkValuation, CustomerBill, BillingPeriod, MilkRateChart,
+    DairyFinancialPolicy, AnamatEntry, LedgerEntry, V3FarmerLogin, V3Notification, V3OutboxEvent,
 )
 from app.services.settlements import SettlementService
 from app.routes.experience import (
@@ -25,6 +26,8 @@ from app.routes.experience import (
     download_finalized_bills_pdf, download_settlement_excel,
 )
 from app.services.pdf_statements import build_farmer_bills_pdf
+from app.routes.ecosystem import farmer_dashboard, notification_entry
+from app.services.amount_words import marathi_rupees
 
 START, END = date(2026, 11, 21), date(2026, 11, 30)
 
@@ -146,3 +149,45 @@ def test_legacy_priced_check_rows_can_be_sent_from_ready_tab(fx):
     sent=send_ready(SendIn(collection_date=START, shift='morning'), ctx, db)
     assert sent['sent']==1
     assert bill_preview(ctx, START, END, db)['v3_included_count']==1
+
+
+def test_anamat_is_a_deduction_and_final_bill_notice_opens_the_frozen_bill(fx):
+    db, ctx, farmer = fx
+    db.add(DairyFinancialPolicy(dairy_id=ctx.dairy.id, version=1, effective_from=START,
+        anamat_enabled=True, anamat_rate=Decimal('1'), management_deduction=Decimal('5'),
+        created_by=ctx.user.id))
+    v3(db, ctx, farmer, litres='10')
+    db.commit()
+
+    preview = SettlementService(db, ctx.dairy.id).term_preview(START, END)
+    bill = next(item for item in preview['bills'] if item['customer_id'] == farmer.id)
+    assert bill['milk_amount'] == '410.00'
+    assert bill['anamat_amount'] == '10.00'
+    assert bill['management_deduction'] == '5.00'
+    assert bill['total_earnings'] == '410.00'
+    assert bill['total_deductions'] == '15.00'
+    assert bill['payable'] == '395.00'
+    assert bill['payable_in_words'] == 'तीनशे पंच्याण्णव रुपये'
+    assert marathi_rupees('3818.00') == 'तीन हजार आठशे अठरा रुपये'
+
+    result = finalize_billing(DateRange(start=START, end=END), ctx, db)
+    saved = db.query(CustomerBill).filter_by(period_id=result['period_id'], customer_id=farmer.id).one()
+    assert saved.snapshot['payable_in_words'] == 'तीनशे पंच्याण्णव रुपये'
+    assert db.query(AnamatEntry).filter_by(customer_id=farmer.id).one().amount == Decimal('10.00')
+    assert db.query(LedgerEntry).filter_by(reference=f'bill-{saved.id}-anamat').one().amount == Decimal('-10.00')
+    assert db.query(LedgerEntry).filter_by(reference=f'bill-{saved.id}-management-deduction').one().amount == Decimal('-5.00')
+
+    farmer_user = User(name='Farmer Login', email='farmer-bill-notice@test.invalid', password_hash='x')
+    db.add(farmer_user); db.flush()
+    db.add(V3FarmerLogin(dairy_id=ctx.dairy.id, user_id=farmer_user.id, farmer_id=farmer.id))
+    db.commit()
+    farmer_ctx = SimpleNamespace(dairy=ctx.dairy, user=farmer_user,
+                                 membership=SimpleNamespace(role='FARMER'))
+    dashboard = farmer_dashboard(farmer_ctx, date(2026, 12, 1), date(2026, 12, 10), db)
+    assert dashboard['previous_finalized_bill']['snapshot']['payable_in_words'] == 'तीनशे पंच्याण्णव रुपये'
+    notice = db.query(V3Notification).filter_by(kind='BILL_FINALIZED', farmer_id=farmer.id).one()
+    assert db.query(V3OutboxEvent).filter_by(notification_id=notice.id).count() == 1
+    assert notice.billing_period_id == result['period_id']
+    opened = notification_entry(notice.id, farmer_ctx, db)
+    assert opened['bill']['snapshot']['final_payable'] == '395.00'
+    assert opened['bill']['start'] == START.isoformat()

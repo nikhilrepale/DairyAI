@@ -6,7 +6,7 @@ from ..models import LedgerEntry, Customer
 from .rates import RateService
 
 # Balance means settlement payable, not net of outstanding loan principal or
-# anamat reserves. Advances and anamat have dedicated subledgers.
+# anamat reserves. Anamat withholding still reduces the current bill's payout.
 NON_SETTLEMENT_ENTRY_TYPES = {'advance_disbursed', 'advance_repayment', 'anamat_payout'}
 
 class LedgerService:

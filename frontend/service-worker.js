@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v394-farmer-offline";
+const CACHE_NAME = "dairyai-shell-v396-owner-offline-data";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
@@ -12,6 +12,7 @@ const SHELL_ASSETS = [
   "/farmer/manifest.webmanifest",
   "/app.js",
   "/remembered-login.js",
+  "/owner-offline.js",
   "/owner-keyboard-navigation.js",
   "/remembered-login.css",
   "/owner-mobile-v364.css",
@@ -23,6 +24,9 @@ const SHELL_ASSETS = [
   "/manifest.json",
   "/farmer-manifest.json",
   "/ecosystem/farmer.html",
+  "/ecosystem/farmers.html",
+  "/ecosystem/farmers.css",
+  "/ecosystem/farmers.js",
   "/ecosystem/farmer-experience.css",
   "/ecosystem/farmer-landscape.svg",
   "/ecosystem/app.js",
@@ -40,30 +44,56 @@ const SHELL_ASSETS = [
   "/ecosystem/collector-fast.js"
 ];
 
+// The new worker must have all three role shells and their startup code before
+// it can activate. A failed update keeps the previous worker and cache usable.
+const REQUIRED_SHELL_ASSETS = [
+  "/", "/owner/", "/collector/", "/farmer/",
+  "/app.js", "/owner-offline.js", "/styles.css",
+  "/ecosystem/farmer.html", "/ecosystem/collector.html",
+  "/ecosystem/farmers.html", "/ecosystem/farmers.css", "/ecosystem/farmers.js",
+  "/ecosystem/app.js", "/ecosystem/farmer-offline.js",
+  "/ecosystem/collector-offline.js", "/ecosystem/collector-fast.js"
+];
+
 self.addEventListener("install", event => {
   // One missing optional file must not abort service-worker installation;
   // otherwise navigator.serviceWorker.ready never resolves and Firebase cannot
   // obtain a device token. Keep the other verified shell assets offline.
-  event.waitUntil(caches.open(CACHE_NAME).then(cache => Promise.all(
-    SHELL_ASSETS.map(async url => {
-      try {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    try {
+      await Promise.all(REQUIRED_SHELL_ASSETS.map(async url => {
         const response = await fetch(url, {cache: 'reload'});
-        if (response.ok) await cache.put(url, response);
-      } catch (error) {
-        console.warn('DairyAI optional offline asset unavailable:', url, error);
-      }
-    })
-  )));
+        if (!response.ok) throw new Error(`Required offline shell failed: ${url} (${response.status})`);
+        await cache.put(url, response);
+      }));
+      await Promise.all(SHELL_ASSETS.filter(url => !REQUIRED_SHELL_ASSETS.includes(url)).map(async url => {
+        try {
+          const response = await fetch(url, {cache: 'reload'});
+          if (response.ok) await cache.put(url, response);
+        } catch (error) {
+          console.warn('DairyAI optional offline asset unavailable:', url, error);
+        }
+      }));
+    } catch (error) {
+      await caches.delete(CACHE_NAME);
+      throw error;
+    }
+  })());
   // Wait for an explicit update request; do not interrupt an active collection.
 });
 
 self.addEventListener("activate", event => {
-  event.waitUntil(
-    caches.keys().then(keys => Promise.all(
-      keys.filter(key => key.startsWith("dairyai-shell-") && key !== CACHE_NAME)
-        .map(key => caches.delete(key))
-    ))
-  );
+  event.waitUntil(caches.keys().then(async keys => {
+    const older = keys.filter(key => key.startsWith("dairyai-shell-") && key !== CACHE_NAME)
+      .sort((a, b) => {
+        const version = key => Number(key.match(/-v(\d+)-/)?.[1] || 0);
+        return version(b) - version(a);
+      });
+    // Keep one prior shell for tabs that are still running the previous app.
+    // The current cache is fully staged during install before this activates.
+    await Promise.all(older.slice(1).map(key => caches.delete(key)));
+  }));
   self.clients.claim();
 });
 
@@ -71,9 +101,10 @@ self.addEventListener("activate", event => {
 // sub-pages. When offline, any in-app URL under a role scope must reopen that
 // role's cached application shell so the client-side navigation can render it.
 const ROLE_SHELLS = [
-  { test: path => path === "/" || path.startsWith("/owner/"), shell: "/owner/" },
-  { test: path => path.startsWith("/collector/"), shell: "/collector/" },
-  { test: path => path.startsWith("/farmer/"), shell: "/farmer/" },
+  { test: path => path === "/" || path === "/owner" || path.startsWith("/owner/"), shell: "/owner/" },
+  { test: path => path === "/collector" || path.startsWith("/collector/"), shell: "/collector/" },
+  { test: path => path === "/farmer" || path.startsWith("/farmer/"), shell: "/farmer/" },
+  { test: path => path === "/ecosystem/farmers.html", shell: "/ecosystem/farmers.html" },
   { test: path => path === "/ecosystem/collector.html", shell: "/ecosystem/collector.html" },
   { test: path => path === "/ecosystem/farmer.html", shell: "/ecosystem/farmer.html" }
 ];

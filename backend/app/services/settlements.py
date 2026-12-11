@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..models import (Customer, ScanBatch, ScanRow, FeedSale, LedgerEntry,
     DairyFinancialPolicy, Advance, AnamatEntry, CustomerBill, BillingPeriod,
     FeedSaleItem, MilkDispatch, OperatingExpense, DairyCenter, FarmerMasterProfile)
+from .amount_words import marathi_rupees
 
 CENT = Decimal('0.01')
 ZERO = Decimal('0.00')
@@ -133,7 +134,8 @@ class SettlementService:
             BillingPeriod.status=='FINALIZED',BillingPeriod.end_date < start
         ).order_by(BillingPeriod.end_date.desc()).first()
         opening_carry=cash((previous.snapshot or {}).get('carry_forward',0)) if previous else ZERO
-        payable=cash(milk-feed-principal_total-interest_total+anamat-opening_carry)
+        management_deduction = cash(policy.management_deduction) if policy and litres > ZERO else ZERO
+        payable=cash(milk-feed-principal_total-interest_total-anamat-management_deduction-opening_carry)
         # The same configuration is prefetched once per requested term, not once per farmer.
         key=(start,end)
         if key not in self._term_adjustments:
@@ -149,8 +151,9 @@ class SettlementService:
         difference_deduction = cash(max(ZERO, -difference_amount))
         application_charges = dec(additional['platform_fee_collected'])
         other_deductions = cash(difference_deduction + opening_carry)
-        total_earnings = cash(milk + anamat + positive_difference + rebate_amount)
-        total_deductions = cash(feed + principal_total + interest_total + application_charges + other_deductions)
+        total_earnings = cash(milk + positive_difference + rebate_amount)
+        total_deductions = cash(feed + principal_total + interest_total + anamat + application_charges
+                                + management_deduction + other_deductions)
         
         accumulated = self.db.query(func.coalesce(func.sum(AnamatEntry.amount),0)).filter(
             AnamatEntry.dairy_id == self.dairy_id, AnamatEntry.customer_id == customer.id).scalar()
@@ -168,6 +171,7 @@ class SettlementService:
             'phone':customer.phone,'start':iso(start),'end':iso(end),
             'litres':str(litres),'eligible_milk_litres':str(litres),'milk_amount':str(cash(milk)), 'milk_lines':milk_lines,
             'anamat_rate':str(anamat_rate),'anamat_amount':str(anamat),'anamat_rate_details':anamat_rate_details,
+            'management_deduction':str(management_deduction),
             'difference_rate':str(difference_rate),
             'difference_amount':str(difference_amount),'rebate_amount':str(rebate_amount),
             'other_earnings':str(ZERO),'feed_amount':str(cash(feed)),'feed_lines':feed_lines,
@@ -177,6 +181,7 @@ class SettlementService:
             'application_charges':str(application_charges),'other_deductions':str(other_deductions),
             'total_earnings':str(total_earnings),'total_deductions':str(total_deductions),
             'final_payable':str(cash(dec(additional['payable']))),
+            'payable_in_words':marathi_rupees(cash(dec(additional['payable']))),
             'advance_outstanding_before':str(cash(advance_outstanding_before)),
             'advance_outstanding_after':str(cash(advance_outstanding_after)),
             'advance_outstanding':str(cash(advance_outstanding_after)),
@@ -205,6 +210,7 @@ class SettlementService:
             'totals':{key:str(sum((dec(b[key]) for b in bills),ZERO)) for key in
               ('litres','milk_amount','feed_amount','advance_principal','advance_interest','anamat_amount',
                'difference_amount','annual_rebate','year_end_bonus','special_bonus','platform_fee_due','platform_fee_collected',
+               'management_deduction',
                'platform_fee_uncollected','payable')},
             'bill_count':len(bills),
             'owner_subscription_due':str(self._term_adjustments[(start,end)].owner_subscription)}

@@ -88,6 +88,7 @@ class DairyFinancialPolicyIn(BaseModel):
     anamat_rate: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=4)
     anamat_cow_rate: Optional[Decimal] = Field(default=None, ge=0, max_digits=12, decimal_places=4)
     anamat_buffalo_rate: Optional[Decimal] = Field(default=None, ge=0, max_digits=12, decimal_places=4)
+    management_deduction: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
     interest_enabled: bool = False
     annual_interest_rate: Decimal = Field(default=Decimal("0"), ge=0, max_digits=8, decimal_places=4)
     interest_period: Literal["MONTHLY", "PER_BILLING_TERM"] = "MONTHLY"
