@@ -84,14 +84,15 @@
     const lines=snapshot.milk_lines||[];
     const grouped=new Map();
     for(const row of lines){const day=row.date||'';if(!grouped.has(day))grouped.set(day,{morning:[],evening:[]});const rawShift=String(row.session||row.shift||'').toLowerCase();const shift=['evening','pm','संध्याकाळ'].includes(rawShift)?'evening':'morning';grouped.get(day)[shift].push(row)}
-    const shiftCell=(items,shiftLabel)=>items.length?`<div class="farmer-day-shift"><div class="farmer-day-shift-title">${shiftLabel}</div>${items.map(row=>`<div class="farmer-day-milk-line"><span class="farmer-day-type">${esc(row.milk_type==='buffalo'?'म्हैस':row.milk_type==='cow'?'गाय':'दूध')}</span><div class="farmer-day-metrics"><span><small>फॅट</small><b>${esc(row.fat??'—')}</b></span><span><small>SNF</small><b>${esc(row.snf??'—')}</b></span><span><small>लिटर</small><b>${esc(row.litres??'—')}</b></span><span><small>दर</small><b>${currency(row.rate)}</b></span><span class="farmer-day-money"><small>रक्कम</small><b>${currency(row.amount)}</b></span></div></div>`).join('')}</div>`:`<div class="farmer-day-shift farmer-day-empty"><div class="farmer-day-shift-title">${shiftLabel}</div><span>नोंद नाही</span></div>`;
-    const milkRows=[...grouped.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([day,shifts])=>`<article class="farmer-day-row"><time>${esc(day)}</time><div class="farmer-day-shifts">${shiftCell(shifts.morning,'☀ सकाळ')}${shiftCell(shifts.evening,'☾ संध्याकाळ')}</div></article>`).join('');
+    const fmtDate=value=>{const d=new Date(value+'T12:00:00');return Number.isNaN(d.getTime())?value:d.toLocaleDateString('mr-IN',{day:'numeric',month:'short'})};
+    const shiftCell=(items,label)=>items.length?items.map(row=>`<tr><td>${label} · ${esc(row.milk_type==='buffalo'?'म्हैस':row.milk_type==='cow'?'गाय':'दूध')}</td><td>${esc(row.litres??'—')}</td><td>${esc(row.fat??'—')}</td><td>${esc(row.snf??'—')}</td><td>${currency(row.rate)}</td><td>${currency(row.amount)}</td></tr>`).join(''):`<tr><td>${label}</td><td colspan="5">नोंद नाही</td></tr>`;
+    const milkRows=[...grouped.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([day,shifts])=>`<tr class="receipt-date"><th colspan="6" scope="rowgroup">${esc(fmtDate(day))}</th></tr>${shiftCell(shifts.morning,'सकाळ')}${shiftCell(shifts.evening,'संध्याकाळ')}`).join('');
     const title='दूध बिल';
-    return `<section class="farmer-section farmer-final-bill"><h2>${title}</h2><p>${esc(snapshot.name||state.profile?.name||'')} · रोल क्र. ${esc(snapshot.code||state.profile?.code||'')}</p><p class="farmer-helper">${esc(start)} ते ${esc(end)} · एकूण दूध ${esc(snapshot.litres||'0')} लि.</p>
-      <div class="farmer-final-payable"><span>${label}</span><strong>${currency(Math.abs(payable))}</strong><b class="farmer-payable-words">${esc(snapshot.payable_in_words||marathiRupees(payable))} मात्र</b></div>
+    return `<section class="farmer-section farmer-final-bill"><h2>${title}</h2><p>${esc(snapshot.name||state.profile?.name||'')} · रोल क्र. ${esc(snapshot.code||state.profile?.code||'')}</p><p class="farmer-helper">${esc(fmtDate(start))} ते ${esc(fmtDate(end))} ${esc(end.slice(0,4))} · एकूण दूध ${esc(snapshot.litres||'0')} लि.</p>
+      <div class="farmer-final-payable ${payable<0?'receipt-negative':''}"><span>${label}</span><strong>${currency(Math.abs(payable))}</strong><b class="farmer-payable-words">${esc(snapshot.payable_in_words||marathiRupees(payable))} मात्र</b></div>
       <div class="farmer-bill-columns"><div class="farmer-amount-breakdown farmer-credit-breakdown"><h3>＋ एकूण जमा</h3>${amountRows(credit)}<div class="farmer-bill-total"><span>एकूण जमा</span><b>${currency(creditTotal)}</b></div></div>
       <div class="farmer-amount-breakdown farmer-debit-breakdown"><h3>− कपात</h3>${amountRows(debit)}<div class="farmer-bill-total"><span>एकूण कपात</span><b>${currency(debitTotal)}</b></div></div></div>
-      ${milkRows?`<details class="farmer-bill-shifts" open><summary>दैनंदिन दूध तपशील</summary><div><div class="farmer-bill-shifts-heading"><h3>दूध नोंदी</h3><span>प्रत्येक दिवसाची सकाळ आणि संध्याकाळ</span></div><div class="farmer-day-list" role="list" aria-label="दैनिक दूध नोंदी">${milkRows}</div></div></details>`:'<p class="farmer-helper">या बिलात दूध नोंदी नाहीत.</p>'}
+      ${milkRows?`<details class="farmer-bill-shifts receipt-milk"><summary>दैनंदिन दूध तपशील</summary><div class="receipt-table-wrap" tabindex="0" aria-label="दूध नोंदी"><table><thead><tr><th>वेळ / प्रकार</th><th>लि.</th><th>फॅट</th><th>SNF</th><th>दर</th><th>रक्कम</th></tr></thead><tbody>${milkRows}</tbody></table></div></details>`:'<p class="farmer-helper">या बिलात दूध नोंदी नाहीत.</p>'}
       ${Number(snapshot.advance_outstanding_after??snapshot.advance_outstanding??0)?`<div class="farmer-advance-outstanding"><span>पुढील हप्त्यासाठी उचल बाकी</span><b>${currency(snapshot.advance_outstanding_after??snapshot.advance_outstanding)}</b></div>`:''}
       </section>`;
   }
@@ -128,8 +129,20 @@
     const all=billHistory===null?(latest?[latest]:[]):billHistory;
     const bills=[...new Map(all.filter(b=>b?.snapshot).map(b=>[billKey(b),b])).values()].sort((a,b)=>b.end.localeCompare(a.end));
     const bill=bills.find(b=>billKey(b)===selectedBillKey)||bills[0];
+    const detailOpen=!!selectedBillKey&&!!bill;
+    const dateLabel=b=>{const f=v=>new Date(v+'T12:00:00').toLocaleDateString('mr-IN',{day:'numeric',month:'short'});return `${f(b.start)} ते ${f(b.end)} ${b.end.slice(0,4)}`};
+    const amountLabel=b=>{const n=Number(b.snapshot.final_payable??b.snapshot.payable??0);return n<0?'डेअरीला द्यायचे':n>0?'तुम्हाला मिळणार':'हिशोब शून्य'};
     const list=document.getElementById('farmerBillHistory');
-    if(list){list.innerHTML=bills.map((b,i)=>`<button type="button" class="bill-history-row" data-bill-index="${i}" aria-pressed="${b===bill}"><span>${esc(b.start)} ते ${esc(b.end)}${i===0?' · नवीन':''}</span><strong>${currency(b.snapshot.final_payable??b.snapshot.payable??0)}</strong></button>`).join('');list.querySelectorAll('button').forEach(node=>node.onclick=()=>{selectedBillKey=billKey(bills[Number(node.dataset.billIndex)]);showLatestFarmerBill(false)})}
+    if(list){
+      const latestBill=bills[0];
+      const row=(b,i)=>`<button type="button" class="bill-history-row" data-bill-index="${i}"><span>${esc(dateLabel(b))}<small>${amountLabel(b)}</small></span><strong>${currency(Math.abs(Number(b.snapshot.final_payable??b.snapshot.payable??0)))} ›</strong></button>`;
+      list.innerHTML=detailOpen?'<button type="button" class="receipt-back">← सर्व बिले</button>':latestBill?`<div class="receipt-latest"><span>नवीन बिल · ${esc(dateLabel(latestBill))}</span><small>${amountLabel(latestBill)}</small><strong>${currency(Math.abs(Number(latestBill.snapshot.final_payable??latestBill.snapshot.payable??0)))}</strong><div class="receipt-litres">एकूण दूध ${esc(latestBill.snapshot.litres??0)} लि.</div><button type="button" class="farmer-action farmer-wide" data-bill-index="0">संपूर्ण बिल पहा ›</button></div>${bills.length>1?'<h3 class="receipt-history-title">मागील बिले</h3>':''}${bills.slice(1).map((b,i)=>row(b,i+1)).join('')}`:'';
+      list.querySelectorAll('[data-bill-index]').forEach(node=>node.onclick=()=>{selectedBillKey=billKey(bills[Number(node.dataset.billIndex)]);showLatestFarmerBill(false);list.scrollIntoView({block:'start'})});
+      list.querySelector('.receipt-back')?.addEventListener('click',()=>{selectedBillKey='';showLatestFarmerBill(false)});
+    }
+    host.hidden=!!bill&&!detailOpen;
+    if(download)download.hidden=!detailOpen;
+
     if(sync)void loadBillHistory();
     const start=document.getElementById('billStart'),end=document.getElementById('billEnd');
     const label=document.getElementById('billTermLabel');
@@ -140,8 +153,8 @@
       return;
     }
     if(start)start.value=bill.start||'';if(end)end.value=bill.end||'';
-    if(label)label.textContent=`${bill.start||''} ते ${bill.end||''}`;
-    host.innerHTML=farmerBillMarkup(bill.snapshot,bill.start,bill.end,!!bill.previous);
+    if(label)label.textContent='';
+    host.innerHTML=detailOpen?farmerBillMarkup(bill.snapshot,bill.start,bill.end,!!bill.previous):'';
     if(download)download.disabled=!(bill.start&&bill.end);
   }
   async function farmerBillsPrint(){
@@ -556,7 +569,7 @@
        </section>
        <section class="farmer-tab-panel" data-farmer-panel="bills" hidden>
          <button class="farmer-inline-link" type="button" data-go-tab="account">← माझा हिशोब</button>
-         <section class="farmer-section farmer-bills-page" id="farmerBillSwipe"><div class="farmer-section-head"><div><h2>माझी बिले</h2><p class="farmer-helper">डेअरीने अंतिम केलेली सर्व बिले</p></div></div><div id="farmerBillHistory"></div><p id="billHistoryStatus" class="farmer-helper"></p><div class="farmer-bill-period" id="billTermLabel"></div><input type="hidden" id="billStart"><input type="hidden" id="billEnd"><div id="farmerBillResult" aria-live="polite"></div><button type="button" class="farmer-action farmer-wide" id="farmerBillsPdf" disabled>⬇ बिल PDF डाउनलोड</button></section>
+         <section class="farmer-section farmer-bills-page" id="farmerBillSwipe"><div class="farmer-section-head"><div><h2>माझी बिले</h2><p class="farmer-helper">डेअरीने अंतिम केलेली सर्व बिले</p></div></div><div id="farmerBillHistory"></div><p id="billHistoryStatus" class="farmer-helper"></p><div class="farmer-bill-period" id="billTermLabel" hidden></div><input type="hidden" id="billStart"><input type="hidden" id="billEnd"><div id="farmerBillResult" aria-live="polite"></div><button type="button" class="farmer-action farmer-wide" id="farmerBillsPdf" disabled>⬇ बिल PDF डाउनलोड</button></section>
 
        </section>
        <section class="farmer-tab-panel" data-farmer-panel="advance" hidden>
