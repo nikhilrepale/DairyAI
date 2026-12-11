@@ -23,11 +23,11 @@
     return opening;
   }
 
-  async function get(scope, path) {
+  async function get(scope, path, maxAge=Infinity) {
     const database = await db();
     return new Promise((resolve, reject) => {
       const request = database.transaction(STORE, 'readonly').objectStore(STORE).get(`${scope}|${path}`);
-      request.onsuccess = () => resolve(request.result?.value);
+      request.onsuccess = () => resolve(request.result && Date.now()-request.result.savedAt<=maxAge ? request.result.value : undefined);
       request.onerror = () => reject(request.error || new Error('IndexedDB read failed'));
     });
   }
@@ -71,5 +71,5 @@
     });
   }
 
-  window.DairyAIFarmerOffline = {get, put, clearScope};
+  window.DairyAIFarmerOffline = {get, getFresh:get, put, clearScope};
 })();

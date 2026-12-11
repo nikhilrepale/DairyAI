@@ -56,9 +56,13 @@ function cacheableOwnerRead(path){
  if(!path.startsWith('/api/')||path.startsWith('/api/auth/'))return false;
  return !/^\/api\/(?:assistant|transliteration|platform-admin|version|health|v2\/bank|v3\/banks\/suggest|v[23]\/push)(?:\/|\?|$)/.test(path);
 }
+const ownerMasterReads=new Map();
 async function api(path,method='GET',body=null){
  const isRead=method==='GET',offline=typeof navigator!=='undefined'&&navigator.onLine===false,cache=window.DairyAIOwnerOffline;
  const scope=ownerOfflineScope(),sessionProbe=isRead&&path==='/api/auth/me';
+ const masterKey=scope+'|'+state.token+'|'+path,master=isRead&&!!scope&&['/api/customers','/api/feed/products'].includes(path);
+ if(!isRead)ownerMasterReads.clear();
+ if(master&&!offline){const hit=ownerMasterReads.get(masterKey);if(hit&&hit.until>Date.now())return hit.value;}
  if(offline&&!isRead)throw new Error('ही कृती करण्यासाठी इंटरनेट जोडणी आवश्यक आहे.');
  if(isRead&&offline){
   if(sessionProbe&&cache){const saved=await cache.getSession(state.token).catch(()=>undefined);if(saved){state.session=saved;return saved}}
@@ -74,6 +78,7 @@ async function api(path,method='GET',body=null){
   if(sessionProbe&&cache&&state.token){state.session=result;await cache.putSession(state.token,result).catch(()=>{})}
   else if(isRead&&cacheableOwnerRead(path)&&cache&&scope)await cache.put(scope,path,result).catch(()=>{});
   if(method!=='GET'&&path.startsWith('/api/v3/owner/workflow/'))recentOwnerCache.clear();
+  if(master){if(ownerMasterReads.size>=32)ownerMasterReads.clear();ownerMasterReads.set(masterKey,{value:result,until:Date.now()+30000});}
   return result;
  }catch(error){
   if(isRead&&cache&&(!error.status||error.status>=500||error.status===408||error.status===429)){

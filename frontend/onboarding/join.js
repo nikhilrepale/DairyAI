@@ -11,6 +11,8 @@
   };
   if(!invite){message('डेअरीकडून आलेली वैयक्तिक लिंक उघडा. ही लिंक उपलब्ध नाही.',true);return}
   function signedIn(result){
+    localStorage.removeItem('dairyai-farmer-offline-session');
+    sessionStorage.removeItem('dairyai-farmer-offline-session');
     sessionStorage.setItem('dairyai-farmer-token',result.access_token);
     // Drop the one-use secret from browser history before entering the app.
     history.replaceState(null,'','/onboarding/join.html');

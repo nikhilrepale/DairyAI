@@ -241,3 +241,11 @@ body[data-view="farmer"] .farmer-day-money b{color:#176b43}
 body[data-view="farmer"] .farmer-bills-page .farmer-section-head{align-items:flex-start}
 body[data-view="farmer"] .farmer-bills-page .farmer-section-head .farmer-helper{margin:3px 0 0}
 @media(max-width:420px){body[data-view="farmer"] .farmer-day-metrics{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:5px}body[data-view="farmer"] .farmer-day-money{grid-column:span 2;text-align:right}body[data-view="farmer"] .farmer-day-metrics b{font-size:10px}}
+
+/* V401: compact receipt and selectable historical terms. */
+body[data-view="farmer"] .bill-history-row{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;padding:12px 8px;border:0;border-bottom:1px solid #dce8de;background:white;color:#244b34;text-align:left;font-size:13px}
+body[data-view="farmer"] .bill-history-row[aria-pressed="true"]{background:#edf6ee;font-weight:700}
+body[data-view="farmer"] .farmer-final-bill{box-shadow:none;border:1px solid #dce8de;border-radius:4px;padding:12px}
+body[data-view="farmer"] .farmer-bill-columns{display:block}
+body[data-view="farmer"] .farmer-amount-breakdown{background:white;border:0;border-radius:0;padding:8px 0}
+body[data-view="farmer"] .farmer-final-payable{border-radius:4px;box-shadow:none}

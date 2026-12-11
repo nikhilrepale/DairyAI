@@ -719,6 +719,15 @@ def farmer_advance_request_pdf(context:EcosystemDep,
         'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
 
 
+@router.get('/farmer/bill-history')
+def farmer_bill_history(context: EcosystemDep, db: Session = Depends(get_db)):
+    if context.membership.role != 'FARMER':
+        raise HTTPException(403, 'Farmer role required')
+    farmer_id = farmer_scope(context, db)
+    return {'bills': _farmer_bills_for_range(context.dairy.id, farmer_id,
+                                            date.min, date.max, db)}
+
+
 @router.get('/farmer/summary')
 def farmer_summary(context: EcosystemDep, start: date, end: date, db: Session = Depends(get_db)):
     if context.membership.role != 'FARMER':

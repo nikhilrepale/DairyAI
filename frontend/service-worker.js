@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v400-session-reliability";
+const CACHE_NAME = "dairyai-shell-v401-offline-bills";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
@@ -47,7 +47,7 @@ const SHELL_ASSETS = [
 // The new worker must have all three role shells and their startup code before
 // it can activate. A failed update keeps the previous worker and cache usable.
 const REQUIRED_SHELL_ASSETS = [
-  "/", "/owner/", "/collector/", "/farmer/",
+  "/owner/", "/collector/", "/farmer/",
   "/app.js", "/owner-offline.js", "/styles.css",
   "/ecosystem/farmer.html", "/ecosystem/collector.html",
   "/ecosystem/farmers.html", "/ecosystem/farmers.css", "/ecosystem/farmers.js",
@@ -133,10 +133,12 @@ self.addEventListener("fetch", event => {
           const cache = await caches.open(CACHE_NAME);
           await cache.put(shellPath, response.clone());
         }
-        return response;
+        if (response.ok) return response;
+        if (response.status < 500) return response;
+        throw new Error("Navigation unavailable");
       } catch (_) {
         const cache = await caches.open(CACHE_NAME);
-        const cached = await cache.match(shellPath) || await cache.match(url.pathname);
+        const cached = await cache.match(shellPath) || await cache.match(url.pathname) || await caches.match(shellPath);
         if (cached) return cached;
         return new Response("हे पान ऑफलाइन उपलब्ध नाही. इंटरनेट जोडून पुन्हा प्रयत्न करा.", {
           status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" }
@@ -147,7 +149,12 @@ self.addEventListener("fetch", event => {
   }
 
   if (!SHELL_ASSETS.includes(url.pathname)) return;
-  event.respondWith(fetch(request).then(response => {
+  event.respondWith((async()=>{
+    const cache=await caches.open(CACHE_NAME);
+    const hit=await cache.match(request);
+    if(hit)return hit;
+    return fetch(request).then(response => {
+    if (response.status>=500) throw new Error("Asset unavailable");
     if (response.ok && response.type === "basic") {
       const copy = response.clone();
       event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put(request, copy)));
@@ -159,7 +166,7 @@ self.addEventListener("fetch", event => {
     return new Response("DairyAI लोड करण्यासाठी इंटरनेटशी पुन्हा जोडणी करा.", {
       status: 503, headers: {"Content-Type": "text/plain; charset=utf-8"}
     });
-  }));
+  });})());
 });
 
 // Firebase must be configured synchronously during service-worker evaluation.
