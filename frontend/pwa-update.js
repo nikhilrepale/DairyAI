@@ -2,11 +2,12 @@
 (() => {
   'use strict';
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
-  const RELEASE='389'; // Keep in sync with /api/version; bump each release.
+  const RELEASE='402'; // Keep in sync with /api/version; bump each release.
+  const farmer=location.pathname.startsWith('/farmer/')||location.pathname.endsWith('/farmer.html');
   const collector=location.pathname.startsWith('/collector/')||location.pathname.includes('/collector.html');
   let pending=null,activating=false,lastCheck=0,registration=null;
   function safeToReload(){
-    if(collector&&!confirm('अपूर्ण / ऑफलाइन नोंदी आधी जतन किंवा Sync केल्या आहेत का?'))return false;
+    if(!farmer&&!confirm('अपूर्ण / ऑफलाइन नोंदी आधी जतन किंवा Sync केल्या आहेत का?'))return false;
     const active=document.activeElement;
     if(active&&/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)&&active.value&&active.value!==active.defaultValue&&
        !confirm('सध्या भरलेली माहिती जतन झाली आहे का?'))return false;
@@ -27,6 +28,7 @@
   function showWaiting(worker){
     if(!worker||!navigator.serviceWorker.controller)return;
     pending=worker;
+    // A worker is shared by all roles; never auto-activate over another role's work.
     banner('DairyAI ची नवीन आवृत्ती उपलब्ध आहे. अपूर्ण नोंदी आधी जतन करा.','✓ अपडेट करा',button=>{
       if(!safeToReload())return;
       activating=true;button.disabled=true;button.textContent='अपडेट सुरू आहे…';
@@ -61,11 +63,15 @@
       if(manual)status(reg.installing?'नवीन आवृत्ती डाउनलोड होत आहे…':`✓ नवीन अपडेट नाही. DairyAI v${RELEASE} चालू आहे.`);
     }catch(error){if(manual)status('अपडेट तपासता आले नाही. इंटरनेट आणि सर्व्हर तपासा.');}
   }
+  const versionLabel=document.createElement('small');
+  versionLabel.textContent='DairyAI v'+RELEASE;
+  versionLabel.style.cssText='position:fixed;top:2px;right:5px;z-index:1000;font:10px system-ui;color:#64748b;pointer-events:none';
+  document.body.append(versionLabel);
   window.DairyAIUpdate=Object.freeze({check,version:RELEASE});
   navigator.serviceWorker.addEventListener('controllerchange',()=>{
     if(activating)location.reload();else showReload();
   });
-  navigator.serviceWorker.ready.then(reg=>{
+  navigator.serviceWorker.register('/service-worker.js',{scope:'/',updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(reg=>{
     registration=reg;if(reg.waiting)showWaiting(reg.waiting);
     reg.addEventListener('updatefound',()=>{
       const worker=reg.installing;if(!worker)return;
@@ -74,6 +80,7 @@
       });
     });
     void check();
+    window.addEventListener('online',()=>void check(true));
     window.addEventListener('focus',()=>void check());
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)void check();});
     setInterval(()=>void check(),30*60*1000);

@@ -179,8 +179,9 @@ def platform_admin_js():
         media_type='application/javascript',headers={'Cache-Control':'no-store'})
 
 @app.get("/api/version", include_in_schema=False)
-def deployment_version():
+def deployment_version(response: Response):
     """Verify the exact backend and frontend files served by this process."""
+    response.headers["Cache-Control"] = "no-store"
     import hashlib
     root = Path(__file__).resolve().parents[2] / 'frontend'
     assets = {
@@ -191,11 +192,13 @@ def deployment_version():
         'owner_adaptive_css': 'owner-adaptive.css',
         'platform_setup': 'platform-admin/setup.js',
         'service_worker': 'service-worker.js',
+        'update_manager': 'pwa-update.js',
+        'farmer_html': 'ecosystem/farmer.html',
     }
     def digest(relative):
         file = root / relative
         return hashlib.sha256(file.read_bytes()).hexdigest()[:12] if file.is_file() else 'MISSING'
-    return {'release': RELEASE, 'pwa_release': '389',
+    return {'release': RELEASE, 'pwa_release': RELEASE,
             'assets': {name: digest(path) for name, path in assets.items()}}
 
 

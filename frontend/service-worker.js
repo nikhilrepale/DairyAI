@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v401-offline-bills";
+const CACHE_NAME = "dairyai-shell-v402-release";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
@@ -25,6 +25,12 @@ const SHELL_ASSETS = [
   "/farmer-manifest.json",
   "/ecosystem/farmer.html",
   "/ecosystem/farmers.html",
+  "/ecosystem/entries.html",
+  "/ecosystem/entries.js",
+  "/ecosystem/entries.css",
+  "/ecosystem/owner.html",
+  "/ecosystem/owner-desktop.js",
+  "/ecosystem/owner-desktop.css",
   "/ecosystem/farmers.css",
   "/ecosystem/farmers.js",
   "/ecosystem/farmer-experience.css",
@@ -48,7 +54,9 @@ const SHELL_ASSETS = [
 // it can activate. A failed update keeps the previous worker and cache usable.
 const REQUIRED_SHELL_ASSETS = [
   "/owner/", "/collector/", "/farmer/",
-  "/app.js", "/owner-offline.js", "/styles.css",
+  "/app.js", "/owner-offline.js", "/styles.css", "/pwa-update.js",
+  "/ecosystem/styles.css", "/ecosystem/farmer-experience.css", "/ecosystem/collector-fast.css",
+  "/ecosystem/marathi-typing.js", "/remembered-login.js", "/offline-status.js",
   "/ecosystem/farmer.html", "/ecosystem/collector.html",
   "/ecosystem/farmers.html", "/ecosystem/farmers.css", "/ecosystem/farmers.js",
   "/ecosystem/app.js", "/ecosystem/farmer-offline.js",
@@ -94,7 +102,7 @@ self.addEventListener("activate", event => {
     // The current cache is fully staged during install before this activates.
     await Promise.all(older.slice(1).map(key => caches.delete(key)));
   }));
-  self.clients.claim();
+  event.waitUntil(self.clients.claim());
 });
 
 // Role application routes are navigation entry points, not server-rendered
@@ -127,7 +135,7 @@ self.addEventListener("fetch", event => {
     if (!shellPath) return;
     event.respondWith((async () => {
       try {
-        const response = await fetch(request);
+        const response = await fetch(request, {cache: "no-store"});
         if (response.ok && response.type === "basic" &&
             (response.headers.get("content-type") || "").includes("text/html")) {
           const cache = await caches.open(CACHE_NAME);
@@ -151,9 +159,9 @@ self.addEventListener("fetch", event => {
   if (!SHELL_ASSETS.includes(url.pathname)) return;
   event.respondWith((async()=>{
     const cache=await caches.open(CACHE_NAME);
-    const hit=await cache.match(request);
+    const hit=await cache.match(request) || await cache.match(url.pathname);
     if(hit)return hit;
-    return fetch(request).then(response => {
+    return fetch(request, {cache: "no-cache"}).then(response => {
     if (response.status>=500) throw new Error("Asset unavailable");
     if (response.ok && response.type === "basic") {
       const copy = response.clone();
@@ -198,6 +206,6 @@ self.addEventListener('notificationclick', event => {
 // The user explicitly accepts an update from the in-app prompt.
 self.addEventListener('message', event => {
   if (event.data && event.data.type === 'DAIRYAI_ACTIVATE_UPDATE') {
-    self.skipWaiting();
+    event.waitUntil(self.skipWaiting());
   }
 });
