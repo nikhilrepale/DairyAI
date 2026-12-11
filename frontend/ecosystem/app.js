@@ -304,7 +304,7 @@
   // not Firebase/FCM; it avoids two API calls every eight seconds per farmer.
   let lastInboxCheck=Date.now();
   function refreshFarmerOnResume(){
-    if(role==='farmer'&&document.visibilityState==='visible'&&
+    if(role==='farmer'&&!farmerSignedOut&&document.visibilityState==='visible'&&
         (farmerRefreshPending||Date.now()-lastResumeRefresh>=300000)){
       farmerRefreshPending=false;lastResumeRefresh=Date.now();invalidateFarmerReads();void loadRole(true);
     }
@@ -366,8 +366,8 @@
     if(farmerRefreshPromise)return farmerRefreshPromise;
     const refresh=async()=>{
       const response=await fetch('/api/v3/onboarding/session/refresh',{method:'POST',credentials:'same-origin',cache:'no-store'});
-      if(!response.ok){const error=new Error('खाते पुन्हा उघडता आले नाही.');error.status=response.status;throw error;}
-      const refreshed=await response.json();if(!refreshed.access_token)throw new Error('Invalid session response');state.token=refreshed.access_token;sessionSet('dairyai-farmer-token',state.token);
+      if(!response.ok){const error=new Error('Session refresh failed');error.status=response.status;error.stage='refresh';error.ref=response.headers.get('x-request-id');throw error;}
+      const refreshed=await response.json();if(!refreshed.access_token||refreshed.role!=='FARMER')throw new Error('Invalid session response');state.token=refreshed.access_token;sessionSet('dairyai-farmer-token',state.token);
       return state.token;
     };
     farmerRefreshPromise=(navigator.locks?.request ? navigator.locks.request('dairyai-farmer-refresh',refresh) : refresh()).finally(()=>{farmerRefreshPromise=null});
@@ -393,7 +393,7 @@
     }).catch(async error=>{
       if(error.status===401&&navigator.onLine!==false){
         try{await refreshFarmerToken();key=state.token+'|'+path;const value=await requestApi(path,method,body);if(generation===cacheGeneration){readCache.set(key,{value,until:Date.now()+60000});const scope=farmerOfflineScope();if(scope&&window.DairyAIFarmerOffline)await window.DairyAIFarmerOffline.put(scope,path,value).catch(()=>{})}return value}
-        catch(_refreshError){throw error}
+        catch(refreshError){throw refreshError}
       }
       if(error.status===401||error.status===403||error.status===404)throw error;
       const saved=await persistentFarmerRead(path);
@@ -405,7 +405,7 @@
   async function requestApi(path, method='GET', body){
     const r=await fetch(path,{method,headers:{'Authorization':'Bearer '+state.token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
     let out;try{out=await r.json()}catch{out={detail:`HTTP ${r.status}`}}
-    if(!r.ok){const rid=r.headers.get('x-request-id'),error=new Error((typeof out.detail==='string'?out.detail:JSON.stringify(out.detail||r.status))+(rid?' · Ref '+rid:''));error.status=r.status;throw error;}
+    if(!r.ok){const rid=r.headers.get('x-request-id'),error=new Error((typeof out.detail==='string'?out.detail:JSON.stringify(out.detail||r.status))+(rid?' · Ref '+rid:''));error.status=r.status;error.stage=path.split('?')[0];error.ref=rid;throw error;}
     return out;
   }
   const fName=id=>state.farmers.find(x=>x.id===id)?.name||`Farmer #${id}`;
@@ -631,11 +631,12 @@
     switchTab(state.farmerTab);
   }
   function showError(error){state.error=String(error.message||error);state.message='';if(role==='collector')collectorPage();else if(role==='owner')ownerPage();else farmerPage()}
-  function loginPage(recover=false){if(role==='farmer'&&!demo){
+  function loginPage(recover=false,error=null){if(role==='farmer'&&!demo){
     farmerRecovery=recover;
     root.innerHTML=`<div class="panel login"><div class="farmer-login-art" aria-hidden="true"></div><div class="logo"><i>◒</i><span>माझी डेअरी</span></div>
         <h2>${recover?'खाते जोडत आहे':'तुमचा दूध हिशोब'}</h2>
-        ${recover?'<p role="alert">इंटरनेट किंवा सर्व्हरशी संपर्क होत नाही. तुमचे खाते बंद झालेले नाही. पुन्हा प्रयत्न करा.</p>':''}
+        ${recover?'<p role="alert">खाते उघडता आले नाही. पुन्हा प्रयत्न करा.</p>':''}
+        ${error?`<p class="small">तपासणी: ${esc(error.stage||'startup')} · ${esc(error.status||error.name||'error')}${error.ref?' · Ref '+esc(error.ref):''} · v400</p>`:''}
         <p class="sub">OTP, पासवर्ड किंवा डेअरी कोड लागत नाही.</p>
         <p>पहिल्यांदा अ‍ॅप सुरू करण्यासाठी डेअरीकडून आलेली वैयक्तिक WhatsApp लिंक उघडा आणि <b>खाते सुरू करा</b> दाबा.</p>
         <p class="sub">त्याच फोनवर पुढे अ‍ॅप आपोआप उघडेल. नवीन फोन किंवा मुदत संपलेले सत्र असल्यास डेअरीकडून नवीन लिंक मागा.</p><button class="primary" id="farmerRetry" type="button">पुन्हा प्रयत्न करा</button></div>`;
@@ -653,7 +654,7 @@
   function loadRole(skipSessionCheck=false){
     if(role!=='farmer'||demo)return loadRoleInternal(skipSessionCheck);
     if(farmerLoadPromise)return farmerLoadPromise;
-    farmerLoadPromise=loadRoleInternal(skipSessionCheck).catch(()=>loginPage(true)).finally(()=>{farmerLoadPromise=null});
+    farmerLoadPromise=loadRoleInternal(skipSessionCheck).catch(error=>{console.error('Farmer startup failed',error);loginPage(true,error)}).finally(()=>{farmerLoadPromise=null});
     return farmerLoadPromise;
   }
   async function loadRoleInternal(skipSessionCheck=false){
@@ -664,8 +665,8 @@
         if(farmerSignedOut){loginPage();return}
         if(navigator.onLine===false){state.session=readFarmerOfflineSession();if(!state.session){loginPage(true);return}}
         else try{await refreshFarmerToken()}catch(err){
-          if(err.status===401||err.status===403){state.session=null;sessionStorage.removeItem(OFFLINE_SESSION_KEY);loginPage();return}
-          loginPage(true);return;
+          if(err.status===401||err.status===403){state.session=null;sessionStorage.removeItem(OFFLINE_SESSION_KEY);loginPage(false,err);return}
+          loginPage(true,err);return;
         }
       }
       if(!state.token&&!state.session){loginPage();return}
@@ -679,16 +680,17 @@
           if(role!=='farmer')throw err;
           const saved=readFarmerOfflineSession();
           if(saved&&(!err.status||err.status>=500)){state.session=saved;state.offlineDataUsed=true}
-          else if(err.status===401){
+          else if(err.status===401||err.status===403){
             try{await refreshFarmerToken()}catch(refreshError){
-              if(refreshError.status===401||refreshError.status===403){invalidateFarmerReads();state.token=null;state.session=null;sessionStorage.removeItem('dairyai-farmer-token');sessionStorage.removeItem(OFFLINE_SESSION_KEY);loginPage();return}
-              loginPage(true);return;
+              if(refreshError.status===401||refreshError.status===403){invalidateFarmerReads();state.token=null;state.session=null;sessionStorage.removeItem('dairyai-farmer-token');sessionStorage.removeItem(OFFLINE_SESSION_KEY);loginPage(false,refreshError);return}
+              loginPage(true,refreshError);return;
             }
             state.session=await api('/api/v3/me');
           }else throw err;
         }
         const allowed=role==='collector'?['COLLECTOR','OWNER','MANAGER']:role==='owner'?['OWNER','MANAGER','TESTER']:['FARMER'];
-        if(!allowed.includes(state.session.role))throw new Error(`Your ${state.session.role} account cannot open the ${role} interface`);
+        if(!allowed.includes(state.session?.role))throw new Error(`Your ${state.session?.role} account cannot open the ${role} interface`);
+        if(role==='farmer'&&!validFarmerSession(state.session))throw new Error('Invalid farmer identity response');
         if(role==='farmer'&&!state.offlineDataUsed)saveFarmerOfflineSession(state.session);
         if(role!=='farmer'){
           const farmers=await api('/api/v3/farmers?limit=50');state.farmers=farmers.farmers;
@@ -720,7 +722,7 @@
           invalidateFarmerReads();state.token=null;sessionStorage.removeItem('dairyai-farmer-token');
           state.error=String(err.message||err);loginPage();return;
         }
-        if(role==='farmer'&&!validFarmerSession(state.session)){loginPage(true);return}
+        if(role==='farmer'&&!validFarmerSession(state.session)){loginPage(true,err);return}
         showError(err);return
       }
     }

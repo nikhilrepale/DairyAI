@@ -809,14 +809,15 @@ def claim_local_invitation(body: LocalLinkClaim, response: Response,
 @router.post('/session/refresh')
 def refresh(request:Request,response:Response,db:Session=Depends(get_db)):
     session=valid_refresh(request,db)
-    session.revoked_at=now()
-    raw=secrets.token_urlsafe(48)
-    db.add(FarmerRefreshSession(token_hash=token_digest(raw),user_id=session.user_id,
-        dairy_id=session.dairy_id,farmer_id=session.farmer_id,expires_at=now()+SESSION_LIFETIME))
+    # Keep the device credential stable: a lost HTTP response must not revoke
+    # the only credential held by the installed PWA. Renew its idle expiry.
+    # The existing hash, account checks and explicit revocation remain in force.
+    access_token=create_access_token(session.user_id,session.dairy_id)
+    session.expires_at=now()+SESSION_LIFETIME
     db.commit()
-    set_refresh_cookie(response,raw)
-    return {'access_token':create_access_token(session.user_id,session.dairy_id),
-            'token_type':'bearer','role':'FARMER'}
+    set_refresh_cookie(response,request.cookies['dairyai_farmer_refresh'])
+    response.headers['Cache-Control']='no-store'
+    return {'access_token':access_token,'token_type':'bearer','role':'FARMER'}
 
 
 @router.post('/session/logout')

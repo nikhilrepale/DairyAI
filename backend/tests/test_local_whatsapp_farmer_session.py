@@ -108,3 +108,20 @@ def test_wrong_otp_cannot_consume_invite_or_create_farmer_account(pilot,monkeypa
     ok=client.post('/api/v3/onboarding/otp/verify',json={'challenge_id':data['challenge_id'],'code':data['dev_otp']})
     assert ok.status_code==200,ok.text
     assert client.post('/api/v3/onboarding/otp/verify',json={'challenge_id':data['challenge_id'],'code':data['dev_otp']}).status_code==401
+
+
+def test_refresh_survives_lost_response_and_logout_revokes_device(pilot):
+    client,Local,ids=pilot
+    raw,_=create_invite(Local,ids)
+    assert client.post('/api/v3/onboarding/invite/local-claim',json={'invite':raw}).status_code==200
+    original=client.cookies.get('dairyai_farmer_refresh')
+    for _ in range(3):
+        client.cookies.clear()
+        client.cookies.set('dairyai_farmer_refresh',original,domain='testserver.local',path='/api/v3/onboarding/session')
+        result=client.post('/api/v3/onboarding/session/refresh')
+        assert result.status_code==200,result.text
+        assert client.cookies.get('dairyai_farmer_refresh')==original
+        assert client.get('/api/v3/me',headers={'Authorization':'Bearer '+result.json()['access_token']}).json()['role']=='FARMER'
+    assert client.post('/api/v3/onboarding/session/logout').status_code==200
+    client.cookies.set('dairyai_farmer_refresh',original,domain='testserver.local',path='/api/v3/onboarding/session')
+    assert client.post('/api/v3/onboarding/session/refresh').status_code==401

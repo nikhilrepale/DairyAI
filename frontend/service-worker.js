@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v399-session-recovery";
+const CACHE_NAME = "dairyai-shell-v400-session-reliability";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
