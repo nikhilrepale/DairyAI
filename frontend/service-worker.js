@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v403-receipt";
+const CACHE_NAME = "dairyai-shell-v404-receipt";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
@@ -26,6 +26,7 @@ const SHELL_ASSETS = [
   "/ecosystem/farmer.html",
   "/ecosystem/farmers.html",
   "/ecosystem/entries.html",
+  "/ecosystem/owner-keyboard.js",
   "/ecosystem/entries.js",
   "/ecosystem/entries.css",
   "/ecosystem/owner.html",
@@ -112,6 +113,9 @@ const ROLE_SHELLS = [
   { test: path => path === "/" || path === "/owner" || path.startsWith("/owner/"), shell: "/owner/" },
   { test: path => path === "/collector" || path.startsWith("/collector/"), shell: "/collector/" },
   { test: path => path === "/farmer" || path.startsWith("/farmer/"), shell: "/farmer/" },
+  { test: path => path === "/ecosystem/entries.html", shell: "/ecosystem/entries.html" },
+  { test: path => path === "/ecosystem/owner.html", shell: "/ecosystem/owner.html" },
+  { test: path => path === "/index.html", shell: "/owner/" },
   { test: path => path === "/ecosystem/farmers.html", shell: "/ecosystem/farmers.html" },
   { test: path => path === "/ecosystem/collector.html", shell: "/ecosystem/collector.html" },
   { test: path => path === "/ecosystem/farmer.html", shell: "/ecosystem/farmer.html" }
@@ -134,20 +138,13 @@ self.addEventListener("fetch", event => {
     const shellPath = roleShellFor(url.pathname);
     if (!shellPath) return;
     event.respondWith((async () => {
-      try {
-        const response = await fetch(request, {cache: "no-store"});
-        if (response.ok && response.type === "basic" &&
-            (response.headers.get("content-type") || "").includes("text/html")) {
-          const cache = await caches.open(CACHE_NAME);
-          await cache.put(shellPath, response.clone());
-        }
-        if (response.ok) return response;
-        if (response.status < 500) return response;
-        throw new Error("Navigation unavailable");
-      } catch (_) {
-        const cache = await caches.open(CACHE_NAME);
-        const cached = await cache.match(shellPath) || await cache.match(url.pathname) || await caches.match(shellPath);
-        if (cached) return cached;
+      const cache = await caches.open(CACHE_NAME);
+      // Keep the HTML and scripts from the same installed release. Update only
+      // through the service worker install/activate lifecycle.
+      const cached = await cache.match(shellPath) || await cache.match(url.pathname);
+      if (cached) return cached;
+      try { return await fetch(request, {cache:'no-store'}); }
+      catch (_) {
         return new Response("हे पान ऑफलाइन उपलब्ध नाही. इंटरनेट जोडून पुन्हा प्रयत्न करा.", {
           status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" }
         });

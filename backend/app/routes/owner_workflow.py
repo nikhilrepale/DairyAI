@@ -555,6 +555,7 @@ def scan_to_check(batch_id:int,body:ScanToCheckIn,ctx:Manager,db:Session=Depends
 
 
 class ManualCreateIn(BaseModel):
+    expected_farmer_id: int | None = Field(None, ge=1)
     center_id: int | None = Field(None, ge=1)
     roll: str = Field(min_length=1, max_length=30)
     quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
@@ -584,6 +585,8 @@ def add_manual_to_check(body: ManualCreateIn, ctx: Manager, db: Session = Depend
     if len(matches)>1:raise HTTPException(409,'This roll exists at multiple centres; select a collection centre')
     farmer=matches[0]
     c,p,loc=farmer
+    if body.expected_farmer_id is not None and c.id != body.expected_farmer_id:
+        raise HTTPException(409, "Farmer assignment changed; review offline entry")
     if loc is None:raise HTTPException(422,'Assign this farmer to a collection center first')
     milk_type='buffalo' if p and p.milk_category=='BUFFALO' else 'cow'
     already_legacy=db.query(ScanRow.id).join(ScanBatch,ScanBatch.id==ScanRow.batch_id).filter(

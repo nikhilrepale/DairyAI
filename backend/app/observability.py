@@ -20,7 +20,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-RELEASE = "403"
+RELEASE = "404"
 _log = logging.getLogger("dairyai.api")
 if not _log.handlers:
     handler = logging.StreamHandler(sys.stdout)

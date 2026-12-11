@@ -538,19 +538,17 @@
     const shiftCard=shift=>{const list=todayRows.filter(r=>r.shift===shift);const pending=list.some(r=>r.amount==null);return `<button type="button" class="farmer-shift" data-go-tab="records"><span>${shift==='morning'?'☀ सकाळ':'☾ संध्याकाळ'}</span><strong>${list.length?list.reduce((a,r)=>a+Number(r.litres||0),0).toFixed(2)+' लि.':'—'}</strong><small>${state.todayUnavailable?'माहिती उपलब्ध नाही':!list.length?'नोंद नाही':pending?'तपासणी बाकी':currency(list.reduce((a,r)=>a+Number(r.amount||0),0))}</small></button>`};
     root.innerHTML=`<div class="farmer-app"><header class="farmer-topbar">
        <div class="farmer-mark" aria-hidden="true">✦</div><div><div class="farmer-brand">माझी डेअरी</div><div class="farmer-byline">शेतकऱ्यांसाठी सोपा दूध हिशोब</div></div>
-       <button class="farmer-bell" id="farmerBell" type="button" aria-label="नवीन संदेश">${farmerIcon("bell")}<span data-unread-count hidden></span></button><button class="farmer-profile-button" type="button" data-go-tab="profile" aria-label="माझे खाते">${farmerIcon("profile")}</button><button class="farmer-refresh" id="farmerRefresh" type="button" aria-label="हिशोब पुन्हा तपासा" title="पुन्हा तपासा">↻</button></header>
+       <button class="farmer-profile-button" type="button" data-go-tab="profile" aria-label="माझे खाते">${farmerIcon("profile")}</button></header>
        <main class="farmer-content">
        ${alertMessage}${messageMessage}
        ${welcome?'<div class="farmer-welcome">✓ तुमचे खाते सुरू झाले आहे. आता दूध नोंदी येथे पाहू शकता.</div>':''}
        
        <section class="farmer-tab-panel" data-farmer-panel="home">
         <div class="farmer-greeting farmer-landscape"><div><span>नमस्कार</span><h1>${esc(p.name||'शेतकरी')}</h1></div></div>
-        <button type="button" id="farmerUnreadAction" class="farmer-unread-action" hidden></button>
         ${summaryCard}
         <h2 class="farmer-home-heading">आजचे दूध</h2><div class="farmer-shifts">${shiftCard('morning')}${shiftCard('evening')}</div>
-        <button type="button" class="farmer-menu-row farmer-home-advance" data-go-tab="advance"><span>बाकी अ‍ॅडव्हान्स</span><strong>${advanceDisplay}</strong><span aria-hidden="true">›</span></button>
+        <button type="button" class="farmer-menu-row farmer-home-advance" data-go-tab="advance"><span>बाकी उचल</span><strong>${advanceDisplay}</strong><span aria-hidden="true">›</span></button>
         <button type="button" class="farmer-menu-row" data-go-tab="records"><span>दूध नोंदी पहा</span><span aria-hidden="true">›</span></button>
-        <button type="button" class="farmer-menu-row farmer-latest-message" id="farmerLatestMessage" data-go-tab="messages" hidden></button>
        </section>
        <section class="farmer-tab-panel" data-farmer-panel="records" hidden>
          <section class="farmer-section"><div class="farmer-section-head"><h2>दूध नोंदी</h2><button class="farmer-inline-link" id="printStatement" type="button">प्रिंट / PDF</button></div>
@@ -561,26 +559,19 @@
          <div class="farmer-term-stats"><span>एकूण ${totalLitres.toFixed(2)} लि.</span><b>${currency(totalMilk)} दूध कमाई</b></div>
          ${values(rows)}</section>
        </section>
-       <section class="farmer-tab-panel" data-farmer-panel="account" hidden>
-         <h2 class="farmer-home-heading">माझा हिशोब</h2>
-         <button type="button" class="farmer-menu-row" data-go-tab="records"><span>दूध नोंदी व कपात</span><span>›</span></button>
-         <button type="button" class="farmer-menu-row" data-go-tab="bills"><span>दूध बिले · PDF</span><span>›</span></button>
-         <button type="button" class="farmer-menu-row" data-go-tab="advance"><span>अ‍ॅडव्हान्स व अर्ज</span><strong>${advanceDisplay}</strong><span>›</span></button>
-       </section>
        <section class="farmer-tab-panel" data-farmer-panel="bills" hidden>
-         <button class="farmer-inline-link" type="button" data-go-tab="account">← माझा हिशोब</button>
          <section class="farmer-section farmer-bills-page" id="farmerBillSwipe"><div class="farmer-section-head"><div><h2>माझी बिले</h2><p class="farmer-helper">डेअरीने अंतिम केलेली सर्व बिले</p></div></div><div id="farmerBillHistory"></div><p id="billHistoryStatus" class="farmer-helper"></p><div class="farmer-bill-period" id="billTermLabel" hidden></div><input type="hidden" id="billStart"><input type="hidden" id="billEnd"><div id="farmerBillResult" aria-live="polite"></div><button type="button" class="farmer-action farmer-wide" id="farmerBillsPdf" disabled>⬇ बिल PDF डाउनलोड</button></section>
 
        </section>
        <section class="farmer-tab-panel" data-farmer-panel="advance" hidden>
-         <button class="farmer-inline-link" type="button" data-go-tab="account">← माझा हिशोब</button>
-         <section class="farmer-section farmer-advance-summary"><h2>बाकी अ‍ॅडव्हान्स</h2><p class="farmer-account-balance">${advanceDisplay}</p></section>
-         <button type="button" class="farmer-action farmer-wide" data-go-tab="advance-form">+ नवीन अ‍ॅडव्हान्स अर्ज</button>
-         <section class="farmer-section"><h2>बाकी अ‍ॅडव्हान्सचा तपशील</h2>${(state.finance?.advance_rates||[]).map(a=>`<div class="farmer-menu-row"><span>अ‍ॅडव्हान्स</span><strong>${currency(a.outstanding)}</strong></div>`).join('')||'<p class="farmer-helper">सध्या तपशील उपलब्ध नाही.</p>'}</section>
+         <button class="farmer-inline-link" type="button" data-go-tab="home">← मुख्यपृष्ठ</button>
+         <section class="farmer-section farmer-advance-summary"><h2>बाकी उचल</h2><p class="farmer-account-balance">${advanceDisplay}</p></section>
+         <button type="button" class="farmer-action farmer-wide" data-go-tab="advance-form">+ नवीन उचल अर्ज</button>
+         <section class="farmer-section"><h2>बाकी उचलचा तपशील</h2>${(state.finance?.advance_rates||[]).map(a=>`<div class="farmer-menu-row"><span>अ‍ॅडव्हान्स</span><strong>${currency(a.outstanding)}</strong></div>`).join('')||'<p class="farmer-helper">सध्या तपशील उपलब्ध नाही.</p>'}</section>
        </section>
        <section class="farmer-tab-panel" data-farmer-panel="advance-form" hidden>
-         <button class="farmer-inline-link" type="button" data-go-tab="advance">← अ‍ॅडव्हान्स</button>
-         <section class="farmer-section"><h2>नवीन अ‍ॅडव्हान्स अर्ज</h2><p class="farmer-helper">बाकी अ‍ॅडव्हान्स: ${advanceDisplay}</p>
+         <button class="farmer-inline-link" type="button" data-go-tab="advance">← उचल</button>
+         <section class="farmer-section"><h2>नवीन उचल अर्ज</h2><p class="farmer-helper">बाकी उचल: ${advanceDisplay}</p>
          <form id="farmerAdvanceForm"><label for="advanceAmount">आपल्याला किती रक्कम हवी आहे? (₹)</label><input type="number" id="advanceAmount" min="1" max="100000000" step="1" inputmode="numeric" required placeholder="रक्कम भरा">
          <div class="farmer-amount-options">${[1000,5000,10000].map(a=>`<button type="button" data-advance-amount="${a}">${currency(a)}</button>`).join('')}</div>
          <p class="farmer-helper">अर्ज PDF डाउनलोड करून सही करा व डेअरी मालकाकडे द्या. हा ऑनलाइन मंजुरीचा अर्ज नाही.</p><button type="submit" class="farmer-action farmer-wide" id="farmerAdvancePdf">अर्ज PDF डाउनलोड</button></form></section>
@@ -592,7 +583,7 @@
        </section>
        <section class="farmer-tab-panel" data-farmer-panel="profile" hidden>
          <section class="farmer-section"><h2>फोनवर सूचना</h2><p id="farmerPushStatus" class="farmer-helper" role="status">दूध नोंदीच्या सूचना आपोआप सुरू होतील. Android ची परवानगी एकदाच आवश्यक आहे.</p>
-           <details class="farmer-push-diagnostics"><summary>सूचना तपासणी</summary><button type="button" id="farmerTestPush" class="farmer-inline-link" hidden>↗ चाचणी सूचना पाठवा</button><button type="button" id="farmerCheckUpdate" class="farmer-inline-link">↻ अ‍ॅप अपडेट तपासा</button></details></section>
+           <details class="farmer-push-diagnostics"><summary>सूचना तपासणी</summary><button type="button" id="farmerTestPush" class="farmer-inline-link" hidden>↗ चाचणी सूचना पाठवा</button><button type="button" id="farmerRefresh" class="farmer-inline-link">↻ माहिती अद्ययावत करा</button><button type="button" id="farmerCheckUpdate" class="farmer-inline-link">↻ अ‍ॅप अपडेट तपासा</button></details></section>
          <section class="farmer-section"><h2>माझी माहिती</h2><dl class="farmer-profile-grid">
            <div><dt>नाव</dt><dd>${esc(p.name||'—')}</dd></div><div><dt>रोल क्रमांक</dt><dd>${esc(p.code||'—')}</dd></div>
            <div><dt>दुधाचा प्रकार</dt><dd>${esc(category)}</dd></div>
@@ -605,15 +596,15 @@
            <button id="farmerLogout" class="farmer-logout" type="button">या फोनमधून लॉगआउट</button></section>
        </section>
        </main><nav class="farmer-bottom-nav" aria-label="शेतकरी मेनू" role="tablist">
-       ${[['home',farmerIcon('home'),'मुख्यपृष्ठ'],['account',farmerIcon('account'),'हिशोब'],['messages',farmerIcon('messages'),'संदेश']].map(([id,icon,label])=>
-         `<button data-farmer-tab="${id}" type="button" role="tab" aria-selected="false"><span aria-hidden="true">${icon}</span><small>${label}</small></button>`).join('')}
+       ${[['home',farmerIcon('home'),'मुख्यपृष्ठ'],['bills',farmerIcon('account'),'बिले'],['messages',farmerIcon('messages'),'संदेश']].map(([id,icon,label])=>
+         `<button data-farmer-tab="${id}" type="button" role="tab" aria-selected="false"><span aria-hidden="true">${icon}</span><small>${label}</small>${id==='messages'?'<span data-unread-count hidden></span>':''}</button>`).join('')}
        </nav></div>`;
     updateUnreadBadge();
     if(!demo)void initFarmerPush();
     function switchTab(next){
       state.farmerTab=next;
       root.querySelectorAll('[data-farmer-panel]').forEach(node=>{node.hidden=node.dataset.farmerPanel!==next});
-      root.querySelectorAll('[data-farmer-tab]').forEach(node=>{const active=node.dataset.farmerTab===next||(node.dataset.farmerTab==='account'&&['records','bills','advance','advance-form'].includes(next));node.classList.toggle('active',active);node.setAttribute('aria-selected',String(active))});
+      root.querySelectorAll('[data-farmer-tab]').forEach(node=>{const active=node.dataset.farmerTab===next||(node.dataset.farmerTab==='home'&&['records','advance','advance-form','profile'].includes(next));node.classList.toggle('active',active);node.setAttribute('aria-selected',String(active))});
       if(next==='messages' && !demo && (!state.farmerInboxLoaded || Date.now()-lastInboxCheck>300_000)){
         lastInboxCheck=Date.now();invalidateInboxReads();void refreshFarmerInbox();
       }
@@ -622,8 +613,7 @@
     }
     root.querySelectorAll('[data-farmer-tab]').forEach(el=>el.onclick=()=>switchTab(el.dataset.farmerTab));
     root.querySelectorAll('[data-go-tab]').forEach(el=>el.onclick=()=>switchTab(el.dataset.goTab));
-    root.querySelector('#farmerBell').onclick=()=>{
-      switchTab('messages');
+    root.querySelector('[data-farmer-tab="messages"]').addEventListener('click',()=>{
       // Returning users who installed before notifications were configured can
       // grant permission with an existing app gesture, never a separate toggle.
       if(!demo&&'Notification' in window&&Notification.permission==='default'){
@@ -633,8 +623,7 @@
         }).catch(error=>pushStatus('Android सूचना परवानगी: '+(error.message||error)))}
         catch(error){pushStatus('सूचना परवानगी मागता आली नाही: '+(error.message||error))}
       }else if(!demo){void initFarmerPush()}
-    };
-    root.querySelector('#farmerUnreadAction').onclick=()=>switchTab('messages');
+    });
     root.querySelector('#farmerTestPush')?.addEventListener('click',async event=>{
       event.currentTarget.disabled=true;
       try{await api('/api/v3/push/test','POST',{});

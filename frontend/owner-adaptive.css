@@ -177,3 +177,5 @@
 #shell .studio-scroll .studio-grid input[data-studio-rate]{width:var(--rate-width);min-height:0;height:var(--rate-height);font-size:var(--rate-font)}
 #shell .studio-scroll .studio-grid .studio-axis-selected{background:#176747;color:white}
 #shell .studio-scroll .studio-grid .studio-axis{min-width:70px}
+
+@media(max-width: 720px){#shell .mobile-nav{grid-template-columns:repeat(5,minmax(0,1fr))}#shell .owner-more-head{display:none}#shell .mobile-nav button{font-size:11px;min-width:0}}

@@ -270,3 +270,5 @@ body[data-view="farmer"] .receipt-table-wrap{overflow-x:auto;max-width:100%;touc
 body[data-view="farmer"] .receipt-milk table{min-width:350px;font-size:12px;font-variant-numeric:tabular-nums}
 body[data-view="farmer"] .receipt-milk td,body[data-view="farmer"] .receipt-milk th{padding:8px 4px;white-space:nowrap}
 body[data-view="farmer"] .receipt-milk .receipt-date th{background:#edf6ee;color:#175b3a;text-align:left}
+
+.farmer-bottom-nav button{position:relative}.farmer-bottom-nav button [data-unread-count]{position:absolute;top:3px;right:18%;background:#b91c1c;color:white;border-radius:20px;padding:2px 5px;font-size:11px!important}.farmer-bottom-nav [hidden]{display:none!important}

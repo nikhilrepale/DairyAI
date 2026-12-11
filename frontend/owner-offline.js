@@ -122,5 +122,29 @@
     });
   }
 
-  window.DairyAIOwnerOffline = Object.freeze({get, put, getSession, putSession, clearScope, clearSession});
+  // Outbox records have a separate prefix and are never evicted by read-cache limits.
+  async function queueWrite(scope, operation) {
+    if (!scope || !operation.id) throw new Error('Missing account or operation ID');
+    const database = await db();
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readwrite');
+      tx.objectStore(STORE).put({...operation,key:`outbox|${scope}|${operation.id}`,scope});
+      tx.oncomplete=()=>resolve();tx.onabort=tx.onerror=()=>reject(tx.error||new Error('Outbox write failed'));
+    });
+  }
+  async function queueList(scope) {
+    if(!scope)return [];
+    const database=await db(), prefix=`outbox|${scope}|`;
+    return new Promise((resolve,reject)=>{
+      const req=database.transaction(STORE,'readonly').objectStore(STORE).getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+      req.onsuccess=()=>resolve(req.result.sort((a,b)=>a.at-b.at));req.onerror=()=>reject(req.error);
+    });
+  }
+  async function queueRemove(scope,id) {
+    const database=await db();return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readwrite');tx.objectStore(STORE).delete(`outbox|${scope}|${id}`);
+      tx.oncomplete=()=>resolve();tx.onabort=tx.onerror=()=>reject(tx.error);
+    });
+  }
+  window.DairyAIOwnerOffline = Object.freeze({get, put, getSession, putSession, clearScope, clearSession, queueWrite, queueList, queueRemove});
 })();
