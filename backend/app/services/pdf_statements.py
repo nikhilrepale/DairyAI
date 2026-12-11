@@ -113,6 +113,10 @@ def _styles(shaping=True):
                                   leading=10, textColor=_INK, shaping=int(shaping)),
         'compact_bold': ParagraphStyle('DairyCompactBold', fontName='DairyDevaBold', fontSize=8.6,
                                        leading=11, textColor=_INK, shaping=int(shaping)),
+        'milk_cell': ParagraphStyle('DairyMilkCell', fontName='DairyDeva', fontSize=7.1,
+                                    leading=8.2, textColor=_INK, alignment=TA_CENTER, shaping=int(shaping)),
+        'milk_head': ParagraphStyle('DairyMilkHead', fontName='DairyDevaBold', fontSize=7.2,
+                                    leading=8.3, textColor=_GREEN, alignment=TA_CENTER, shaping=int(shaping)),
     }
 
 
@@ -194,28 +198,63 @@ def build_farmer_bills_pdf(dairy, bills, *, shaping=True):
             Spacer(1, 4), _label('सकाळ आणि संध्याकाळचे दूध', s['heading']),
         ])
 
+        # One row per calendar day. Morning and evening each get dedicated
+        # FAT/SNF/litres/rate/amount columns so the PDF can be checked at a glance.
         by_date = {}
         for line in b.get('milk_lines') or []:
             day = str(line.get('date') or '')
             by_date.setdefault(day, {'morning': [], 'evening': []})
             shift = str(line.get('session') or line.get('shift') or '').lower()
             shift = 'evening' if shift in ('evening', 'pm', 'संध्याकाळ') else 'morning'
-            milk_type = {'cow':'गाय', 'buffalo':'म्हैस'}.get(str(line.get('milk_type','')).lower(), 'दूध')
-            by_date[day][shift].append(
-                f"{milk_type} {_number(line.get('litres'),3)} लि. · फॅट {_number(line.get('fat'),2)} "
-                f"· एस.एन.एफ. {_number(line.get('snf'),2)} · दर {_money(line.get('rate'))} "
-                f"· रक्कम {_money(line.get('amount'))}")
-        rows = [[_label('तारीख', s['compact_bold']), _label('सकाळ', s['compact_bold']),
-                 _label('संध्याकाळ', s['compact_bold'])]]
+            by_date[day][shift].append(line)
+
+        header = [
+            _label('तारीख', s['milk_head']),
+            _label('सकाळ', s['milk_head']), '', '', '', '',
+            _label('संध्याकाळ', s['milk_head']), '', '', '', '',
+        ]
+        subheader = [_label('दिवस', s['milk_head'])] + [
+            _label(label, s['milk_head'])
+            for label in ('फॅट', 'SNF', 'लिटर', 'दर रु.', 'रक्कम',
+                          'फॅट', 'SNF', 'लिटर', 'दर रु.', 'रक्कम')
+        ]
+        rows = [header, subheader]
         for day, shifts in sorted(by_date.items()):
-            rows.append([_label(day or '—', s['compact']),
-                         _label('\n'.join(shifts['morning']) or 'नोंद नाही', s['compact']),
-                         _label('\n'.join(shifts['evening']) or 'नोंद नाही', s['compact'])])
-        if len(rows) == 1:
-            rows.append([_label('या कालावधीत दूध नोंदी नाहीत', s['compact']), '', ''])
-        story.append(_table(rows, [85, (width - 85) / 2, (width - 85) / 2], header=True,
-                            extra=[('LEFTPADDING',(0,0),(-1,-1),5),('RIGHTPADDING',(0,0),(-1,-1),5),
-                                   ('TOPPADDING',(0,0),(-1,-1),3),('BOTTOMPADDING',(0,0),(-1,-1),3)]))
+            cells = [_label(day or '—', s['milk_cell'])]
+            for shift in ('morning', 'evening'):
+                entries = shifts[shift]
+                for field, places in (('fat', 2), ('snf', 2), ('litres', 3), ('rate', 2), ('amount', 2)):
+                    if not entries:
+                        cells.append(_label('—', s['milk_cell']))
+                    else:
+                        rendered = '\n'.join(
+                            (_number(item.get(field), places) if field in ('fat', 'snf', 'litres')
+                             else _money(item.get(field))) for item in entries
+                        )
+                        cells.append(_label(rendered, s['milk_cell']))
+            rows.append(cells)
+        if len(rows) == 2:
+            rows.append([_label('या कालावधीत दूध नोंदी नाहीत', s['milk_cell'])] +
+                        [_label('—', s['milk_cell']) for _ in range(10)])
+
+        day_width = 48
+        metric_widths = [40, 40, 52, 72, 157] * 2
+        milk_table = Table(rows, colWidths=[day_width] + metric_widths,
+                           repeatRows=2, hAlign='LEFT')
+        milk_table.setStyle(TableStyle([
+            ('SPAN', (1, 0), (5, 0)), ('SPAN', (6, 0), (10, 0)),
+            ('BACKGROUND', (0, 0), (-1, 0), _PALE),
+            ('BACKGROUND', (0, 1), (-1, 1), colors.HexColor('#f7faf7')),
+            ('TEXTCOLOR', (0, 0), (-1, 1), _GREEN),
+            ('GRID', (0, 0), (-1, -1), 0.35, colors.HexColor('#dce8de')),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('ALIGN', (1, 0), (-1, -1), 'CENTER'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 3),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 3),
+            ('TOPPADDING', (0, 0), (-1, -1), 2),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
+        ]))
+        story.append(milk_table)
 
         difference = Decimal(str(b.get('difference_amount') or 0))
         year_end = b.get('year_end_bonus')
@@ -224,7 +263,7 @@ def build_farmer_bills_pdf(dairy, bills, *, shaping=True):
         if year_end is None:
             year_end = rebate - special if special else rebate
         credits = [('दूधाची रक्कम', b.get('milk_amount', 0)),
-                   ('दूध दरातील वाढ', max(Decimal('0'), difference)),
+                   (f"दूध दरातील वाढ ({_number(b.get('difference_rate'),2)} रु. / लिटर)", max(Decimal('0'), difference)),
                    ('वार्षिक परतावा', year_end), ('विशेष बक्षीस', special),
                    ('इतर जमा', b.get('other_earnings', 0))]
         other_deductions = Decimal(str(b.get('other_deductions', b.get('opening_carry_forward', 0)) or 0))
@@ -250,7 +289,7 @@ def build_farmer_bills_pdf(dairy, bills, *, shaping=True):
                                  ('TOPPADDING',(0,0),(-1,-1),3),('BOTTOMPADDING',(0,0),(-1,-1),3),
                                  ('BACKGROUND',(0,-1),(-1,-1),_PALE)])
         story.extend([Spacer(1, 5),
-                      _table([[amount_table('जमा', credits, credit_total),
+                      _table([[amount_table('एकूण जमा', credits, credit_total),
                                amount_table('कपात', deductions, deduction_total)]],
                              [width / 2, width / 2],
                              extra=[('VALIGN',(0,0),(-1,-1),'TOP'),

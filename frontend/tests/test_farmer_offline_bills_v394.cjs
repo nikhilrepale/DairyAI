@@ -48,8 +48,10 @@ function fixture({online, cachedDashboard=null,cachedPath=''}){
     'first online view loads identity and one combined dashboard read, without inbox or extra today reads');
   assert.match(online.rootElement.innerHTML,/तुम्हाला मिळणारी रक्कम/);
   assert.match(online.rootElement.innerHTML,/एकूण दूध 18.5 लि\./);
-  assert.match(online.rootElement.innerHTML,/अनामत बचत/,'anamat is displayed as a deduction');
-  assert.match(online.rootElement.innerHTML,/सकाळ आणि संध्याकाळच्या दूध नोंदी/,'bill shows both shifts side by side');
+  assert.match(online.rootElement.innerHTML,/अनामत/,'anamat is displayed as a deduction');
+  assert.match(online.rootElement.innerHTML,/farmer-day-shifts/,'bill shows each day with morning and evening in parallel');
+  assert.match(online.rootElement.innerHTML,/farmer-day-metrics/,'each shift exposes litres, fat, SNF and rate in separate fields');
+  assert.doesNotMatch(online.rootElement.innerHTML,/min-width:560px/,'farmer bill view must not force horizontal scrolling');
   assert.match(online.rootElement.innerHTML,/पाचशे एकोणसत्तर रुपये पन्नास पैसे/,'bill shows its payable amount in Marathi words');
   assert.match(online.rootElement.innerHTML,/दूध नोंदी पहा/);
 

@@ -104,7 +104,7 @@ body[data-view="farmer"] .farmer-bill-shifts tbody th{white-space:nowrap;font-we
 body[data-view="farmer"] .farmer-shift-entry{display:flex;justify-content:space-between;gap:5px;margin:0 0 4px;line-height:1.45}
 body[data-view="farmer"] .farmer-shift-entry b{white-space:nowrap}
 body[data-view="farmer"] .farmer-advance-outstanding{display:flex;justify-content:space-between;gap:12px;padding:10px 0;color:#536b59;font-size:12px}
-@media(max-width:600px){body[data-view="farmer"] .farmer-bill-columns{gap:8px}body[data-view="farmer"] .farmer-bill-columns .farmer-amount-breakdown>div{font-size:11px}body[data-view="farmer"] .farmer-bill-shifts table{min-width:560px}}
+@media(max-width:600px){body[data-view="farmer"] .farmer-bill-columns{gap:8px}body[data-view="farmer"] .farmer-bill-columns .farmer-amount-breakdown>div{font-size:11px}body[data-view="farmer"] .farmer-bill-shifts table{min-width:0}}
 
 /* 2026-11 Farmer inbox and documents */
 .dairyai-edited{border-left:4px solid #d97706;background:#fff7ed}
@@ -190,3 +190,33 @@ body[data-view="farmer"] .farmer-latest-message{color:#175b3a;background:#eef5ea
 .farmer-message-card.v386-cancelled{border-inline-start:3px solid #b54235}
 
 .farmer-milk-row.v386-corrected{border-inline-start:3px solid #c48a2c;background:#fff8eb}
+
+/* V397 farmer bill: no horizontal scrolling; one daily row with two parallel shifts. */
+body[data-view="farmer"] .farmer-final-bill{min-width:0;overflow:hidden}
+body[data-view="farmer"] .farmer-bill-columns{align-items:stretch;gap:10px;margin-top:12px}
+body[data-view="farmer"] .farmer-bill-columns .farmer-amount-breakdown{border:1px solid #dce9de;border-radius:12px;padding:9px;background:#fff}
+body[data-view="farmer"] .farmer-bill-columns .farmer-credit-breakdown h3{color:#176b3e;margin:0 0 7px}
+body[data-view="farmer"] .farmer-bill-columns .farmer-debit-breakdown h3{color:#b42332;margin:0 0 7px}
+body[data-view="farmer"] .farmer-bill-amount-row{display:flex;justify-content:space-between;align-items:flex-start;gap:7px;padding:7px 2px;border-bottom:1px solid #edf1ed;font-size:12px;line-height:1.4}
+body[data-view="farmer"] .farmer-bill-amount-row span{min-width:0;overflow-wrap:anywhere}
+body[data-view="farmer"] .farmer-bill-amount-row b{white-space:nowrap;font-variant-numeric:tabular-nums}
+body[data-view="farmer"] .farmer-bill-columns .farmer-bill-total{display:flex;justify-content:space-between;gap:6px;margin-top:7px;border-radius:8px;font-size:12px}
+body[data-view="farmer"] .farmer-bill-shifts{margin-top:16px;overflow:hidden;min-width:0}
+body[data-view="farmer"] .farmer-bill-shifts-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+body[data-view="farmer"] .farmer-bill-shifts-heading h3{margin:0;color:#315b3f;font-size:15px}
+body[data-view="farmer"] .farmer-bill-shifts-heading>span{font-size:11px;color:#687b6c}
+body[data-view="farmer"] .farmer-day-list{display:grid;gap:8px;max-height:min(68vh,680px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:1px 4px 1px 1px;scrollbar-gutter:stable}
+body[data-view="farmer"] .farmer-day-row{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px;align-items:stretch;border:1px solid #e0e9e1;border-radius:11px;padding:7px;background:#fff;min-width:0}
+body[data-view="farmer"] .farmer-day-row>time{display:flex;align-items:center;justify-content:center;border-radius:8px;background:#edf6ee;color:#245d3b;font-weight:800;font-size:12px;text-align:center;padding:5px;overflow-wrap:anywhere}
+body[data-view="farmer"] .farmer-day-shifts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;min-width:0}
+body[data-view="farmer"] .farmer-day-shift{min-width:0;border:1px solid #e8eee8;border-radius:8px;padding:6px;background:#fbfdfb}
+body[data-view="farmer"] .farmer-day-shift-title{font-size:11px;font-weight:800;color:#315b3f;margin-bottom:5px}
+body[data-view="farmer"] .farmer-day-milk-line{min-width:0;border-top:1px dashed #e2e9e2;padding-top:5px;margin-top:5px}
+body[data-view="farmer"] .farmer-day-type{font-size:10px;color:#627365;font-weight:700}
+body[data-view="farmer"] .farmer-day-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;margin-top:4px}
+body[data-view="farmer"] .farmer-day-metrics>span{display:flex;flex-direction:column;min-width:0}
+body[data-view="farmer"] .farmer-day-metrics small{font-size:9px;color:#728074;line-height:1.2}
+body[data-view="farmer"] .farmer-day-metrics b{font-size:10px;color:#263a2d;white-space:nowrap;font-variant-numeric:tabular-nums}
+body[data-view="farmer"] .farmer-day-amount{font-size:11px;font-weight:850;color:#176b3e;text-align:right;margin-top:4px;font-variant-numeric:tabular-nums}
+body[data-view="farmer"] .farmer-day-empty{display:flex;flex-direction:column;justify-content:center;min-height:68px;color:#849187;font-size:11px}
+@media(max-width:420px){body[data-view="farmer"] .farmer-bill-columns{grid-template-columns:1fr;gap:8px}body[data-view="farmer"] .farmer-day-row{grid-template-columns:55px minmax(0,1fr);gap:5px;padding:5px}body[data-view="farmer"] .farmer-day-shifts{gap:4px}body[data-view="farmer"] .farmer-day-shift{padding:5px 4px}body[data-view="farmer"] .farmer-day-metrics{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:4px}body[data-view="farmer"] .farmer-day-metrics b{font-size:10px}}

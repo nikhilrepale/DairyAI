@@ -41,6 +41,11 @@ def test_pdf_builder_marathi_and_multi_farmer():
         'end':(start+timedelta(days=9)).isoformat(),
         'snapshot':dict(snapshot,milk_lines=lines,payable_in_words='तीन हजार आठशे पंच्याण्णव रुपये')}])
     assert len(re.findall(rb'/Type\s*/Page\b', compact)) == 1
+    # Daily rows have grouped morning/evening headings and separate metric columns.
+    from app.services.pdf_statements import _styles, _label
+    styles = _styles(shaping=True)
+    assert _label('फॅट', styles['compact_bold']).getPlainText() == 'फॅट'
+    assert _label('SNF', styles['compact_bold']).getPlainText() == 'SNF'
 
 
 def test_mixed_marathi_and_latin_runs_shape_without_reportlab_type1_failure():

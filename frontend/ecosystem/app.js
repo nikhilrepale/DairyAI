@@ -67,27 +67,30 @@
     const payable=Number(snapshot.final_payable??snapshot.payable??0);
     const label=payable<0?'डेअरीला द्यायची रक्कम':payable>0?'तुम्हाला मिळणारी रक्कम':'हिशोब शून्य';
     const difference=Number(snapshot.difference_amount||0);
+    const differenceRate=Number(snapshot.difference_rate||0);
+    const litresTotal=Number(snapshot.litres||0);
     const credit=[['दूधाची रक्कम',snapshot.milk_amount],
-      ['दूध दरातील फरक',difference>0?difference:0],['बक्षीस',snapshot.special_bonus],
-      ['वार्षिक परतावा',snapshot.year_end_bonus??snapshot.annual_rebate??snapshot.rebate_amount],['इतर जमा',snapshot.other_earnings]];
+      ['दर फरक'+(differenceRate>0?` (₹${differenceRate.toFixed(2)} / लिटर × ${litresTotal.toFixed(2)} लि.)`:''),difference>0?difference:0],
+      ['बक्षीस',snapshot.special_bonus],['वार्षिक परतावा',snapshot.year_end_bonus??snapshot.annual_rebate??snapshot.rebate_amount],['इतर जमा',snapshot.other_earnings]];
     const otherDeductions=Number(snapshot.other_deductions??snapshot.opening_carry_forward??0);
-    const debit=[['अनामत बचत',snapshot.anamat_amount],['अॅप शुल्क',snapshot.platform_fee_collected??snapshot.application_charges],
+    const debit=[['अनामत',snapshot.anamat_amount],['अॅप शुल्क',snapshot.platform_fee_collected??snapshot.application_charges],
       ['व्यवस्थापन / इंधन खर्च',snapshot.management_deduction],['पशुखाद्य',snapshot.feed_amount],['उचल हप्ता',snapshot.advance_principal],
-      ['उचलीचे व्याज',snapshot.advance_interest],['दूध दरातील फरक',difference<0?Math.abs(difference):0],
+      ['उचलीचे व्याज',snapshot.advance_interest],['दर फरक कपात',difference<0?Math.abs(difference):0],
       ['मागील बाकी व इतर कपात',Math.max(0,otherDeductions-Math.max(0,-difference))]];
     const creditTotal=Number(snapshot.total_earnings??credit.reduce((sum,[,value])=>sum+Number(value||0),0));
     const debitTotal=Number(snapshot.total_deductions??debit.reduce((sum,[,value])=>sum+Number(value||0),0));
-    const amountRows=items=>items.filter(([,v])=>Number(v||0)!==0).map(([title,value])=>`<div><span>${title}</span><b>${currency(value)}</b></div>`).join('');
+    const amountRows=items=>items.filter(([,v])=>Number(v||0)!==0).map(([title,value])=>`<div class="farmer-bill-amount-row"><span>${esc(title)}</span><b>${currency(value)}</b></div>`).join('');
     const lines=snapshot.milk_lines||[];
-    const grouped=new Map();for(const row of lines){const day=row.date||'';if(!grouped.has(day))grouped.set(day,{morning:[],evening:[]});const shift=row.session==='evening'?'evening':'morning';grouped.get(day)[shift].push(row)}
-    const shiftCell=items=>items.map(row=>`<div class="farmer-shift-entry"><span>${esc(row.milk_type==='buffalo'?'म्हैस':row.milk_type==='cow'?'गाय':'दूध')} ${esc(row.litres)} लि. · फॅट ${esc(row.fat??'—')} · एस.एन.एफ. ${esc(row.snf??'—')} · दर ${currency(row.rate)}</span><b>${currency(row.amount)}</b></div>`).join('')||'<span class="farmer-helper">—</span>';
-    const milkRows=[...grouped.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([day,shifts])=>`<tr><th>${esc(day)}</th><td>${shiftCell(shifts.morning)}</td><td>${shiftCell(shifts.evening)}</td></tr>`).join('');
+    const grouped=new Map();
+    for(const row of lines){const day=row.date||'';if(!grouped.has(day))grouped.set(day,{morning:[],evening:[]});const shift=row.session==='evening'?'evening':'morning';grouped.get(day)[shift].push(row)}
+    const shiftCell=(items,shiftLabel)=>items.length?`<div class="farmer-day-shift"><div class="farmer-day-shift-title">${shiftLabel}</div>${items.map(row=>`<div class="farmer-day-milk-line"><span class="farmer-day-type">${esc(row.milk_type==='buffalo'?'म्हैस':row.milk_type==='cow'?'गाय':'दूध')}</span><div class="farmer-day-metrics"><span><small>लिटर</small><b>${esc(row.litres??'—')}</b></span><span><small>फॅट</small><b>${esc(row.fat??'—')}</b></span><span><small>SNF</small><b>${esc(row.snf??'—')}</b></span><span><small>दर</small><b>${currency(row.rate)}</b></span></div><div class="farmer-day-amount">${currency(row.amount)}</div></div>`).join('')}</div>`:`<div class="farmer-day-shift farmer-day-empty"><div class="farmer-day-shift-title">${shiftLabel}</div><span>नोंद नाही</span></div>`;
+    const milkRows=[...grouped.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([day,shifts])=>`<article class="farmer-day-row"><time>${esc(day)}</time><div class="farmer-day-shifts">${shiftCell(shifts.morning,'☀ सकाळ')}${shiftCell(shifts.evening,'☾ संध्याकाळ')}</div></article>`).join('');
     const title=previous?'मागील अंतिम बिल':'अंतिम बिल';
     return `<section class="farmer-section farmer-final-bill"><h2>${title}</h2><p class="farmer-helper">${previous?'सध्याच्या टर्मचे बिल तयार होईपर्यंत मागील पूर्ण बिल येथे दाखवले आहे. ':''}${esc(start)} ते ${esc(end)} · एकूण दूध ${esc(snapshot.litres||'0')} लि.</p>
       <div class="farmer-final-payable"><span>${label}</span><strong>${currency(Math.abs(payable))}</strong><b class="farmer-payable-words">${esc(snapshot.payable_in_words||marathiRupees(payable))} मात्र</b></div>
-      <div class="farmer-bill-columns"><div class="farmer-amount-breakdown"><h3>जमा</h3>${amountRows(credit)}<div class="farmer-bill-total"><span>एकूण जमा</span><b>${currency(creditTotal)}</b></div></div>
-      <div class="farmer-amount-breakdown"><h3>कपात</h3>${amountRows(debit)}<div class="farmer-bill-total"><span>एकूण कपात</span><b>${currency(debitTotal)}</b></div></div></div>
-      ${milkRows?`<div class="farmer-bill-shifts"><h3>सकाळ आणि संध्याकाळच्या दूध नोंदी</h3><table><thead><tr><th>तारीख</th><th>सकाळ</th><th>संध्याकाळ</th></tr></thead><tbody>${milkRows}</tbody></table></div>`:'<p class="farmer-helper">या बिलात दूध नोंदी नाहीत.</p>'}
+      <div class="farmer-bill-columns"><div class="farmer-amount-breakdown farmer-credit-breakdown"><h3>＋ एकूण जमा</h3>${amountRows(credit)}<div class="farmer-bill-total"><span>एकूण जमा</span><b>${currency(creditTotal)}</b></div></div>
+      <div class="farmer-amount-breakdown farmer-debit-breakdown"><h3>− कपात</h3>${amountRows(debit)}<div class="farmer-bill-total"><span>एकूण कपात</span><b>${currency(debitTotal)}</b></div></div></div>
+      ${milkRows?`<div class="farmer-bill-shifts"><div class="farmer-bill-shifts-heading"><h3>दूध नोंदी</h3><span>प्रत्येक दिवसाची सकाळ आणि संध्याकाळ</span></div><div class="farmer-day-list" role="list" aria-label="दैनिक दूध नोंदी">${milkRows}</div></div>`:'<p class="farmer-helper">या बिलात दूध नोंदी नाहीत.</p>'}
       ${Number(snapshot.advance_outstanding_after??snapshot.advance_outstanding??0)?`<div class="farmer-advance-outstanding"><span>पुढील हप्त्यासाठी उचल बाकी</span><b>${currency(snapshot.advance_outstanding_after??snapshot.advance_outstanding)}</b></div>`:''}
       </section>`;
   }
