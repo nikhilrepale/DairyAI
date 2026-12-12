@@ -287,3 +287,9 @@ body[data-view="farmer"] .receipt-latest.bill-owed>small{color:#854315}
 
 /* Keep the sole profile action at the trailing edge of the farmer header. */
 body[data-view="farmer"] .farmer-topbar > .farmer-profile-button{margin-inline-start:auto;flex-shrink:0}
+
+/* v414: allow native vertical page gestures over horizontally scrolling tables. */
+@media(max-width:790px),(pointer:coarse){
+ body .scrolltable,body .table-wrap,body .receipt-table-wrap,body .grid-wrap,body .table-scroll{max-height:none;height:auto;overflow-x:auto;overflow-y:hidden;touch-action:auto;overscroll-behavior:auto}
+ body img{touch-action:auto}
+}

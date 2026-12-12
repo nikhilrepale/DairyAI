@@ -230,3 +230,9 @@
 .collectorShareFarmer{min-height:42px;background:#fff;border:1px solid #b6d9c2;border-radius:10px;color:#126743;padding:10px 12px;font-size:12px;font-weight:800}
 .collectorShareFarmer:disabled{opacity:.65;cursor:wait}
 .collectorFarmerSecondary span{color:#6a7e70;font-size:11px;line-height:1.4}
+
+/* v414: allow native vertical page gestures over horizontally scrolling tables. */
+@media(max-width:790px),(pointer:coarse){
+ body .scrolltable,body .table-wrap,body .receipt-table-wrap,body .grid-wrap,body .table-scroll{max-height:none;height:auto;overflow-x:auto;overflow-y:hidden;touch-action:auto;overscroll-behavior:auto}
+ body img{touch-action:auto}
+}

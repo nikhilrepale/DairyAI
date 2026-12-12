@@ -284,6 +284,15 @@ def advances(context:TenantDep,customer_id:int|None=None,db:Session=Depends(get_
              'term_interest_rate':str(a.term_interest_rate) if a.term_interest_rate is not None else None,
              'date':str(a.advance_date)} for a in query.order_by(Advance.id.desc()).all()]
 
+@router.get('/anamat-register')
+def anamat_register(context:OwnerManagerDep,db:Session=Depends(get_db)):
+    from ..models import DairyCenter
+    did=context.dairy.id
+    balances=db.query(AnamatEntry.customer_id,func.sum(AnamatEntry.amount).label('balance')).filter_by(dairy_id=did).group_by(AnamatEntry.customer_id).subquery()
+    rows=db.query(Customer,DairyCenter.name,balances.c.balance).join(balances,balances.c.customer_id==Customer.id).outerjoin(DairyCenter,(DairyCenter.id==Customer.center_id)&(DairyCenter.dairy_id==did)).filter(Customer.dairy_id==did,balances.c.balance>0).order_by(Customer.code).all()
+    return {'total':str(sum((cash(balance) for _,_,balance in rows),ZERO)), 'rows':[{'id':f.id,'code':f.code,'name':f.name,'center':center or '', 'balance':str(cash(balance))} for f,center,balance in rows]}
+
+
 @router.get('/anamat/{customer_id}')
 def anamat_balance(customer_id:int,context:TenantDep,db:Session=Depends(get_db)):
     if not db.query(Customer).filter_by(id=customer_id,dairy_id=context.dairy.id).first():raise HTTPException(404,'Farmer not found')

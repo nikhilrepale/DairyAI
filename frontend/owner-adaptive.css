@@ -281,3 +281,26 @@
 @media(max-width:600px){.settlement-register tr>*:nth-child(1){width:48px;min-width:48px;max-width:48px}.settlement-register tr>*:nth-child(2){left:48px;width:112px;min-width:112px;max-width:112px}.settlement-register th,.settlement-register td{padding:7px 5px}.settlement-register-scroll{max-height:50vh}}
 
 .settlement-register .bank-transfer-cell{font-weight:700;color:#175b3a}.receipt-pdf-preview iframe{width:100%;height:65vh;border:0}.receipt-pdf-preview{min-width:0}@media(max-width:600px){.receipt-pdf-preview iframe{height:58vh}.settlement-register-scroll{max-width:100%}}
+
+/* v414: one vertical scroll owner on touch layouts; wide grids retain horizontal pan. */
+#shell .unified-workspace-nav .workspace-purpose[hidden]{display:none}
+#shell .workspace-tabbar{grid-template-columns:repeat(4,minmax(0,1fr))}
+#shell .workspace-tabbar:has([data-page="peopleWorkers"]){grid-template-columns:repeat(3,minmax(0,1fr))}
+.finance-compact .sectionline{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.finance-compact .search{margin:8px 0;max-width:100%}
+.salary-month-controls{display:flex;align-items:center;gap:6px;min-width:0}
+.salary-month-controls input{min-width:0;max-width:100%}
+@media(max-width:790px),(pointer:coarse){
+ #shell .settlement-register-scroll,#shell .term-sheet-wrap,#shell .ledger-scroll,#shell .farmer-register-scroll,#shell .payroll-scroll,#shell .rebate-scroll,#shell .scrolltable,#shell .studio-main .studio-scroll,#shell #settlementList{
+  max-height:none;height:auto;overflow-x:auto;overflow-y:hidden;touch-action:auto;overscroll-behavior:auto;scrollbar-gutter:auto;
+ }
+ #shell .scan-photo-column,#shell .scan-rows-column,#shell .scan-fast-split .scan-rows-column{position:relative;top:auto;height:auto;min-height:0;overflow:visible}
+ #shell .scan-photo-viewport,#shell .scan-row-scroll{flex:none;max-height:none;height:auto;overflow-x:auto;overflow-y:hidden;touch-action:auto;overscroll-behavior:auto}
+ #shell .scan-photo-viewport img{max-width:none;touch-action:auto}
+ #shell .workspace-tabbar{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #shell .workspace-tabbar:has([data-page="peopleWorkers"]){grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:790px),(pointer:coarse){
+ .bank-preview-scroll,dialog .scrolltable,dialog .table-wrap{max-height:none;height:auto;overflow-x:auto;overflow-y:hidden;touch-action:auto;overscroll-behavior:auto}
+ #shell .sale-matches{overscroll-behavior:auto;touch-action:auto}
+}
