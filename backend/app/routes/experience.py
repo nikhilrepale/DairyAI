@@ -45,6 +45,7 @@ class DateRange(BaseModel):
         return self
 
 class AdvanceIn(BaseModel):
+    request_id:str|None=Field(default=None,min_length=16,max_length=64,pattern=r"^[a-zA-Z0-9_-]+$")
     customer_id:int=Field(gt=0)
     principal:Decimal=Field(gt=0, max_digits=12, decimal_places=2)
     installment:Decimal=Field(ge=0, max_digits=12, decimal_places=2)
@@ -248,8 +249,16 @@ def bulk_stock(body:BulkStockIn,context:OwnerManagerDep,db:Session=Depends(get_d
 
 @router.post('/advances',status_code=201)
 def give_advance(body:AdvanceIn,context:OwnerManagerDep,db:Session=Depends(get_db)):
-    if not db.query(Customer).filter_by(id=body.customer_id,dairy_id=context.dairy.id,active=True).first():
+    if not db.query(Customer).filter_by(id=body.customer_id,dairy_id=context.dairy.id,active=True).with_for_update().first():
         raise HTTPException(404,'Farmer not found')
+    reference = f'advance-request-{body.request_id}' if body.request_id else None
+    if reference:
+        prior = db.query(LedgerEntry).filter_by(dairy_id=context.dairy.id,reference=reference).first()
+        if prior:
+            old = db.query(Advance).filter_by(dairy_id=context.dairy.id,id=int(prior.description.split('#')[-1])).one()
+            if (old.customer_id,old.principal,old.installment,old.advance_date,old.note) != (body.customer_id,body.principal,body.installment,body.advance_date,body.note) or (body.term_interest_rate is not None and old.term_interest_rate != body.term_interest_rate):
+                raise HTTPException(409,'Advance request already used with different values')
+            return {'id':old.id,'outstanding':str(old.outstanding),'created':False}
     # Explicit advance override wins. Otherwise snapshot the farmer's effective
     # per-term percentage. Never reinterpret their legacy annual rate as per-term.
     term_rate = body.term_interest_rate
@@ -265,11 +274,21 @@ def give_advance(body:AdvanceIn,context:OwnerManagerDep,db:Session=Depends(get_d
         principal=body.principal,outstanding=body.principal,installment=body.installment,
         advance_date=body.advance_date,note=body.note,term_interest_rate=term_rate,created_by=context.user.id)
     db.add(advance);db.flush()
-    LedgerService(db,context.dairy.id).post(body.customer_id,'advance_disbursed',-body.principal,
-        f'Advance #{advance.id}',f'advance-{advance.id}',body.advance_date)
+    _, posted = LedgerService(db,context.dairy.id).post(body.customer_id,'advance_disbursed',-body.principal,
+        f'Advance #{advance.id}',reference or f'advance-{advance.id}',body.advance_date)
+    if not posted:
+        db.rollback()
+        raise HTTPException(409,'Advance request already used')
     record_audit(db,context.dairy.id,context.user.id,'advance_disbursed','advance',advance.id,
         {'principal':str(body.principal),'installment':str(body.installment),
          'term_interest_rate':str(term_rate) if term_rate is not None else None, 'rate_source':rate_source})
+    note = V3Notification(dairy_id=context.dairy.id, farmer_id=body.customer_id,
+        kind='ADVANCE_DISBURSED', title='अॅडव्हान्सची नोंद झाली',
+        message=f'{body.advance_date} रोजी आपल्या खात्यावर रु. {body.principal:,.2f} अॅडव्हान्स नोंदवला आहे.')
+    db.add(note)
+    db.flush()
+    db.add(V3OutboxEvent(dairy_id=context.dairy.id, notification_id=note.id,
+                         event_type='ADVANCE_DISBURSED'))
     db.commit()
     return {'id':advance.id,'outstanding':str(advance.outstanding),
             'term_interest_rate':str(term_rate) if term_rate is not None else None,

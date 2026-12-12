@@ -103,6 +103,21 @@ def center_summary(ctx: Staff, collection_date: date, shift: Literal['morning','
             'unassigned': lookup.get(None, {'check':0,'ready':0,'sent':0})}
 
 
+@router.get('/pending-days')
+def pending_days(ctx: Staff, start: date | None = None, end: date | None = None,
+                 db: Session = Depends(get_db)):
+    c = V3MilkCollection
+    query = db.query(c.collection_date, c.shift,
+        func.sum(case((c.state == 'RECEIVED', 1), else_=0)),
+        func.sum(case((and_(c.state == 'PRICED', c.delivery_state.in_(['READY','CHECK'])), 1), else_=0)))
+    query = query.filter(c.dairy_id == ctx.dairy.id, or_(c.state == 'RECEIVED',
+        and_(c.state == 'PRICED', c.delivery_state.in_(['READY','CHECK']))))
+    if start is not None: query = query.filter(c.collection_date >= start)
+    if end is not None: query = query.filter(c.collection_date <= end)
+    return {'days': [{'date': str(day), 'shift': shift, 'check': int(check or 0), 'ready': int(ready or 0)}
+        for day, shift, check, ready in query.group_by(c.collection_date, c.shift).order_by(c.collection_date, c.shift).all()]}
+
+
 @router.get('/register')
 def workflow_register(ctx: Staff, stage: Literal['CHECK','READY','SENT'] = 'CHECK',
                       collection_date: date | None = None,

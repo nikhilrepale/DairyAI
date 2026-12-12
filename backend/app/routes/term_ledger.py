@@ -89,7 +89,7 @@ def locked_term_dates(ctx: OwnerManagerDep, start: date, end: date,
 def milk_ledger(ctx: OwnerManagerDep, start: date, end: date,
                 q: str = Query('', max_length=80),
                 limit: int = Query(80, ge=1, le=100),
-                offset: int = Query(0, ge=0, le=10000),
+                offset: int = Query(0, ge=0),
                 db: Session = Depends(get_db)):
     _validate_dates(start, end)
     query = db.query(V3MilkCollection, Customer, V3MilkQualityTest, V3MilkValuation).join(

@@ -67,6 +67,24 @@
     });
   }
 
+  // Invalidate only mutable financial reads; never remove queued writes or sessions.
+  async function invalidateFinancial(scope) {
+    if (!scope) return;
+    const database = await db(), prefix = `read|${scope}|`;
+    return new Promise((resolve, reject) => {
+      const tx = database.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE);
+      const req = store.openCursor(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        const r = cursor.value;
+        if (/^\/api\/(?:v3\/owner\/(?:workflow|term-ledger)|v2\/(?:billing|advances|anamat|finance|rebates))/.test(r.path) && r.value?.status !== 'FINALIZED') cursor.delete();
+        cursor.continue();
+      };
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
+    });
+  }
+
   async function tokenKey(token) {
     if (!token || !globalThis.crypto?.subtle || !globalThis.TextEncoder) return '';
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
@@ -147,5 +165,5 @@
       tx.oncomplete=()=>resolve();tx.onabort=tx.onerror=()=>reject(tx.error);
     });
   }
-  window.DairyAIOwnerOffline = Object.freeze({get, put, getSession, putSession, clearScope, clearSession, queueWrite, queueList, queueRemove});
+  window.DairyAIOwnerOffline = Object.freeze({get, put, invalidateFinancial, getSession, putSession, clearScope, clearSession, queueWrite, queueList, queueRemove});
 })();

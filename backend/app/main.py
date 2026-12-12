@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from .database import get_db, engine
 from .telemetry import install_database_metrics
 from .models import (
-    Customer, DairyCenter, CenterFarmer, DairyMembership, InventoryItem, LedgerEntry, MilkRateChart, RateRule,
+    Customer, FarmerMasterProfile, DairyCenter, CenterFarmer, DairyMembership, InventoryItem, LedgerEntry, MilkRateChart, RateRule,
     ScanBatch, ScanRow, ScanRowCorrection,
 )
 from .routes.auth import router as auth_router
@@ -280,7 +280,9 @@ def customers(context: TenantDep, db: Session = Depends(get_db)):
                     LedgerEntry.entry_type.notin_(['advance_disbursed',
                                                    'advance_repayment', 'anamat_payout']))
             .group_by(LedgerEntry.customer_id).all())
+    categories = dict(db.query(FarmerMasterProfile.farmer_id, FarmerMasterProfile.milk_category).filter_by(dairy_id=context.dairy.id).all())
     return [{"id": r.id, "code": r.code, "name": r.name, "center_id": r.center_id,
+             "milk_category": categories.get(r.id, "COW1"),
              "phone": r.phone, "village": r.village,
              "payout_method": r.payout_method,
              "balance": float(balances.get(r.id) or 0)} for r in rows]
