@@ -262,3 +262,20 @@
 .settlement-farmer{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:start;border:0;border-bottom:1px solid var(--line);background:transparent;color:inherit;padding:12px 4px;cursor:pointer}
 .settlement-farmer small{display:block}.settlement-farmer strong{flex-shrink:0}
 @media(max-width:600px){.settlement-workspace{padding:12px;gap:12px}.settlement-totals{grid-template-columns:repeat(2,minmax(0,1fr))}.settlement-totals .statcard:last-child{grid-column:1/-1}.settlement-picker{gap:5px}.settlement-period strong{font-size:14px}.settlement-selectors>*{width:100%}.settlement-actions .btn{flex-basis:100%}.settlement-farmer{font-size:13px}}
+
+.settlement-grid-toolbar,.settlement-register-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.settlement-grid-toolbar button[aria-pressed=true]{background:#175b3a;color:white;border-color:#175b3a}
+#settlementDetails[hidden]{display:none}
+.settlement-register-tools input{flex:1 1 220px;width:auto!important;min-width:0}
+.settlement-register-scroll{max-height:58vh;max-width:100%;overflow:auto;touch-action:pan-x pan-y;overscroll-behavior:contain;border:1px solid var(--line);border-radius:8px}
+.settlement-register{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:13px;table-layout:fixed}
+.settlement-register th,.settlement-register td{padding:8px 10px;white-space:nowrap;border-bottom:1px solid var(--line);border-right:1px solid var(--line);background:#fff;text-align:right}
+.settlement-register th{position:sticky;top:0;z-index:3;background:#e6f1e9}
+.settlement-register th button{border:0;background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}
+.settlement-register tfoot td{position:sticky;bottom:0;z-index:3;background:#e6f1e9;font-weight:700}
+.settlement-register tr>*:nth-child(1){position:sticky;left:0;width:76px;min-width:76px;max-width:76px;box-sizing:border-box;z-index:2;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.settlement-register tr>*:nth-child(2){position:sticky;left:76px;width:180px;min-width:180px;max-width:180px;box-sizing:border-box;z-index:2;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.settlement-register tr>*:nth-child(3){text-align:left}
+.settlement-register thead tr>*:nth-child(-n+2),.settlement-register tfoot tr>*:nth-child(-n+2){z-index:5}
+.settlement-register tbody tr:hover td{background:#f0f7f2}.settlement-register td:focus{outline:2px solid #175b3a;outline-offset:-2px}
+@media(max-width:600px){.settlement-register tr>*:nth-child(1){width:48px;min-width:48px;max-width:48px}.settlement-register tr>*:nth-child(2){left:48px;width:112px;min-width:112px;max-width:112px}.settlement-register th,.settlement-register td{padding:7px 5px}.settlement-register-scroll{max-height:50vh}}
