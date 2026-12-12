@@ -192,8 +192,8 @@ const navItems=[['home','⌂','मुख्यपृष्ठ','Home'],['milk','
  ['customers','♙','शेतकरी व कर्मचारी','People & Centres'],['messages','✉','संदेश','Messages'],
  ['rates','⌗','दर पत्रक','Rate Charts'],['advances','↗','अॅडव्हान्स','Advance'],
  ['reports','▥','व्यवसाय अहवाल','Reports'],['settings','⚙','सेटिंग्ज','Settings'],
- ['assistant','◎','मराठी सहाय्यक','Assistant']];
-const extraNavPages=['customers','messages','reports','settings','assistant','rates'];
+ ['assistant','◎','मराठी सहाय्यक','Assistant'],['referrals','↗','शिफारस योजना','Referrals']];
+const extraNavPages=['customers','messages','reports','settings','assistant','rates','referrals'];
 const paymentPages=['billing','payroll','rebates','anamat'];
 const peoplePages=['customers','peopleWorkers','centers'];
 state.moreNavOpen=false;
@@ -207,7 +207,7 @@ function buildNav(){const current=state.page==='management'?'more':navGroup(stat
  const visible=navItems.filter(x=>!extraNavPages.includes(x[0]) && x[0]!=='rates' && (x[0]!=='messages'||['OWNER','MANAGER'].includes(state.session?.role)));
  $('#sideNav').innerHTML=visible.map(x=>`<button class="navbutton ${x[0]===current?'active':''}" data-page="${x[0]}" title="${clean(t(x[2],x[3]))}" aria-label="${clean(t(x[2],x[3]))}" ${x[0]===current?'aria-current="page"':''}><span class="symbol">${x[1]}</span><span>${t(x[2],x[3])}</span></button>`).join('')+
  `<button class="navbutton ${current==='more'?'active':''}" type="button" data-action="toggleMoreNav" aria-expanded="${state.moreNavOpen||current==='more'}"><span class="symbol">⋯</span><span>${t('अधिक','More')}</span><span class="nav-chevron">${state.moreNavOpen||current==='more'?'⌃':'⌄'}</span></button>`+
- `<div class="sidebar-more" ${state.moreNavOpen||current==='more'?'':'hidden'}>${extraNavPages.map(key=>{const x=navItems.find(y=>y[0]===key);return `<button class="navbutton nav-subitem ${state.page===key?'active':''}" data-page="${key}"><span class="symbol">${x[1]}</span>${t(x[2],x[3])}</button>`}).join('')}<button class="navbutton nav-subitem" data-action="checkAppUpdate"><span class="symbol">↻</span>${t('अ‍ॅप अपडेट तपासा','Check app update')}</button></div>`;
+ `<div class="sidebar-more" ${state.moreNavOpen||current==='more'?'':'hidden'}>${extraNavPages.filter(key=>key!=='referrals'||state.session?.role==='OWNER').map(key=>{const x=navItems.find(y=>y[0]===key);return `<button class="navbutton nav-subitem ${state.page===key?'active':''}" data-page="${key}"><span class="symbol">${x[1]}</span>${t(x[2],x[3])}</button>`}).join('')}<button class="navbutton nav-subitem" data-action="checkAppUpdate"><span class="symbol">↻</span>${t('अ‍ॅप अपडेट तपासा','Check app update')}</button></div>`;
  const mobilePrimary=['home','billing'];
  const mobileCurrent=['milk','check','scan','feed','home'].includes(state.page)?'home':paymentPages.includes(state.page)?'billing':'more';
  const mobileLabels={home:t('मुख्यपृष्ठ','Home'),milk:t('दूध','Milk'),feed:t('पशुखाद्य','Cattle feed'),billing:t('हिशोब','Accounts')};
@@ -215,10 +215,10 @@ function buildNav(){const current=state.page==='management'?'more':navGroup(stat
  const moreGroups=[
   {name:t('डेअरी व्यवस्थापन','Dairy management'),tools:[['customers','♙',t('शेतकरी','Farmers')],['peopleWorkers','♧',t('कर्मचारी व संकलक','Employees & collectors')],['centers','⌖',t('केंद्रे','Centres')],['advances','↗',t('अॅडव्हान्स','Advance')]]},
   {name:t('दूध व्यवस्थापन','Milk management'),tools:[['rates','⌗',t('दर पत्रक','Rate chart')],['@openScanArchive','▤',t('मागील AI स्कॅन','Previous AI scans')]]},
-  {name:t('इतर सुविधा','Other tools'),tools:[['messages','✉',t('संदेश','Messages')],['reports','▥',t('व्यवसाय अहवाल','Reports')],['assistant','◎',t('मराठी सहाय्यक','Assistant')],['settings','⚙',t('सेटिंग्ज','Settings')],['@checkAppUpdate','↻',t('ॲप अपडेट तपासा','Check app update')]]}
+  {name:t('इतर सुविधा','Other tools'),tools:[['referrals','↗',t('शिफारस योजना','Referrals')],['messages','✉',t('संदेश','Messages')],['reports','▥',t('व्यवसाय अहवाल','Reports')],['assistant','◎',t('मराठी सहाय्यक','Assistant')],['settings','⚙',t('सेटिंग्ज','Settings')],['@checkAppUpdate','↻',t('ॲप अपडेट तपासा','Check app update')]]}
  ];
  $('#mobileMoreCategories').hidden=true;
- $('#mobileMoreItems').innerHTML=moreGroups.map(g=>`<section class="management-group"><h3>${g.name}</h3><div class="management-list">${g.tools.filter(([page])=>page!=='messages'||['OWNER','MANAGER'].includes(state.session?.role)).map(([page,icon,label])=>`<button type="button" ${page.startsWith('@')?`data-action="${page.slice(1)}"`:`data-page="${page}"`} class="management-link"><span aria-hidden="true">${icon}</span><b>${label}</b><span aria-hidden="true">›</span></button>`).join('')}</div></section>`).join('');
+ $('#mobileMoreItems').innerHTML=moreGroups.map(g=>`<section class="management-group"><h3>${g.name}</h3><div class="management-list">${g.tools.filter(([page])=>(page!=='messages'||['OWNER','MANAGER'].includes(state.session?.role))&&(page!=='referrals'||state.session?.role==='OWNER')).map(([page,icon,label])=>`<button type="button" ${page.startsWith('@')?`data-action="${page.slice(1)}"`:`data-page="${page}"`} class="management-link"><span aria-hidden="true">${icon}</span><b>${label}</b><span aria-hidden="true">›</span></button>`).join('')}</div></section>`).join('');
  $('#ownerMoreTitle').textContent=t('व्यवस्थापन','Management');
  $('#ownerMoreDescription').hidden=true;
  $('#pageTitle').textContent=current==='billing'?t('देयके व पगार','Payments & Salary'):current==='customers'?t('शेतकरी व कर्मचारी','People & Centres'):pageLabel(state.page);
@@ -228,7 +228,7 @@ function buildNav(){const current=state.page==='management'?'more':navGroup(stat
 }
 function managementPage(){ $('#view').innerHTML=$('#mobileMoreItems').innerHTML; }
 async function go(page){if(page==='milk'&&state.page!=='milk'){state.entryDay=dairyDay();state.entryShift=dairyShift();state.reviewTerm=null;}if(page==='feed'&&state.page!=='feed')state.feedTab='sales';state.page=page;$('#view').setAttribute('data-owner-page',page);buildNav();$('#view').innerHTML=loading();window.scrollTo({top:0,behavior:'instant'});
- const routes={management:managementPage,home:homePage,milk:milkPage,check:checkPage,scan:scanPage,feed:feedPage,
+ const routes={referrals:referralsPage,management:managementPage,home:homePage,milk:milkPage,check:checkPage,scan:scanPage,feed:feedPage,
   customers:customersPage,peopleWorkers:peopleWorkersPage,centers:centersPage,
   messages:messagesPage,billing:billingPage,payroll:payrollPage,rebates:rebatesPage,
   rates:ratesPage,advances:advancesPage,anamat:anamatPage,reports:reportsPage,settings:settingsPage,assistant:assistantPage};
@@ -3081,3 +3081,11 @@ if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostn
  navigator.serviceWorker.register('/service-worker.js',{updateViaCache:'none'}).catch(()=>{});
 }
 init();
+
+async function referralsPage(){
+ const data=await api('/api/owner/referrals');if(state.page!=='referrals')return;
+ const link=location.origin+'/ref/'+encodeURIComponent(data.code);
+ const message=t('मी DairyAI वापरत आहे. आपल्या डेअरीसाठी माहिती मिळवा: ','I use DairyAI. Learn more for your dairy: ')+link;
+ $('#view').innerHTML=`<section class="panel"><h2>${t('२ यशस्वी शिफारसी = ₹१०० मासिक सवलत','2 successful referrals = ₹100 monthly discount')}</h2><p>${t('पूर्ण शिफारसी','Completed referrals')}: <strong>${data.completed} / 2</strong></p><progress max="2" value="${Math.min(2,data.completed)}"></progress><p>${data.discount_from? t('सवलत लागू तारीख: ','Discount effective: ')+clean(data.discount_from):t('नवीन डेअरी सुरू झाल्यानंतर प्रशासक शिफारस पूर्ण करेल.','Admin confirms after installation.')}</p><div class="actions"><a class="btn" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(message)}">WhatsApp ${t('वर पाठवा','share')}</a><button class="btn outline" id="copyReferral">${t('लिंक कॉपी करा','Copy link')}</button></div><p style="overflow-wrap:anywhere">${clean(link)}</p></section><section class="panel"><h2>${t('माझ्या शिफारसी','My referrals')}</h2>${data.referrals.length?data.referrals.map(r=>`<p>${clean(r.name)} · ${clean(r.completed_on)} · ${t('पूर्ण','Completed')}</p>`).join(''):t('अद्याप शिफारस पूर्ण नाही.','No completed referrals yet.')}</section>`;
+ $('#copyReferral').onclick=async()=>{try{await navigator.clipboard.writeText(link);toast(t('लिंक कॉपी झाली','Link copied'))}catch(e){alertError(e)}};
+}

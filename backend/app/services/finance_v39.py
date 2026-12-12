@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 
 from ..models import (AnnualMilkRebate, MilkBonusAward, FarmerMilkDifference, PlatformDairyPricing,
-                      PlatformFarmerFee, PlatformConfiguration)
+                      PlatformFarmerFee, PlatformConfiguration, Dairy)
 from .settlements import cash, dec, ZERO
 
 
@@ -108,7 +108,14 @@ class TermAdjustments:
 
     @property
     def owner_subscription(self):
-        return cash(self.pricing.owner_term_fee) if self.pricing else ZERO
+        if not self.pricing:
+            return ZERO
+        base = cash(self.pricing.owner_term_fee)
+        if self.pricing.collection_cycle == 'LEGACY':
+            return base
+        from .referrals import discounted_fee
+        dairy = self.db.get(Dairy, self.dairy_id)
+        return discounted_fee(base, dairy.referral_discount_from if dairy else None, self.start, self.end)
 
 
 def beneficiary_ready(db):

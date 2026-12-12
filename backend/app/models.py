@@ -9,6 +9,9 @@ from sqlalchemy import event, text
 
 class Dairy(Base):
     __tablename__ = "dairies"
+    referred_by_dairy_id = Column(Integer, ForeignKey("dairies.id"), nullable=True)
+    referral_completed_on = Column(Date, nullable=True)
+    referral_discount_from = Column(Date, nullable=True)
     id = Column(Integer, primary_key=True)
     name = Column(String(160), nullable=False)
     dairy_code = Column(String(40), nullable=False)
