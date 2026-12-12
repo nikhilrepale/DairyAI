@@ -5,6 +5,7 @@ saving categories. IFSC autocomplete is scoped to the dairy and branch.
 """
 from datetime import date
 import secrets
+from threading import BoundedSemaphore
 from decimal import Decimal
 import re
 from typing import Annotated, Literal
@@ -24,6 +25,8 @@ from ..security import EcosystemDep, TenantContext, hash_password, require_v3_ro
 from ..services.audit import record_audit
 from ..services.banking import BankConfigurationError, encrypt_details, decrypt_details, masked_details, validate_details
 from ..services.roll_numbers import allocate_roll, lock_center, used_rolls, next_free_roll
+
+_COLLECTOR_OCR_SLOT = BoundedSemaphore(1)
 
 router = APIRouter(prefix='/api/v3', tags=['centers and farmer profiles'])
 Manage = Annotated[TenantContext, Depends(require_v3_roles('OWNER', 'MANAGER'))]
@@ -973,14 +976,21 @@ async def collector_scan_preview(
     if (file.content_type not in ('image/png', 'image/jpeg') or
             not (file.filename or '').lower().endswith(('.png', '.jpg', '.jpeg'))):
         raise HTTPException(400, 'JPG or PNG required')
-    image = await file.read(8 * 1024 * 1024 + 1)
-    if not image or len(image) > 8 * 1024 * 1024:
-        raise HTTPException(413, 'Image must be under 8 MB')
+    db.rollback()  # Do not hold a connection during upload/OCR.
+    if not _COLLECTOR_OCR_SLOT.acquire(blocking=False):
+        raise HTTPException(503, 'Photo scanning busy; retry shortly', headers={'Retry-After':'5'})
     try:
+        image = await file.read(8 * 1024 * 1024 + 1)
+        if not image or len(image) > 8 * 1024 * 1024:
+            raise HTTPException(413, 'Image must be under 8 MB')
         service = OCRService()
         result = await run_in_threadpool(service.recognize, image, [], 'MILK_REGISTER')
     except OCRProviderError as exc:
         raise HTTPException(503, str(exc)) from exc
+    finally:
+        _COLLECTOR_OCR_SLOT.release()
+    if ctx.membership.role != 'COLLECTOR' or assigned_center(db, ctx) != center_id:
+        raise HTTPException(409, 'Collector assignment changed; retry scan')
     structured = result.get('structured_extraction') or {}
     entries = structured.get('extracted_rows') or []
     if not isinstance(entries, list):

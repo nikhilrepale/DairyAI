@@ -836,6 +836,9 @@
    let confirmed=0, review=0;
    try{
      for(let offset=0;offset<queue.length;offset+=50){
+       // Yield between backlog batches so other dairies can use the API.
+       if(offset) await new Promise(resolve=>setTimeout(resolve,150+Math.random()*150));
+       if(!navigator.onLine) throw Error("Offline");
        const chunk=queue.slice(offset,offset+50);
        const uncertain=chunk.filter(p=>p.sync_attempted!==false);
        let remaining=chunk.filter(p=>p.sync_attempted===false);

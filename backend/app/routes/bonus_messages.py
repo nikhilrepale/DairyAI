@@ -62,10 +62,10 @@ def _candidate_rows(db, dairy_id, farmer_id, start, end):
 
 
 def _eligibility(db,did,fid,start,end):
-    used_legacy={row[0] for row in db.query(MilkBonusAllocation.scan_row_id).filter(
-        MilkBonusAllocation.dairy_id==did).all()}
-    used_v3={row[0] for row in db.query(MilkBonusV3Allocation.collection_id).filter(
-        MilkBonusV3Allocation.dairy_id==did).all()}
+    used_legacy={row[0] for row in db.query(MilkBonusAllocation.scan_row_id).join(ScanRow, ScanRow.id==MilkBonusAllocation.scan_row_id).filter(
+        MilkBonusAllocation.dairy_id==did, ScanRow.dairy_id==did, ScanRow.customer_id==fid, ScanRow.collection_date.between(start,end)).all()}
+    used_v3={row[0] for row in db.query(MilkBonusV3Allocation.collection_id).join(V3MilkCollection, V3MilkCollection.id==MilkBonusV3Allocation.collection_id).filter(
+        MilkBonusV3Allocation.dairy_id==did, V3MilkCollection.dairy_id==did, V3MilkCollection.farmer_id==fid, V3MilkCollection.collection_date.between(start,end)).all()}
     years={r[0] for r in db.query(AnnualMilkRebate.year).filter_by(
         dairy_id=did,customer_id=fid,status='APPROVED').all()}
     legacy=_candidate_rows(db,did,fid,start,end)

@@ -2,6 +2,8 @@
 import os
 import logging
 import time
+from .request_metrics import current_sql
+from .observability import RELEASE
 from opentelemetry import trace
 
 class Telemetry:
@@ -22,7 +24,7 @@ class Telemetry:
         from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
         from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
         from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
-        resource = Resource.create({'service.name': os.getenv('OTEL_SERVICE_NAME', 'dairyai-backend'), 'service.version': '391'})
+        resource = Resource.create({'service.name': os.getenv('OTEL_SERVICE_NAME', 'dairyai-backend'), 'service.version': RELEASE})
         self.providers = []
         try:
             self.metrics = MeterProvider(resource=resource, metric_readers=[PeriodicExportingMetricReader(OTLPMetricExporter(timeout=5))])
@@ -30,7 +32,24 @@ class Telemetry:
             meter = self.metrics.get_meter('dairyai')
             self.requests = meter.create_counter('dairyai.api.requests')
             self.duration = meter.create_histogram('dairyai.api.duration', unit='ms', explicit_bucket_boundaries_advisory=[5,10,25,50,100,200,300,500,750,1000,2000,5000,10000,30000])
-            self.db_duration = meter.create_histogram('dairyai.db.duration', unit='ms')
+            self.db_duration = meter.create_histogram('dairyai.db.duration', unit='ms', explicit_bucket_boundaries_advisory=[1,2,5,10,20,50,100,200,500,1000,5000])
+            self.sql_count = meter.create_histogram('dairyai.api.sql.count', explicit_bucket_boundaries_advisory=[0,1,2,5,10,20,50,100,250,500,1000])
+            self.sql_selects = meter.create_histogram('dairyai.api.sql.selects', explicit_bucket_boundaries_advisory=[0,1,2,5,10,20,50,100,250,500,1000])
+            self.sql_time = meter.create_histogram('dairyai.api.sql.duration', unit='ms', explicit_bucket_boundaries_advisory=[1,5,10,25,50,100,250,500,1000,5000,30000])
+            from opentelemetry.metrics import Observation
+            from .database import engine
+            def rss(_):
+                try:
+                    with open('/proc/self/statm') as f:
+                        return [Observation(int(f.read().split()[1])*os.sysconf('SC_PAGE_SIZE'))]
+                except (OSError, ValueError, IndexError):
+                    return []
+            meter.create_observable_gauge('dairyai.process.rss', callbacks=[rss], unit='By')
+            meter.create_observable_counter('dairyai.process.cpu', callbacks=[lambda _: [Observation(time.process_time())]], unit='s')
+            def checked_out(_):
+                method = getattr(engine.pool, 'checkedout', None)
+                return [Observation(method())] if method else []
+            meter.create_observable_gauge('dairyai.db.pool.checkedout', callbacks=[checked_out])
             self.db_errors = meter.create_counter('dairyai.db.errors')
             self.traces = TracerProvider(resource=resource, sampler=ParentBased(TraceIdRatioBased(float(os.getenv('OTEL_TRACES_SAMPLER_ARG','0.05')))))
             self.providers.append(self.traces)
@@ -62,6 +81,11 @@ class Telemetry:
             attrs = {'http.request.method': method, 'http.route': route, 'http.response.status_code': status}
             self.requests.add(1, attrs)
             self.duration.record(elapsed, attrs)
+            stats = current_sql.get()
+            if stats is not None:
+                self.sql_count.record(stats.count, attrs)
+                self.sql_selects.record(stats.selects, attrs)
+                self.sql_time.record(stats.milliseconds, attrs)
 
 telemetry = Telemetry()
 
@@ -70,11 +94,24 @@ def install_database_metrics(engine):
     @event.listens_for(engine, 'before_cursor_execute')
     def before(conn, cursor, statement, parameters, context, executemany):
         context._dairyai_started = time.perf_counter()
+        stats = current_sql.get()
+        if stats is not None:
+            stats.count += 1
+            if statement.lstrip().upper().startswith(('SELECT', 'WITH')):
+                stats.selects += 1
     @event.listens_for(engine, 'after_cursor_execute')
     def after(conn, cursor, statement, parameters, context, executemany):
+        elapsed = (time.perf_counter()-context._dairyai_started)*1000
+        stats = current_sql.get()
+        if stats is not None:
+            stats.milliseconds += elapsed
         if telemetry.enabled:
-            telemetry.db_duration.record((time.perf_counter()-context._dairyai_started)*1000)
+            telemetry.db_duration.record(elapsed)
     @event.listens_for(engine, 'handle_error')
     def error(context):
+        stats = current_sql.get()
+        started = getattr(context.execution_context, '_dairyai_started', None)
+        if stats is not None and started is not None:
+            stats.milliseconds += (time.perf_counter()-started)*1000
         if telemetry.enabled:
             telemetry.db_errors.add(1)

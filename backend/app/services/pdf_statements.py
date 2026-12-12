@@ -11,6 +11,7 @@ import re
 import logging
 from functools import wraps
 from threading import RLock
+from fastapi import HTTPException
 
 _PDF_LOCK = RLock()
 _LOG = logging.getLogger(__name__)
@@ -164,12 +165,16 @@ def _retry_pdf(builder):
     @wraps(builder)
     def wrapped(*args, **kwargs):
         # ReportLab font objects are shared; serialize document builds.
-        with _PDF_LOCK:
+        if not _PDF_LOCK.acquire(blocking=False):
+            raise HTTPException(503, "PDF generation busy; retry shortly", headers={"Retry-After": "5"})
+        try:
             try:
                 return builder(*args, **kwargs, shaping=True)
             except Exception:
                 _LOG.exception("PDF shaping/rendering failed; retrying without shaping")
                 return builder(*args, **kwargs, shaping=False)
+        finally:
+            _PDF_LOCK.release()
     return wrapped
 
 

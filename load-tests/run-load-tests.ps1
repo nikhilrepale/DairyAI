@@ -1,9 +1,10 @@
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory=$true)][ValidateSet('smoke','steady','rush','offline-sync','dashboard','reports','spike','endurance')][string]$Scenario,
+  [Parameter(Mandatory=$true)][ValidateSet('smoke','steady','rush','offline-sync','dashboard','reports','spike','endurance','verification')][string]$Scenario,
   [Parameter(Mandatory=$true)][string]$BaseUrl,
   [string]$TenantConfigPath,
-  [switch]$StagingConfirmed
+  [switch]$StagingConfirmed,
+  [switch]$Prometheus
 )
 $ErrorActionPreference='Stop'
 try { $targetUri=[uri]$BaseUrl } catch { throw 'Set -BaseUrl to the HTTPS staging origin.' }
@@ -16,7 +17,7 @@ if ($TenantConfigPath) {
   try { $tenantJson=Get-Content -LiteralPath $TenantConfigPath -Raw; $tenantData=ConvertFrom-Json -InputObject $tenantJson }
   catch { throw 'TenantConfigPath must point to a readable JSON array.' }
   $tenantCount=@($tenantData).Count
-  if ($tenantCount -notin @(10,20,50)) { throw 'TenantConfigPath must contain 10, 20, or 50 tenant entries.' }
+  if ($tenantCount -notin @(1,3,5,10,20,50)) { throw 'TenantConfigPath must contain 1, 3, 5, 10, 20, or 50 tenant entries.' }
   if (@($tenantData.dairy_code | Select-Object -Unique).Count -ne $tenantCount) { throw 'TenantConfigPath must contain unique dairy_code values.' }
   foreach ($tenant in $tenantData) {
     $farmerIds=@($tenant.farmer_ids)
@@ -41,7 +42,14 @@ $script=Join-Path $PSScriptRoot "scenarios/$Scenario.js"
 $outDir=Join-Path $PSScriptRoot 'results'; New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $stamp=Get-Date -Format 'yyyyMMdd-HHmmss'; $summary=Join-Path $outDir "$Scenario-$stamp-summary.json"
 $raw=Join-Path $outDir "$Scenario-$stamp.json"
-k6 run --summary-export $summary --out "json=$raw" $script
+$env:K6_SUMMARY_TREND_STATS='avg,med,p(90),p(95),p(99),max'
+$env:K6_SYSTEM_TAGS='status,method,name,scenario,expected_response'
+$env:K6_PROMETHEUS_RW_TREND_STATS='p(95),p(99),avg,max'
+$env:K6_TAGS="testid=$Scenario-$stamp"
+if ($Prometheus) {
+  if (-not $env:K6_PROMETHEUS_RW_SERVER_URL) { $env:K6_PROMETHEUS_RW_SERVER_URL='http://localhost:9090/api/v1/write' }
+  k6 run --summary-export $summary --out experimental-prometheus-rw $script
+} else { k6 run --summary-export $summary --out "json=$raw" $script }
 $k6Exit=$LASTEXITCODE
 $validationExit=1
 if (Test-Path -LiteralPath $summary) {

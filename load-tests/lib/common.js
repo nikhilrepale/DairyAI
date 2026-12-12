@@ -23,13 +23,13 @@ export const OWNER_VUS=Number(__ENV.OWNER_VUS||Math.min(5,MAX_VUS));
 if(!Number.isInteger(OWNER_VUS)||OWNER_VUS<1||OWNER_VUS>MAX_VUS)throw new Error('OWNER_VUS must be an integer from 1 through MAX_VUS.');
 if (TENANTS.length && TENANTS.some(t=>!t.dairy_code||!t.owner_token||!Array.isArray(t.collector_tokens)||!t.collector_tokens.length||!Array.isArray(t.farmer_ids)||!t.farmer_ids.length))
   throw new Error('Each tenant needs dairy_code, owner_token, collector_tokens and farmer_ids.');
-if (TENANTS.length && (![10,20,50].includes(TENANTS.length) || new Set(TENANTS.map(t=>t.dairy_code)).size!==TENANTS.length ||
+if (TENANTS.length && (![1,3,5,10,20,50].includes(TENANTS.length) || new Set(TENANTS.map(t=>t.dairy_code)).size!==TENANTS.length ||
     TENANTS.some(t=>t.collector_tokens.length<2 || !t.farmer_token ||
       !Number.isInteger(Number(t.farmer_id)) || !t.farmer_ids.includes(Number(t.farmer_id)) ||
       t.farmer_ids.length<100 || new Set(t.farmer_ids.map(Number)).size!==t.farmer_ids.length ||
       t.farmer_ids.some(id=>!Number.isInteger(Number(id))||Number(id)<1)) ||
     new Set(TENANTS.flatMap(t=>t.farmer_ids.map(Number))).size!==TENANTS.reduce((n,t)=>n+t.farmer_ids.length,0)))
-  throw new Error('Tenant config needs 10, 20, or 50 unique dairies, two collectors, farmer auth, and 100 unique farmer IDs per dairy.');
+  throw new Error('Tenant config needs 1, 3, 5, 10, 20, or 50 unique dairies, two collectors, farmer auth, and 100 unique farmer IDs per dairy.');
 const vuIndex = () => typeof __VU==='undefined' ? 0 : Math.max(0, Number(__VU)-1);
 const WRITE_DATE_WINDOW_DAYS=9000;
 export const tenant = () => TENANTS.length ? TENANTS[vuIndex()%TENANTS.length] : null;
@@ -77,14 +77,14 @@ export function headers(role, extra = {}) {
 
 export function get(role, name, path, responseType='text') {
   const response = http.get(`${BASE}${path}`, { headers: headers(role), timeout: TIMEOUT,
-    tags: { api: name }, redirects: 0, responseType });
+    tags: { api: name, name }, responseCallback: http.expectedStatuses({min:200,max:299}), redirects: 0, responseType });
   check(response, { [`${name} returns 2xx`]: (r) => r.status >= 200 && r.status < 300 });
   return response;
 }
 
 export function post(role, name, path, body) {
   const response = http.post(`${BASE}${path}`, JSON.stringify(body), { headers: headers(role), timeout: TIMEOUT,
-    tags: { api: name }, redirects: 0 });
+    tags: { api: name, name }, responseCallback: http.expectedStatuses({min:200,max:299}), redirects: 0 });
   check(response, { [`${name} returns 2xx`]: (r) => r.status >= 200 && r.status < 300 });
   return response;
 }

@@ -135,6 +135,8 @@ async function flushOwnerQueueOnce(){
  let acknowledged=0;const flush=async()=>{for(const r of await store.queueList(scope)){
   if(scope!==ownerOfflineScope()||token!==state.token||navigator.onLine===false)break;
   if(r.error)continue;
+  if(acknowledged && acknowledged%20===0) await new Promise(resolve=>setTimeout(resolve,150+Math.random()*150));
+  if(scope!==ownerOfflineScope()||token!==state.token||navigator.onLine===false)break;
   try{const result=await api(r.path,'POST',r.body);if(!ownerWriteAcknowledged(r,result))throw Error('Server acknowledgement missing record ID');await store.queueRemove(scope,r.id);acknowledged++;}
   catch(e){if(!e.status||e.status>=500||[401,403,408,429].includes(e.status))break;
    await store.queueWrite(scope,{...r,error:e.message||String(e)});}

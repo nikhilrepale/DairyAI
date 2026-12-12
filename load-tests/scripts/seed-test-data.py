@@ -33,12 +33,14 @@ def safe_target():
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('action',choices=['seed','cleanup'])
-    parser.add_argument('--dairies',type=int,choices=(10,20,50),default=10)
+    parser.add_argument('--dairies',type=int,choices=(1,3,5,10,20,50),default=10)
+    parser.add_argument('--farmers-per-dairy',type=int,default=100)
     parser.add_argument('--days',type=int,default=30)
     args=parser.parse_args()
     if not safe_target(): raise SystemExit('Refusing: use local dairyai_load with LOCAL_TEST_DATABASE_ONLY, or a separate PostgreSQL dairyai_load database with DAIRYAI_ENV=staging, LOAD_TEST_CONFIRM=ISOLATED_STAGING_DATABASE, and PRODUCTION_DATABASE_URL set.')
     password=os.getenv('LOAD_TEST_PASSWORD','')
     if args.action=='seed' and len(password)<12: raise SystemExit('Set LOAD_TEST_PASSWORD to a dedicated password of at least 12 characters.')
+    if not 100<=args.farmers_per_dairy<=500: raise SystemExit('--farmers-per-dairy must be 100..500')
     if not 1<=args.days<=365: raise SystemExit('--days must be 1..365')
     with SessionLocal() as db:
         if args.action=='cleanup':
@@ -84,7 +86,7 @@ def main():
                 effective_from=date.today()-timedelta(days=args.days),
                 fixed_rate=Decimal('25.0000'),created_by=owner.id)
             db.add(chart);db.flush()
-            farmers=[Customer(dairy_id=dairy.id,center_id=center.id,code=f'F{n:04d}',name=f'Synthetic Farmer {di:02d}-{n:04d}',phone='',village='TEST DATA') for n in range(1,101)]
+            farmers=[Customer(dairy_id=dairy.id,center_id=center.id,code=f'F{n:04d}',name=f'Synthetic Farmer {di:02d}-{n:04d}',phone='',village='TEST DATA') for n in range(1,args.farmers_per_dairy+1)]
             db.add_all(farmers);db.flush()
             db.add_all([CenterFarmer(dairy_id=dairy.id,center_id=center.id,farmer_id=f.id) for f in farmers])
             db.add(V3FarmerLogin(dairy_id=dairy.id,user_id=farmer_user.id,farmer_id=farmers[0].id))
@@ -196,8 +198,8 @@ def main():
         db.commit()
         target=os.path.join(os.path.dirname(__file__),'fixtures.local.json')
         with open(target,'w',encoding='utf-8') as fp: json.dump({'synthetic':True,'days':args.days,'dairies':fixtures},fp,indent=2)
-        row_count=args.dairies*100*2*args.days
-        print(f'Created {args.dairies} synthetic dairies, {args.dairies*100:,} farmers, {args.dairies*2:,} collectors, {row_count:,} milk rows, {row_count:,} quality tests, {row_count:,} valuations, {row_count*2:,} notifications, {row_count*2:,} outbox events, {row_count*2+args.dairies*billing_term_count:,} audit logs, and {args.dairies*billing_term_count:,} billing periods.')
+        row_count=args.dairies*args.farmers_per_dairy*2*args.days
+        print(f'Created {args.dairies} synthetic dairies, {args.dairies*args.farmers_per_dairy:,} farmers, {args.dairies*2:,} collectors, {row_count:,} milk rows, {row_count:,} quality tests, {row_count:,} valuations, {row_count*2:,} notifications, {row_count*2:,} outbox events, {row_count*2+args.dairies*billing_term_count:,} audit logs, and {args.dairies*billing_term_count:,} billing periods.')
         size_bytes=db.execute(text('SELECT pg_database_size(current_database())')).scalar_one()
         print(f'PostgreSQL database size after seed: {size_bytes:,} bytes ({size_bytes/1024/1024:.1f} MiB).')
         largest=db.execute(text("""SELECT relname, pg_total_relation_size(relid)

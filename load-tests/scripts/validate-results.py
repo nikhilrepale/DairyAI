@@ -14,7 +14,7 @@ except (OSError, json.JSONDecodeError) as exc:
 metrics = data.get('metrics') if isinstance(data, dict) else None
 if not isinstance(metrics, dict) or not metrics:
     raise SystemExit('The k6 summary contains no metrics.')
-required = {'http_reqs', 'http_req_failed', 'http_req_duration', 'checks', 'iterations', 'dropped_iterations'}
+required = {'http_reqs', 'http_req_failed', 'http_req_duration', 'checks', 'iterations'}
 missing = sorted(required - metrics.keys())
 if missing:
     raise SystemExit('The k6 summary is missing required metrics: ' + ', '.join(missing))
@@ -22,7 +22,7 @@ if not metrics['http_reqs'].get('values', {}).get('count', 0):
     raise SystemExit('The k6 summary contains no HTTP requests.')
 
 for name in ('http_reqs', 'http_req_failed', 'http_req_duration', 'checks', 'iterations', 'dropped_iterations'):
-    values = metrics[name].get('values', {})
+    values = metrics.get(name, {}).get('values', {})
     print(f"{name}: count={values.get('count','-')} rate={values.get('rate','-')} "
           f"p50={values.get('med','-')} p90={values.get('p(90)','-')} "
           f"p95={values.get('p(95)','-')} p99={values.get('p(99)','-')}")

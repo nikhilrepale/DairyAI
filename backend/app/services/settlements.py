@@ -4,6 +4,7 @@ from calendar import monthrange
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import func
+from collections import defaultdict
 from sqlalchemy.orm import Session, selectinload
 from ..models import (Customer, ScanBatch, ScanRow, FeedSale, LedgerEntry,
     DairyFinancialPolicy, Advance, AnamatEntry, CustomerBill, BillingPeriod,
@@ -28,6 +29,8 @@ class SettlementService:
         self._term_adjustments = {}
         self._milk_reconciliations = {}
         self._centers = None
+        self._policies = {}
+        self._batch = None
 
     def _center_name(self, center_id):
         if self._centers is None:
@@ -44,15 +47,19 @@ class SettlementService:
         return self._milk_reconciliations[key]
 
     def policy(self, day):
-        return self.db.query(DairyFinancialPolicy).filter(
+        if day in self._policies:
+            return self._policies[day]
+        self._policies[day] = self.db.query(DairyFinancialPolicy).filter(
             DairyFinancialPolicy.dairy_id == self.dairy_id,
             DairyFinancialPolicy.effective_from <= day,
             (DairyFinancialPolicy.effective_to.is_(None) | (DairyFinancialPolicy.effective_to >= day)),
         ).order_by(DairyFinancialPolicy.effective_from.desc()).first()
 
+        return self._policies[day]
+
     def customer_preview(self, customer: Customer, start: date, end: date):
         # Only approved entries contribute. Use frozen per-row amounts and rates.
-        milk_rows = self.db.query(ScanRow).join(ScanBatch).filter(
+        milk_rows = self._batch["milk_rows"].get(customer.id, []) if self._batch is not None else self.db.query(ScanRow).join(ScanBatch).filter(
             ScanRow.dairy_id == self.dairy_id, ScanRow.customer_id == customer.id,
             ScanRow.approved.is_(True), ScanBatch.kind.in_(['milk','MILK_REGISTER']),
             ScanRow.collection_date.between(start, end)).order_by(ScanRow.collection_date, ScanRow.id).all()
@@ -67,20 +74,20 @@ class SettlementService:
         milk_lines.sort(key=lambda r: (r['date'], str(r['session']), str(r['milk_type'])))
         litres = sum((dec(r['litres']) for r in milk_lines), Decimal(0))
         milk = sum((cash(r['amount']) for r in milk_lines), ZERO)
-        feed_sales = self.db.query(FeedSale).options(selectinload(FeedSale.items).joinedload(FeedSaleItem.product)).filter(
+        feed_sales = self._batch["feed_sales"].get(customer.id, []) if self._batch is not None else self.db.query(FeedSale).options(selectinload(FeedSale.items).joinedload(FeedSaleItem.product)).filter(
             FeedSale.dairy_id == self.dairy_id, FeedSale.customer_id == customer.id,
             FeedSale.sale_date.between(start,end), FeedSale.voided_at.is_(None)).all()
         feed = sum((cash(s.total_amount) for s in feed_sales), ZERO)
         feed_lines = [{'date':iso(s.sale_date),'sale_id':s.id,'amount':str(cash(s.total_amount)), 'items':[{'product':i.product.product_name if i.product else 'पशुखाद्य', 'quantity':str(i.quantity), 'unit':i.product.unit if i.product else '', 'amount':str(cash(i.line_total))} for i in s.items]} for s in feed_sales]
         # Legacy manual feed purchases are debits without FeedSale.
-        manual_feed = self.db.query(LedgerEntry).filter(
+        manual_feed = self._batch["manual_feed"].get(customer.id, []) if self._batch is not None else self.db.query(LedgerEntry).filter(
             LedgerEntry.dairy_id==self.dairy_id, LedgerEntry.customer_id==customer.id,
             LedgerEntry.entry_type=='feed_debit', LedgerEntry.entry_date.between(start,end),
             ~LedgerEntry.reference.like('feed-sale-%')).all()
         feed += sum((-cash(e.amount) for e in manual_feed), ZERO)
         feed_lines.extend({'date':iso(e.entry_date),'reference':e.reference,'amount':str(-cash(e.amount))} for e in manual_feed)
         policy = self.policy(end)
-        profile = self.db.query(FarmerMasterProfile).filter_by(
+        profile = self._batch["profiles"].get(customer.id) if self._batch is not None else self.db.query(FarmerMasterProfile).filter_by(
             dairy_id=self.dairy_id, farmer_id=customer.id).first()
         anamat = ZERO
         anamat_rate_details = []
@@ -106,7 +113,7 @@ class SettlementService:
         anamat = cash(anamat)
         anamat_rate = cash(anamat / litres) if litres > ZERO else ZERO
 
-        advances = self.db.query(Advance).filter(
+        advances = self._batch["advances"].get(customer.id, []) if self._batch is not None else self.db.query(Advance).filter(
             Advance.dairy_id == self.dairy_id, Advance.customer_id == customer.id,
             Advance.advance_date <= end, Advance.outstanding > 0).order_by(Advance.advance_date, Advance.id).all()
         repayments=[]; principal_total=ZERO; interest_total=ZERO
@@ -129,7 +136,7 @@ class SettlementService:
                                'closing_principal':str(cash(dec(adv.outstanding)-installment))})
             principal_total+=installment; interest_total+=interest
         # A negative unpaid prior settlement reduces the next term's payable amount.
-        previous=self.db.query(CustomerBill).join(BillingPeriod).filter(
+        previous = self._batch["previous"].get(customer.id) if self._batch is not None else self.db.query(CustomerBill).join(BillingPeriod).filter(
             CustomerBill.dairy_id==self.dairy_id,CustomerBill.customer_id==customer.id,
             BillingPeriod.status=='FINALIZED',BillingPeriod.end_date < start
         ).order_by(BillingPeriod.end_date.desc()).first()
@@ -142,7 +149,7 @@ class SettlementService:
             from .finance_v39 import TermAdjustments
             self._term_adjustments[key]=TermAdjustments(self.db,self.dairy_id,start,end)
         from .settlement_credits import credit_values
-        distribution, scheduled_rebate = credit_values(self.db,self.dairy_id,customer.id,start,end,anamat)
+        distribution, scheduled_rebate = credit_values(self.db,self.dairy_id,customer.id,start,end,anamat, rows=self._batch["credits"].get(customer.id, []) if self._batch is not None else None)
         additional=self._term_adjustments[key].for_farmer(
             customer.id, milk_lines, payable+distribution+scheduled_rebate, litres)
         additional['annual_rebate']=str(cash(dec(additional['annual_rebate'])+scheduled_rebate))
@@ -159,7 +166,7 @@ class SettlementService:
         total_deductions = cash(feed + principal_total + interest_total + anamat + application_charges
                                 + management_deduction + other_deductions)
         
-        accumulated = self.db.query(func.coalesce(func.sum(AnamatEntry.amount),0)).filter(
+        accumulated = self._batch["balances"].get(customer.id, ZERO) if self._batch is not None else self.db.query(func.coalesce(func.sum(AnamatEntry.amount),0)).filter(
             AnamatEntry.dairy_id == self.dairy_id, AnamatEntry.customer_id == customer.id).scalar()
         difference_lines = additional.get('difference_lines') or []
         if litres > ZERO and difference_lines:
@@ -197,15 +204,51 @@ class SettlementService:
             'needs_attention':(len(milk_lines)==0 and bool(feed_lines))
         }
 
+    def _prefetch(self, start, end):
+        data = {}
+        def group(name, rows, key):
+            grouped = defaultdict(list)
+            for row in rows:
+                grouped[getattr(row, key)].append(row)
+            data[name] = grouped
+        group("milk_rows", self.db.query(ScanRow).join(ScanBatch).filter(
+            ScanRow.dairy_id == self.dairy_id,
+            ScanRow.approved.is_(True), ScanBatch.kind.in_(['milk','MILK_REGISTER']),
+            ScanRow.collection_date.between(start, end)).order_by(ScanRow.collection_date, ScanRow.id).all(), "customer_id")
+        group("feed_sales", self.db.query(FeedSale).options(selectinload(FeedSale.items).joinedload(FeedSaleItem.product)).filter(
+            FeedSale.dairy_id == self.dairy_id,
+            FeedSale.sale_date.between(start,end), FeedSale.voided_at.is_(None)).all(), "customer_id")
+        group("manual_feed", self.db.query(LedgerEntry).filter(
+            LedgerEntry.dairy_id==self.dairy_id,
+            LedgerEntry.entry_type=='feed_debit', LedgerEntry.entry_date.between(start,end),
+            ~LedgerEntry.reference.like('feed-sale-%')).all(), "customer_id")
+        group("advances", self.db.query(Advance).filter(
+            Advance.dairy_id == self.dairy_id,
+            Advance.advance_date <= end, Advance.outstanding > 0).order_by(Advance.advance_date, Advance.id).all(), "customer_id")
+        data['profiles'] = {r.farmer_id:r for r in self.db.query(FarmerMasterProfile).filter_by(dairy_id=self.dairy_id).all()}
+        ranked = self.db.query(CustomerBill.id.label('bill_id'), func.row_number().over(
+            partition_by=CustomerBill.customer_id, order_by=(BillingPeriod.end_date.desc(), CustomerBill.id.desc())).label('rn')).join(BillingPeriod).filter(
+            CustomerBill.dairy_id==self.dairy_id, BillingPeriod.status=='FINALIZED', BillingPeriod.end_date<start).subquery()
+        data['previous'] = {r.customer_id:r for r in self.db.query(CustomerBill).join(ranked, CustomerBill.id==ranked.c.bill_id).filter(ranked.c.rn==1).all()}
+        data['balances'] = dict(self.db.query(AnamatEntry.customer_id, func.sum(AnamatEntry.amount)).filter(
+            AnamatEntry.dairy_id==self.dairy_id).group_by(AnamatEntry.customer_id).all())
+        from .settlement_credits import drafts
+        group('credits', drafts(self.db,self.dairy_id,start,end), 'customer_id')
+        return data
+
     def term_preview(self, start:date, end:date):
         # Include recently inactive farmers with historical/financial activity.
         # An inactive farmer must not lose their earned settlement.
         customers=self.db.query(Customer).filter_by(dairy_id=self.dairy_id).order_by(Customer.code).all()
         bills=[]
-        for c in customers:
-            bill=self.customer_preview(c,start,end)
-            if c.active or bill['has_activity']:
-                bills.append(bill)
+        self._batch = self._prefetch(start,end)
+        try:
+            for c in customers:
+                bill=self.customer_preview(c,start,end)
+                if c.active or bill['has_activity']:
+                    bills.append(bill)
+        finally:
+            self._batch = None
         if (start,end) not in self._term_adjustments:
             from .finance_v39 import TermAdjustments
             self._term_adjustments[(start,end)]=TermAdjustments(self.db,self.dairy_id,start,end)

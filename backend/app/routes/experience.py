@@ -529,23 +529,28 @@ def download_finalized_bills_pdf(period_id:int,
     period=db.query(BillingPeriod).filter_by(
         id=period_id,dairy_id=context.dairy.id,status='FINALIZED').first()
     if period is None:raise HTTPException(404,'Finalized billing period not found')
-    rows=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=period.id).all()
+    query=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=period.id)
     if customer_id is not None:
-        rows=[b for b in rows if b.customer_id==customer_id]
+        query=query.filter_by(customer_id=customer_id)
+    rows=query.all()
+    if customer_id is not None:
         if not rows:raise HTTPException(404,'Farmer has no finalized bill in this term')
     snapshots=[{'start':str(period.start_date),'end':str(period.end_date),'snapshot':b.snapshot}
                for b in sorted(rows,key=lambda b:str((b.snapshot or {}).get('code','')))
                if (b.snapshot or {}).get('has_activity',False)]
     if not snapshots:raise HTTPException(409,'No finalized farmer bills with activity in this term')
+    dairy_name=context.dairy.name
+    period_start,period_end=period.start_date,period.end_date
+    db.rollback()  # Release read transaction before CPU-heavy rendering.
     try:
-        payload=build_farmer_bills_pdf(context.dairy.name,snapshots)
+        payload=build_farmer_bills_pdf(dairy_name,snapshots)
     except (ValueError, ArithmeticError) as exc:
         import logging
-        logging.getLogger(__name__).exception('Failed to generate finalized bill PDF for term %s',period.id)
+        logging.getLogger(__name__).exception('Failed to generate finalized bill PDF for term %s',period_id)
         raise HTTPException(422,'Invalid finalized bill data; review backend logs') from exc
     suffix=f'_{customer_id}' if customer_id is not None else '_All_Farmers'
     return Response(payload,media_type='application/pdf',headers={
-        'Content-Disposition':f'attachment; filename="DairyAI_Bills_{period.start_date}_{period.end_date}{suffix}.pdf"',
+        'Content-Disposition':f'attachment; filename="DairyAI_Bills_{period_start}_{period_end}{suffix}.pdf"',
         'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
 
 @router.get('/billing/{period_id}/settlement.xlsx')

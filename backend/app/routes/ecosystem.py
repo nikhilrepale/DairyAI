@@ -690,7 +690,9 @@ def download_farmer_bills_pdf(context:EcosystemDep,start:date=Query(...),
     entries=[{'start':b['start'],'end':b['end'],'snapshot':b['snapshot']}
              for b in result['bills'] if (b.get('snapshot') or {}).get('has_activity',False)]
     if not entries:raise HTTPException(404,'No finalized farmer bills in this date range')
-    try:payload=build_farmer_bills_pdf(context.dairy.name,entries)
+    dairy_name=context.dairy.name
+    db.rollback()  # Release read transaction before rendering.
+    try:payload=build_farmer_bills_pdf(dairy_name,entries)
     except (ValueError,ArithmeticError) as exc:
         import logging
         logging.getLogger(__name__).exception('Farmer statement PDF generation failed')
