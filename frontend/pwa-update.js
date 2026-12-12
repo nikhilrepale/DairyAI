@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
-  const RELEASE='412'; // Keep in sync with /api/version; bump each release.
+  const RELEASE='413'; // Keep in sync with /api/version; bump each release.
   const farmer=location.pathname.startsWith('/farmer/')||location.pathname.endsWith('/farmer.html');
   const collector=location.pathname.startsWith('/collector/')||location.pathname.includes('/collector.html');
   let pending=null,activating=false,lastCheck=0,registration=null;

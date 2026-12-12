@@ -190,6 +190,8 @@ def payment_preview(period_id:int,context:OwnerDep,response:Response,payment_dat
             'beneficiary_account_masked':_mask(r['account']),
             'ifsc':r['ifsc'], 'amount':str(r['amount']),
             'mobile_masked':_mask(r['mobile'])} for r in rows[:100]],
+        'farmer_transfers':[{ 'customer_id':r['customer_id'], 'amount':str(r['amount'])} for r in rows if r['customer_id'] is not None],
+        'platform_transfers':[{'code':r['code'],'name':r['name'],'amount':str(r['amount'])} for r in rows if r['customer_id'] is None],
         'preview_limit':100,'can_export':bool(rows) and not missing,
         'format':'ICICI_PAB_VENDOR_19_COLUMNS_SAMPLE_MATCH','payment_date':str(payment_date or date.today())}
 
