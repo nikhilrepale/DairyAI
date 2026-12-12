@@ -434,7 +434,8 @@ def owner_farmer_register(
         safe = term.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
         query = query.filter(or_(Customer.code.ilike(safe + '%', escape='\\'),
                                  Customer.name.ilike(safe + '%', escape='\\'),
-                                 Customer.village.ilike(safe + '%', escape='\\')))
+                                 Customer.village.ilike(safe + '%', escape='\\'),
+                                 DairyCenter.name.ilike(safe + '%', escape='\\')))
     total = query.with_entities(func.count(Customer.id)).scalar() or 0
     joined = query.order_by(Customer.code, Customer.id).offset(offset).limit(limit).all()
     ids = [farmer.id for farmer, _, _, _ in joined]
