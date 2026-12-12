@@ -314,7 +314,7 @@
 @media(max-width:720px){
  #shell .owner-more-head{display:none!important}
  #shell .mobile-nav .management-icon{font-size:23px;line-height:1}
- #view[data-owner-page="milk"]>.entry-head,#view[data-owner-page="milk"]>.milk-work-tabs,#view[data-owner-page="milk"]>.panel:has(.center-summary),#view[data-owner-page="milk"] .manual-milk-panel>.panelhead,#view[data-owner-page="milk"] .manual-milk-panel>.small-muted,#view[data-owner-page="milk"] .entry-shifts>.small-muted{display:none!important}
+ #view[data-owner-page="milk"]>.entry-head,#view[data-owner-page="milk"]>.panel:has(.center-summary),#view[data-owner-page="milk"] .manual-milk-panel>.panelhead,#view[data-owner-page="milk"] .manual-milk-panel>.small-muted,#view[data-owner-page="milk"] .entry-shifts>.small-muted{display:none!important}
  #shell .entry-workflow{display:block;min-width:0}
  #shell .manual-milk-panel{padding:12px;margin:0 0 10px}
  #shell .quick-milk-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -335,3 +335,5 @@
  #view[data-owner-page="customers"] .farmer-register-toolbar input{font-size:16px}
  #view[data-owner-page="customers"] .owner-directory-card{padding:10px}
 }
+
+@media(max-width:720px){#shell .milk-work-tabs-three{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;margin:0 0 8px;gap:4px}#shell .milk-work-tabs-three .tab{min-width:0;min-height:40px;padding:5px 3px;font-size:12px}#view[data-owner-page="check"]>.entry-head{display:none}#shell .manual-milk-panel{padding:8px}#shell .quick-milk-form{gap:5px}}
