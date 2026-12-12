@@ -247,10 +247,6 @@ function workspaceTabs(group){
   ['centers',t('केंद्रे','Collection Centres'),'']];
  const opts=group==='payments'?payments:people;
  return `<section class="unified-workspace-nav" aria-label="${group==='payments'?t('देयके आणि पगार','Payments and salary'):t('लोक आणि केंद्रे','People and centres')}">
- <div class="workspace-purpose" ${group==='payments'?'hidden':''}><div><strong>${group==='payments'?t('एकाच ठिकाणी सर्व देयके','All payouts in one place'):t('एकाच ठिकाणी शेतकरी, कर्मचारी आणि केंद्रे','One directory for people and centres')}</strong>
- <p>${group==='payments'?t('शेतकरी आणि कर्मचाऱ्यांची देयके स्वतंत्र खात्यातच राहतात.','10-day farmer pay and monthly wages remain separate accounting flows.'):
- t('एकच व्यक्ती शेतकरी आणि कर्मचारी दोन्ही असू शकते.','One person can be a farmer and an employee.')}</p></div>
- </div>
  <nav class="workspace-tabbar" role="tablist">${opts.map(([page,label,note])=>
  `<button type="button" role="tab" aria-selected="${state.page===page}" class="workspace-tab ${state.page===page?'active':''}" data-page="${page}"><b>${label}</b>${note?`<small>${note}</small>`:''}</button>`).join('')}</nav></section>`;
 }
@@ -664,7 +660,7 @@ async function openPendingCheck(){
  return go('check');
 }
 function pendingPath(cursor){return '/api/v3/owner/workflow/pending-entries?'+qs({...state.reviewTerm,cursor,limit:80});}
-function updatePendingBadge(){ $$('[data-pending-count]').forEach(el=>el.textContent=state.pendingReviewCount??'—'); const el=$('#pendingTotal');if(el)el.textContent=state.pendingReviewCount??'—'; }
+function updatePendingBadge(){ $$('[data-pending-count]').forEach(el=>el.textContent=state.pendingReviewCount??'—'); const empty=$('#reviewEmpty');if(empty)empty.hidden=state.pendingReviewCount!==0;const bulk=$('.review-toolbar [data-action=workflowSendEligible]');if(bulk)bulk.hidden=!state.workflowRows.length;const table=$('.review-register .scrolltable');if(table)table.hidden=state.pendingReviewCount===0; }
 async function checkPage(){
  if(state.workflowStage==='TERM')return termLedgerPage();
  state.workflowStage='CHECK';const seq=++state.workflowSeq,revision=ownerDataRevision;
@@ -672,11 +668,12 @@ async function checkPage(){
  if(seq!==state.workflowSeq||state.page!=='check')return;
  if(revision!==ownerDataRevision)return checkPage();
  state.workflowRows=data.rows;state.workflowHistory={};state.workflowCursor=data.next_cursor;state.pendingReviewCount=data.total_pending;
- $('#view').innerHTML=`${milkTabs('check')}<section class="panel"><div class="actions"><b>${t('तपासणी बाकी','Pending')}: <span id="pendingTotal">${data.total_pending}</span></b>${btn(t('दिसणाऱ्या पूर्ण नोंदी पुष्टी व पाठवा','Confirm complete visible rows'),'workflowSendEligible','primary')}${btn(t('ताज्या नोंदी','Refresh'),'workflowRefresh','outline small')}</div>
+ $('#view').innerHTML=`${milkTabs('check')}<section class="panel review-register"><div class="review-toolbar"><input class="search" id="checkSearch" placeholder="${t('रोल / नाव / केंद्र','Roll / name / center')}">${btn(t('पूर्ण नोंदी पुष्टी व पाठवा','Confirm complete visible rows'),'workflowSendEligible','primary')}</div>
  ${navigator.onLine===false?`<p>${t('शेवटची जतन केलेली माहिती','Last cached data')}</p>`:''}
- <input class="search" id="checkSearch" placeholder="${t('रोल / नाव / केंद्र','Roll / name / center')}">
+ <p id="reviewEmpty" ${data.rows.length||data.total_pending?'hidden':''}>${t('सर्व नोंदी तपासल्या आहेत','All entries checked')}</p>
  <div class="scrolltable"><table class="workflow-table"><thead><tr><th>रोल</th><th>शेतकरी / तारीख</th><th>लिटर</th><th>FAT</th><th>SNF</th><th>₹/L</th><th>रक्कम</th><th>क्रिया</th></tr></thead><tbody id="checkRows">${workflowRowsMarkup(data.rows,'CHECK')}</tbody></table></div>
  <div class="actions">${data.next_cursor?btn(t('पुढील नोंदी','Load more'),'workflowMore','outline small'):''}</div><div id="workflowMessage" role="status"></div></section>`;
+ updatePendingBadge();
  $('#checkSearch').oninput=filterPendingRows;
  $('#checkRows').onkeydown=workflowKeyNav;
  $('#checkRows').oninput=e=>{if(e.target.matches('[data-cell="litres"],[data-cell="fat"],[data-cell="snf"]'))reviewPreviewChange(e.target)};
@@ -1047,16 +1044,17 @@ async function prepareRow(el){const row=el.closest('[data-workflow-row]'),id=Num
  }
  const visible=[...$('#checkRows').querySelectorAll('[data-workflow-row]:not([hidden])')];const index=visible.indexOf(row);state.workflowNext=Number(visible[index+1]?.dataset.workflowRow)||null;
  const body={expected_version:entry.version,quantity_litres:fields.litres,fat:fields.fat,snf:fields.snf};
- if(el.disabled)return;el.disabled=true;
+ // Delegated click handler owns the disabled state.
  const seq=state.workflowSeq;
+ el.setAttribute('aria-busy','true');
  try{await post(`/api/v3/owner/workflow/collections/${id}/confirm-send`,body);
  if(state.page==='check'&&seq===state.workflowSeq){state.workflowRows=state.workflowRows.filter(r=>r.id!==id);row.remove();if(state.pendingReviewCount!=null)state.pendingReviewCount=Math.max(0,state.pendingReviewCount-1);updatePendingBadge();}
  toast(t('पुष्टी झाली','Confirmed'));
- }finally{el.disabled=false;}}
+ }finally{el.removeAttribute('aria-busy');}}
 async function workflowMore(){const cursor=state.workflowCursor;if(!cursor)return;const seq=state.workflowSeq,revision=ownerDataRevision;
  const data=await api(pendingPath(cursor));if(seq!==state.workflowSeq||revision!==ownerDataRevision||state.page!=='check')return;
  const ids=new Set(state.workflowRows.map(r=>r.id));const rows=data.rows.filter(r=>!ids.has(r.id));state.workflowRows.push(...rows);state.workflowCursor=data.next_cursor;
- $('#checkRows')?.insertAdjacentHTML('beforeend',workflowRowsMarkup(rows,'CHECK'));filterPendingRows();const more=$('[data-action="workflowMore"]');if(more)more.hidden=!data.next_cursor;}
+ $('#checkRows')?.insertAdjacentHTML('beforeend',workflowRowsMarkup(rows,'CHECK'));filterPendingRows();updatePendingBadge();const more=$('[data-action="workflowMore"]');if(more)more.hidden=!data.next_cursor;}
 async function sendReady(){const count=state.workflowRows.length;
  if(!confirm(t(`या केंद्र व सत्रातील सर्व तयार नोंदींच्या सूचना पाठवायच्या?`,`Queue all ready notifications for this center and shift?`)))return;
  const result=await post('/api/v3/owner/workflow/send',{
@@ -1895,13 +1893,13 @@ function farmerRegisterCells(f){
  ${cell(f.ifsc||'—')}${cell(f.account_type||'—')}${cell(f.payout_method==='CASH'?t('रोख','Cash'):(f.payment_mode||t('बँक','Bank')))}
  ${cell(f.beneficiary_name||'—')}
  <td>${f.verified?pill(t('पडताळले','Verified')):pill(t('बाकी','Pending'),'warn')}</td>
- <td class="farmer-register-actions"><button class="btn small outline" data-action="farmerCenter" data-id="${f.id}" title="${t('केंद्र बदला','Change center')}">⌖</button> <button class="btn small outline" data-action="customerDetail" data-id="${f.id}" title="${t('संपूर्ण तपशील बदला','Edit all details')}">✎</button></td>
+
  </tr>`;
 }
 function renderFarmerRegisterRows(){
  const tbody=$('#farmerRegisterBody');if(!tbody)return;
- tbody.innerHTML=farmerRegister.rows.map(farmerRegisterCells).join('')||`<tr><td colspan="27">${empty()}</td></tr>`;
- const cards=$('#ownerFarmerCards');if(cards)cards.innerHTML=farmerRegister.rows.map(f=>`<article class="owner-directory-card"><button type="button" class="record-card" data-action="customerDetail" data-id="${clean(f.id)}"><span><b>${clean(f.name)} · ${clean(f.code)}</b></span><span aria-hidden="true">›</span></button><button class="farmer-centre-link" type="button" data-action="farmerCenter" data-id="${clean(f.id)}">${t('केंद्र','Centre')}: ${clean(f.center_name||'—')} ›</button><div class="farmer-financial-mini"><span>${t('अनामत / लि.','Anamat / L')}<b>${f.bachat_per_litre==null?'—':money(f.bachat_per_litre)}</b></span><span>${t('फरक / लि.','Difference / L')}<b>${f.difference_per_litre==null?'—':clean(f.difference_per_litre)+' ₹'}</b></span><span>${t('व्याज / टर्म','Interest / term')}<b>${f.term_interest_rate==null?t('डेअरी दर','Dairy rate'):clean(f.term_interest_rate)+'%'}</b></span></div><small>${t('अॅडव्हान्स बाकी','Advance balance')}: ${f.advance_outstanding==null?'—':money(f.advance_outstanding)}</small></article>`).join('')||empty();
+ tbody.innerHTML=farmerRegister.rows.map(farmerRegisterCells).join('')||`<tr><td colspan="26">${empty()}</td></tr>`;
+ const cards=$('#ownerFarmerCards');if(cards)cards.innerHTML=farmerRegister.rows.map(f=>`<button type="button" class="owner-directory-card farmer-compact-row" data-action="customerDetail" data-id="${clean(f.id)}"><span class="farmer-compact-name"><b>${clean(f.code)} · ${clean(f.name)}</b><small>${clean(f.center_name||'—')}</small></span><div class="farmer-financial-mini"><span>${t('अनामत / लि.','Anamat / L')}<b>${f.bachat_per_litre==null?'—':money(f.bachat_per_litre)}</b></span><span>${t('फरक / लि.','Difference / L')}<b>${f.difference_per_litre==null?'—':clean(f.difference_per_litre)+' ₹'}</b></span><span>${t('व्याज / टर्म','Interest / term')}<b>${f.term_interest_rate==null?t('डेअरी दर','Dairy rate'):clean(f.term_interest_rate)+'%'}</b></span></div><small>${t('अॅडव्हान्स बाकी','Advance balance')}: ${f.advance_outstanding==null?'—':money(f.advance_outstanding)}</small></button>`).join('')||empty();
  const count=$('#farmerRegisterCount');if(count)count.textContent=t(`${farmerRegister.total} शेतकरी · ${farmerRegister.rows.length} दाखवले`,`${farmerRegister.rows.length} of ${farmerRegister.total} farmers`);
  const more=$('#farmerRegisterMore');if(more)more.hidden=farmerRegister.next===null;
 }
@@ -1931,9 +1929,9 @@ async function customersPage(){
  }
  try{state.centers=(await api('/api/v3/centers')).centers||[];}catch{state.centers=[];}
  $('#view').innerHTML=`<div class="farmer-register-page">
- <div class="sectionline farmer-register-heading"><p class="small-muted">${t('संपूर्ण उत्पादक नोंदवही · Excel प्रमाणे तक्ता · बँक खाते फक्त लपवलेले','Complete producer master register · spreadsheet layout · masked bank data')}</p><div class="actions">${btn('＋ '+t('शेतकरी जोडा','Add farmer'),'newCustomer','primary')}${btn('▦ '+t('सेटिंग्ज नोंदवही','Settings register'),'openFarmerSheet')}</div></div>
+ <div class="sectionline farmer-register-heading"><div class="actions">${btn('＋ '+t('शेतकरी जोडा','Add farmer'),'newCustomer','primary')}</div></div>
  <section class="panel farmer-register-panel"><div class="panelhead"><h2>${t('शेतकरी / उत्पादक माहिती नोंदवही','Producer information register')}</h2><span class="small-muted" id="farmerRegisterCount"></span></div>
- <div class="farmer-register-toolbar"><label>${t('शोध','Search')}<input id="customerSearch" type="search" placeholder="${t('रोल / नाव / केंद्र शोधा','Roll / name / centre')}" value="${clean(farmerRegister.q)}" autocomplete="off"></label><label>${t('केंद्र','Center')}<select id="farmerRegisterCenter"><option value="">${t('सर्व केंद्रे','All centers')}</option>${state.centers.map(c=>`<option value="${c.id}" ${String(c.id)===farmerRegister.center?'selected':''}>${clean(c.name)}</option>`).join('')}</select></label><button class="btn outline" id="farmerRegisterRefresh">↻ ${t('ताजे करा','Refresh')}</button></div>
+ <div class="farmer-register-toolbar"><label>${t('शोध','Search')}<input id="customerSearch" type="search" placeholder="${t('रोल / नाव / केंद्र शोधा','Roll / name / centre')}" value="${clean(farmerRegister.q)}" autocomplete="off"></label><label>${t('केंद्र','Center')}<select id="farmerRegisterCenter"><option value="">${t('सर्व केंद्रे','All centers')}</option>${state.centers.map(c=>`<option value="${c.id}" ${String(c.id)===farmerRegister.center?'selected':''}>${clean(c.name)}</option>`).join('')}</select></label></div>
  <p class="small-muted farmer-register-hint">${t('← → आडवे स्क्रोल · ↑ ↓ शेतकरी बदला · Enter तपशील · F शोध · N नवीन','Horizontal scroll · Up/Down change farmer · Enter details · F search · N new')}</p>
  <div id="farmerRegisterStatus" role="status" class="small-muted"></div>
  <div class="farmer-register-scroll" tabindex="0" aria-label="${t('पूर्ण शेतकरी नोंदवही','Full farmer register')}">
@@ -1945,13 +1943,12 @@ async function customersPage(){
  t('शासकीय Farmer ID','Government Farmer ID'),t('Cow IDs','Cow IDs'),t('PAN','PAN'),
  t('आधार (शेवटचे 4)','Aadhaar last 4'),t('बँकेचे नाव','Bank'),t('शाखा','Branch'),
  t('बँक खाते','Account'),t('IFSC','IFSC'),t('खाते प्रकार','Account type'),
- t('पेमेंट पद्धत','Payment mode'),t('खातेदार','Beneficiary'),t('पडताळणी','Verified'),t('बदला','Edit')
+ t('पेमेंट पद्धत','Payment mode'),t('खातेदार','Beneficiary'),t('पडताळणी','Verified')
  ].map((h,i)=>`<th class="${i===0?'farmer-register-sticky-roll':i===1?'farmer-register-sticky-name':''}">${h}</th>`).join('')}</tr></thead><tbody id="farmerRegisterBody"></tbody></table></div>
  <div id="ownerFarmerCards" class="owner-directory-cards"></div>
- <div class="farmer-register-footer"><span class="small-muted">${t('बँक खाते लपवलेले व आधार फक्त शेवटचे चार अंक. ओळीवर Enter = पूर्ण तपशील.','Bank details masked; Aadhaar last four only. Enter = details.')}</span><button id="farmerRegisterMore" class="btn outline" hidden>${t('पुढील 250 शेतकरी','Next 250 farmers')} ↓</button></div></section></div>`;
+ <div class="farmer-register-footer"><button id="farmerRegisterMore" class="btn outline" hidden>${t('पुढील 250 शेतकरी','Next 250 farmers')} ↓</button></div></section></div>`;
  let timer;$('#customerSearch').addEventListener('input',e=>{clearTimeout(timer);farmerRegister.q=e.target.value.trim();timer=setTimeout(()=>loadFarmerRegister(),150)});
  $('#farmerRegisterCenter').onchange=e=>{farmerRegister.center=e.target.value;loadFarmerRegister()};
- $('#farmerRegisterRefresh').onclick=()=>loadFarmerRegister();
  $('#farmerRegisterMore').onclick=()=>loadFarmerRegister(true);
  $('#customerSearch').addEventListener('keydown',e=>{if(e.key==='ArrowDown'){$('.farmer-register-row')?.focus();e.preventDefault();}});
  $('.farmer-register-scroll').addEventListener('keydown',e=>{

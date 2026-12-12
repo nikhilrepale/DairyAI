@@ -149,7 +149,7 @@ class SettlementService:
             from .finance_v39 import TermAdjustments
             self._term_adjustments[key]=TermAdjustments(self.db,self.dairy_id,start,end)
         from .settlement_credits import credit_values
-        distribution, scheduled_rebate = credit_values(self.db,self.dairy_id,customer.id,start,end,anamat, rows=self._batch["credits"].get(customer.id, []) if self._batch is not None else None)
+        distribution, scheduled_rebate = credit_values(self.db,self.dairy_id,customer.id,start,end,anamat, rows=self._batch["credits"].get(customer.id, []) if self._batch is not None else None, available_balance=self._batch["credit_balances"].get(customer.id,ZERO) if self._batch is not None else None)
         additional=self._term_adjustments[key].for_farmer(
             customer.id, milk_lines, payable+distribution+scheduled_rebate, litres)
         additional['annual_rebate']=str(cash(dec(additional['annual_rebate'])+scheduled_rebate))
@@ -234,6 +234,13 @@ class SettlementService:
             AnamatEntry.dairy_id==self.dairy_id).group_by(AnamatEntry.customer_id).all())
         from .settlement_credits import drafts
         group('credits', drafts(self.db,self.dairy_id,start,end), 'customer_id')
+        data["credit_balances"] = {}
+        ids = sorted(fid for fid, rows in data["credits"].items()
+                     if any(r.kind == "ANAMAT" and dec(r.value) for r in rows))
+        for offset in range(0, len(ids), 400):
+            data["credit_balances"].update(dict(self.db.query(AnamatEntry.customer_id, func.sum(AnamatEntry.amount)).filter(
+                AnamatEntry.dairy_id == self.dairy_id, AnamatEntry.entry_date <= end,
+                AnamatEntry.customer_id.in_(ids[offset:offset+400])).group_by(AnamatEntry.customer_id).all()))
         return data
 
     def term_preview(self, start:date, end:date):

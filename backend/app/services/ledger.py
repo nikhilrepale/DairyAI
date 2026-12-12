@@ -35,6 +35,36 @@ class LedgerService:
         self.db.flush()
         return entry, True
 
+    def post_many(self, postings):
+        """Post settlement ledger entries with bounded reads, preserving reference idempotency."""
+        postings = list(postings)
+        if not postings:
+            return
+        customer_ids = {p[0] for p in postings}
+        references = {p[4] for p in postings if p[4]}
+        found, existing = set(), set()
+        def chunks(values):
+            values = sorted(values)
+            for offset in range(0, len(values), 400):
+                yield values[offset:offset + 400]
+        for chunk in chunks(customer_ids):
+            found.update(r[0] for r in self.db.query(Customer.id).filter(
+                Customer.dairy_id == self.dairy_id, Customer.id.in_(chunk)).all())
+        if found != customer_ids:
+            raise ValueError("Customer not found")
+        for chunk in chunks(references):
+            existing.update(r[0] for r in self.db.query(LedgerEntry.reference).filter(
+                LedgerEntry.dairy_id == self.dairy_id, LedgerEntry.reference.in_(chunk)).all())
+        for customer_id, entry_type, amount, description, reference, entry_date in postings:
+            if reference and reference in existing:
+                continue
+            self.db.add(LedgerEntry(
+                dairy_id=self.dairy_id, customer_id=customer_id, entry_type=entry_type,
+                amount=Decimal(amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                description=description, reference=reference or "", entry_date=entry_date))
+            if reference:
+                existing.add(reference)
+
     def balance(self, customer_id):
         value = self.db.query(func.coalesce(func.sum(LedgerEntry.amount), 0)).filter(
             LedgerEntry.customer_id == customer_id,

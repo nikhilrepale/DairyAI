@@ -337,3 +337,26 @@
 }
 
 @media(max-width:720px){#shell .milk-work-tabs-three{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;margin:0 0 8px;gap:4px}#shell .milk-work-tabs-three .tab{min-width:0;min-height:40px;padding:5px 3px;font-size:12px}#view[data-owner-page="check"]>.entry-head{display:none}#shell .manual-milk-panel{padding:8px}#shell .quick-milk-form{gap:5px}}
+
+/* v425: compact registers; preserve semantic warning and focus states. */
+#shell .review-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+#shell .review-toolbar input{flex:1 1 220px;max-width:420px;min-width:0;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:#fff;font:inherit}
+#shell .review-toolbar .btn{margin-left:auto;white-space:normal}
+#shell .review-register [hidden]{display:none!important}
+#shell .farmer-register-heading{justify-content:flex-end}
+#shell table:not(.studio-grid) tbody tr:nth-child(even of :not([hidden])){background-color:#edf3ee}
+#shell table:not(.studio-grid) tbody tr:nth-child(odd of :not([hidden])){background-color:#fff}
+#shell table:not(.studio-grid) tbody tr:hover,#shell table:not(.studio-grid) tbody tr:focus-within{background-color:#e2efe5}
+#shell table tbody tr.workflow-row-vague{background-color:#fff3d8}
+#shell .farmer-register-table tbody tr td:is(.farmer-register-sticky-roll,.farmer-register-sticky-name){background-color:inherit}
+@media(max-width:720px){
+ #shell .review-toolbar input{max-width:none;flex-basis:100%}
+ #shell .review-toolbar .btn{width:100%;margin:0}
+ #shell .owner-directory-cards{gap:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+ #shell .owner-directory-cards .farmer-compact-row{display:grid;width:100%;text-align:left;font:inherit;color:inherit;border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;padding:10px;gap:6px;background:#fff}
+ #shell .owner-directory-cards .farmer-compact-row:nth-child(even){background:#edf3ee}
+ #shell .farmer-compact-name{display:flex;align-items:center;justify-content:space-between;gap:8px}
+ #shell .farmer-compact-name small{font-size:11px;color:#58705e}
+ #shell .farmer-compact-row .farmer-financial-mini{gap:4px}
+ #shell .mobile-card-list>.record-card:nth-child(even),#shell .owner-advance-card:nth-child(even){background:#edf3ee}
+}

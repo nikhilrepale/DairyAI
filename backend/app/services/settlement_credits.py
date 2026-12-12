@@ -22,11 +22,11 @@ def drafts(db,did,start,end):
     return db.query(SettlementCreditDraft).filter_by(dairy_id=did,start_date=start,end_date=end).all()
 
 
-def credit_values(db,did,fid,start,end,anamat, *, rows=None):
+def credit_values(db,did,fid,start,end,anamat, *, rows=None, available_balance=None):
     if rows is None: rows=db.query(SettlementCreditDraft).filter_by(dairy_id=did,customer_id=fid,start_date=start,end_date=end).all()
     values={r.kind:dec(r.value) for r in rows}
     distribution=cash(values.get('ANAMAT',ZERO))
-    if distribution and distribution>max(ZERO,balance(db,did,fid,end)+anamat):
+    if distribution and distribution>max(ZERO,(balance(db,did,fid,end) if available_balance is None else available_balance)+anamat):
         raise HTTPException(409,'Anamat balance changed; review distribution')
     rate=values.get('REBATE',ZERO)
     rebate=cash(eligible(db,did,fid,end)[3]*rate) if rate else ZERO

@@ -19,7 +19,7 @@ def test_preview_query_budget_and_equivalence():
         dairy = Dairy(name='Test', dairy_code='Q422')
         db.add(dairy); db.flush()
         did = dairy.id
-        for size in (1, 50):
+        for size in (1, 50, 250):
             existing = db.query(Customer).filter_by(dairy_id=did).count()
             db.add_all([Customer(dairy_id=did, code=str(i), name='Farmer') for i in range(existing, size)])
             db.commit()

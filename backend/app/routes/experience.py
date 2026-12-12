@@ -410,15 +410,28 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
         raise HTTPException(409,'Platform beneficiary bank account must be configured before finalizing deductions')
     period=existing or BillingPeriod(dairy_id=context.dairy.id,start_date=body.start,end_date=body.end)
     db.add(period);db.flush()
+    postings, notes = [], []
+    def queue_post(*args):
+        postings.append(args)
+    advance_ids = sorted({r['advance_id'] for item in preview['bills'] for r in item['repayments']})
+    locked_advances = {}
+    for offset in range(0, len(advance_ids), 400):
+        rows = db.query(Advance).filter(Advance.dairy_id==context.dairy.id,
+            Advance.id.in_(advance_ids[offset:offset+400])).order_by(Advance.id).populate_existing().with_for_update().all()
+        locked_advances.update({row.id: row for row in rows})
     cash_settled_count=0
     cash_settled_total=ZERO
+    bills = []
     for item in preview['bills']:
         bill=CustomerBill(dairy_id=context.dairy.id,customer_id=item['customer_id'],
          period_id=period.id,milk_amount=dec(item['milk_amount']),feed_amount=dec(item['feed_amount']),
          advance_principal=dec(item['advance_principal']),advance_interest=dec(item['advance_interest']),
          anamat_amount=dec(item['anamat_amount']),payable=dec(item['payable']),
          snapshot=item,created_by=context.user.id)
-        db.add(bill);db.flush()
+        bills.append(bill)
+    db.add_all(bills)
+    db.flush()
+    for item, bill in zip(preview['bills'], bills):
         # Dairy policy: finalized CASH bills are assumed settled automatically.
         # This audit record does not mean the software physically handed over cash.
         # Do not post another LedgerEntry: deductions and net payable are already
@@ -435,46 +448,46 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
         if dec(item['platform_fee_collected']):
             db.add(PlatformFeeAllocation(dairy_id=context.dairy.id,bill_id=bill.id,
                 period_id=period.id,amount=dec(item['platform_fee_collected'])))
-            LedgerService(db,context.dairy.id).post(item['customer_id'],'platform_management_fee',
+            queue_post(item['customer_id'],'platform_management_fee',
                 -dec(item['platform_fee_collected']),f'Application fee withheld in bill #{bill.id}',
                 f'bill-{bill.id}-platform-fee',body.end)
         if dec(item.get('management_deduction', 0)):
-            LedgerService(db,context.dairy.id).post(item['customer_id'],'dairy_management_deduction',
+            queue_post(item['customer_id'],'dairy_management_deduction',
                 -dec(item['management_deduction']),f'Dairy management expense withheld in bill #{bill.id}',
                 f'bill-{bill.id}-management-deduction',body.end)
         if dec(item['difference_amount']):
-            LedgerService(db,context.dairy.id).post(item['customer_id'],'milk_difference_adjustment',
+            queue_post(item['customer_id'],'milk_difference_adjustment',
                 dec(item['difference_amount']),f'Per-litre adjustment for bill #{bill.id}',
                 f'bill-{bill.id}-difference',body.end)
         if dec(item['annual_rebate']):
-            LedgerService(db,context.dairy.id).post(item['customer_id'],'annual_rebate_credit',
+            queue_post(item['customer_id'],'annual_rebate_credit',
                 dec(item['annual_rebate']),f'Annual bonus for bill #{bill.id}',
                 f'bill-{bill.id}-annual-rebate',body.end)
         for repayment in item['repayments']:
-            adv=db.query(Advance).filter_by(id=repayment['advance_id'],dairy_id=context.dairy.id).with_for_update().first()
+            adv=locked_advances.get(repayment['advance_id'])
             amount=dec(repayment['installment']); interest=dec(repayment['interest'])
             if adv is None or cash(adv.outstanding)<amount:raise HTTPException(409,'Advance changed; refresh bills')
             adv.outstanding=cash(adv.outstanding)-amount
             db.add(AdvanceRepayment(dairy_id=context.dairy.id,advance_id=adv.id,bill_id=bill.id,
                 amount=amount,interest=interest))
             if amount:
-                LedgerService(db,context.dairy.id).post(item['customer_id'],'advance_repayment',amount,
+                queue_post(item['customer_id'],'advance_repayment',amount,
                     f'Advance #{adv.id} principal recovered',f'bill-{bill.id}-advance-{adv.id}-principal',body.end)
-                LedgerService(db,context.dairy.id).post(item['customer_id'],'advance_installment_withheld',-amount,
+                queue_post(item['customer_id'],'advance_installment_withheld',-amount,
                     f'Installment withheld in bill #{bill.id}',f'bill-{bill.id}-withheld-{adv.id}',body.end)
         if dec(item['advance_interest']):
-            LedgerService(db,context.dairy.id).post(item['customer_id'],'advance_interest',-dec(item['advance_interest']),
+            queue_post(item['customer_id'],'advance_interest',-dec(item['advance_interest']),
                 'Advance interest for settlement',f'bill-{bill.id}-interest',body.end)
         if dec(item['anamat_amount']):
             db.add(AnamatEntry(dairy_id=context.dairy.id,customer_id=item['customer_id'],
               entry_date=body.end,amount=dec(item['anamat_amount']),entry_type='withheld',
               reference=f'bill-{bill.id}-anamat',created_by=context.user.id))
-            LedgerService(db,context.dairy.id).post(item['customer_id'],'anamat_withheld',-dec(item['anamat_amount']),
+            queue_post(item['customer_id'],'anamat_withheld',-dec(item['anamat_amount']),
                 'Anamat savings credit',f'bill-{bill.id}-anamat',body.end)
         from ..services.settlement_credits import post_credits
         post_credits(db,context.dairy.id,body.start,body.end,item,bill.id,context.user.id)
         if dec(item.get('anamat_distribution',0)):
-            LedgerService(db,context.dairy.id).post(item['customer_id'],'anamat_distribution',
+            queue_post(item['customer_id'],'anamat_distribution',
                 dec(item['anamat_distribution']),'Anamat returned in settlement',f'bill-{bill.id}-anamat-distribution',body.end)
         if item.get('has_activity'):
             amount = abs(dec(item.get('payable', 0)))
@@ -485,9 +498,11 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
                 message=f'{body.start} ते {body.end} या कालावधीचे बिल तयार आहे. '
                         f'{direction} रक्कम रु. {amount:,.2f}. बिल पाहण्यासाठी ही सूचना उघडा.')
             db.add(note)
-            db.flush()
-            db.add(V3OutboxEvent(dairy_id=context.dairy.id, notification_id=note.id,
-                                 event_type='BILL_FINALIZED'))
+            notes.append(note)
+    LedgerService(db,context.dairy.id).post_many(postings)
+    db.flush()
+    db.add_all([V3OutboxEvent(dairy_id=context.dairy.id, notification_id=note.id,
+                             event_type="BILL_FINALIZED") for note in notes])
     from ..services.finance_v39 import TermAdjustments
     from ..services.platform_remittance import accrue
     pricing=TermAdjustments(db,context.dairy.id,body.start,body.end).pricing
