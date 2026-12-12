@@ -240,3 +240,25 @@
 @media(min-width:761px){#shell .owner-rate-quick{display:none}}
 @media(max-width:760px){.owner-history-actions .btn{flex:1 1 120px}.owner-history-arrows strong{font-size:13px}}
 .owner-history-picker select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px;background:#fff;color:inherit}
+
+/* v411: one responsive settlement workspace. */
+.settlement-workspace{display:grid;gap:16px;min-width:0}
+.settlement-workspace .panelhead{flex-wrap:wrap;gap:8px;margin-bottom:0}
+.settlement-picker{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:10px;max-width:680px;width:100%;margin:auto}
+.settlement-picker>button{min-height:44px;font-size:24px;padding:0}
+.settlement-period{text-align:center;min-width:0;display:grid;gap:8px}
+.settlement-selectors{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.settlement-selectors>*{min-width:0;max-width:100%;min-height:42px;border:1px solid var(--line);border-radius:8px;padding:6px;background:#fff;color:inherit}
+.settlement-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.settlement-totals .statcard{min-width:0;margin:0;box-shadow:none;padding:12px}
+.settlement-totals .stat-icon,.settlement-totals .statnote{display:none}
+.settlement-totals .statvalue{overflow-wrap:anywhere;font-size:clamp(16px,2vw,25px)}
+.settlement-actions{display:flex;flex-wrap:wrap;gap:8px}
+.settlement-actions .btn{flex:1 1 130px;min-height:44px}
+#settlementDetails{border-top:1px solid var(--line);padding-top:12px;min-width:0}
+#settlementDetails summary{cursor:pointer;font-weight:700;padding:8px 0}
+#settlementSearch{width:100%;margin:8px 0;min-height:44px}
+#settlementList{max-height:420px;overflow:auto;touch-action:pan-y}
+.settlement-farmer{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:start;border:0;border-bottom:1px solid var(--line);background:transparent;color:inherit;padding:12px 4px;cursor:pointer}
+.settlement-farmer small{display:block}.settlement-farmer strong{flex-shrink:0}
+@media(max-width:600px){.settlement-workspace{padding:12px;gap:12px}.settlement-totals{grid-template-columns:repeat(2,minmax(0,1fr))}.settlement-totals .statcard:last-child{grid-column:1/-1}.settlement-picker{gap:5px}.settlement-period strong{font-size:14px}.settlement-selectors>*{width:100%}.settlement-actions .btn{flex-basis:100%}.settlement-farmer{font-size:13px}}

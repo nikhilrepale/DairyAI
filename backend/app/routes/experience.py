@@ -308,7 +308,7 @@ def anamat_payout(body:PayoutIn,context:OwnerDep,db:Session=Depends(get_db)):
     return {'balance':str(cash(balance)-cash(body.amount))}
 
 @router.get('/billing/preview')
-def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(...),db:Session=Depends(get_db)):
+def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(...),db:Session=Depends(get_db),summary:bool=False):
     DateRange(start=start,end=end)
     existing=db.query(BillingPeriod).filter_by(dairy_id=context.dairy.id,start_date=start,end_date=end,status='FINALIZED').first()
     if existing:
@@ -316,13 +316,18 @@ def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(..
         snapshots=[_snapshot_with_payable_words(bill.snapshot) for bill in bills]
         total_keys=('litres','milk_amount','feed_amount','advance_principal','advance_interest',
                     'anamat_amount','difference_amount','annual_rebate','platform_fee_due',
-                    'platform_fee_collected','platform_fee_uncollected','management_deduction','payable')
-        return {'start':str(start),'end':str(end),'bills':snapshots,
+                    'platform_fee_collected','platform_fee_uncollected','management_deduction','payable','total_deductions','total_earnings')
+        return {'start':str(start),'end':str(end),'bills':[] if summary else snapshots,
             'totals':{key:str(sum((dec(b.get(key,0)) for b in snapshots),ZERO)) for key in total_keys},
             'bill_count':len(snapshots),'status':'FINALIZED','period_id':existing.id,
             'owner_subscription_due':str(__import__('app.services.finance_v39',fromlist=['TermAdjustments']).TermAdjustments(db,context.dairy.id,start,end).owner_subscription)}
     service=SettlementService(db,context.dairy.id)
-    return {**service.term_preview(start,end), 'status':'DRAFT',
+    preview=service.term_preview(start,end)
+    for key in ('total_deductions','total_earnings'):
+        preview['totals'][key]=str(sum((dec(b.get(key,0)) for b in preview['bills']),ZERO))
+    if summary:
+        preview['bills']=[]
+    return {**preview, 'status':'DRAFT',
         'pending_scan_count':db.query(func.count(ScanRow.id)).join(ScanBatch).filter(
             ScanRow.dairy_id==context.dairy.id,
             ScanBatch.dairy_id==context.dairy.id,
@@ -333,9 +338,11 @@ def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(..
 
 @router.get('/billing/history')
 def billing_history(context:OwnerManagerDep,db:Session=Depends(get_db)):
-    periods=db.query(BillingPeriod).filter_by(dairy_id=context.dairy.id).order_by(BillingPeriod.id.desc()).limit(40).all()
+    periods=db.query(BillingPeriod,func.count(CustomerBill.id)).outerjoin(CustomerBill,
+        (CustomerBill.period_id==BillingPeriod.id)&(CustomerBill.dairy_id==context.dairy.id)).filter(
+        BillingPeriod.dairy_id==context.dairy.id).group_by(BillingPeriod.id).order_by(BillingPeriod.start_date.desc()).all()
     return [{'id':p.id,'start':str(p.start_date),'end':str(p.end_date),'status':p.status,
-      'count':db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=p.id).count()} for p in periods]
+      'count':count} for p,count in periods]
 
 @router.post('/billing/finalize')
 def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db)):

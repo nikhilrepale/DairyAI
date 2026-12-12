@@ -2297,47 +2297,57 @@ function openSingleWhatsapp(){
 
 function anamatDialog(){showModal(t('अनामत वितरण','Pay anamat'),`<div class="formgrid">${select('anCustomer',t('शेतकरी','Farmer'),customerOptions())}${input('anAmount',t('रक्कम','Amount'),'','number','min="0.01" step="0.01"')}${input('anDate',t('तारीख','Date'),today(),'date')}${input('anNote',t('तपशील','Notes'))}</div>`,btn(t('अनामत वितरण जतन','Record payout'),'saveAnamat','primary'))}
 async function saveAnamat(){await post('/api/v2/anamat/payout',{customer_id:Number(value('anCustomer')),amount:value('anAmount'),payout_date:value('anDate'),note:value('anNote')});closeModal();toast(t('अनामत दिली','Payout recorded'));await go('advances')}
-async function billingPage(){const [preview,history,pendingFees]=await Promise.all([api(`/api/v2/billing/preview?start=${state.start}&end=${state.end}`),api('/api/v2/billing/history'),state.session.role==='OWNER'?api('/api/v2/finance/platform-fees/pending'):Promise.resolve({dairy_pricing:[],farmer_overrides:[]})]);state.billing=preview;state.pendingFees=pendingFees;
- const finalized=history.find(p=>p.start===state.start&&p.end===state.end&&p.status==='FINALIZED');ownerHistoryIndex=0;state.bankHistory=history.filter(p=>p.status==='FINALIZED');state.bankPeriod=finalized?.id||state.bankHistory[0]?.id||null;
- const openPeriod=state.end>today();
- const blockedRows=Number(preview.unreconciled_v3_count||0)+Number(preview.pending_scan_count||0);
- const v3ReconciliationRequired=Number(preview.unreconciled_v3_count||0)>0;
- const milkIssues=preview.v3_issues||[];
- const reasons={NEEDS_APPROVAL:t('दूध तपासणी व दर मंजुरी बाकी','Milk quality/rate approval pending'),
-  NEEDS_SENDING:t('शेतकऱ्याला रक्कम पाठवणे बाकी','Send approved milk to farmer'),
-  DUPLICATE_V2_V3:t('दुहेरी नोंद: जुन्या व नवीन वहीत एकच दूध','Duplicate milk in old and new registers'),
-  INVALID_VALUATION:t('दर / रक्कम जुळत नाही','Rate or amount needs correction'),
-  UNKNOWN_FARMER:t('शेतकरी खात्याची माहिती उपलब्ध नाही','Farmer record not found')};
- const issueCount=(reason)=>Number(preview.v3_issue_counts?.[reason]||0);
- const canFinalize=!finalized&&!openPeriod&&!blockedRows;
- const totals=preview.totals;const tableRows=preview.bills.filter(b=>b.has_activity).map(b=>`<tr class="clickable" data-action="billDetail" data-id="${b.customer_id}"><td class="namecell">${clean(b.code)} · ${clean(b.name)}</td><td>${money(b.milk_amount)}</td><td>${money(b.total_deductions)}</td><td class="numeric ${amountColor(b.payable)}">${money(b.payable)}</td><td>›</td></tr>`).join('');
- $('#view').innerHTML=`<div class="sectionline"><p class="small-muted">${t('दूधाची रक्कम + दर फरक − अनामत − अॅप शुल्क − उचल हप्ता − व्याज − व्यवस्थापन खर्च','Milk + rate difference − anamat savings − application fee − advance installment − interest − management cost')}</p>${finalized?pill(t('अंतिम हिशोब तयार','Finalized')):btn('✓ '+t('बिलं अंतिम करा','Finalize bills'),'finalizeBills','primary',canFinalize?'':'disabled title="पहिले टर्म पूर्ण करा आणि बाकी दूध नोंदी तपासा"')}${finalized?btn('⬇ '+t('सर्व शेतकऱ्यांची एकत्र PDF बिले','Download all farmer bills (PDF)'),'printTermBills','primary'):''}${finalized?btn('⬇ '+t('हिशोब Excel','Settlement Excel'),'downloadSettlementExcel','outline'):''}${state.session.role==='OWNER'?btn('▤ '+t('बँक Excel / रोख सारांश','Bank Excel / cash summary'),'bankPreview','outline'):''}</div>
- ${termControls()}<div class="actions" style="margin:0 0 14px">${btn('◷ '+t('मागील पूर्ण १० दिवस','Previous completed term'),'previousCompletedTerm','outline')}</div>
- ${openPeriod?`<div class="notice warn" role="status"><b>${t('हा टर्म अजून सुरू आहे','This settlement period is still open')} (${clean(state.start)} — ${clean(state.end)}).</b> ${t('टर्म संपण्यापूर्वी अंतिम बिल किंवा बँक फाईल तयार करू नका. स्थानिक डेमोसाठी मागील पूर्ण टर्म निवडा.','Do not finalize future milk collections. For a local demo, choose the previous completed term.')}</div>`:''}
- ${blockedRows?`<section class="notice warn billing-attention" role="status"><b>${blockedRows} ${t('नोंदी बाकी असल्याने बिल अंतिम करता येत नाही.','records must be resolved before finalization.')}</b>
- ${v3ReconciliationRequired?`<p>${t('मंजूर न झालेल्या किंवा न पाठवलेल्या नोंदींचे पैसे बिलात जोडलेले नाहीत.','Unapproved or unsent milk is excluded from payable amounts.')}</p>
- <div class="billing-reasons">${[['NEEDS_APPROVAL',t('तपासणी बाकी','Needs approval')],['NEEDS_SENDING',t('पाठवायच्या','Needs sending')],['DUPLICATE_V2_V3',t('दुहेरी नोंदी','Duplicates')],['INVALID_VALUATION',t('दर तपासा','Invalid pricing')],['UNKNOWN_FARMER',t('शेतकरी उपलब्ध नाही','Missing farmer')]].filter(([k])=>issueCount(k)>0).map(([k,label])=>`<span class="pill warn">${clean(label)}: ${issueCount(k)}</span>`).join('')}</div>
- <ul class="billing-pending-list">${milkIssues.slice(0,5).map(item=>`<li>${clean(item.date)} · ${clean(item.farmer_name||item.farmer_id)} · ${clean(item.shift)} — ${clean(reasons[item.reason]||item.reason)}</li>`).join('')}</ul>
- ${btn('→ '+t('तपासणी / पाठवणी पूर्ण करा','Review and send milk'),'reviewBillingV3','primary')}`:t('अपूर्ण फोटो स्कॅन / मानवी तपासणी पूर्ण करा.','Resolve pending scan reviews first.')}</section>`:''}
- <div class="stats">${stat(t('दूध रक्कम','Milk earnings'),money(totals.milk_amount),'','◉')}${stat(t('पशुखाद्य कपात','Feed deductions'),money(totals.feed_amount),'','▣')}${stat(t('अॅडव्हान्स + व्याज','Advance + interest'),money(Number(totals.advance_principal)+Number(totals.advance_interest)),'','↗')}${stat(t('एकूण देय','Net payable'),money(totals.payable),'','₹')}</div>
- ${state.session.role==='OWNER'&&(pendingFees.dairy_pricing.length||pendingFees.farmer_overrides.length)?panel('नवीन प्लॅटफॉर्म शुल्क — मालक मंजुरी',`<div class="notice warn">आपल्या मंजुरीशिवाय कोणतेही नवीन प्लॅटफॉर्म शुल्क आकारले जाणार नाही.</div>${pendingFees.dairy_pricing.map(p=>`<div class="moneyline"><span>${p.effective_from}: प्रति शेतकरी ₹${p.farmer_term_fee} · डेअरी ₹${p.owner_term_fee} · ${p.collection_cycle==='YEARLY'?'वार्षिक':p.collection_cycle==='MONTHLY'?'मासिक':'टर्म'}</span></div>`).join('')}${pendingFees.farmer_overrides.map(p=>`<div class="moneyline"><span>${clean(p.code)} · ${clean(p.name)} · ${p.effective_from}: ₹${p.fee}</span></div>`).join('')}${btn('सर्व दाखविलेले शुल्क मान्य करा','acceptPlatformFees','primary')}`):''}
- ${preview.v3_included_count?`<div class="notice ok">✓ ${preview.v3_included_count} ${t('मंजूर व पाठवलेल्या दूध नोंदींची रक्कम बिलात मोजली आहे.','Approved and sent milk entries are included in this bill preview.')}</div>`:''}
- ${panel(t('शेतकऱ्यांचा १० दिवसांचा हिशोब','10-day farmer bills'),`<div class="desktop-table">${table([t('शेतकरी','Farmer'),t('दूध रक्कम','Milk amount'),t('कपात','Deductions'),t('देय','Payable'),''],tableRows)}</div>
- <div class="mobile-card-list">${preview.bills.filter(b=>b.has_activity).map(b=>`<button class="record-card" data-action="billDetail" data-id="${b.customer_id}"><span><b>${clean(b.name)} · ${clean(b.code)}</b><small>${t('दूध','Milk')}: ${money(b.milk_amount)} · ${t('कपात','Deductions')}: ${money(b.total_deductions)}</small></span><span class="card-numbers"><strong class="${amountColor(b.payable)}">${money(b.payable)}</strong></span><span class="chevron">›</span></button>`).join('')||empty()}</div>`) }
- ${panel(t('अंतिम हिशोब इतिहास','Finalized periods'),'<div id="ownerHistoryTerm"></div>')}`;
- renderOwnerHistory();
-}
-let ownerHistoryIndex=0;
-function renderOwnerHistory(){
- const root=$('#ownerHistoryTerm');if(!root)return;
- const periods=[...(state.bankHistory||[])].sort((a,b)=>String(b.start).localeCompare(String(a.start)));
- if(!periods.length){root.innerHTML=empty(t('अजून हिशोब अंतिम केलेला नाही','No finalized settlement yet'));return;}
- ownerHistoryIndex=Math.max(0,Math.min(ownerHistoryIndex,periods.length-1));const p=periods[ownerHistoryIndex];
- const months=[...new Set(periods.map(x=>String(x.start).slice(0,7)))];
- const monthLabel=m=>new Intl.DateTimeFormat(state.lang==='mr'?'mr-IN':'en-IN',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(m+'-01T00:00:00Z'));
- const termLabel=x=>{const fmt=new Intl.DateTimeFormat(state.lang==='mr'?'mr-IN':'en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});return fmt.format(new Date(x.start+'T00:00:00Z'))+' — '+fmt.format(new Date(x.end+'T00:00:00Z'));};
- root.innerHTML=`<div class="owner-history-picker"><label>${t('महिना व वर्ष','Month and year')}<select id="ownerHistoryMonth">${months.map(m=>`<option value="${clean(m)}" ${m===String(p.start).slice(0,7)?'selected':''}>${clean(monthLabel(m))}</option>`).join('')}</select></label><div class="owner-history-arrows"><button type="button" class="btn outline" id="ownerHistoryOlder" aria-label="${t('मागील टर्म','Older term')}" ${ownerHistoryIndex===periods.length-1?'disabled':''}>‹</button><div><strong>${clean(termLabel(p))}</strong><small>${num(p.count)} ${t('बिले','bills')} · ${ownerHistoryIndex+1}/${periods.length}</small></div><button type="button" class="btn outline" id="ownerHistoryNewer" aria-label="${t('पुढील टर्म','Newer term')}" ${ownerHistoryIndex===0?'disabled':''}>›</button></div><div class="owner-history-actions">${btn(t('सर्व PDF बिले','All PDF bills'),'printTermBills','outline',`data-id="${p.id}"`)}${btn(t('हिशोब Excel','Settlement Excel'),'downloadSettlementExcel','outline',`data-id="${p.id}"`)}${state.session.role==='OWNER'?btn(t('बँक फाईल','Bank file'),'bankPreview','outline',`data-id="${p.id}"`):''}</div></div>`;
- $('#ownerHistoryOlder').onclick=()=>{ownerHistoryIndex++;renderOwnerHistory();};$('#ownerHistoryNewer').onclick=()=>{ownerHistoryIndex--;renderOwnerHistory();};$('#ownerHistoryMonth').onchange=e=>{ownerHistoryIndex=periods.findIndex(x=>String(x.start).startsWith(e.target.value));renderOwnerHistory();};
+let settlementLoad=0;
+function settlementLabel(p){const fmt=new Intl.DateTimeFormat(state.lang==='mr'?'mr-IN':'en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});return fmt.format(new Date(p.start+'T00:00:00Z'))+' — '+fmt.format(new Date(p.end+'T00:00:00Z'));}
+function settlementAdjacent(p,step){const [y,m,d]=(step<0?p.start:p.end).split('-').map(Number);const day=new Date(y,m-1,d+step,12);return termFor(`${day.getFullYear()}-${String(day.getMonth()+1).padStart(2,'0')}-${String(day.getDate()).padStart(2,'0')}`);}
+async function billingPage(){
+ const request=++settlementLoad,scope=ownerOfflineScope(),start=state.start,end=state.end;
+ state.billing=null;state.bankPeriod=null;
+ const path=`/api/v2/billing/preview?start=${start}&end=${end}&summary=true`;
+ const cache=window.DairyAIOwnerOffline;
+ const cached=scope&&cache?await cache.get(scope,path).catch(()=>null):null;
+ const [preview,history,pendingFees]=await Promise.all([
+ cached?.status==='FINALIZED'?Promise.resolve(cached):api(path),api('/api/v2/billing/history'),
+ state.session.role==='OWNER'&&navigator.onLine!==false?api('/api/v2/finance/platform-fees/pending').catch(()=>null):Promise.resolve(null)]);
+ if(request!==settlementLoad||state.page!=='billing'||scope!==ownerOfflineScope()||start!==state.start||end!==state.end)return;
+ state.billing=preview;state.pendingFees=pendingFees;
+ const finalized=preview.status==='FINALIZED';state.bankHistory=history.filter(p=>p.status==='FINALIZED');
+ if(finalized&&!state.bankHistory.some(p=>p.id===preview.period_id))state.bankHistory.push({id:preview.period_id,start,end,status:'FINALIZED',count:preview.bill_count});
+ state.bankPeriod=finalized?preview.period_id:null;
+ const openPeriod=end>today(),blockedRows=Number(preview.unreconciled_v3_count||0)+Number(preview.pending_scan_count||0);
+ const canFinalize=state.session.role==='OWNER'&&!finalized&&!openPeriod&&!blockedRows&&navigator.onLine!==false&&pendingFees!==null;
+ const totals=preview.totals;
+ const status=finalized?t('अंतिम हिशोब तयार','Finalized'):openPeriod?t('कालावधी सुरू आहे · अंदाजित हिशोब','Current term · preview'):blockedRows?t('तपासणी बाकी','Review required'):t('अंतिम करण्यासाठी तयार','Ready for finalization');
+ const current=termFor(today());
+ const optionsForMonth=m=>{const candidates=[1,11,21].map(d=>termFor(m+'-'+String(d).padStart(2,'0'))).filter(p=>p.start<=current.start);for(const p of state.bankHistory.filter(p=>p.start.startsWith(m)))if(!candidates.some(x=>x.start===p.start&&x.end===p.end))candidates.push(p);return candidates.sort((a,b)=>b.start.localeCompare(a.start));};
+ const month=start.slice(0,7),terms=optionsForMonth(month);if(!terms.some(p=>p.start===start&&p.end===end))terms.push({start,end});
+ $('#view').innerHTML=`<section class="panel settlement-workspace"><div class="panelhead"><h2>${t('शेतकरी देयके','Farmer settlements')}</h2>${pill(status,finalized?'ok':'')}</div>
+ <div class="settlement-picker"><button class="btn outline" id="settlementOlder" ${start<='2000-01-01'?'disabled':''} aria-label="${t('मागील टर्म','Previous term')}">‹</button><div class="settlement-period"><strong>${clean(settlementLabel({start,end}))}</strong><div class="settlement-selectors"><input type="month" id="settlementMonth" aria-label="${t('महिना व वर्ष','Month and year')}" value="${clean(month)}" max="${current.start.slice(0,7)}" min="2000-01"><select id="settlementTerm" aria-label="${t('कालावधी','Term')}">${terms.map(p=>`<option value="${p.start}|${p.end}" ${p.start===start&&p.end===end?'selected':''}>${clean(settlementLabel(p))}</option>`).join('')}</select></div></div><button class="btn outline" id="settlementNewer" aria-label="${t('पुढील टर्म','Next term')}" ${end>=current.end?'disabled':''}>›</button></div>
+ ${!finalized&&blockedRows?`<div class="notice warn"><b>${num(blockedRows)} ${t('नोंदी तपासणे बाकी','records need review')}</b> ${btn(t('तपासणी करा','Review'),'reviewBillingV3','outline')}</div>`:''}
+ ${!finalized&&state.session.role==='OWNER'&&pendingFees===null&&navigator.onLine!==false?`<p class="notice warn">${t('शुल्क माहिती उपलब्ध नाही. पुन्हा पान उघडा.','Fee information unavailable. Reopen this page before finalizing.')}</p>`:''}
+ ${!finalized&&navigator.onLine===false?`<p class="notice warn">${t('जतन केलेला अंदाज · अंतिम करण्यासाठी इंटरनेट आवश्यक','Cached preview · internet required to finalize')}</p>`:''}
+ <div class="settlement-totals">${stat(t('दुधाची रक्कम','Milk earnings'),money(totals.milk_amount),'','')}${stat(t('एकूण कपात','Total deductions'),totals.total_deductions==null?'—':money(totals.total_deductions),'','')}${stat(t('निव्वळ देय','Net payable'),money(totals.payable),'','')}</div>
+ <div class="settlement-actions">${finalized?`${btn(t('हिशोब Excel','Settlement Excel'),'downloadSettlementExcel','primary',`data-id="${preview.period_id}"`)}${state.session.role==='OWNER'?btn(t('बँक फाईल','Bank file'),'bankPreview','outline',`data-id="${preview.period_id}"`):''}${btn(t('सर्व PDF बिले','All PDF bills'),'printTermBills','outline',`data-id="${preview.period_id}"`)}`:canFinalize?btn(t('बिले अंतिम करा','Finalize bills'),'finalizeBills','primary'):''}</div>
+ <details id="settlementDetails"><summary>${t('शेतकऱ्यांचा सविस्तर हिशोब','Detailed farmer settlements')} · ${num(preview.bill_count)}</summary><div id="settlementRows"></div></details></section>
+ ${state.session.role==='OWNER'&&(pendingFees&&(pendingFees.dairy_pricing.length||pendingFees.farmer_overrides.length))?panel('नवीन प्लॅटफॉर्म शुल्क — मालक मंजुरी',`<div class="notice warn">आपल्या मंजुरीशिवाय कोणतेही नवीन प्लॅटफॉर्म शुल्क आकारले जाणार नाही.</div>${pendingFees.dairy_pricing.map(p=>`<div class="moneyline"><span>${p.effective_from}: प्रति शेतकरी ₹${p.farmer_term_fee} · डेअरी ₹${p.owner_term_fee} · ${p.collection_cycle==='YEARLY'?'वार्षिक':p.collection_cycle==='MONTHLY'?'मासिक':'टर्म'}</span></div>`).join('')}${pendingFees.farmer_overrides.map(p=>`<div class="moneyline"><span>${clean(p.code)} · ${clean(p.name)} · ${p.effective_from}: ₹${p.fee}</span></div>`).join('')}${btn('सर्व दाखविलेले शुल्क मान्य करा','acceptPlatformFees','primary')}`):''}`;
+ const selectPeriod=p=>{if(!p||p.start>current.start||p.start<'2000-01-01')return;Object.assign(state,{start:p.start,end:p.end});return go('billing');};
+ $('#settlementOlder').onclick=()=>selectPeriod(settlementAdjacent({start,end},-1));
+ $('#settlementNewer').onclick=()=>selectPeriod(settlementAdjacent({start,end},1));
+ $('#settlementMonth').onchange=e=>{const m=e.target.value;if(/^\d{4}-\d{2}$/.test(m)&&m>= '2000-01'&&m<=current.start.slice(0,7))selectPeriod(optionsForMonth(m)[0]);};
+ $('#settlementTerm').onchange=e=>{const [start,end]=e.target.value.split('|');selectPeriod({start,end});};
+ const details=$('#settlementDetails'),root=$('#settlementRows');let loadingDetails=false,loaded=false;
+ details.ontoggle=async()=>{if(!details.open||loaded||loadingDetails)return;loadingDetails=true;root.textContent=t('हिशोब लोड होत आहे…','Loading settlements…');try{
+ const detailPath=`/api/v2/billing/preview?start=${start}&end=${end}`;
+ const saved=finalized&&scope&&cache?await cache.get(scope,detailPath).catch(()=>null):null;
+ const full=saved?.status==='FINALIZED'?saved:await api(detailPath);
+ if(request!==settlementLoad||!root.isConnected||scope!==ownerOfflineScope())return;
+ if(full.status!==preview.status){await go('billing');return;}
+ state.billing={...preview,bills:full.bills};
+ const rows=full.bills.filter(b=>finalized||b.has_activity);
+ root.innerHTML=`<input id="settlementSearch" placeholder="${t('रोल / नाव / केंद्र शोधा','Search roll / name / centre')}" aria-label="${t('शेतकरी शोधा','Search farmers')}"><div id="settlementList"></div>`;
+ const render=()=>{const q=$('#settlementSearch').value.trim().toLowerCase();const matches=rows.filter(b=>`${b.code} ${b.name} ${b.center_name||''}`.toLowerCase().includes(q));$('#settlementList').innerHTML=matches.length?matches.map(b=>`<button class="settlement-farmer" data-action="billDetail" data-id="${Number(b.customer_id)}"><span><b>${clean(b.code)} · ${clean(b.name)}</b><small>${clean(b.center_name||'')}</small></span><strong class="${amountColor(b.payable)}">${money(b.payable)} ›</strong></button>`).join(''):empty(t('शेतकरी सापडले नाहीत','No farmers found'));};
+ $('#settlementSearch').oninput=render;render();loaded=true;
+ }catch(e){root.textContent=e.message;alertError(e);}finally{loadingDetails=false;}};
 }
 function billDetail(id){const bill=state.billing?.bills.find(b=>b.customer_id===Number(id));if(!bill)return;state.billToShare=bill;
  const difference=Number(bill.difference_amount||0),other=Number(bill.other_deductions||0);
@@ -2530,12 +2540,11 @@ async function bankPreviewDialog(periodId=null){
  const result=await api(`/api/v2/bank/billing/${id}/preview`);
  state.bankPreview=result;
  const issues=result.missing.slice(0,30).map(m=>`<div class="moneyline bank-issue"><span><b>${clean(m.code)} · ${clean(m.name)}</b><small>${clean(m.reason)}</small></span>${m.customer_id?`<button class="iconbutton icon-edit" data-action="customerBank" data-id="${m.customer_id}" title="${t('खाते जोडा','Add bank account')}" aria-label="${t('खाते जोडा','Add bank account')}">✎</button>`:btn(t('सेटिंग्ज','Settings'),'goBankSettings')}</div>`).join('');
- const choices=periods.map(p=>`<option value="${p.id}" ${p.id===id?'selected':''}>${clean(p.start)} — ${clean(p.end)}</option>`).join('');
  const shown=result.preview_rows||[];
  const cashRows=result.cash||[];
  showModal(t('शेतकरी पेमेंट · रोख / ICICI Excel','Farmer payouts · Cash / ICICI Excel'),`<div class="stack">
  <div class="notice">${t('ही निव्वळ झलक आहे; खाते क्रमांक झाकले आहेत. डाउनलोड झालेल्या Excel मध्ये पूर्ण क्रमांक असतील. फाईल डाउनलोड केल्याने पैसे पाठवले जात नाहीत.','This preview masks account numbers. The actual Excel contains full bank details. Download does NOT send money.')}</div>
- <div class="formgrid"><div class="field"><label for="bankTermSelect">${t('अंतिम टर्म','Finalized term')}</label><select id="bankTermSelect">${choices}</select></div>
+ <div class="formgrid"><div class="field"><label for="bankTermSelect">${t('अंतिम टर्म','Finalized term')}</label><strong>${clean(result.start)} — ${clean(result.end)}</strong></div>
  <div class="field"><label for="bankPaymentDate">${t('पेमेंट तारीख','Payment date')}</label><input id="bankPaymentDate" type="date" value="${today()}" required></div></div>
  <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">${stat(t('पेमेंटसाठी पात्र','Positive payouts'),num(result.eligible),'','♙')}${stat(t('बँक नोंदी','Bank-ready rows'),num(result.ready),'','₹')}</div>
  ${cashRows.length?`<section class="cash-settlement-list"><h3>${t('रोख व्यवहाराचा सारांश','Cash settlement summary')}</h3>
@@ -2879,7 +2888,7 @@ async function rebateDispatch(el){
 // Keep tabs visible after ordinary refreshes, direct payroll saves and rebate edits.
 const originalBillingPage=billingPage,originalPayrollPage=payrollPage,originalRebatesPage=rebatesPage;
 const originalCustomersPage=customersPage,originalCentersPage=centersPage;
-billingPage=async function(...args){await originalBillingPage(...args);decorateWorkspace('payments');};
+billingPage=async function(...args){await originalBillingPage(...args);if(state.page==='billing')decorateWorkspace('payments');};
 payrollPage=async function(...args){await originalPayrollPage(...args);decorateWorkspace('payments');};
 rebatesPage=async function(...args){await originalRebatesPage(...args);decorateWorkspace('payments');};
 customersPage=async function(...args){await originalCustomersPage(...args);decorateWorkspace('people');};
