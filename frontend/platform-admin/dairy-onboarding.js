@@ -24,6 +24,7 @@
           <div class="field"><label>डेअरीचे नाव / Dairy name</label><input name="dairy_name" minlength="2" maxlength="160" placeholder="उदा. श्री गणेश दूध संस्था" required></div>
           <div class="field"><label>डेअरी कोड / Dairy code</label><input name="dairy_code" minlength="3" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" placeholder="SHREE01" style="text-transform:uppercase" required><span class="hint">फक्त A–Z, 0–9, - आणि _. नोंदवल्यानंतर हा लॉगिन कोड असेल.</span></div>
           ${ownerFields()}
+          <div class="field"><label>कोणाच्या शिफारसीने? (ऐच्छिक)</label><select name="referrer_id"><option value="">शिफारस नाही</option>${dairies.filter(d=>d.active).map(d=>`<option value="${d.id}">${esc(d.name)} · ${esc(d.code)}</option>`).join('')}</select></div>
           <button type="submit">डेअरी आणि मालक तयार करा</button>
           <p class="hint">मालकासाठी पासवर्ड ठरवायचा नाही. पुढे सुरक्षित WhatsApp निमंत्रण पाठवा.</p>
           <p class="onboard-feedback" role="status" aria-live="polite" hidden></p>
@@ -56,6 +57,7 @@
         const button=form.querySelector('button[type="submit"]');
         const feedback=form.querySelector('.onboard-feedback');
         const body=Object.fromEntries(new FormData(form));
+        if (formId==='newDairyForm') body.referrer_id=body.referrer_id?Number(body.referrer_id):null;
         body.owner_phone=body.owner_phone.trim();
         body.owner_email=body.owner_email.trim();
         body.owner_name=body.owner_name.trim();

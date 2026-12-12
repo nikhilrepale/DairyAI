@@ -20,7 +20,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-RELEASE = "426"
+RELEASE = "427"
 from .request_metrics import RequestSQL, current_sql
 _log = logging.getLogger("dairyai.api")
 if not _log.handlers:

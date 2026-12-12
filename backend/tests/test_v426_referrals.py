@@ -36,3 +36,28 @@ def test_completion(monkeypatch):
         assert complete(Completion(code=code,dairy_id=3),admin,db)['discount_from']==date(2027,1,1)
         with pytest.raises(HTTPException):complete(Completion(code=code_for(4),dairy_id=3),admin,db)
         with pytest.raises(HTTPException):complete(Completion(code=code,dairy_id=1),admin,db)
+
+
+def test_pending_referral_and_public_page(monkeypatch):
+    from app.routes.referrals import owner_referrals, landing
+    monkeypatch.setenv('JWT_SECRET_KEY','test-secret-only-for-referrals-123456789')
+    monkeypatch.setenv('PUBLIC_APP_BASE_URL','https://example.test')
+    monkeypatch.setenv('DAIRYAI_REFERRAL_CONTACT','919876543210')
+    monkeypatch.setattr('app.routes.referrals.india_today',lambda:date(2026,12,12))
+    engine=create_engine('sqlite://')
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        source=Dairy(id=1,name='Source <Dairy>',dairy_code='ONE')
+        db.add_all([source,Dairy(id=2,name='Two',dairy_code='TWO',referred_by_dairy_id=1),Dairy(id=3,name='Three',dairy_code='THREE',referred_by_dairy_id=1)])
+        db.commit()
+        context=SimpleNamespace(dairy=source)
+        assert owner_referrals(context,db)['completed']==0
+        assert owner_referrals(context,db)['url']=='https://example.test/ref/'+code_for(1)
+        page=landing(code_for(1),db).body.decode()
+        assert 'Source &lt;Dairy&gt;' in page and 'https://wa.me/919876543210' in page
+        assert code_for(1) not in page
+        admin=SimpleNamespace(id=None)
+        assert complete(Completion(dairy_id=2),admin,db)['discount_from'] is None
+        assert owner_referrals(context,db)['completed']==1
+        assert complete(Completion(dairy_id=3),admin,db)['discount_from']==date(2027,1,1)
+        assert owner_referrals(context,db)['completed']==2

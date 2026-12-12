@@ -65,6 +65,7 @@ class NewDairyIn(BaseModel):
     owner_name: str = Field(min_length=2,max_length=120)
     owner_phone: str
     owner_email: str | None = None
+    referrer_id: int | None = Field(default=None,gt=0)
 
 
 class NewOwnerIn(BaseModel):
@@ -105,7 +106,9 @@ def create_dairy_with_owner(body:NewDairyIn,admin:PlatformDep,db:Session=Depends
     if db.query(Dairy.id).filter(func.lower(Dairy.dairy_code)==code.lower()).first():
         raise HTTPException(409,'Dairy code already exists. Choose a different code.')
     try:
-        dairy=Dairy(name=name,dairy_code=code,preferred_language='mr',active=True)
+        if body.referrer_id is not None and not db.query(Dairy.id).filter_by(id=body.referrer_id,active=True).first():
+            raise HTTPException(422,'Referring dairy must be active')
+        dairy=Dairy(name=name,dairy_code=code,preferred_language='mr',active=True,referred_by_dairy_id=body.referrer_id)
         db.add(dairy)
         db.flush()
         owner=_new_owner(db,NewOwnerIn(owner_name=body.owner_name,owner_phone=body.owner_phone,
