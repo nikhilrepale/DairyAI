@@ -2295,7 +2295,23 @@ function openSingleWhatsapp(){
  location.href=`https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 }
 
-async function anamatPage(){const data=await api('/api/v2/anamat-register');$('#view').innerHTML=`<section class="panel finance-compact"><div class="sectionline"><h2>${t('अनामत वितरण','Anamat distribution')}</h2><b>${t('उपलब्ध अनामत','Available anamat')}: ${money(data.total)}</b>${btn(t('वितरण नोंदवा','Record distribution'),'anamatPayout','primary')}</div><input class="search" id="anamatSearch" placeholder="${t('रोल / नाव / केंद्र शोधा','Roll / name / centre')}">${table([t('रोल','Roll'),t('शेतकरी','Farmer'),t('केंद्र','Centre'),t('उपलब्ध अनामत','Available balance')],data.rows.map(f=>`<tr data-financial-search="${clean((f.code+' '+f.name+' '+f.center).toLowerCase())}"><td>${clean(f.code)}</td><td>${clean(f.name)}</td><td>${clean(f.center)}</td><td>${money(f.balance)}</td></tr>`).join(''))}</section>`;financialSearch('anamatSearch');}
+async function anamatPage(){await settlementCreditsPage('ANAMAT');}
+async function settlementCreditsPage(kind){
+ const start=state.start,end=state.end,rebate=kind==='REBATE';
+ const data=await api(`/api/v2/settlement-credits/${kind}?start=${start}&end=${end}`);
+ const rows=data.rows; const title=rebate?'बक्षीस / रिबेट':'अनामत वितरण';
+ $('#view').innerHTML=`<section class="panel finance-compact"><h2>${title}</h2><p>या बिलात जमा: ${clean(settlementLabel({start,end}))}</p>
+ ${rebate?'<label>सर्वांसाठी दर ₹/लि. <input id="creditCommon" type="number" min="0" max="100" step="0.0001" value="1"></label>':''}
+ <input class="search" id="creditSearch" placeholder="रोल / नाव शोधा">
+ <div class="scrolltable"><table><thead><tr><th>रोल / शेतकरी</th><th>${rebate?'पात्र दूध (लि.)':'जमा अनामत'}</th><th>${rebate?'दर ₹/लि.':'वितरण ₹'}</th><th>${rebate?'बक्षीस ₹':'शिल्लक ₹'}</th></tr></thead><tbody>${rows.map(f=>`<tr data-credit-id="${f.id}"><td>${clean(f.code)} · ${clean(f.name)}</td><td>${num(f.available)}</td><td><input type="number" min="0" max="${rebate?100:Number(f.available)}" step="${rebate?'0.0001':'0.01'}" value="${clean(f.value??(rebate?'1':f.available))}"></td><td data-credit-result></td></tr>`).join('')}</tbody></table></div><p>एकूण जमा: <b id="creditTotal"></b></p><button class="btn primary" id="creditSave">बिलात ${rebate?'बक्षीस':'अनामत'} जमा करा</button></section>`;
+ const controls=()=>$$('[data-credit-id]');
+ function update(){let total=0;for(const tr of controls()){const f=rows.find(x=>x.id===Number(tr.dataset.creditId)),el=tr.querySelector('input'),v=Number(el.value),amount=rebate?Math.round(Number(f.available)*v*100)/100:v;total+=amount;tr.querySelector('[data-credit-result]').textContent=money(rebate?amount:Number(f.available)-amount);}$('#creditTotal').textContent=money(total);}
+ controls().forEach(tr=>tr.querySelector('input').oninput=update);
+ if(rebate)$('#creditCommon').oninput=e=>{controls().forEach(tr=>tr.querySelector('input').value=e.target.value);update();};
+ $('#creditSearch').oninput=e=>controls().forEach(tr=>tr.hidden=!tr.textContent.toLowerCase().includes(e.target.value.toLowerCase()));
+ $('#creditSave').onclick=()=>run(async()=>{if(controls().some(tr=>!tr.querySelector('input').checkValidity()||tr.querySelector('input').value===''))throw Error('योग्य रक्कम / दर भरा');if(!confirm('निवडलेल्या बिलात जमा करायचे?'))return;await post(`/api/v2/settlement-credits/${kind}`,{start,end,rows:controls().map(tr=>({farmer_id:Number(tr.dataset.creditId),value:tr.querySelector('input').value}))});toast('बिलासाठी जतन केले');await go('billing');});update();
+}
+
 async function anamatDialog(){await loadFinancialFarmers();const data=await api('/api/v2/anamat-register');const balances=new Map(data.rows.map(f=>[Number(f.id),f.balance]));showModal(t('अनामत वितरण','Pay anamat'),`<div class="formgrid">${financialFarmerPicker('an')}<div id="anAvailable" class="sale-picker-wide"></div>${input('anAmount',t('रक्कम','Amount'),'','number','min="0.01" step="0.01"')}${input('anDate',t('तारीख','Date'),today(),'date')}${input('anNote',t('तपशील','Notes'))}</div>`,btn(t('अनामत वितरण जतन','Record payout'),'saveAnamat','primary'));bindSaleFarmerPicker('an','anAmount',f=>{const balance=f?balances.get(Number(f.id)):null;$('#anAvailable').textContent=balance==null?'':t('उपलब्ध अनामत','Available balance')+': '+money(balance);$('#anAmount').value='';$('#anAmount').max=balance??'0';});}
 async function saveAnamat(){const amount=Number(value('anAmount'));if(!Number(value('anCustomer'))||!(amount>0)||amount>Number($('#anAmount').max))throw Error(t('शेतकरी व उपलब्ध रक्कम तपासा','Check farmer and available balance'));if(!confirm(t('प्रत्यक्ष दिलेली अनामत नोंदवायची?','Record an anamat payment already made?')))return;await post('/api/v2/anamat/payout',{customer_id:Number(value('anCustomer')),amount:value('anAmount'),payout_date:value('anDate'),note:value('anNote')});closeModal();toast(t('अनामत दिली','Payout recorded'));await go('anamat');}
 let settlementLoad=0;
@@ -2359,7 +2375,7 @@ async function billingPage(){
  if(window.matchMedia('(min-width: 900px)').matches)await showMode(true);
 }
 function renderSettlementRegister(root,rows){
- const columns=[['code','रोल नं.','Roll'],['name','शेतकरी','Farmer'],['center_name','केंद्र','Centre'],['bank_transfer','बँक भरणा','Bank transfer'],['cash_transfer','रोख भरणा','Cash payout'],['carry_forward','पुढील बाकी','Carry forward'],['litres','दूध (लि.)','Litres'],['milk_amount','दूध रक्कम','Milk earnings'],['difference_amount','फरक','Difference'],['rebate_amount','बक्षीस / रिबेट','Rebate'],['anamat_amount','अनामत','Anamat'],['feed_amount','पशुखाद्य','Feed'],['advance_principal','उचल हप्ता','Advance'],['advance_interest','व्याज','Interest'],['application_charges','अॅप शुल्क','App fee'],['management_deduction','व्यवस्थापन खर्च','Management'],['other_deductions','इतर कपात','Other deductions'],['opening_carry_forward','मागील बाकी','Previous balance'],['total_earnings','एकूण जमा','Total credits'],['total_deductions','एकूण कपात','Total deductions'],['payable','निव्वळ देय','Net payable'],['payout','द्यायची रक्कम','Payout'],['advance_outstanding_after','उचल बाकी','Advance balance']];
+ const columns=[['code','रोल नं.','Roll'],['name','शेतकरी','Farmer'],['center_name','केंद्र','Centre'],['bank_transfer','बँक भरणा','Bank transfer'],['cash_transfer','रोख भरणा','Cash payout'],['carry_forward','पुढील बाकी','Carry forward'],['litres','दूध (लि.)','Litres'],['milk_amount','दूध रक्कम','Milk earnings'],['difference_amount','फरक','Difference'],['rebate_amount','बक्षीस / रिबेट','Rebate'],['anamat_distribution','अनामत वितरण','Anamat return'],['anamat_amount','अनामत','Anamat'],['feed_amount','पशुखाद्य','Feed'],['advance_principal','उचल हप्ता','Advance'],['advance_interest','व्याज','Interest'],['application_charges','अॅप शुल्क','App fee'],['management_deduction','व्यवस्थापन खर्च','Management'],['other_deductions','इतर कपात','Other deductions'],['opening_carry_forward','मागील बाकी','Previous balance'],['total_earnings','एकूण जमा','Total credits'],['total_deductions','एकूण कपात','Total deductions'],['payable','निव्वळ देय','Net payable'],['payout','द्यायची रक्कम','Payout'],['advance_outstanding_after','उचल बाकी','Advance balance']];
  const label=c=>t(c[1],c[2]);const val=(b,k)=>b[k]??(k==='application_charges'?b.platform_fee_collected:undefined);const numeric=(b,k)=>{const v=val(b,k);return v==null||v===''||!Number.isFinite(Number(v))?null:Number(v);};
  const display=(b,c,i)=>i<3?clean(val(b,c[0])??'—'):numeric(b,c[0])===null?'—':c[0]==='litres'?num(numeric(b,c[0])):money(numeric(b,c[0]));
  let sort=0,dir=1,matches=[];const collator=new Intl.Collator(state.lang==='mr'?'mr-IN':'en-IN',{numeric:true,sensitivity:'base'});
@@ -2388,6 +2404,7 @@ async function billDetail(id){const bill=state.billing?.bills.find(b=>b.customer
  <div class="moneyline"><span>${t('एकूण दूध','Total litres')}</span><b>${num(bill.litres)} L</b></div>
  <div class="moneyline"><span>${t('दूध जमा','Milk earnings')}</span><b>${money(bill.milk_amount)}</b></div>
  ${difference>0?`<div class="moneyline"><span>दूध दरातील वाढ</span><b>+ ${money(difference)}</b></div>`:''}
+ ${Number(bill.anamat_distribution||0)>0?`<div class="moneyline"><span>अनामत वितरण</span><b>+ ${money(bill.anamat_distribution)}</b></div>`:''}
  ${Number(bill.year_end_bonus||0)>0?`<div class="moneyline"><span>${t('वर्षअखेर बक्षीस / रिबेट','Year-end rebate')}</span><b>+ ${money(bill.year_end_bonus)}</b></div>`:''}
  ${Number(bill.special_bonus||0)>0?`<div class="moneyline"><span>${t('विशेष बक्षीस','Special bonus')}</span><b>+ ${money(bill.special_bonus)}</b></div>`:''}
  ${deductions.map(([k,v])=>`<div class="moneyline"><span>${k}</span><b>− ${money(v)}</b></div>`).join('')}
@@ -2844,35 +2861,8 @@ function salaryExcel(){const run=staffUI.run;return salaryFile(`/api/v2/payroll/
 function salarySlip(el){return salaryFile(`/api/v2/payroll/runs/${staffUI.run.id}/slips/${el.dataset.id}`,
  `Salary_Slip_${el.dataset.id}.html`,true)}
 
-async function rebatesPage(){
- const year=staffUI.year;
- const result=await api(`/api/v2/bonus/annual-register?year=${year}`);
- staffUI.rebateRows=result.farmers||[];
- const payout=staffUI.rebatePayout;
- $('#view').innerHTML=`<section class="entry-head"><div><h2>🎁 ${t('वार्षिक बक्षीस / रिबेट','Annual Bakshis / Rebate')}</h2>
- <p class="small-muted">${t('प्रत्येक शेतकऱ्याचे मंजूर दूध · एकदाच बक्षीस · देय टर्म वेगळी','Approved milk per farmer · one allocation per collection · future payout term')}</p></div></section>
- <div class="rebate-bar panel"><label>वर्ष <input id="rebateYear" type="number" min="2020" max="2100" value="${year}"></label>
- <label>देय टर्म पासून<input id="rebatePayoutStart" type="date" value="${payout.start}"></label>
- <label>देय टर्म पर्यंत<input id="rebatePayoutEnd" type="date" value="${payout.end}"></label>
- <p class="date-range-error" id="rebateRangeError" role="status" aria-live="polite" hidden></p></div>
- <div class="sectionline finance-compact"><b>${t('पात्र दूध','Eligible milk')}: ${num(staffUI.rebateRows.reduce((n,f)=>n+Number(f.eligible_litres),0))} L</b><b>${t('मंजूर बक्षीस','Approved rebate')}: ${money(staffUI.rebateRows.reduce((n,f)=>n+(f.award?.status==='APPROVED'?Number(f.award.amount):0),0))}</b></div>
- <section class="panel"><div class="toolbar-inline"><input class="search" id="rebateSearch" placeholder="शेतकरी नाव / रोल शोधा" value="${clean(staffUI.rebateSearch)}">
-</div>
- <div class="scrolltable rebate-scroll"><table class="rebate-grid"><thead><tr><th>रोल</th><th>शेतकरी</th><th>वार्षिक दूध L</th><th>₹ प्रति L</th><th>अंदाजे बक्षीस ₹</th><th>स्थिती</th><th>क्रिया</th></tr></thead><tbody>
- ${staffUI.rebateRows.map(f=>`<tr data-rebate-row="${f.id}" data-rebate-search="${clean((f.code+' '+f.name).toLowerCase())}"><td><b>${clean(f.code)}</b></td><td>${clean(f.name)}</td>
- <td class="numeric">${num(f.annual_litres)}<small style="display:block;color:#728579">${num(f.eligible_litres)} L ${t('पात्र','eligible')}</small></td><td><input type="number" min="0" max="100" step="0.0001" data-rebate-rate value="${clean(f.award?.per_litre||'1')}" ${f.award?.status==='APPROVED'?'readonly':''}></td>
- <td class="numeric" data-rebate-amount="${f.id}">${money(f.award?.status==='APPROVED'?f.award.amount:Number(f.eligible_litres)*Number(f.award?.per_litre||1))}</td>
- <td>${f.award?.status==='APPROVED'?pill('पाठवले','good'):f.award?.status==='DRAFT'?pill('मसुदा','warn'):pill('नवीन','gray')}</td>
- <td>${f.award?.status==='APPROVED'?'<small>Locked ✓</small>':`${btn('मसुदा जतन','rebateSaveDraft','outline small',`data-id="${f.id}"`)}
- ${f.award?.status==='DRAFT'?btn('✓ मंजूर / पाठवा','rebateDispatch','primary small',`data-id="${f.id}"`):''}`}</td></tr>`).join('')}</tbody></table></div>
- <p class="notice">${t('रिबेट फक्त पडताळलेल्या दूध नोंदींसाठी उपलब्ध आहे. मंजूर झालेल्या बक्षिसाची रक्कम पुढील उघड्या १०-दिवसांच्या बिलात समाविष्ट होते.','Only verified milk is eligible. Approved awards are included in the selected future settlement term.')}</p></section>`;
- $('#rebateSearch').oninput=e=>{staffUI.rebateSearch=e.target.value.toLowerCase().trim();
-   $$('[data-rebate-row]').forEach(tr=>tr.hidden=!tr.dataset.rebateSearch.includes(staffUI.rebateSearch))};
- $$('#view [data-rebate-rate]').forEach(el=>el.oninput=()=>{
-   const tr=el.closest('[data-rebate-row]'),f=staffUI.rebateRows.find(f=>f.id===Number(tr.dataset.rebateRow));
-   tr.querySelector('[data-rebate-amount]').textContent=money(Number(f.eligible_litres)*Number(el.value||0));
- });
-}
+async function rebatesPage(){await settlementCreditsPage('REBATE');}
+
 function rebatePayload(f){
  const year=staffUI.year,tr=$(`[data-rebate-row="${f.id}"]`);
  const per_litre=tr?.querySelector('[data-rebate-rate]')?.value;

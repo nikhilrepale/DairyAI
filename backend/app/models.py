@@ -1079,3 +1079,16 @@ class PlatformRemittance(Base):
     paid_at = Column(DateTime(timezone=True))
     payment_reference = Column(String(120))
     __table_args__ = (CheckConstraint('farmer_amount >= 0 AND owner_amount >= 0', name='ck_remittance_amounts'),)
+
+
+class SettlementCreditDraft(Base):
+    __tablename__ = 'settlement_credit_drafts'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    customer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    start_date = Column(Date, nullable=False)
+    end_date = Column(Date, nullable=False)
+    kind = Column(String(12), nullable=False)
+    value = Column(Numeric(14,4), nullable=False)
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id','customer_id','start_date','end_date','kind',name='uq_settlement_credit_draft'),)

@@ -265,7 +265,7 @@ def build_farmer_bills_pdf(dairy, bills, *, shaping=True):
         credits = [('दूधाची रक्कम', b.get('milk_amount', 0)),
                    (f"दूध दरातील वाढ ({_number(b.get('difference_rate'),2)} रु. / लिटर)", max(Decimal('0'), difference)),
                    ('वार्षिक परतावा', year_end), ('विशेष बक्षीस', special),
-                   ('इतर जमा', b.get('other_earnings', 0))]
+                   ('अनामत वितरण', b.get('anamat_distribution', 0)), ('इतर जमा', b.get('other_earnings', 0))]
         other_deductions = Decimal(str(b.get('other_deductions', b.get('opening_carry_forward', 0)) or 0))
         previous_carry = max(Decimal('0'), other_deductions - max(Decimal('0'), -difference))
         deductions = [('अनामत बचत', b.get('anamat_amount', 0)),

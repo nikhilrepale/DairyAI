@@ -72,7 +72,7 @@
     const litresTotal=Number(snapshot.litres||0);
     const credit=[['दूधाची रक्कम',snapshot.milk_amount],
       ['दर फरक'+(differenceRate>0?` (₹${differenceRate.toFixed(2)} / लिटर × ${litresTotal.toFixed(2)} लि.)`:''),difference>0?difference:0],
-      ['बक्षीस',snapshot.special_bonus],['वार्षिक परतावा',snapshot.year_end_bonus??(Number(snapshot.annual_rebate??snapshot.rebate_amount??0)-Number(snapshot.special_bonus||0))],['इतर जमा',snapshot.other_earnings]];
+      ['बक्षीस',snapshot.special_bonus],['वार्षिक परतावा',snapshot.year_end_bonus??(Number(snapshot.annual_rebate??snapshot.rebate_amount??0)-Number(snapshot.special_bonus||0))],['अनामत वितरण',snapshot.anamat_distribution],['इतर जमा',snapshot.other_earnings]];
     const otherDeductions=Number(snapshot.other_deductions??snapshot.opening_carry_forward??0);
     const debit=[['अनामत',snapshot.anamat_amount],['अॅप शुल्क',snapshot.platform_fee_collected??snapshot.application_charges],
       ['व्यवस्थापन / इंधन खर्च',snapshot.management_deduction],['पशुखाद्य',snapshot.feed_amount],['उचल हप्ता',snapshot.advance_principal],

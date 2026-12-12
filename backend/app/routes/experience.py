@@ -302,6 +302,10 @@ def anamat_balance(customer_id:int,context:TenantDep,db:Session=Depends(get_db))
 
 @router.post('/anamat/payout',status_code=201)
 def anamat_payout(body:PayoutIn,context:OwnerDep,db:Session=Depends(get_db)):
+    from ..models import Dairy, SettlementCreditDraft
+    db.query(Dairy).filter_by(id=context.dairy.id).with_for_update().first()
+    if db.query(SettlementCreditDraft).filter_by(dairy_id=context.dairy.id,customer_id=body.customer_id,kind="ANAMAT").filter(SettlementCreditDraft.value>0).first():
+        raise HTTPException(409,"Anamat is scheduled for a settlement")
     if not db.query(Customer).filter_by(dairy_id=context.dairy.id,id=body.customer_id).first():raise HTTPException(404,'Farmer not found')
     db.query(Customer).filter_by(dairy_id=context.dairy.id,id=body.customer_id).with_for_update().first()
     balance=db.query(func.coalesce(func.sum(AnamatEntry.amount),0)).filter_by(
@@ -448,6 +452,11 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
               reference=f'bill-{bill.id}-anamat',created_by=context.user.id))
             LedgerService(db,context.dairy.id).post(item['customer_id'],'anamat_withheld',-dec(item['anamat_amount']),
                 'Anamat savings credit',f'bill-{bill.id}-anamat',body.end)
+        from ..services.settlement_credits import post_credits
+        post_credits(db,context.dairy.id,body.start,body.end,item,bill.id,context.user.id)
+        if dec(item.get('anamat_distribution',0)):
+            LedgerService(db,context.dairy.id).post(item['customer_id'],'anamat_distribution',
+                dec(item['anamat_distribution']),'Anamat returned in settlement',f'bill-{bill.id}-anamat-distribution',body.end)
         if item.get('has_activity'):
             amount = abs(dec(item.get('payable', 0)))
             direction = 'डेअरीकडून मिळणारी' if dec(item.get('payable', 0)) >= 0 else 'डेअरीला द्यायची'
@@ -667,3 +676,47 @@ def correct_approved_milk(row_id:int, body:CorrectApprovedMilkIn,
         db.rollback();raise HTTPException(409,'Concurrent edit or conflict; refresh and retry') from exc
     return {'id':row.id,'rate':str(row.rate_per_litre),
        'amount':str(row.calculated_amount),'version':row.version}
+
+
+class CreditRow(BaseModel):
+    farmer_id: int
+    value: Decimal = Field(ge=0,max_digits=14,decimal_places=4)
+
+class CreditBatch(DateRange):
+    rows: list[CreditRow]
+
+@router.get('/settlement-credits/{kind}')
+def credit_register(kind:Literal['ANAMAT','REBATE'],start:date,end:date,context:OwnerDep,db:Session=Depends(get_db)):
+    from ..services.settlement_credits import eligible,balance,drafts
+    from ..routes.bonus_messages import _assert_payout_unlocked
+    if (start,end)!=term_for(start):raise HTTPException(422,'Choose a complete settlement term')
+    _assert_payout_unlocked(db,context.dairy.id,start,end)
+    did=context.dairy.id
+    saved={r.customer_id:str(r.value) for r in drafts(db,did,start,end) if r.kind==kind}
+    service=SettlementService(db,did)
+    rows=[]
+    for f in db.query(Customer).filter_by(dairy_id=did).order_by(Customer.code).all():
+        available=(max(ZERO,balance(db,did,f.id,end)+dec(service.customer_preview(f,start,end)['anamat_amount']))
+                   if kind=='ANAMAT' else eligible(db,did,f.id,end)[3])
+        if available>ZERO or f.id in saved:
+            rows.append({'id':f.id,'code':f.code,'name':f.name,'available':str(available),'value':saved.get(f.id)})
+    return {'rows':rows,'start':str(start),'end':str(end)}
+
+@router.post('/settlement-credits/{kind}')
+def save_credit_register(kind:Literal['ANAMAT','REBATE'],body:CreditBatch,context:OwnerDep,db:Session=Depends(get_db)):
+    from ..models import Dairy,SettlementCreditDraft
+    did=context.dairy.id
+    db.query(Dairy).filter_by(id=did).with_for_update().first()
+    data=credit_register(kind,body.start,body.end,context,db)
+    allowed={r['id']:dec(r['available']) for r in data['rows']}
+    if db.query(SettlementCreditDraft).filter(SettlementCreditDraft.dairy_id==did,SettlementCreditDraft.kind==kind,SettlementCreditDraft.start_date!=body.start,SettlementCreditDraft.value>0).first():
+        raise HTTPException(409,'Finish or clear the existing distribution in its settlement first')
+    if len({r.farmer_id for r in body.rows})!=len(body.rows):raise HTTPException(422,'Duplicate farmer')
+    for r in body.rows:
+        if r.farmer_id not in allowed or (kind=='ANAMAT' and (r.value>allowed[r.farmer_id] or cash(r.value)!=r.value)) or (kind=='REBATE' and r.value>100):
+            raise HTTPException(422,'Invalid distribution or rebate rate')
+    db.query(SettlementCreditDraft).filter_by(dairy_id=did,start_date=body.start,end_date=body.end,kind=kind).delete()
+    for r in body.rows:
+        db.add(SettlementCreditDraft(dairy_id=did,customer_id=r.farmer_id,start_date=body.start,end_date=body.end,kind=kind,value=r.value,created_by=context.user.id))
+    db.commit()
+    return {'saved':True}

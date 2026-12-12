@@ -141,8 +141,12 @@ class SettlementService:
         if key not in self._term_adjustments:
             from .finance_v39 import TermAdjustments
             self._term_adjustments[key]=TermAdjustments(self.db,self.dairy_id,start,end)
+        from .settlement_credits import credit_values
+        distribution, scheduled_rebate = credit_values(self.db,self.dairy_id,customer.id,start,end,anamat)
         additional=self._term_adjustments[key].for_farmer(
-            customer.id, milk_lines, payable, litres)
+            customer.id, milk_lines, payable+distribution+scheduled_rebate, litres)
+        additional['annual_rebate']=str(cash(dec(additional['annual_rebate'])+scheduled_rebate))
+        additional['year_end_bonus']=str(cash(dec(additional['year_end_bonus'])+scheduled_rebate))
         difference_amount = dec(additional['difference_amount'])
         rebate_amount = dec(additional['annual_rebate'])
         advance_outstanding_before = sum((dec(r['opening_principal']) for r in repayments), ZERO)
@@ -151,7 +155,7 @@ class SettlementService:
         difference_deduction = cash(max(ZERO, -difference_amount))
         application_charges = dec(additional['platform_fee_collected'])
         other_deductions = cash(difference_deduction + opening_carry)
-        total_earnings = cash(milk + positive_difference + rebate_amount)
+        total_earnings = cash(milk + positive_difference + rebate_amount + distribution)
         total_deductions = cash(feed + principal_total + interest_total + anamat + application_charges
                                 + management_deduction + other_deductions)
         
@@ -174,7 +178,7 @@ class SettlementService:
             'management_deduction':str(management_deduction),
             'difference_rate':str(difference_rate),
             'difference_amount':str(difference_amount),'rebate_amount':str(rebate_amount),
-            'other_earnings':str(ZERO),'feed_amount':str(cash(feed)),'feed_lines':feed_lines,
+            'anamat_distribution':str(distribution),'scheduled_rebate':str(scheduled_rebate),'other_earnings':str(ZERO),'feed_amount':str(cash(feed)),'feed_lines':feed_lines,
             'feed_deduction':str(cash(feed)),
             'advance_principal':str(cash(principal_total)),'advance_installment':str(cash(principal_total)),
             'advance_interest':str(cash(interest_total)),
@@ -185,10 +189,10 @@ class SettlementService:
             'advance_outstanding_before':str(cash(advance_outstanding_before)),
             'advance_outstanding_after':str(cash(advance_outstanding_after)),
             'advance_outstanding':str(cash(advance_outstanding_after)),
-            'repayments':repayments,'anamat_balance':str(cash(accumulated)),
+            'repayments':repayments,'anamat_balance':str(cash(dec(accumulated)+anamat-distribution)),
             'opening_carry_forward':str(opening_carry),
             **additional,
-            'has_activity':bool(milk_lines or feed_lines or advances or opening_carry or dec(additional['annual_rebate'])),
+            'has_activity':bool(milk_lines or feed_lines or advances or opening_carry or dec(additional['annual_rebate']) or distribution),
             'policy_version':policy.version if policy else None,
             'needs_attention':(len(milk_lines)==0 and bool(feed_lines))
         }
