@@ -118,6 +118,42 @@ def pending_days(ctx: Staff, start: date | None = None, end: date | None = None,
         for day, shift, check, ready in query.group_by(c.collection_date, c.shift).order_by(c.collection_date, c.shift).all()]}
 
 
+@router.get('/pending-entries')
+def pending_entries(ctx: Staff, start: date | None = None, end: date | None = None,
+                    cursor: int | None = Query(None, ge=1), limit: int = Query(80, ge=1, le=100),
+                    db: Session = Depends(get_db)):
+    c = V3MilkCollection
+    base = db.query(c).filter(c.dairy_id == ctx.dairy.id, or_(c.state == 'RECEIVED',
+        and_(c.state == 'PRICED', c.delivery_state.in_(['READY','CHECK']))))
+    if start: base = base.filter(c.collection_date >= start)
+    if end: base = base.filter(c.collection_date <= end)
+    total = base.count()
+    qry = base.join(Customer, and_(Customer.id == c.farmer_id, Customer.dairy_id == ctx.dairy.id)).outerjoin(
+        V3MilkQualityTest, and_(V3MilkQualityTest.collection_id == c.id, V3MilkQualityTest.dairy_id == ctx.dairy.id)).outerjoin(
+        V3MilkValuation, and_(V3MilkValuation.collection_id == c.id, V3MilkValuation.dairy_id == ctx.dairy.id)).outerjoin(
+        DairyCenter, and_(DairyCenter.id == c.center_id, DairyCenter.dairy_id == ctx.dairy.id)).with_entities(c, Customer, V3MilkQualityTest, V3MilkValuation, DairyCenter.name)
+    if cursor: qry = qry.filter(c.id < cursor)
+    matched = qry.order_by(c.id.desc()).limit(limit + 1).all()
+    rows = []
+    service = RateChartService(db, ctx.dairy.id, ctx.user.id)
+    charts = {}
+    for record, farmer, quality, valuation, center_name in matched[:limit]:
+        row = _row(record, farmer, quality, valuation)
+        row['center_name'] = center_name or ''
+        if record.state == 'RECEIVED' and row['fat'] is not None and row['snf'] is not None:
+            key = (record.milk_type, record.collection_date)
+            try:
+                if key not in charts:
+                    try: charts[key] = service.get_active_chart(*key)
+                    except RateChartError as exc: charts[key] = exc
+                if isinstance(charts[key], RateChartError): raise charts[key]
+                rate, amount = service.calculate(charts[key], Decimal(row['litres']), Decimal(row['fat']), Decimal(row['snf']))
+                row.update(rate=str(rate), amount=str(amount))
+            except RateChartError as exc: row['price_error'] = str(exc)
+        rows.append(row)
+    return {'rows': rows, 'total_pending': total, 'next_cursor': rows[-1]['id'] if len(matched)>limit else None}
+
+
 @router.get('/register')
 def workflow_register(ctx: Staff, stage: Literal['CHECK','READY','SENT'] = 'CHECK',
                       collection_date: date | None = None,
@@ -278,19 +314,19 @@ def confirm_and_send_collection(collection_id:int,body:PrepareIn,ctx:Manager,
 
 
 def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
-                  send: bool=False, commit: bool=True):
-    row = db.query(V3MilkCollection).filter_by(
+                  send: bool=False, commit: bool=True, prepared=None):
+    row = prepared[0] if prepared else db.query(V3MilkCollection).filter_by(
         dairy_id=ctx.dairy.id, id=collection_id).with_for_update().first()
     if row is None: raise HTTPException(404, 'Collection not found')
     if row.version != body.expected_version:
         raise HTTPException(409, 'Record was changed elsewhere: refresh the table')
-    _open_term(db, ctx.dairy.id, row.collection_date)
+    if not prepared: _open_term(db, ctx.dairy.id, row.collection_date)
     if row.state not in ('RECEIVED', 'PRICED'):
         raise HTTPException(409, 'Unsupported collection status')
     was_sent = row.delivery_state == 'SENT'
-    test = db.query(V3MilkQualityTest).filter_by(
+    test = prepared[1] if prepared else db.query(V3MilkQualityTest).filter_by(
         dairy_id=ctx.dairy.id, collection_id=row.id).first()
-    valuation = db.query(V3MilkValuation).filter_by(
+    valuation = prepared[2] if prepared else db.query(V3MilkValuation).filter_by(
         dairy_id=ctx.dairy.id, collection_id=row.id).first()
     if row.state == 'PRICED' and (test is None or valuation is None):
         raise HTTPException(409, 'Incomplete valuation: ask administrator to repair the record')
@@ -310,10 +346,10 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
         record_audit(db,ctx.dairy.id,ctx.user.id,'v3_confirmed_and_sent','v3_milk_collection',row.id,
                      {'amount':str(valuation.amount),'revision':row.version})
         if commit:db.commit()
-        farmer=db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
+        farmer=prepared[3] if prepared else db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
         return _row(row,farmer,test,valuation)
     try:
-        chart = RateChartService(db, ctx.dairy.id, ctx.user.id).get_active_chart(
+        chart = prepared[4] if prepared else RateChartService(db, ctx.dairy.id, ctx.user.id).get_active_chart(
             row.milk_type, row.collection_date)
         rate, amount = RateChartService(db, ctx.dairy.id, ctx.user.id).calculate(
             chart, body.quantity_litres, body.fat, body.snf)
@@ -354,9 +390,10 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
                f'{row.collection_date} · {row.shift} · {row.quantity_litres} L | FAT {body.fat} | SNF {body.snf} | ₹{amount}')
         record_audit(db,ctx.dairy.id,ctx.user.id,'v3_confirmed_and_sent','v3_milk_collection',row.id,
                      {'amount':str(amount),'revision':row.version})
+    farmer = prepared[3] if prepared else db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
+    result = _row(row, farmer, test, valuation)
     if commit:db.commit()
-    farmer = db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
-    return _row(row, farmer, test, valuation)
+    return result
 
 
 class SendIn(BaseModel):
@@ -430,13 +467,61 @@ def confirm_send_eligible(body: BulkCheckIn,ctx:Manager,db:Session=Depends(get_d
             ready.append(row)
         except RateChartError as exc:
             skipped.append({'id':row.id,'reason':str(exc)})
+    ids = [r.id for r in ready]
+    tests = {r.collection_id:r for r in db.query(V3MilkQualityTest).filter(V3MilkQualityTest.dairy_id==ctx.dairy.id,V3MilkQualityTest.collection_id.in_(ids)).all()} if ids else {}
+    values = {r.collection_id:r for r in db.query(V3MilkValuation).filter(V3MilkValuation.dairy_id==ctx.dairy.id,V3MilkValuation.collection_id.in_(ids)).all()} if ids else {}
+    farmers = {r.id:r for r in db.query(Customer).filter(Customer.dairy_id==ctx.dairy.id,Customer.id.in_({r.farmer_id for r in ready})).all()} if ids else {}
     for row in ready:
         _prepare_impl(row.id,PrepareIn(expected_version=row.version,
             quantity_litres=row.quantity_litres,fat=row.collector_fat,snf=row.collector_snf),
-            ctx,db,send=True,commit=False)
+            ctx,db,send=True,commit=False,prepared=(row,tests.get(row.id),values.get(row.id),farmers[row.farmer_id],charts[(row.milk_type,row.collection_date)]))
     db.commit()
     return {'sent':len(ready),'skipped':skipped[:30],
             'skipped_count':len(skipped),'incomplete_excluded':True}
+
+
+class PendingBatchIn(BaseModel):
+    entries: dict[int, int] = Field(min_length=1, max_length=100)
+
+
+@router.post('/pending-confirm')
+def pending_confirm(body: PendingBatchIn, ctx: Manager, db: Session = Depends(get_db)):
+    c = V3MilkCollection
+    records = db.query(c, Customer, V3MilkQualityTest, V3MilkValuation).join(
+        Customer, and_(Customer.id == c.farmer_id, Customer.dairy_id == ctx.dairy.id)).outerjoin(
+        V3MilkQualityTest, and_(V3MilkQualityTest.collection_id == c.id, V3MilkQualityTest.dairy_id == ctx.dairy.id)).outerjoin(
+        V3MilkValuation, and_(V3MilkValuation.collection_id == c.id, V3MilkValuation.dairy_id == ctx.dairy.id)).filter(
+        c.dairy_id == ctx.dairy.id, c.id.in_(body.entries), or_(c.state == 'RECEIVED',
+        and_(c.state == 'PRICED', c.delivery_state.in_(['READY','CHECK'])))).order_by(c.id).with_for_update(of=c).all()
+    days = {r.collection_date for r, *_ in records}
+    frozen = db.query(BillingPeriod.start_date, BillingPeriod.end_date).filter(
+        BillingPeriod.dairy_id == ctx.dairy.id, BillingPeriod.status == 'FINALIZED',
+        BillingPeriod.start_date <= max(days), BillingPeriod.end_date >= min(days)).all() if days else []
+    service = RateChartService(db, ctx.dairy.id, ctx.user.id)
+    charts = {}; sent = []; skipped = []
+    for row, farmer, quality, valuation in records:
+        if row.version != body.entries[row.id] or any(start <= row.collection_date <= end for start,end in frozen):
+            skipped.append(row.id); continue
+        fat = quality.fat if quality else row.collector_fat
+        snf = quality.snf if quality else row.collector_snf
+        if fat is None or snf is None or not (0 < fat <= 15 and 0 < snf <= 20 and 0 < row.quantity_litres <= 200):
+            skipped.append(row.id); continue
+        if row.state == 'PRICED' and (quality is None or valuation is None):
+            skipped.append(row.id); continue
+        key = (row.milk_type, row.collection_date)
+        try:
+            if key not in charts:
+                try: charts[key] = service.get_active_chart(*key)
+                except RateChartError as exc: charts[key] = exc
+            if isinstance(charts[key], RateChartError): raise charts[key]
+            service.calculate(charts[key], row.quantity_litres, fat, snf)
+        except RateChartError:
+            skipped.append(row.id); continue
+        _prepare_impl(row.id, PrepareIn(expected_version=row.version, quantity_litres=row.quantity_litres, fat=fat, snf=snf),
+            ctx, db, send=True, commit=False, prepared=(row,quality,valuation,farmer,charts[key]))
+        sent.append(row.id)
+    db.commit()
+    return {'confirmed_ids': sent, 'skipped_ids': sorted(set(body.entries)-set(sent))}
 
 
 @router.get('/term')

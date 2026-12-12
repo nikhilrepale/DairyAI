@@ -60,12 +60,20 @@ const ownerMasterReads=new Map();
 let ownerDataRevision=0;
 async function invalidateOwnerFinancialReads(path,scope){
  if(!/^\/api\/(?:v3\/owner\/(?:workflow|term-ledger)|v2\/(?:advances|billing|finance|anamat|rebates)|feed|customers|scan)/.test(path)||path.includes('/preview'))return;
- ownerDataRevision++; recentOwnerCache.clear(); milkPendingBadge.count=null;state.pendingReviewCount=null;state.pendingReviewSeed=null;
+ ownerDataRevision++; recentOwnerCache.clear(); milkPendingBadge.count=null;if(!(/\/(confirm-send|pending-confirm)$/.test(path)))state.pendingReviewCount=null;state.pendingReviewSeed=null;
  await window.DairyAIOwnerOffline?.invalidateFinancial?.(scope).catch(()=>{});
- if(path.startsWith('/api/v3/owner/workflow/')||path.startsWith('/api/v3/owner/term-ledger/'))schedulePendingRefresh();
+ if(!(/\/(confirm-send|pending-confirm)$/.test(path))&&(path.startsWith('/api/v3/owner/workflow/')||path.startsWith('/api/v3/owner/term-ledger/')))schedulePendingRefresh();
 }
 
-async function api(path,method='GET',body=null){
+const ownerInflightReads=new Map();
+function api(path,method='GET',body=null){
+ if(method!=='GET')return apiImpl(path,method,body);
+ const key=JSON.stringify([ownerOfflineScope(),state.token,ownerDataRevision,path]);
+ if(ownerInflightReads.has(key))return ownerInflightReads.get(key);
+ const promise=apiImpl(path,method,body).finally(()=>ownerInflightReads.delete(key));
+ ownerInflightReads.set(key,promise);return promise;
+}
+async function apiImpl(path,method='GET',body=null){
  const revision=ownerDataRevision;
  const isRead=method==='GET',offline=typeof navigator!=='undefined'&&navigator.onLine===false,cache=window.DairyAIOwnerOffline;
  const scope=ownerOfflineScope(),sessionProbe=isRead&&path==='/api/auth/me';
@@ -88,7 +96,7 @@ async function api(path,method='GET',body=null){
   else if(isRead&&revision===ownerDataRevision&&cacheableOwnerRead(path)&&cache&&scope)await cache.put(scope,path,result).catch(()=>{});
   if(!isRead)await invalidateOwnerFinancialReads(path,scope);
   if(method!=='GET'&&path.startsWith('/api/v3/owner/workflow/'))recentOwnerCache.clear();
-  if(master){if(ownerMasterReads.size>=32)ownerMasterReads.clear();ownerMasterReads.set(masterKey,{value:result,until:Date.now()+30000});}
+  if(master&&revision===ownerDataRevision&&scope===ownerOfflineScope()){if(ownerMasterReads.size>=32)ownerMasterReads.clear();ownerMasterReads.set(masterKey,{value:result,until:Date.now()+30000});}
   return result;
  }catch(error){
   if(isRead&&cache&&!/^\/api\/(?:v3\/owner\/(?:workflow|term-ledger)|v2\/billing)/.test(path)&&(!error.status||error.status>=500||error.status===408||error.status===429)){
@@ -597,7 +605,7 @@ function workflowVolumeBlur(input){
 function workflowCellInput(r,col){const val=r[col]??'';const label=col==='litres'?'लिटर':col==='fat'?'FAT':'SNF';
  return `<input class="${col==='litres'&&workflowVague(r,val)?'workflow-volume-vague':''}" data-cell="${col}" data-row="${r.id}" type="number" inputmode="decimal" step="${col==='litres'?'0.001':'0.01'}" min="0.001" max="${col==='litres'?200:col==='fat'?15:20}" value="${clean(val)}" aria-label="${clean(r.code)} ${label}">`}
 function workflowRowsMarkup(rows,stage){return rows.map(r=>`<tr class="${workflowVague(r,r.litres)?'workflow-row-vague':''}" data-workflow-row="${r.id}" data-farmer="${r.farmer_id}">
- <td class="numeric"><b>${clean(r.code)}</b></td><td class="namecell">${clean(r.name)}<small>${clean(centerLabel(r.center_id))} · ${r.shift==='morning'?'सकाळ':'संध्याकाळ'}</small></td>
+ <td class="numeric"><b>${clean(r.code)}</b></td><td class="namecell">${clean(r.name)}<small>${clean(r.center_name||centerLabel(r.center_id))} · ${clean(r.date)} · ${r.shift==='morning'?'सकाळ':'संध्याकाळ'}</small></td>
  <td data-review-label="${t('लिटर','Litres')}">${workflowCellInput(r,'litres')}<small class="workflow-volume-hint" ${workflowVague(r,r.litres)?'':'hidden'}>${workflowVague(r,r.litres)?`⚠ सरासरी ${Number(r.volume_baseline).toFixed(2)} L; फरक ${workflowVague(r,r.litres).difference.toFixed(2)} L`:''}</small></td><td data-review-label="FAT">${workflowCellInput(r,'fat')}</td><td data-review-label="SNF">${workflowCellInput(r,'snf')}</td>
  <td class="numeric" data-review-label="₹/L" data-review-rate="${r.id}" title="${clean(r.price_error||'')}">${r.rate===null?'—':money(r.rate)}</td><td class="numeric" data-review-label="${t('रक्कम','Amount')}" data-review-amount="${r.id}" title="${clean(r.price_error||'')}">${r.amount===null?`<small>${clean(r.price_error||'—')}</small>`:money(r.amount)}</td>
  <td><button data-cell="confirm" data-row="${r.id}" data-action="prepareRow" class="btn ${stage==='CHECK'?'primary':'outline'} small">${stage==='CHECK'?'✓ पुष्टी व पाठवा ↵':'✓ पाठवा ↵'}</button></td></tr>`).join('')}
@@ -651,56 +659,27 @@ function updateLastThree(id){const box=$('#lastThree');if(!box)return;
 async function openPendingCheck(){
  if(!ledgerConfirmDiscard())return;
  state.workflowStage='CHECK';state.workflowCenter='';state.workflowSearch='';state.reviewTerm=null;
- if(navigator.onLine!==false){const data=await api('/api/v3/owner/workflow/pending-days');state.pendingReviewSeed=data;const first=data.days[0];if(first){state.entryDay=first.date;state.entryShift=first.shift;state.workflowStage=first.check?'CHECK':'READY';}}
  return go('check');
 }
+function pendingPath(cursor){return '/api/v3/owner/workflow/pending-entries?'+qs({...state.reviewTerm,cursor,limit:80});}
+function updatePendingBadge(){ $$('[data-pending-count]').forEach(el=>el.textContent=state.pendingReviewCount??'—'); const el=$('#pendingTotal');if(el)el.textContent=state.pendingReviewCount??'—'; }
 async function checkPage(){
  if(state.workflowStage==='TERM')return termLedgerPage();
- const stage=state.workflowStage==='READY'?'READY':'CHECK';state.workflowStage=stage;const requestSeq=++state.workflowSeq;
- const args={stage,collection_date:state.entryDay,shift:state.entryShift,center_id:state.workflowCenter,q:state.workflowSearch,limit:80};
- const [data,counts,pending]=await Promise.all([api(`/api/v3/owner/workflow/register?${qs(args)}`),
- api(`/api/v3/owner/workflow/centers-summary?${qs({collection_date:state.entryDay,shift:state.entryShift})}`),api('/api/v3/owner/workflow/pending-days'+(state.reviewTerm?'?'+qs(state.reviewTerm):'')).catch(()=>null)]);state.pendingReviewSeed=null;
- if(requestSeq!==state.workflowSeq||state.page!=='check')return;
- state.centers=counts.centers||[];
- state.workflowRows=data.rows;state.workflowHistory=data.history||{};state.workflowCursor=data.next_cursor;state.workflowCounts=counts.centers;
- setMilkPendingFromSummary(counts);state.pendingReviewCount=pending?.days?.reduce((n,d)=>n+d.check+d.ready,0)??null;
- const centerTotal=counts.centers.reduce((x,c)=>x+(stage==='CHECK'?c.check:c.ready),0);
- const readyCount=counts.centers.reduce((x,c)=>x+c.ready,0);
- $('#view').innerHTML=`<section class="entry-head"><div><h2>${t('दूध तपासणी','Milk quality review')}</h2>
- <p class="small-muted">${clean(state.entryDay)} · ${state.entryShift==='morning'?'सकाळ':'संध्याकाळ'} · ${t('कीबोर्डनेच संपूर्ण काम','Keyboard first')}</p></div>
- <div class="actions">${btn('＋ '+t('दूध नोंद','Milk entry'),'milkGo','outline')}${btn('↻ '+t('ताज्या नोंदी','Refresh'),'workflowRefresh','outline')}</div></section>
- ${milkTabs('check')}
- ${pending?.days?.length?`<p class="small-muted">${t('एकूण बाकी','Total pending')}: ${state.pendingReviewCount} · ${t('खाली सत्र निवडा','Select a session below')}</p><label class="field">${t('तपासणी बाकी असलेली सत्रे','Pending sessions')}<select id="pendingSession"><option value="">${t('सत्र निवडा','Select session')}</option>${pending.days.map(d=>`<option value="${d.date}|${d.shift}|${d.check?'CHECK':'READY'}" ${d.date===state.entryDay&&d.shift===state.entryShift?'selected':''}>${d.date} · ${d.shift==='morning'?'सकाळ':'संध्याकाळ'} · ${d.check+d.ready}</option>`).join('')}</select></label>`:''}
- <div class="actions" style="margin:10px 0">${stage==='CHECK'?btn('✓ '+t('FAT/SNF पूर्ण असलेल्या सर्व नोंदी पुष्टी व पाठवा','Confirm & send all complete FAT/SNF entries'),'workflowSendEligible','primary'):''}${readyCount?btn(t('पूर्वी तयार नोंदी पाठवा','Send older ready records')+` (${readyCount})`,'workflowSend','outline'):''}</div>
- <section class="panel"><div class="workflow-filterbar"><label class="field"><span>${t('केंद्र','Center')}</span><select id="workflowCenter"><option value="">${t('सर्व केंद्रे','All centers')}</option>
- ${counts.centers.map(c=>`<option value="${c.id}" ${String(c.id)===String(state.workflowCenter)?'selected':''}>${clean(c.name)} · ${stage==='CHECK'?c.check:c.ready}</option>`).join('')}</select></label>
- <label class="field"><span>${t('रोल / नाव','Farmer search')}</span><input class="search" id="checkSearch" placeholder="F · ${t('रोल क्रमांक शोधा','Search roll')}" value="${clean(state.workflowSearch)}"></label>
- <label class="field"><span>${t('तारीख','Date')}</span><input id="workflowDay" type="date" value="${clean(state.entryDay)}"></label>
- <label class="field"><span>${t('सत्र','Shift')}</span><select id="workflowShift"><option value="morning" ${state.entryShift==='morning'?'selected':''}>सकाळ</option><option value="evening" ${state.entryShift==='evening'?'selected':''}>संध्याकाळ</option></select></label>
- </div>
- ${stage==='READY'?`<p class="notice">${t('ही यादी बदलता येते. सूचना पाठवण्यासाठी एकाच बटणाचा वापर करा.','Rows stay editable. One action queues all notifications for this center and shift.')}</p>`:''}
- <div class="workflow-layout"><div class="workflow-sheet"><div class="scrolltable"><table class="workflow-table"><thead><tr><th>रोल</th><th>${t('शेतकरी','Farmer')}</th><th>${t('लिटर','Litres')}</th><th>FAT</th><th>SNF</th><th>₹/L</th><th>${t('रक्कम','Amount')}</th><th>${t('क्रिया','Action')}</th></tr></thead>
- <tbody id="checkRows">${workflowRowsMarkup(data.rows,stage)||`<tr><td colspan="8">${t('या सत्रात नोंदी नाहीत','No entries for this shift')}</td></tr>`}</tbody></table></div>
- <div class="workflow-foot"><span class="owner-desktop-hint">${t('↑↓←→ सेल निवडा · Enter पुढे · शेवटच्या स्तंभावर Enter = तयार','Arrows navigate · Enter moves · Enter on last cell prepares')}</span>
- ${data.next_cursor?btn(t('पुढील नोंदी','Load more'),'workflowMore','outline small'):''}</div></div>
- <aside class="workflow-history"><h3>${t('मागील ३ दिवस','Previous 3 days')}</h3><div id="lastThree">${t('रोल निवडा','Select a farmer')}</div>
- <p class="small-muted">${t('आधीच लोड केलेल्या नोंदी; नवीन API विनंती नाही.','Prefetched with the grid — no request on row focus.')}</p></aside></div>
- <div id="workflowMessage" class="small-muted" role="status"></div></section>`;
- if($('#pendingSession'))$('#pendingSession').onchange=e=>{if(!e.target.value)return;[state.entryDay,state.entryShift,state.workflowStage]=e.target.value.split('|');state.workflowCenter='';state.workflowSearch='';go('check')};
- $('#workflowCenter').onchange=e=>{state.workflowCenter=e.target.value;state.workflowSearch='';go('check')};
- $('#workflowShift').onchange=e=>{state.entryShift=e.target.value;go('check')};
- $('#workflowDay').onchange=e=>{state.entryDay=e.target.value;go('check')};
- const search=$('#checkSearch');let timer;
- search.oninput=()=>{state.workflowSearch=search.value.trim();const q=state.workflowSearch.toLowerCase();
-  $$('[data-workflow-row]').forEach(el=>{const r=state.workflowRows.find(x=>x.id===Number(el.dataset.workflowRow));el.hidden=!!q&&!((r?.code||'')+' '+(r?.name||'')).toLowerCase().includes(q)});
-  clearTimeout(timer);timer=setTimeout(async()=>{if(state.page!=='check')return;await go('check');const el=$('#checkSearch');el?.focus();el?.setSelectionRange(el.value.length,el.value.length)},170)};
- const tbody=$('#checkRows');tbody.addEventListener('focusout',e=>{if(e.target.matches('[data-cell="litres"]'))workflowVolumeBlur(e.target);});tbody.onfocusin=e=>{const tr=e.target.closest('[data-farmer]');if(tr)updateLastThree(tr.dataset.farmer)};
- tbody.oninput=e=>{if(e.target.matches('[data-cell="litres"],[data-cell="fat"],[data-cell="snf"]'))reviewPreviewChange(e.target)};
- tbody.onkeydown=workflowKeyNav;
- if(state.workflowRows.length){const first=state.workflowNext&&state.workflowRows.some(r=>r.id===state.workflowNext)?state.workflowNext:state.workflowRows[0].id;
-  state.workflowNext=null;updateLastThree(state.workflowRows.find(x=>x.id===first).farmer_id);
-  if(!window.matchMedia?.('(max-width:720px)').matches)tbody.querySelector(`[data-row="${first}"][data-cell="${stage==='CHECK'?'fat':'litres'}"]`)?.focus({preventScroll:true});}
+ state.workflowStage='CHECK';const seq=++state.workflowSeq,revision=ownerDataRevision;
+ const data=await api(pendingPath());
+ if(seq!==state.workflowSeq||state.page!=='check')return;
+ if(revision!==ownerDataRevision)return checkPage();
+ state.workflowRows=data.rows;state.workflowHistory={};state.workflowCursor=data.next_cursor;state.pendingReviewCount=data.total_pending;
+ $('#view').innerHTML=`${milkTabs('check')}<section class="panel"><div class="actions"><b>${t('तपासणी बाकी','Pending')}: <span id="pendingTotal">${data.total_pending}</span></b>${btn(t('दिसणाऱ्या पूर्ण नोंदी पुष्टी व पाठवा','Confirm complete visible rows'),'workflowSendEligible','primary')}${btn(t('ताज्या नोंदी','Refresh'),'workflowRefresh','outline small')}</div>
+ ${navigator.onLine===false?`<p>${t('शेवटची जतन केलेली माहिती','Last cached data')}</p>`:''}
+ <input class="search" id="checkSearch" placeholder="${t('रोल / नाव / केंद्र','Roll / name / center')}">
+ <div class="scrolltable"><table class="workflow-table"><thead><tr><th>रोल</th><th>शेतकरी / तारीख</th><th>लिटर</th><th>FAT</th><th>SNF</th><th>₹/L</th><th>रक्कम</th><th>क्रिया</th></tr></thead><tbody id="checkRows">${workflowRowsMarkup(data.rows,'CHECK')}</tbody></table></div>
+ <div class="actions">${data.next_cursor?btn(t('पुढील नोंदी','Load more'),'workflowMore','outline small'):''}</div><div id="workflowMessage" role="status"></div></section>`;
+ $('#checkSearch').oninput=filterPendingRows;
+ $('#checkRows').onkeydown=workflowKeyNav;
+ $('#checkRows').oninput=e=>{if(e.target.matches('[data-cell="litres"],[data-cell="fat"],[data-cell="snf"]'))reviewPreviewChange(e.target)};
 }
+function filterPendingRows(){const q=($('#checkSearch')?.value||'').trim().toLowerCase();const ids=new Set(state.workflowRows.filter(r=>[r.code,r.name,r.center_name,r.date].join(' ').toLowerCase().includes(q)).map(r=>r.id));$$('[data-workflow-row]').forEach(el=>el.hidden=!ids.has(Number(el.dataset.workflowRow)));}
 const reviewPreviewTimers=new Map();
 function reviewPreviewChange(input){const row=input.closest('[data-workflow-row]'),id=Number(row?.dataset.workflowRow),record=state.workflowRows.find(r=>r.id===id);
  if(!record||state.workflowStage!=='CHECK')return;
@@ -720,15 +699,12 @@ function reviewPreviewChange(input){const row=input.closest('[data-workflow-row]
  }catch(error){if(seq===record.previewSeq&&row.isConnected){rate.textContent='—';amount.textContent=error.message;}}},320));
 }
 async function sendEligibleReview(){
- const dirty=state.workflowRows.find(r=>{const row=$(`[data-workflow-row="${r.id}"]`);return row&&['litres','fat','snf'].some(k=>
-  String(row.querySelector(`[data-cell="${k}"]`)?.value||'')!==String(r[k]??''));});
- if(dirty)throw Error(t('तक्त्यात बदललेली नोंद आधी स्वतंत्रपणे पुष्टी व पाठवा. मग उरलेली सर्व एकत्र पाठवा.','Confirm edited rows individually before bulk sending the remaining saved values.'));
- if(!confirm(t('या तारीख, सत्र आणि निवडलेल्या केंद्रातील FAT/SNF पूर्ण नोंदींची रक्कम सर्व्हर मोजून शेतकऱ्यांना पाठवायची? अपूर्ण नोंदी वगळल्या जातील.','Confirm and send all complete saved FAT/SNF entries for this date, shift and centre? Incomplete/invalid entries are excluded.')))return;
- const result=await post('/api/v3/owner/workflow/confirm-send-eligible',{
-  collection_date:state.entryDay,shift:state.entryShift,
-  center_id:Number(state.workflowCenter)||null,q:state.workflowSearch});
- toast(`${result.sent} ${t('नोंदी पुष्टी व पाठविल्या','entries confirmed & sent')}${result.skipped_count?` · ${result.skipped_count} ${t('दर जुळला नाही','pricing errors')}`:''}`);
- await go('check');
+ const rows=state.workflowRows.filter(r=>{const el=$(`[data-workflow-row="${r.id}"]`);return el&&!el.hidden&&['litres','fat','snf'].every(k=>Number(r[k])>0&&Number(el.querySelector(`[data-cell="${k}"]`)?.value)===Number(r[k]));});
+ if(!rows.length)throw Error(t('पूर्ण नोंदी नाहीत','No complete unchanged rows'));
+ if(!confirm(t(`${rows.length} दिसणाऱ्या पूर्ण नोंदी पाठवायच्या?`,`Confirm ${rows.length} complete visible rows?`)))return;
+ const seq=state.workflowSeq;const result={confirmed_ids:[],skipped_ids:[]};for(let i=0;i<rows.length;i+=80){const batch=await post('/api/v3/owner/workflow/pending-confirm',{entries:Object.fromEntries(rows.slice(i,i+80).map(r=>[r.id,r.version]))});result.confirmed_ids.push(...batch.confirmed_ids);result.skipped_ids.push(...batch.skipped_ids);if(state.page!=='check'||seq!==state.workflowSeq)break;}
+ if(state.page==='check'&&seq===state.workflowSeq){const ids=new Set(result.confirmed_ids);state.workflowRows=state.workflowRows.filter(r=>!ids.has(r.id));ids.forEach(id=>$(`[data-workflow-row="${id}"]`)?.remove());if(state.pendingReviewCount!=null)state.pendingReviewCount=Math.max(0,state.pendingReviewCount-ids.size);updatePendingBadge();}
+ toast(`${result.confirmed_ids.length} ${t('नोंदी पाठवल्या','sent')} · ${result.skipped_ids.length} ${t('बाकी','skipped')}`);
 }
 // Shared spreadsheet navigation. F2 enters caret mode; Esc resumes cell navigation.
 function ledgerKeys(event){
@@ -1069,14 +1045,16 @@ async function prepareRow(el){const row=el.closest('[data-workflow-row]'),id=Num
  }
  const visible=[...$('#checkRows').querySelectorAll('[data-workflow-row]:not([hidden])')];const index=visible.indexOf(row);state.workflowNext=Number(visible[index+1]?.dataset.workflowRow)||null;
  const body={expected_version:entry.version,quantity_litres:fields.litres,fat:fields.fat,snf:fields.snf};
- await post(`/api/v3/owner/workflow/collections/${id}/confirm-send`,body);
- toast(t('पुष्टी झाली · शेतकऱ्याला सूचना पाठवली','Confirmed and farmer notified'));await go('check');}
-async function workflowMore(){const cursor=state.workflowCursor;if(!cursor)return;
- const args={stage:state.workflowStage,collection_date:state.entryDay,shift:state.entryShift,center_id:state.workflowCenter,q:state.workflowSearch,cursor,limit:80};
- const data=await api(`/api/v3/owner/workflow/register?${qs(args)}`);
- state.workflowRows.push(...data.rows);Object.assign(state.workflowHistory,data.history);state.workflowCursor=data.next_cursor;
- const tbody=$('#checkRows');if(tbody){if(!state.workflowRows.length)tbody.innerHTML='';tbody.insertAdjacentHTML('beforeend',workflowRowsMarkup(data.rows,state.workflowStage))}
- const more=$('[data-action="workflowMore"]');if(more)more.hidden=!data.next_cursor;}
+ if(el.disabled)return;el.disabled=true;
+ const seq=state.workflowSeq;
+ try{await post(`/api/v3/owner/workflow/collections/${id}/confirm-send`,body);
+ if(state.page==='check'&&seq===state.workflowSeq){state.workflowRows=state.workflowRows.filter(r=>r.id!==id);row.remove();if(state.pendingReviewCount!=null)state.pendingReviewCount=Math.max(0,state.pendingReviewCount-1);updatePendingBadge();}
+ toast(t('पुष्टी झाली','Confirmed'));
+ }finally{el.disabled=false;}}
+async function workflowMore(){const cursor=state.workflowCursor;if(!cursor)return;const seq=state.workflowSeq,revision=ownerDataRevision;
+ const data=await api(pendingPath(cursor));if(seq!==state.workflowSeq||revision!==ownerDataRevision||state.page!=='check')return;
+ const ids=new Set(state.workflowRows.map(r=>r.id));const rows=data.rows.filter(r=>!ids.has(r.id));state.workflowRows.push(...rows);state.workflowCursor=data.next_cursor;
+ $('#checkRows')?.insertAdjacentHTML('beforeend',workflowRowsMarkup(rows,'CHECK'));filterPendingRows();const more=$('[data-action="workflowMore"]');if(more)more.hidden=!data.next_cursor;}
 async function sendReady(){const count=state.workflowRows.length;
  if(!confirm(t(`या केंद्र व सत्रातील सर्व तयार नोंदींच्या सूचना पाठवायच्या?`,`Queue all ready notifications for this center and shift?`)))return;
  const result=await post('/api/v3/owner/workflow/send',{
@@ -2952,7 +2930,7 @@ const handlers={
  workflowTab:el=>{if(!ledgerConfirmDiscard())return;state.workflowStage=el.dataset.value;state.workflowSearch="";return go("check")},
  ledgerApply,ledgerMore,saveTermMilk,feedLedgerApply,feedLedgerMore,saveTermFeed,editTermFeed,confirmFeedRevision,voidTermFeed,
  termAddFarmer,termAddFarmerConfirm,
-   workflowRefresh:async()=>{recentOwnerCache.clear();const pending=await api('/api/v3/owner/workflow/pending-days'+(state.reviewTerm?'?'+qs(state.reviewTerm):''));const first=pending.days.find(d=>d.date===state.entryDay&&d.shift===state.entryShift)||pending.days[0];if(first){state.entryDay=first.date;state.entryShift=first.shift;state.workflowStage=first.check?'CHECK':'READY';}state.pendingReviewSeed=pending;return go('check')},workflowSend:sendReady,workflowSendEligible:sendEligibleReview,workflowMore,ownerTenDays:el=>showOwnerTenDay(Number(el.dataset.id)),
+   workflowRefresh:()=>go('check'),workflowSend:sendReady,workflowSendEligible:sendEligibleReview,workflowMore,ownerTenDays:el=>showOwnerTenDay(Number(el.dataset.id)),
  openCheck:openPendingCheck,
  openCenterCheck:el=>{state.workflowCenter=el.dataset.id;state.workflowStage='CHECK';return go('check')},
  entryShift:el=>{state.entryShift=el.dataset.value;return go('milk')},

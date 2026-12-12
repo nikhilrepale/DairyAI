@@ -14,3 +14,17 @@ def test_daily_and_term_pending(env):
     days = env.get(root+'/pending-days', headers=owner).json()['days']
     assert sum(d['check']+d['ready'] for d in days) == 2
     assert len(days) == 2
+    pending = env.get(root+'/pending-entries', headers=owner).json()
+    assert pending['total_pending'] == 2
+    assert len(pending['rows']) == 2
+    row = pending['rows'][0]
+    result = env.post(root+f'/collections/{row["id"]}/confirm-send',headers=owner,json=dict(expected_version=row['version'],quantity_litres=row['litres'],fat=row['fat'],snf=row['snf']))
+    assert result.status_code == 200, result.text
+    assert env.get(root+'/pending-entries',headers=owner).json()['total_pending'] == 1
+    remaining = env.get(root+'/pending-entries', headers=owner).json()['rows'][0]
+    payload = {'entries': {str(remaining['id']): remaining['version']}}
+    batch = env.post(root+'/pending-confirm', headers=owner, json=payload)
+    assert batch.status_code == 200, batch.text
+    assert batch.json()['confirmed_ids'] == [remaining['id']]
+    assert env.post(root+'/pending-confirm', headers=owner, json=payload).json()['confirmed_ids'] == []
+    assert env.get(root+'/pending-entries', headers=owner).json()['total_pending'] == 0

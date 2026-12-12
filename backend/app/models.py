@@ -5,7 +5,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from .database import Base
-from sqlalchemy import event
+from sqlalchemy import event, text
 
 class Dairy(Base):
     __tablename__ = "dairies"
@@ -641,6 +641,7 @@ class V3MilkCollection(Base):
         Index('idx_v3_farmer_recent', 'dairy_id', 'farmer_id', 'collection_date', 'shift'),
         Index('idx_v3_dairy_day', 'dairy_id', 'collection_date', 'state'),
         Index('idx_v3_workflow', 'dairy_id', 'delivery_state', 'collection_date', 'center_id', 'shift'),
+        Index('idx_v3_pending_only', 'dairy_id', 'id', postgresql_where=text("state = 'RECEIVED' OR (state = 'PRICED' AND delivery_state IN ('READY','CHECK'))"), sqlite_where=text("state = 'RECEIVED' OR (state = 'PRICED' AND delivery_state IN ('READY','CHECK'))")),
         CheckConstraint("shift IN ('morning','evening')", name='ck_v3_collection_shift'),
         CheckConstraint("milk_type IN ('cow','buffalo')", name='ck_v3_collection_milk_type'),
         CheckConstraint('quantity_litres > 0', name='ck_v3_collection_quantity'),
