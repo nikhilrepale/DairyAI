@@ -221,3 +221,22 @@
  #shell .daily-owner #daily-note:empty{display:none}
  #shell .footer{display:none}
 }
+
+
+/* v410: compact owner workflows */
+.sale-picker-wide{grid-column:1/-1;min-width:0}
+.sale-matches{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:white}
+.sale-matches[hidden],#saleChosenFarmer[hidden]{display:none}
+.sale-match{display:block;width:100%;text-align:start;padding:12px;border:0;border-bottom:1px solid var(--line);background:white;color:inherit;cursor:pointer}
+.sale-match.active,.sale-match:hover{background:#e5f1e7}
+.farmer-centre-link{background:none;border:0;text-align:start;color:#175b3a;padding:8px 0;cursor:pointer}
+.farmer-financial-mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;background:#f1f6f2;padding:10px;border-radius:8px;font-size:12px}
+.farmer-financial-mini b{display:block;margin-top:4px;overflow-wrap:anywhere;font-size:14px}
+.owner-history-picker{max-width:680px;margin:auto;display:grid;gap:12px}
+.owner-history-picker label{display:grid;gap:5px;max-width:240px;margin:auto;width:100%}
+.owner-history-arrows{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:8px;text-align:center}
+.owner-history-arrows small{display:block;margin-top:5px}.owner-history-arrows button{min-height:44px;font-size:22px}
+.owner-history-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+@media(min-width:761px){#shell .owner-rate-quick{display:none}}
+@media(max-width:760px){.owner-history-actions .btn{flex:1 1 120px}.owner-history-arrows strong{font-size:13px}}
+.owner-history-picker select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px;background:#fff;color:inherit}

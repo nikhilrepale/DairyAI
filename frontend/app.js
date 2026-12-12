@@ -197,7 +197,7 @@ function buildNav(){const current=navGroup(state.page);
     ['customers','♙',t('शेतकरी','Farmers')],['peopleWorkers','♧',t('कर्मचारी','Workers')],
     ['centers','⌖',t('केंद्रे','Centres')],['messages','✉',t('संदेश','Messages')]]},
   {id:'business',name:t('व्यवसाय','Business'),hint:t('अहवाल व सहाय्यक','Reports and assistant'),tools:[
-    ['rates','▦',t('दर पत्रक','Rate charts')],['reports','▥',t('अहवाल','Reports')],['assistant','◎',t('सहाय्यक','Assistant')]]},
+    ['reports','▥',t('अहवाल','Reports')],['assistant','◎',t('सहाय्यक','Assistant')]]},
   {id:'system',name:t('सेटिंग्ज','Settings'),hint:t('ॲपची माहिती आणि अपडेट','App preferences and updates'),tools:[
     ['settings','⚙',t('सेटिंग्ज','Settings')],['__update__','↻',t('ॲप अपडेट तपासा','Check app update')]]}
  ];
@@ -219,7 +219,7 @@ async function go(page){if(page==='feed'&&state.page!=='feed')state.feedTab='sal
   customers:customersPage,peopleWorkers:peopleWorkersPage,centers:centersPage,
   messages:messagesPage,billing:billingPage,payroll:payrollPage,rebates:rebatesPage,
   rates:ratesPage,advances:advancesPage,reports:reportsPage,settings:settingsPage,assistant:assistantPage};
- try{if(!routes[page])throw Error('Unknown workspace');await routes[page]();if(page==='advances')decorateWorkspace('payments');if(page==='rates')$('#view').insertAdjacentHTML('afterbegin',milkTabs('rates'));}
+ try{if(!routes[page])throw Error('Unknown workspace');await routes[page]();if(page==='advances')decorateWorkspace('payments');if(page==='rates'&&!$('#view .milk-work-tabs'))$('#view').insertAdjacentHTML('afterbegin',milkTabs('rates'));}
  catch(error){if(state.page!==page)return;const offline=navigator.onLine===false;
   $('#view').innerHTML=`<section class="panel"><h2>${clean(pageLabel(page))}</h2><p>${clean(offline?'या पानाची माहिती या फोनवर जतन केलेली नाही. इतर उपलब्ध विभाग उघडू शकता.':'हे पान लोड करता आले नाही.')}</p>${!offline?`<p class="small-muted">${clean(error.message||String(error))}</p>`:''}</section>`;
   if(offline)$('#view').insertAdjacentHTML('beforeend',`<div class="actions">${btn(t('दूध नोंदी','Milk entry'),'milkGo') }<button class="btn outline" data-page="feed">${t('पशुखाद्य','Feed')}</button></div>`);else alertError(error);
@@ -458,7 +458,7 @@ function milkTabs(active){
   <button type="button" role="tab" aria-selected="${active==='milk'}" class="tab ${active==='milk'?'active':''}" data-page="milk" ${active==='milk'?'aria-current="page"':''}>${t('दूध नोंदी','Milk entry')}</button>
   <button type="button" role="tab" aria-selected="${active==='check'}" class="tab ${active==='check'?'active':''}" data-action="openCheck" ${active==='check'?'aria-current="page"':''}>${t('तपासणी व सूचना','Checking & Send')}${badge}</button>
   <button type="button" role="tab" aria-selected="${active==='term'}" class="tab ${active==='term'?'active':''}" data-action="openTermLedger" ${active==='term'?'aria-current="page"':''}>${t('संपूर्ण टर्म','Full term')}</button>
- <button type="button" class="tab" data-page="rates">${t('दर पत्रक','Rate chart')}</button></nav>`;
+ <button type="button" class="tab ${active==='rates'?'active':''}" data-page="rates">${t('दर पत्रक','Rate chart')}</button></nav>`;
 }
 function savedMilkToChecking(result){
  // Successful create is authoritative. Retried idempotent requests do not add
@@ -1459,19 +1459,23 @@ async function saveBulkStock(){const rows=$$('.bulk-row').map(row=>({product_id:
  if(rows.some(r=>!r.product_id||!r.quantity||Number(r.quantity)<=0||r.purchase_rate===''||Number(r.purchase_rate)<0||r.selling_price===''||Number(r.selling_price)<0))throw Error(t('प्रत्येक ओळीत पशुखाद्य, प्रमाण, खरेदी दर आणि विक्री दर भरा','Fill product, quantity, purchase rate and selling rate on every row'));
  await post('/api/v2/feed/stock/bulk',{purchase_date:value('stockDate'),idempotency_key:milkRequestId(),items:rows});closeModal();toast(t('साठा जतन झाला','Stock saved'));await go('feed')}
 function manualSaleDialog(preserved={}){showModal(t('शेतकऱ्याला पशुखाद्य विक्री','Sell feed to a farmer'),`<div class="formgrid">
- <label class="field"><span>${t('रोल / नाव / केंद्र शोधा','Find roll, name or centre')}</span><input id="saleFarmerSearch" placeholder="${t('उदा. 12 किंवा शेतकऱ्याचे नाव','e.g. 12 or farmer name')}" autocomplete="off"></label>
- <label class="field"><span>${t('शेतकरी निवडा · केंद्र तपासा','Select farmer · check centre')}</span><select id="saleCustomer" size="5" required></select></label>
- <div id="saleChosenFarmer" class="notice">${t('नाव आणि केंद्र निवडा','Choose name and collection centre')}</div>
+ <label class="field sale-picker-wide"><span>${t('रोल / नाव / केंद्र शोधा','Find roll, name or centre')}</span><input id="saleFarmerSearch" placeholder="${t('उदा. 12 किंवा शेतकऱ्याचे नाव','e.g. 12 or farmer name')}" autocomplete="off"></label>
+ <input type="hidden" id="saleCustomer"><div id="saleMatches" class="sale-picker-wide sale-matches" hidden></div>
+ <div id="saleChosenFarmer" class="notice sale-picker-wide" hidden></div>
  ${select('saleProduct',t('पशुखाद्य','Feed'),productOptions(),preserved.product||'')}${input('saleQty',t('प्रमाण','Quantity'),'','number','min="0.001" step="0.001"')}${input('saleDate',t('तारीख','Date'),preserved.date||today(),'date')}</div>
  <div class="notice" style="margin-top:15px">${t('प्रत्येक विक्रीचा साठा व शेतकऱ्याचा हिशोब लगेच जुळेल. दुबार रोलसाठी केंद्र आणि नाव तपासा.','Each sale updates stock and farmer account. Verify centre + name when rolls repeat.')}</div>`,
  `${btn(t('विक्री जतन करा','Save sale'),'saveSale','outline')}${btn(t('जतन व पुढील शेतकरी','Save & next farmer'),'saveSaleNext','primary')}`);
  bindSaleFarmerPicker();$('#saleFarmerSearch')?.focus();}
-function bindSaleFarmerPicker(){const search=$('#saleFarmerSearch'),list=$('#saleCustomer'),chosen=$('#saleChosenFarmer');if(!search||!list)return;
- const refresh=()=>{const q=search.value.trim().toLowerCase();const matches=state.customers.filter(c=>`${c.code} ${c.name} ${centerLabel(c.center_id)}`.toLowerCase().includes(q)).slice(0,35);
-  list.innerHTML=matches.map(c=>`<option value="${c.id}">${clean(c.code)} · ${clean(c.name)} · ${clean(centerLabel(c.center_id))}</option>`).join('');
-  list.selectedIndex=matches.length?0:-1;chosen.textContent=matches.length?`${matches[0].code} · ${matches[0].name} · ${centerLabel(matches[0].center_id)}`:t('शेतकरी सापडला नाही','No matching farmer');};
- search.oninput=refresh;search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();list.focus();}};
- list.onchange=()=>{const c=state.customers.find(f=>f.id===Number(list.value));if(c)chosen.textContent=`${c.code} · ${c.name} · ${centerLabel(c.center_id)}`;};refresh();}
+function bindSaleFarmerPicker(){
+ const search=$('#saleFarmerSearch'),id=$('#saleCustomer'),list=$('#saleMatches'),chosen=$('#saleChosenFarmer');
+ let matches=[],active=0;
+ const label=c=>`${c.code} · ${c.name} · ${c.center_name||centerLabel(c.center_id)}`;
+ const choose=c=>{if(!c)return;id.value=c.id;search.value=label(c);chosen.textContent=label(c);chosen.hidden=false;list.hidden=true;$('#saleProduct')?.focus();};
+ const paint=()=>{list.innerHTML=matches.map((c,i)=>`<button type="button" class="sale-match ${i===active?'active':''}" data-match="${i}">${clean(label(c))}</button>`).join('')||`<p>${t('शेतकरी सापडला नाही','No matching farmer')}</p>`;};
+ search.oninput=()=>{id.value='';chosen.hidden=true;const q=search.value.trim().toLowerCase();matches=q?state.customers.filter(c=>label(c).toLowerCase().includes(q)).slice(0,40):[];active=0;list.hidden=!q;paint();};
+ list.onclick=e=>{const b=e.target.closest('[data-match]');if(b)choose(matches[Number(b.dataset.match)]);};
+ search.onkeydown=e=>{if(list.hidden)return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();active=Math.max(0,Math.min(matches.length-1,active+(e.key==='ArrowDown'?1:-1)));paint();list.querySelector('.active')?.scrollIntoView({block:'nearest'});}else if(e.key==='Enter'){e.preventDefault();choose(matches[active]);}else if(e.key==='Escape'){e.preventDefault();list.hidden=true;}};
+}
 async function saveSale(next=false){const product=state.products.find(p=>p.id===Number(value('saleProduct')));if(!product)throw Error(t('पशुखाद्य निवडा','Select product'));
  const farmer=state.customers.find(c=>c.id===Number(value('saleCustomer')));if(!farmer)throw Error(t('शेतकरी निवडा','Select farmer'));
  const keep={product:product.id,date:value('saleDate')};
@@ -1616,9 +1620,9 @@ function studioMobileRateHtml(m){
  <div class="owner-rate-fields"><label>FAT<select id="ownerRateFat" aria-label="FAT">${options(m.fats,f)}</select></label>
  <label>SNF<select id="ownerRateSnf" aria-label="SNF">${options(m.snfs,v)}</select></label>
  <label>${t('दर ₹/लिटर','Rate ₹/litre')}<input id="ownerRateValue" inputmode="decimal" autocomplete="off" value="${clean(f&&v?m.rates[studioKey(f,v)]??'':'')}" ${f&&v?'':'disabled'}></label></div>
- <div class="studio-jump-tools"><button type="button" id="studioNextFat" class="btn outline small">${t('पुढील फॅट →','Next FAT →')}</button><button type="button" id="studioNextSnf" class="btn outline small">${t('पुढील एस.एन.एफ. ↓','Next SNF ↓')}</button></div>
+
  <div class="studio-jump-tools"><button type="button" id="studioZoomOut" class="btn outline small" aria-label="Zoom out">−</button><strong id="studioZoomLabel">${rateStudio.zoom}%</strong><button type="button" id="studioZoomIn" class="btn outline small" aria-label="Zoom in">＋</button></div>
- <div class="studio-jump-tools"><label>${t('नवीन फॅट','New FAT')}<input id="studioJumpFat" inputmode="decimal" value="${clean(studioNextAxis('fat'))}"></label><button type="button" id="studioAddFatNear" class="btn outline small">＋ ${t('स्तंभ','Column')}</button><label>${t('नवीन एस.एन.एफ.','New SNF')}<input id="studioJumpSnf" inputmode="decimal" value="${clean(studioNextAxis('snf'))}"></label><button type="button" id="studioAddSnfNear" class="btn outline small">＋ ${t('ओळ','Row')}</button></div>
+
  </div>`;
 }
 function studioMobileRateSync(){
@@ -1639,7 +1643,7 @@ function studioRender(){
  const chart=rateStudio.charts.find(c=>c.id===rateStudio.sourceId);
  const legacy=rateStudio.legacy;
  $('#view').innerHTML=`
- <div class="studio-page">
+ ${milkTabs('rates')}<div class="studio-page">
  <div class="studio-heading"><div><h2>${t('दूध दर तक्ता · संपादन स्टुडिओ','Milk Rate Chart Studio')}</h2>
  <p>${t('संपूर्ण दर एकाच ठिकाणी पहा · सेल निवडा आणि दर लिहा · Enter/बाणांनी पुढे जा','See the entire chart, click a rate, and navigate with Enter or arrow keys')}</p></div>
  <div class="studio-head-actions">${btn('📷 '+t('फोटोवरून दरपत्रक','Scan rate chart'),'chartScan','outline')}${btn('＋ '+t('नवीन नमुना तक्ता','New sample chart'),'studioBlank','outline')}</div></div>
@@ -1681,10 +1685,6 @@ function studioRender(){
  const selectRate=()=>{const cell=studioMobileRateCell();if(cell){studioPickInput(cell);cell.scrollIntoView({block:'nearest',inline:'center'});}};
  const zoomBy=delta=>{rateStudio.zoom=Math.max(75,Math.min(150,rateStudio.zoom+delta));$('#studioScroll').dataset.zoom=rateStudio.zoom;$('#studioZoomLabel').textContent=rateStudio.zoom+'%';selectRate();};
  $('#studioZoomOut').onclick=()=>zoomBy(-25);$('#studioZoomIn').onclick=()=>zoomBy(25);
- const stepSelect=(id,axis)=>{const el=$(id),i=axis.indexOf(el.value);if(i<axis.length-1){el.value=axis[i+1];selectRate();}};
- $('#studioNextFat').onclick=()=>stepSelect('#ownerRateFat',m.fats);$('#studioNextSnf').onclick=()=>stepSelect('#ownerRateSnf',m.snfs);
- $('#studioAddFatNear').onclick=()=>run(()=>{ $('#studioNewFat').value=value('studioJumpFat');studioStep('fat');});
- $('#studioAddSnfNear').onclick=()=>run(()=>{ $('#studioNewSnf').value=value('studioJumpSnf');studioStep('snf');});
  if($('#studioSampleReviewed'))$('#studioSampleReviewed').onchange=studioRefreshDirty;
  if($('#ownerRateFat'))$('#ownerRateFat').onchange=selectRate;
  if($('#ownerRateSnf'))$('#ownerRateSnf').onchange=selectRate;
@@ -1920,7 +1920,7 @@ function farmerRegisterCells(f){
 function renderFarmerRegisterRows(){
  const tbody=$('#farmerRegisterBody');if(!tbody)return;
  tbody.innerHTML=farmerRegister.rows.map(farmerRegisterCells).join('')||`<tr><td colspan="27">${empty()}</td></tr>`;
- const cards=$('#ownerFarmerCards');if(cards)cards.innerHTML=farmerRegister.rows.map(f=>`<article class="owner-directory-card"><button type="button" class="record-card" data-action="customerDetail" data-id="${clean(f.id)}"><span><b>${clean(f.name)} · ${clean(f.code)}</b><small>${clean(f.center_name||'—')} · ${clean(f.village||'—')}</small></span><span class="card-numbers"><small>${t('अॅडव्हान्स बाकी','Advance balance')}</small><strong>${money(f.advance_outstanding)}</strong></span><span aria-hidden="true">›</span></button><button class="btn outline" type="button" data-action="farmerCenter" data-id="${clean(f.id)}">${t('केंद्र बदला','Change centre')}</button></article>`).join('')||empty();
+ const cards=$('#ownerFarmerCards');if(cards)cards.innerHTML=farmerRegister.rows.map(f=>`<article class="owner-directory-card"><button type="button" class="record-card" data-action="customerDetail" data-id="${clean(f.id)}"><span><b>${clean(f.name)} · ${clean(f.code)}</b></span><span aria-hidden="true">›</span></button><button class="farmer-centre-link" type="button" data-action="farmerCenter" data-id="${clean(f.id)}">${t('केंद्र','Centre')}: ${clean(f.center_name||'—')} ›</button><div class="farmer-financial-mini"><span>${t('अनामत / लि.','Anamat / L')}<b>${f.bachat_per_litre==null?'—':money(f.bachat_per_litre)}</b></span><span>${t('फरक / लि.','Difference / L')}<b>${f.difference_per_litre==null?'—':clean(f.difference_per_litre)+' ₹'}</b></span><span>${t('व्याज / टर्म','Interest / term')}<b>${f.term_interest_rate==null?t('डेअरी दर','Dairy rate'):clean(f.term_interest_rate)+'%'}</b></span></div><small>${t('अॅडव्हान्स बाकी','Advance balance')}: ${f.advance_outstanding==null?'—':money(f.advance_outstanding)}</small></article>`).join('')||empty();
  const count=$('#farmerRegisterCount');if(count)count.textContent=t(`${farmerRegister.total} शेतकरी · ${farmerRegister.rows.length} दाखवले`,`${farmerRegister.rows.length} of ${farmerRegister.total} farmers`);
  const more=$('#farmerRegisterMore');if(more)more.hidden=farmerRegister.next===null;
 }
@@ -2298,7 +2298,7 @@ function openSingleWhatsapp(){
 function anamatDialog(){showModal(t('अनामत वितरण','Pay anamat'),`<div class="formgrid">${select('anCustomer',t('शेतकरी','Farmer'),customerOptions())}${input('anAmount',t('रक्कम','Amount'),'','number','min="0.01" step="0.01"')}${input('anDate',t('तारीख','Date'),today(),'date')}${input('anNote',t('तपशील','Notes'))}</div>`,btn(t('अनामत वितरण जतन','Record payout'),'saveAnamat','primary'))}
 async function saveAnamat(){await post('/api/v2/anamat/payout',{customer_id:Number(value('anCustomer')),amount:value('anAmount'),payout_date:value('anDate'),note:value('anNote')});closeModal();toast(t('अनामत दिली','Payout recorded'));await go('advances')}
 async function billingPage(){const [preview,history,pendingFees]=await Promise.all([api(`/api/v2/billing/preview?start=${state.start}&end=${state.end}`),api('/api/v2/billing/history'),state.session.role==='OWNER'?api('/api/v2/finance/platform-fees/pending'):Promise.resolve({dairy_pricing:[],farmer_overrides:[]})]);state.billing=preview;state.pendingFees=pendingFees;
- const finalized=history.find(p=>p.start===state.start&&p.end===state.end&&p.status==='FINALIZED');state.bankHistory=history.filter(p=>p.status==='FINALIZED');state.bankPeriod=finalized?.id||state.bankHistory[0]?.id||null;
+ const finalized=history.find(p=>p.start===state.start&&p.end===state.end&&p.status==='FINALIZED');ownerHistoryIndex=0;state.bankHistory=history.filter(p=>p.status==='FINALIZED');state.bankPeriod=finalized?.id||state.bankHistory[0]?.id||null;
  const openPeriod=state.end>today();
  const blockedRows=Number(preview.unreconciled_v3_count||0)+Number(preview.pending_scan_count||0);
  const v3ReconciliationRequired=Number(preview.unreconciled_v3_count||0)>0;
@@ -2324,7 +2324,20 @@ async function billingPage(){const [preview,history,pendingFees]=await Promise.a
  ${preview.v3_included_count?`<div class="notice ok">✓ ${preview.v3_included_count} ${t('मंजूर व पाठवलेल्या दूध नोंदींची रक्कम बिलात मोजली आहे.','Approved and sent milk entries are included in this bill preview.')}</div>`:''}
  ${panel(t('शेतकऱ्यांचा १० दिवसांचा हिशोब','10-day farmer bills'),`<div class="desktop-table">${table([t('शेतकरी','Farmer'),t('दूध रक्कम','Milk amount'),t('कपात','Deductions'),t('देय','Payable'),''],tableRows)}</div>
  <div class="mobile-card-list">${preview.bills.filter(b=>b.has_activity).map(b=>`<button class="record-card" data-action="billDetail" data-id="${b.customer_id}"><span><b>${clean(b.name)} · ${clean(b.code)}</b><small>${t('दूध','Milk')}: ${money(b.milk_amount)} · ${t('कपात','Deductions')}: ${money(b.total_deductions)}</small></span><span class="card-numbers"><strong class="${amountColor(b.payable)}">${money(b.payable)}</strong></span><span class="chevron">›</span></button>`).join('')||empty()}</div>`) }
- ${panel(t('अंतिम हिशोब इतिहास','Finalized periods'),history.length?history.map(p=>`<div class="alert v384-settlement"><span>${clean(p.start)} — ${clean(p.end)} · ${num(p.count)} ${t('बिलं','bills')}</span><span class="row">${pill(p.status==='FINALIZED'?t('अंतिम हिशोब तयार','Finalized'):p.status==='DRAFT'?t('मसुदा','Draft'):p.status)}${p.status==='FINALIZED'?btn('⬇ '+t('सर्व PDF बिले','All PDF bills'),'printTermBills','outline',`data-id="${p.id}"`):''}${p.status==='FINALIZED'?btn('⬇ '+t('हिशोब','Excel'),'downloadSettlementExcel','outline',`data-id="${p.id}"`):''}${state.session.role==='OWNER'&&p.status==='FINALIZED'?btn(t('बँक फाईल','Bank file'),'bankPreview','outline',`data-id="${p.id}"`):''}</span></div>`).join(''):empty(t('अजून हिशोब अंतिम केलेला नाही','No finalized settlement yet')))}`;
+ ${panel(t('अंतिम हिशोब इतिहास','Finalized periods'),'<div id="ownerHistoryTerm"></div>')}`;
+ renderOwnerHistory();
+}
+let ownerHistoryIndex=0;
+function renderOwnerHistory(){
+ const root=$('#ownerHistoryTerm');if(!root)return;
+ const periods=[...(state.bankHistory||[])].sort((a,b)=>String(b.start).localeCompare(String(a.start)));
+ if(!periods.length){root.innerHTML=empty(t('अजून हिशोब अंतिम केलेला नाही','No finalized settlement yet'));return;}
+ ownerHistoryIndex=Math.max(0,Math.min(ownerHistoryIndex,periods.length-1));const p=periods[ownerHistoryIndex];
+ const months=[...new Set(periods.map(x=>String(x.start).slice(0,7)))];
+ const monthLabel=m=>new Intl.DateTimeFormat(state.lang==='mr'?'mr-IN':'en-IN',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(m+'-01T00:00:00Z'));
+ const termLabel=x=>{const fmt=new Intl.DateTimeFormat(state.lang==='mr'?'mr-IN':'en-IN',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});return fmt.format(new Date(x.start+'T00:00:00Z'))+' — '+fmt.format(new Date(x.end+'T00:00:00Z'));};
+ root.innerHTML=`<div class="owner-history-picker"><label>${t('महिना व वर्ष','Month and year')}<select id="ownerHistoryMonth">${months.map(m=>`<option value="${clean(m)}" ${m===String(p.start).slice(0,7)?'selected':''}>${clean(monthLabel(m))}</option>`).join('')}</select></label><div class="owner-history-arrows"><button type="button" class="btn outline" id="ownerHistoryOlder" aria-label="${t('मागील टर्म','Older term')}" ${ownerHistoryIndex===periods.length-1?'disabled':''}>‹</button><div><strong>${clean(termLabel(p))}</strong><small>${num(p.count)} ${t('बिले','bills')} · ${ownerHistoryIndex+1}/${periods.length}</small></div><button type="button" class="btn outline" id="ownerHistoryNewer" aria-label="${t('पुढील टर्म','Newer term')}" ${ownerHistoryIndex===0?'disabled':''}>›</button></div><div class="owner-history-actions">${btn(t('सर्व PDF बिले','All PDF bills'),'printTermBills','outline',`data-id="${p.id}"`)}${btn(t('हिशोब Excel','Settlement Excel'),'downloadSettlementExcel','outline',`data-id="${p.id}"`)}${state.session.role==='OWNER'?btn(t('बँक फाईल','Bank file'),'bankPreview','outline',`data-id="${p.id}"`):''}</div></div>`;
+ $('#ownerHistoryOlder').onclick=()=>{ownerHistoryIndex++;renderOwnerHistory();};$('#ownerHistoryNewer').onclick=()=>{ownerHistoryIndex--;renderOwnerHistory();};$('#ownerHistoryMonth').onchange=e=>{ownerHistoryIndex=periods.findIndex(x=>String(x.start).startsWith(e.target.value));renderOwnerHistory();};
 }
 function billDetail(id){const bill=state.billing?.bills.find(b=>b.customer_id===Number(id));if(!bill)return;state.billToShare=bill;
  const difference=Number(bill.difference_amount||0),other=Number(bill.other_deductions||0);
