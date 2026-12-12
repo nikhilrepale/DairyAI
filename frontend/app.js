@@ -60,7 +60,7 @@ const ownerMasterReads=new Map();
 async function api(path,method='GET',body=null){
  const isRead=method==='GET',offline=typeof navigator!=='undefined'&&navigator.onLine===false,cache=window.DairyAIOwnerOffline;
  const scope=ownerOfflineScope(),sessionProbe=isRead&&path==='/api/auth/me';
- const masterKey=scope+'|'+state.token+'|'+path,master=isRead&&!!scope&&['/api/customers','/api/feed/products'].includes(path);
+ const masterKey=scope+'|'+state.token+'|'+path,master=isRead&&!!scope&&['/api/customers','/api/feed/products','/api/v3/centers'].includes(path);
  if(!isRead)ownerMasterReads.clear();
  if(master&&!offline){const hit=ownerMasterReads.get(masterKey);if(hit&&hit.until>Date.now())return hit.value;}
  if(offline&&!isRead)throw new Error('ही कृती करण्यासाठी इंटरनेट जोडणी आवश्यक आहे.');
@@ -72,8 +72,8 @@ async function api(path,method='GET',body=null){
  const headers={};if(state.token)headers.Authorization=`Bearer ${state.token}`;
  if(body!==null && !(body instanceof FormData))headers['Content-Type']='application/json';
  try{
-  const res=await fetch(path,{method,headers,body:body===null?undefined:body instanceof FormData?body:JSON.stringify(body)});
-  let result;try{result=await res.json()}catch{result={detail:`Server returned ${res.status}`}}
+  const res=await fetch(path,{method,headers,signal:(isRead||['/api/v3/owner/workflow/manual','/api/feed/sales','/api/feed/sales/bulk'].includes(path))?globalThis.AbortSignal?.timeout?.(20000):undefined,body:body===null?undefined:body instanceof FormData?body:JSON.stringify(body)});
+  let result;try{result=await res.json()}catch{if(res.ok)throw Error('Invalid server acknowledgement');result={detail:`Server returned ${res.status}`}}
   if(!res.ok){let d=result.detail||result.message||`HTTP ${res.status}`;if(Array.isArray(d))d=d.map(e=>`${(e.loc||[]).slice(1).join('.')||'field'}: ${e.msg||String(e)}`).join('; ');const error=new Error(typeof d==='string'?d:JSON.stringify(d));error.status=res.status;error.requestId=res.headers.get('x-request-id');if(error.requestId)error.message+=' · Ref '+error.requestId;throw error}
   if(sessionProbe&&cache&&state.token){state.session=result;await cache.putSession(state.token,result).catch(()=>{})}
   else if(isRead&&cacheableOwnerRead(path)&&cache&&scope)await cache.put(scope,path,result).catch(()=>{});
@@ -89,7 +89,8 @@ async function api(path,method='GET',body=null){
  }
 }
 // Only endpoints with existing server-side idempotency are replayed automatically.
-let ownerSyncRunning=false;
+let ownerSyncRunning=false, ownerFlushPromise=null;
+const ownerSubmitting=new Set();
 async function ownerQueueStatus(){
  const scope=ownerOfflineScope(), box=$('#ownerSyncStatus');if(!box||!scope)return;
  try{const rows=await window.DairyAIOwnerOffline.queueList(scope);if(scope!==ownerOfflineScope())return;
@@ -97,17 +98,26 @@ async function ownerQueueStatus(){
  box.hidden=!rows.length&&navigator.onLine!==false&&!ownerSyncRunning;
  box.textContent=ownerSyncRunning?'नोंदी पाठवत आहे…':`${navigator.onLine===false?'इंटरनेट उपलब्ध नाही · ':''}${rows.length} नोंदी फोनमध्ये जतन · ${blocked} तपासणे आवश्यक`;
  if(rows.length){const details=document.createElement('details'), summary=document.createElement('summary');summary.textContent='प्रलंबित नोंदी';details.append(summary);
- for(const r of rows){const p=document.createElement('p');p.textContent=`${r.path.endsWith('/manual')?'दूध '+r.body.roll:'पशुखाद्य '+r.body.customer_id} · ${r.body.collection_date||r.body.sale_date} · ${r.error||'पाठवणे बाकी'}`;details.append(p);if(r.error){const remove=document.createElement('button');remove.type='button';remove.className='btn outline';remove.textContent='तपासून नोंद काढा';remove.onclick=async()=>{if(scope!==ownerOfflineScope()||!confirm('ही स्थानिक नोंद काढायची? सर्व्हरवरील नोंद बदलणार नाही.'))return;await window.DairyAIOwnerOffline.queueRemove(scope,r.id);void ownerQueueStatus()};details.append(remove);}}box.append(details);}
- }catch(e){box.hidden=false;box.textContent='फोनमधील नोंदी तपासता आल्या नाहीत';}
+ for(const r of rows){const p=document.createElement('p');p.textContent=`${r.path.endsWith('/manual')?'दूध '+r.body.roll:r.path.endsWith('/bulk')?'पशुखाद्य · '+r.body.sales.length+' नोंदी':'पशुखाद्य '+r.body.customer_id} · ${r.body.collection_date||r.body.sale_date} · ${r.error||'पाठवणे बाकी'}`;details.append(p);if(r.error){const remove=document.createElement('button');remove.type='button';remove.className='btn outline';remove.textContent='तपासून नोंद काढा';remove.onclick=async()=>{if(scope!==ownerOfflineScope()||!confirm('ही स्थानिक नोंद काढायची? सर्व्हरवरील नोंद बदलणार नाही.'))return;await window.DairyAIOwnerOffline.queueRemove(scope,r.id);void ownerQueueStatus()};details.append(remove);}}box.append(details);}
+ }catch(e){box.hidden=false;box.textContent='फोनमधील नोंदी तपासता आल्या नाहीत. ॲप अपडेट तपासा; नोंदी हटवू नका.';}
 }
-async function ownerFlushQueue(){
+function ownerWriteAcknowledged(r,result){
+ if(r.path==='/api/feed/sales/bulk')return Array.isArray(result?.sales)&&result.sales.length===r.body.sales.length&&result.sales.every(x=>Number(x.id)>0);
+ return Number(r.path==='/api/feed/sales'?result?.sale?.id:result?.id)>0;
+}
+function ownerFlushQueue(){
+ if(ownerFlushPromise)return ownerFlushPromise;
+ ownerFlushPromise=flushOwnerQueueOnce().finally(()=>{ownerFlushPromise=null;});
+ return ownerFlushPromise;
+}
+async function flushOwnerQueueOnce(){
  if(ownerSyncRunning||navigator.onLine===false||!state.session)return;
  const scope=ownerOfflineScope(), token=state.token, store=window.DairyAIOwnerOffline;if(!scope||!store)return;
  ownerSyncRunning=true;void ownerQueueStatus();
  let acknowledged=0;const flush=async()=>{for(const r of await store.queueList(scope)){
   if(scope!==ownerOfflineScope()||token!==state.token||navigator.onLine===false)break;
   if(r.error)continue;
-  try{await api(r.path,'POST',r.body);await store.queueRemove(scope,r.id);acknowledged++;}
+  try{const result=await api(r.path,'POST',r.body);if(!ownerWriteAcknowledged(r,result))throw Error('Server acknowledgement missing record ID');await store.queueRemove(scope,r.id);acknowledged++;}
   catch(e){if(!e.status||e.status>=500||[401,403,408,429].includes(e.status))break;
    await store.queueWrite(scope,{...r,error:e.message||String(e)});}
  }};
@@ -116,11 +126,22 @@ async function ownerFlushQueue(){
 }
 async function ownerDurablePost(path,body){
  const scope=ownerOfflineScope(), store=window.DairyAIOwnerOffline;
- const id=body.client_request_id||body.idempotency_key;
+ const id=body.client_request_id||body.idempotency_key||(path==='/api/feed/sales/bulk'&&body.sales?.length?'bulk-'+body.sales[0].idempotency_key:null);
  if(path.endsWith('/manual')){const farmer=state.customers.find(c=>Number(c.center_id)===Number(body.center_id)&&String(c.code)===body.roll);if(!farmer)throw Error('शेतकरी व केंद्र तपासा; यादी अद्ययावत करा');body={...body,expected_farmer_id:farmer.id};}
- if(!scope||!store||!id)throw Error('फोनमध्ये सुरक्षित नोंद जतन करता आली नाही');
- await store.queueWrite(scope,{id,path,body,at:Date.now()});
- void ownerQueueStatus();void ownerFlushQueue();return {queued:true};
+ if(!scope||!id)throw Error('खाते किंवा नोंद क्रमांक उपलब्ध नाही');
+ // If local storage is unavailable, do not silently fall back to an unsafe
+ // network write: an interrupted response could otherwise lose the request ID.
+ if(!store)throw Error('ऑफलाइन जतन सुविधा लोड झाली नाही. ॲप अपडेट करा.');
+ const key=scope+'|'+id;
+ if(ownerSubmitting.has(key))throw Error('ही नोंद जतन होत आहे');
+ ownerSubmitting.add(key);
+ try{
+  await store.queueWrite(scope,{id,path,body,at:Date.now()});
+  void ownerQueueStatus();
+  if(navigator.onLine!==false)await ownerFlushQueue();
+  const pending=(await store.queueList(scope)).find(r=>r.id===id);
+  return {queued:!!pending,error:pending?.error||null};
+ }finally{ownerSubmitting.delete(key);}
 }
 window.addEventListener('online',()=>{void ownerFlushQueue();void ownerQueueStatus()});
 window.addEventListener('offline',()=>void ownerQueueStatus());
@@ -167,15 +188,16 @@ function buildNav(){const current=navGroup(state.page);
  $('#sideNav').innerHTML=visible.map(x=>`<button class="navbutton ${x[0]===current?'active':''}" data-page="${x[0]}" title="${clean(t(x[2],x[3]))}" aria-label="${clean(t(x[2],x[3]))}" ${x[0]===current?'aria-current="page"':''}><span class="symbol">${x[1]}</span><span>${t(x[2],x[3])}</span></button>`).join('')+
  `<button class="navbutton ${current==='more'?'active':''}" type="button" data-action="toggleMoreNav" aria-expanded="${state.moreNavOpen||current==='more'}"><span class="symbol">⋯</span><span>${t('अधिक','More')}</span><span class="nav-chevron">${state.moreNavOpen||current==='more'?'⌃':'⌄'}</span></button>`+
  `<div class="sidebar-more" ${state.moreNavOpen||current==='more'?'':'hidden'}>${extraNavPages.map(key=>{const x=navItems.find(y=>y[0]===key);return `<button class="navbutton nav-subitem ${state.page===key?'active':''}" data-page="${key}"><span class="symbol">${x[1]}</span>${t(x[2],x[3])}</button>`}).join('')}<button class="navbutton nav-subitem" data-action="checkAppUpdate"><span class="symbol">↻</span>${t('अ‍ॅप अपडेट तपासा','Check app update')}</button></div>`;
- const mobilePrimary=['home','milk','feed','billing'];
+ const mobilePrimary=['home','billing'];
+ const mobileCurrent=['milk','feed'].includes(current)?'home':current;
  const mobileLabels={home:t('मुख्यपृष्ठ','Home'),milk:t('दूध','Milk'),feed:t('पशुखाद्य','Cattle feed'),billing:t('हिशोब','Accounts')};
- $('#mobileNav').innerHTML=mobilePrimary.map(key=>{const x=navItems.find(i=>i[0]===key);return `<button type="button" class="${key===current?'active':''}" data-page="${key}" ${key===current?'aria-current="page"':''}><span class="symbol">${x[1]}</span><span>${mobileLabels[key]}</span></button>`}).join('')+`<button type="button" data-action="mobileMenu" class="${current==='more'?'active':''}"><span class="symbol">⋯</span><span>${t('इतर','More')}</span></button>`;
+ $('#mobileNav').innerHTML=mobilePrimary.map(key=>{const x=navItems.find(i=>i[0]===key);return `<button type="button" class="${key===mobileCurrent?'active':''}" data-page="${key}" ${key===mobileCurrent?'aria-current="page"':''}><span class="symbol">${x[1]}</span><span>${mobileLabels[key]}</span></button>`}).join('')+`<button type="button" data-action="mobileMenu" class="${mobileCurrent==='more'?'active':''}"><span class="symbol">⋯</span><span>${t('इतर','More')}</span></button>`;
  const moreGroups=[
   {id:'people',name:t('लोक व संदेश','People'),hint:t('शेतकरी आणि त्यांचे संपर्क','Farmers and contacts'),tools:[
     ['customers','♙',t('शेतकरी','Farmers')],['peopleWorkers','♧',t('कर्मचारी','Workers')],
     ['centers','⌖',t('केंद्रे','Centres')],['messages','✉',t('संदेश','Messages')]]},
   {id:'business',name:t('व्यवसाय','Business'),hint:t('अहवाल व सहाय्यक','Reports and assistant'),tools:[
-    ['reports','▥',t('अहवाल','Reports')],['assistant','◎',t('सहाय्यक','Assistant')]]},
+    ['rates','▦',t('दर पत्रक','Rate charts')],['reports','▥',t('अहवाल','Reports')],['assistant','◎',t('सहाय्यक','Assistant')]]},
   {id:'system',name:t('सेटिंग्ज','Settings'),hint:t('ॲपची माहिती आणि अपडेट','App preferences and updates'),tools:[
     ['settings','⚙',t('सेटिंग्ज','Settings')],['__update__','↻',t('ॲप अपडेट तपासा','Check app update')]]}
  ];
@@ -497,7 +519,7 @@ async function milkPage(){
  const onfile=e=>selectScanImage(e.target.files?.[0]);$('#scanCamera').onchange=onfile;$('#scanFile').onchange=onfile;
  const identifyRoll=()=>{const center=Number(value('quickCenter'));const r=state.customers.find(c=>Number(c.center_id)===center&&String(c.code).toLowerCase()===$('#quickRoll').value.trim().toLowerCase());$('#quickName').textContent=r?.name||'—'};
  $('#quickRoll').oninput=identifyRoll;$('#quickCenter').onchange=identifyRoll;
- $('#quickMilkForm').onsubmit=async e=>{e.preventDefault();await run(saveQuickMilk)};
+ $('#quickMilkForm').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('[type=submit]');if(button.disabled)return;button.disabled=true;try{await run(saveQuickMilk)}finally{button.disabled=false}};
  if(state.scan)renderScanReview();
 }
 async function saveQuickMilk(){
@@ -507,7 +529,7 @@ async function saveQuickMilk(){
  const saved=await ownerDurablePost('/api/v3/owner/workflow/manual',{roll,center_id,quantity_litres:quantity,
   collection_date:state.entryDay,shift:state.entryShift,client_request_id:key,
   fat:value('quickFat')||null,snf:value('quickSnf')||null});
- state.manualKey=null;toast(t('फोनमध्ये जतन झाले · पाठवणे बाकी','Saved locally · awaiting sync'));
+ state.manualKey=null;toast(saved.error?saved.error:saved.queued?t('फोनमध्ये जतन झाले · पाठवणे बाकी','Saved locally · awaiting sync'):t('सर्व्हरवर जतन झाले','Saved on server'),!!saved.error);
  const inputRoll=$('#quickRoll'),inputLitres=$('#quickLitres');if(inputRoll&&inputLitres){inputRoll.value='';inputLitres.value='';$('#quickFat').value='';$('#quickSnf').value='';$('#quickName').textContent='—';inputRoll.focus()}
  // The server-acknowledged count is updated in-place. Don't reset the form or
  // re-fetch the dashboard for a second time after the save.
@@ -523,7 +545,7 @@ async function quickDialogSave(){const roll=value('qmdRoll').trim(),quantity=val
  const center_id=Number(value('qmdCenter'));if(!center_id)throw Error(t('संकलन केंद्र निवडा','Select collection centre'));
  const saved=await ownerDurablePost('/api/v3/owner/workflow/manual',{roll,center_id,quantity_litres:quantity,collection_date:state.entryDay,
  shift:state.entryShift,client_request_id:milkRequestId(),fat:value('qmdFat')||null,
- snf:value('qmdSnf')||null});closeModal();toast(t('फोनमध्ये जतन झाले · पाठवणे बाकी','Saved locally · awaiting sync'))}
+ snf:value('qmdSnf')||null});closeModal();toast(saved.error?saved.error:saved.queued?t('फोनमध्ये जतन झाले · पाठवणे बाकी','Saved locally · awaiting sync'):t('सर्व्हरवर जतन झाले','Saved on server'),!!saved.error)}
 
 // One keyboard-first quality workspace (CHECK -> READY -> SENT/Home).
 const rowCells=['litres','fat','snf','confirm'];
@@ -1455,8 +1477,8 @@ async function saveSale(next=false){const product=state.products.find(p=>p.id===
  const keep={product:product.id,date:value('saleDate')};
  if(!(Number(value('saleQty'))>0))throw Error(t('प्रमाण भरा','Enter a quantity'));
  if(!confirm(`${t('रक्कम','Amount')}: ${money(Number(value('saleQty'))*Number(product.selling_price))}. ${t('खात्यात कपात करायची?','Post to farmer account?')}`))return;
- await ownerDurablePost('/api/feed/sales',{customer_id:farmer.id,sale_date:value('saleDate'),idempotency_key:crypto.randomUUID(),items:[{product_id:product.id,quantity:value('saleQty')}]});
- closeModal();state.feedTab='sales';toast(`${clean(farmer.name)} · ${t('फोनमध्ये जतन · पाठवणे बाकी','Saved locally · awaiting sync')}`);
+ const saved=await ownerDurablePost('/api/feed/sales',{customer_id:farmer.id,sale_date:value('saleDate'),idempotency_key:crypto.randomUUID(),items:[{product_id:product.id,quantity:value('saleQty')}]});
+ closeModal();state.feedTab='sales';toast(`${clean(farmer.name)} · ${saved.error|| (saved.queued?t('फोनमध्ये जतन · पाठवणे बाकी','Saved locally · awaiting sync'):t('सर्व्हरवर जतन झाले','Saved on server'))}`,!!saved.error);
  if(next){manualSaleDialog(keep);return;}await go('feed')}
 function bulkSaleDialog(){showModal(t('अनेक शेतकऱ्यांची पशुखाद्य विक्री','Bulk feed sales'),`
  <div class="formgrid"><label class="field"><span>${t('विक्रीची तारीख','Sale date')}</span><input id="bulkSaleDate" type="date" value="${today()}"></label>
@@ -1486,7 +1508,7 @@ async function saveBulkSale(){const lines=$$('#bulkSaleLines .bulk-feed-line');i
   items:[{product_id:Number(r.querySelector('.bulk-feed-product').value),quantity:r.querySelector('.bulk-feed-quantity').value}]}));
  if(sales.some(r=>!r.items[0].product_id||!(Number(r.items[0].quantity)>0)))throw Error(t('प्रत्येक विक्रीचे पशुखाद्य आणि प्रमाण भरा','Select product and quantity for every sale'));
  if(!confirm(`${sales.length} ${t('शेतकऱ्यांच्या पशुखाद्य विक्री व साठा जतन करायचा?','feed sales and inventory movements to save together?')}`))return;
- const out=await post('/api/feed/sales/bulk',{sales});closeModal();toast(`${out.count} ${t('पशुखाद्य विक्री जतन झाल्या','feed sales recorded')}`);state.feedTab='sales';await go('feed');}
+ const out=await ownerDurablePost('/api/feed/sales/bulk',{sales});closeModal();toast(out.error|| (out.queued?t('फोनमध्ये जतन · पाठवणे बाकी','Saved locally · awaiting sync'):t('पशुखाद्य विक्री सर्व्हरवर जतन झाल्या','Feed sales saved on server')),!!out.error);state.feedTab='sales';await go('feed');}
 function rateMatrix(chart){const entries=chart?.entries||[];
  if(chart?.chart_type==='FIXED_RATE')return `<div class="notice">${t('निश्चित दर','Fixed rate')} · ${money(chart.fixed_rate)}</div>`;
  const fats=[...new Set(entries.map(e=>String(e.fat_value)).filter(x=>x!=='null'))].sort((a,b)=>Number(a)-Number(b));
@@ -2909,7 +2931,7 @@ const handlers={
  scanUpload,takeScanPhoto:()=>$('#scanCamera')?.click(),selectScanPhoto:()=>$('#scanFile')?.click(),openBatch:el=>openBatch(el.dataset.id),reviewRow:el=>scanRowDialog(el.dataset.id),saveScanRow,addScanRow:addScanRowDialog,saveNewRow,approveScan,
  feedTab:el=>{if(!ledgerConfirmDiscard())return;state.feedTab=el.dataset.value;return go('feed')},
  feedScan:()=>{state.scan=null;state.scanType='feed';return go('scan')},
- manualSale:async()=>{await refreshCustomers();manualSaleDialog()},saveSale:()=>saveSale(false),saveSaleNext:()=>saveSale(true),bulkSale:bulkSaleDialog,saveBulkSale,newProduct:newProductDialog,saveProduct,bulkStock:bulkStockDialog,saveBulkStock,
+ manualSale:async()=>{await refreshCustomers();manualSaleDialog()},saveSale:()=>saveSale(false),saveSaleNext:()=>saveSale(true),bulkSale:async()=>{await refreshCustomers();bulkSaleDialog()},saveBulkSale,newProduct:newProductDialog,saveProduct,bulkStock:bulkStockDialog,saveBulkStock,
  addStockRow:()=>{$('#stockRows').insertAdjacentHTML('beforeend',stockRow())},
  removeStockRow:el=>{if($$('.bulk-row').length>1)el.closest('.bulk-row').remove();else toast(t('किमान एक ओळ हवी','Keep one stock row'))},
  chartScan:()=>{if(!studioConfirmDiscard())return;state.scan=null;state.scanType='rate_chart';return go('scan')},

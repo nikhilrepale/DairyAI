@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v408-daily-workspace";
+const CACHE_NAME = "dairyai-shell-v409-daily-workspace";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
@@ -56,6 +56,8 @@ const SHELL_ASSETS = [
 const REQUIRED_SHELL_ASSETS = [
   "/owner/", "/collector/", "/farmer/",
   "/app.js", "/owner-offline.js", "/styles.css", "/pwa-update.js",
+  "/owner-adaptive.css", "/owner-mobile-v364.css", "/owner-keyboard-navigation.js",
+  "/remembered-login.css", "/print-bills.js", "/scan-review-v328.css", "/pwa-install.js",
   "/ecosystem/styles.css", "/ecosystem/farmer-experience.css", "/ecosystem/collector-fast.css",
   "/ecosystem/marathi-typing.js", "/remembered-login.js", "/offline-status.js",
   "/ecosystem/farmer.html", "/ecosystem/collector.html",

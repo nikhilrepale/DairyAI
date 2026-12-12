@@ -193,3 +193,31 @@
 .daily-actions button{position:relative;text-align:start;background:#fff;border:1px solid #cbdad0;border-radius:12px;padding:20px 38px 20px 16px;min-height:88px;color:#174b36;display:grid;gap:5px;cursor:pointer}
 .daily-actions button b{font-size:1.15rem}.daily-actions button small{color:#52685d}.daily-actions button span{position:absolute;right:14px;top:35%;font-size:1.6rem}
 @media(max-width:560px){.daily-owner{gap:12px}.daily-totals{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px}.daily-totals>div:first-child{grid-column:1/-1;border:0;border-bottom:1px solid #dce6df;padding-bottom:10px}.daily-actions{grid-template-columns:1fr}.daily-actions button{min-height:72px;padding-block:14px}}
+
+/* v409: full-width mobile workspace, three navigation destinations. */
+@media(max-width:720px){
+ #shell{width:100%;min-width:0;max-width:100%;display:block}
+ #shell[hidden]{display:none}
+ #shell .workspace{width:100%;max-width:100%;margin:0;padding:12px 14px calc(88px + env(safe-area-inset-bottom));}
+ #shell .topbar{margin:0 0 12px;padding:10px 12px;background:#123b2b;color:white;border-radius:12px;position:relative}
+ #shell .topbar h1,#shell .topbar .eyebrow{color:white}
+ #shell .topbar .header-actions{min-width:0;gap:6px}
+ #shell .topbar #topTerm{display:none}
+ #shell .view{width:100%;max-width:100%;min-width:0}
+ #shell .mobile-nav{grid-template-columns:repeat(3,minmax(0,1fr));width:100%;left:0;right:0}
+ #shell .mobile-nav button{font-size:12px;min-height:48px}
+ #shell .daily-owner{width:100%;max-width:none;margin:0;gap:14px}
+ #shell .daily-totals{background:#eaf4ec;grid-template-columns:repeat(2,minmax(0,1fr));padding:14px;gap:10px}
+ #shell .daily-totals>div:first-child{grid-column:1/-1;border:0;border-bottom:1px solid #d2e3d6;padding-bottom:10px}
+ #shell .daily-totals strong{font-size:1.25rem}
+ #shell .daily-totals>div:first-child strong{font-size:1.7rem}
+ #shell .daily-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ #shell .daily-actions button{min-width:0;min-height:112px;padding:14px 22px 14px 12px;overflow-wrap:anywhere}
+ #shell .daily-actions button:first-child{background:#175b3a;color:white;border-color:#175b3a}
+ #shell .daily-actions button:first-child small{color:#e1f0e5}
+ #shell .daily-actions button b{font-size:1.05rem}
+ #shell .daily-actions button span{right:8px}
+ #shell .daily-actions button small{font-size:.78rem}
+ #shell .daily-owner #daily-note:empty{display:none}
+ #shell .footer{display:none}
+}

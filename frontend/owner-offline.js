@@ -53,7 +53,8 @@
       store.put({key: keyFor(scope, path), kind: 'read', scope, path, value, bytes, savedAt: Date.now()});
       const request = store.getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
       request.onsuccess = () => {
-        const records = request.result.sort((a, b) => b.savedAt - a.savedAt);
+        const essential = r => ['/api/customers','/api/v3/centers','/api/feed/products'].includes(r.path);
+        const records = request.result.sort((a, b) => Number(essential(b))-Number(essential(a)) || b.savedAt - a.savedAt);
         let used = 0;
         records.forEach((record, index) => {
           used += record.bytes || 0;

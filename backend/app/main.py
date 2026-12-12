@@ -189,6 +189,7 @@ def deployment_version(response: Response):
         'farmer_join': 'onboarding/join.js',
         'farmer_dashboard': 'ecosystem/app.js',
         'owner_dashboard': 'app.js',
+        'owner_offline': 'owner-offline.js',
         'owner_adaptive_css': 'owner-adaptive.css',
         'platform_setup': 'platform-admin/setup.js',
         'service_worker': 'service-worker.js',
@@ -1198,6 +1199,12 @@ def offline_status_script():
 @app.get("/offline-status.js", include_in_schema=False)
 def offline_status_script():
     return FileResponse(FRONTEND / "offline-status.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/owner-offline.js", include_in_schema=False)
+def owner_offline_script():
+    return FileResponse(FRONTEND / "owner-offline.js", media_type="application/javascript",
                         headers={"Cache-Control": "no-cache"})
 
 
