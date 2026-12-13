@@ -74,7 +74,7 @@
       ['दर फरक'+(differenceRate>0?` (₹${differenceRate.toFixed(2)} / लिटर × ${litresTotal.toFixed(2)} लि.)`:''),difference>0?difference:0],
       ['बक्षीस',snapshot.special_bonus],['वार्षिक परतावा',snapshot.year_end_bonus??(Number(snapshot.annual_rebate??snapshot.rebate_amount??0)-Number(snapshot.special_bonus||0))],['अनामत वितरण',snapshot.anamat_distribution],['इतर जमा',snapshot.other_earnings]];
     const otherDeductions=Number(snapshot.other_deductions??snapshot.opening_carry_forward??0);
-    const debit=[['अनामत',snapshot.anamat_amount],['अॅप शुल्क',snapshot.platform_fee_collected??snapshot.application_charges],
+    const debit=[['अनामत',snapshot.anamat_amount],['डिजिटल सेवा शुल्क',snapshot.platform_fee_collected??snapshot.application_charges],
       ['व्यवस्थापन / इंधन खर्च',snapshot.management_deduction],['पशुखाद्य',snapshot.feed_amount],['उचल हप्ता',snapshot.advance_principal],
       ['उचलीचे व्याज',snapshot.advance_interest],['दर फरक कपात',difference<0?Math.abs(difference):0],
       ['मागील बाकी व इतर कपात',Math.max(0,otherDeductions-Math.max(0,-difference))]];
@@ -550,10 +550,12 @@
        <section class="farmer-tab-panel" data-farmer-panel="home">
         <div class="farmer-greeting farmer-landscape"><div><span>नमस्कार</span><h1>${esc(p.name||'शेतकरी')}</h1></div></div>
         ${summaryCard}
+        <button type="button" class="farmer-trust-link" data-go-tab="benefits">पारदर्शक हिशोब, विश्वासाचे नाते <small>आपला संभाव्य फायदा मोजा ›</small></button>
         <h2 class="farmer-home-heading">आजचे दूध</h2><div class="farmer-shifts">${shiftCard('morning')}${shiftCard('evening')}</div>
         <button type="button" class="farmer-menu-row farmer-home-advance" data-go-tab="advance"><span>बाकी उचल</span><strong>${advanceDisplay}</strong><span aria-hidden="true">›</span></button>
         <button type="button" class="farmer-menu-row" data-go-tab="records"><span>दूध नोंदी पहा</span><span aria-hidden="true">›</span></button>
        </section>
+       <section class="farmer-tab-panel" data-farmer-panel="benefits" hidden><button class="farmer-inline-link" type="button" data-go-tab="home">← मुख्यपृष्ठ</button><section class="farmer-section benefit-calculator" data-farmer-benefits></section></section>
        <section class="farmer-tab-panel" data-farmer-panel="records" hidden>
          <section class="farmer-section"><div class="farmer-section-head"><h2>दूध नोंदी</h2><button class="farmer-inline-link" id="printStatement" type="button">प्रिंट / PDF</button></div>
          <p class="farmer-helper">तुमच्या सकाळ आणि संध्याकाळच्या नोंदी — जास्तीत जास्त ३५ दिवस</p>
@@ -608,7 +610,8 @@
     function switchTab(next){
       state.farmerTab=next;
       root.querySelectorAll('[data-farmer-panel]').forEach(node=>{node.hidden=node.dataset.farmerPanel!==next});
-      root.querySelectorAll('[data-farmer-tab]').forEach(node=>{const active=node.dataset.farmerTab===next||(node.dataset.farmerTab==='home'&&['records','advance','advance-form','profile'].includes(next));node.classList.toggle('active',active);node.setAttribute('aria-selected',String(active))});
+      root.querySelectorAll('[data-farmer-tab]').forEach(node=>{const active=node.dataset.farmerTab===next||(node.dataset.farmerTab==='home'&&['records','advance','advance-form','profile','benefits'].includes(next));node.classList.toggle('active',active);node.setAttribute('aria-selected',String(active))});
+      if(next==='benefits')window.DairyAIBenefits?.mountFarmer(root.querySelector('[data-farmer-benefits]'));
       if(next==='messages' && !demo && (!state.farmerInboxLoaded || Date.now()-lastInboxCheck>300_000)){
         lastInboxCheck=Date.now();invalidateInboxReads();void refreshFarmerInbox();
       }

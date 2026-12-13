@@ -19,7 +19,7 @@
    ['इतर जमा / Other credit',b.other_earnings]].filter(([,v])=>safeNum(v)!==0);
   const deductions=[
    ['अनामत बचत / Anamat savings',b.anamat_amount],
-   ['अॅप शुल्क / Application fee',b.platform_fee_collected??b.application_charges],
+   ['डिजिटल सेवा शुल्क / Digital service fee',b.platform_fee_collected??b.application_charges],
    ['व्यवस्थापन / इंधन खर्च',b.management_deduction],
    ['पशुखाद्य / Cattle feed',b.feed_amount],['उचल हप्ता / Advance installment',b.advance_principal],
    ['उचलीचे व्याज / Advance interest',b.advance_interest],

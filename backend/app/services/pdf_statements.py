@@ -274,7 +274,7 @@ def build_farmer_bills_pdf(dairy, bills, *, shaping=True):
         other_deductions = Decimal(str(b.get('other_deductions', b.get('opening_carry_forward', 0)) or 0))
         previous_carry = max(Decimal('0'), other_deductions - max(Decimal('0'), -difference))
         deductions = [('अनामत बचत', b.get('anamat_amount', 0)),
-                      ('अॅप शुल्क', b.get('platform_fee_collected', b.get('application_charges', 0))),
+                      ('डिजिटल सेवा शुल्क', b.get('platform_fee_collected', b.get('application_charges', 0))),
                       ('व्यवस्थापन / इंधन खर्च', b.get('management_deduction', 0)),
                       ('पशुखाद्य', b.get('feed_amount', 0)),
                       ('उचल हप्ता', b.get('advance_principal', 0)),

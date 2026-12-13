@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v427-finance-scroll";
+const CACHE_NAME = "dairyai-shell-v428-benefits";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
@@ -35,6 +35,8 @@ const SHELL_ASSETS = [
   "/ecosystem/farmers.css",
   "/ecosystem/farmers.js",
   "/ecosystem/farmer-experience.css",
+  "/ecosystem/benefits.css",
+  "/ecosystem/benefits.js",
   "/ecosystem/farmer-landscape.svg",
   "/ecosystem/app.js",
   "/ecosystem/farmer-offline.js",
@@ -58,7 +60,7 @@ const REQUIRED_SHELL_ASSETS = [
   "/app.js", "/owner-offline.js", "/styles.css", "/pwa-update.js",
   "/owner-adaptive.css", "/owner-mobile-v364.css", "/owner-keyboard-navigation.js",
   "/remembered-login.css", "/print-bills.js", "/scan-review-v328.css", "/pwa-install.js",
-  "/ecosystem/styles.css", "/ecosystem/farmer-experience.css", "/ecosystem/collector-fast.css",
+  "/ecosystem/styles.css", "/ecosystem/farmer-experience.css", "/ecosystem/benefits.css", "/ecosystem/benefits.js", "/ecosystem/collector-fast.css",
   "/ecosystem/marathi-typing.js", "/remembered-login.js", "/offline-status.js",
   "/ecosystem/farmer.html", "/ecosystem/collector.html",
   "/ecosystem/farmers.html", "/ecosystem/farmers.css", "/ecosystem/farmers.js",
