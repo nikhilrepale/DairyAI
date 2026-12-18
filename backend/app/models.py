@@ -633,6 +633,7 @@ class V3MilkCollection(Base):
     collector_fat = Column(Numeric(6, 3), nullable=True)
     collector_snf = Column(Numeric(6, 3), nullable=True)
     client_request_id = Column(String(64), nullable=False)
+    client_payload_sha256 = Column(String(64), nullable=True)  # immutable original CREATE payload
     state = Column(String(20), nullable=False, default='RECEIVED')
     # CHECK: no quality; READY: priced but not announced; SENT: farmer inbox updated.
     delivery_state = Column(String(12), nullable=False, default='CHECK', server_default='CHECK')
@@ -1096,3 +1097,33 @@ class SettlementCreditDraft(Base):
     value = Column(Numeric(14,4), nullable=False)
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
     __table_args__ = (UniqueConstraint('dairy_id','customer_id','start_date','end_date','kind',name='uq_settlement_credit_draft'),)
+
+
+class MilkSyncReceipt(Base):
+    """Only batch operations need a durable original acknowledgement."""
+    __tablename__ = 'milk_sync_receipts'
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), primary_key=True)
+    request_id = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    payload_sha256 = Column(String(64), nullable=False)
+    result = Column(JSON, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class ReportJob(Base):
+    __tablename__ = 'report_jobs'
+    id = Column(String(36), primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    role = Column(String(20), nullable=False)
+    kind = Column(String(30), nullable=False)
+    parameters = Column(JSON, nullable=False)
+    status = Column(String(12), nullable=False, default='PENDING')
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+    claim_id = Column(String(36), nullable=True)
+    error = Column(String(200), nullable=True)
+    output = Column(LargeBinary, nullable=True)
+    media_type = Column(String(100), nullable=True)
+    disposition = Column(String(240), nullable=True)

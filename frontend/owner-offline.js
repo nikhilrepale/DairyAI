@@ -22,8 +22,8 @@
         database.onversionchange = () => { database.close(); opening = null; };
         resolve(database);
       };
-      request.onerror = () => reject(request.error || new Error('IndexedDB open failed'));
-      request.onblocked = () => reject(new Error('IndexedDB upgrade blocked'));
+      request.onerror = () => {opening=null;reject(request.error || new Error('IndexedDB open failed'));};
+      request.onblocked = () => {opening=null;reject(new Error('IndexedDB upgrade blocked'));};
     });
     return opening;
   }
@@ -165,5 +165,22 @@
       tx.oncomplete=()=>resolve();tx.onabort=tx.onerror=()=>reject(tx.error);
     });
   }
-  window.DairyAIOwnerOffline = Object.freeze({get, put, invalidateFinancial, getSession, putSession, clearScope, clearSession, queueWrite, queueList, queueRemove});
+  // Older browsers without Web Locks use an atomic renewable IDB lease.
+  async function withSyncLock(scope, run) {
+    const database=await db(), key='outbox-lock|'+scope, owner=String(Date.now())+Math.random();
+    const update=(release=false)=>new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readwrite'), store=tx.objectStore(STORE), req=store.get(key);
+      let ok=false;
+      req.onsuccess=()=>{
+        const value=req.result;
+        if(release){if(value?.owner===owner)store.delete(key);return;}
+        if(!value||value.owner===owner||value.expires<Date.now()){store.put({key,owner,expires:Date.now()+90000});ok=true;}
+      };
+      tx.oncomplete=()=>resolve(ok);tx.onerror=tx.onabort=()=>reject(tx.error||Error('Queue lock failed'));
+    });
+    if(!await update())return false;
+    const timer=setInterval(()=>{void update().catch(()=>{})},15000);
+    try{await run();return true;}finally{clearInterval(timer);await update(true).catch(()=>{});}
+  }
+  window.DairyAIOwnerOffline = Object.freeze({get, put, invalidateFinancial, getSession, putSession, clearScope, clearSession, queueWrite, queueList, queueRemove, withSyncLock});
 })();

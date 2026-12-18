@@ -388,7 +388,8 @@ def bank_xlsx(run_id:int,ctx:OwnerDep,db:Session=Depends(get_db)):
     try:debit=decrypt_details(run.debit_snapshot_encrypted)
     except BankConfigurationError as exc:raise HTTPException(503,str(exc)) from exc
     if not debit:raise HTTPException(409,'Finalized dairy debit bank snapshot not configured')
-    lines=db.query(SalaryLine).filter_by(run_id=run.id,dairy_id=ctx.dairy.id).order_by(SalaryLine.worker_code_snapshot).all()
+    lines=db.query(SalaryLine).filter_by(run_id=run.id,dairy_id=ctx.dairy.id).order_by(SalaryLine.worker_code_snapshot).limit(2501).all()
+    if len(lines)>2500:raise HTTPException(413,'Payroll export exceeds 2500 workers')
     rows=[]
     for line in lines:
         if line.net_salary<=0:continue
@@ -398,9 +399,11 @@ def bank_xlsx(run_id:int,ctx:OwnerDep,db:Session=Depends(get_db)):
             'account':beneficiary['account_number'],'ifsc':beneficiary['ifsc'],
             'payment_mode':beneficiary.get('payment_mode','NEFT'),'amount':line.net_salary})
     if not rows:raise HTTPException(409,'No positive salary payouts')
-    payload=build_payment_xlsx(rows,run.payment_date)
+    payment_date,year,month=run.payment_date,run.year,run.month
+    db.rollback()
+    payload=build_payment_xlsx(rows,payment_date)
     return Response(content=payload,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        headers={'Content-Disposition':f'attachment; filename="DairyAI_Salaries_{run.year}_{run.month:02d}.xlsx"',
+        headers={'Content-Disposition':f'attachment; filename="DairyAI_Salaries_{year}_{month:02d}.xlsx"',
                  'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
 

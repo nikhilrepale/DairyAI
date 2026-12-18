@@ -22,6 +22,7 @@ from ..models import (
 )
 from ..security import TenantContext, require_v3_roles
 from ..services.audit import record_audit
+from ..services.sync_receipts import QueueMetrics, lock_dairy_for_collection
 from ..services.rate_charts import RateChartError, RateChartService
 from .centers import farmer_center
 from .ecosystem import notify
@@ -684,18 +685,42 @@ class ManualCreateIn(BaseModel):
 @router.post('/manual', status_code=201)
 def add_manual_to_check(body: ManualCreateIn, ctx: Manager, db: Session = Depends(get_db)):
     """One request from the original entry form; resolve center and milk category server-side."""
-    _open_term(db,ctx.dairy.id,body.collection_date)
-    query=db.query(Customer,FarmerMasterProfile,CenterFarmer).outerjoin(
-        FarmerMasterProfile,and_(FarmerMasterProfile.farmer_id==Customer.id,
-                                 FarmerMasterProfile.dairy_id==ctx.dairy.id)
-    ).outerjoin(CenterFarmer,and_(CenterFarmer.farmer_id==Customer.id,
-                                  CenterFarmer.dairy_id==ctx.dairy.id)
-    ).filter(Customer.dairy_id==ctx.dairy.id,Customer.code==body.roll.strip(),
-             Customer.active.is_(True))
-    if body.center_id is not None:
-        _center(db,ctx.dairy.id,body.center_id)
-        query=query.filter(CenterFarmer.center_id==body.center_id)
-    matches=query.limit(2).all()
+    return _manual_to_check(body, ctx, db)
+
+
+def _manual_to_check(body, ctx, db, *, commit=True, existing=None, replay_checked=False, prepared=None):
+    from ..services.sync_receipts import digest
+    if not replay_checked:
+        lock_dairy_for_collection(db,ctx.dairy.id)
+        from ..models import MilkSyncReceipt
+        if db.get(MilkSyncReceipt,(ctx.dairy.id,body.client_request_id)):
+            raise HTTPException(409,'Request ID already used for a correction')
+        existing=db.query(V3MilkCollection).filter_by(dairy_id=ctx.dairy.id,client_request_id=body.client_request_id).first()
+    if existing and existing.client_payload_sha256:
+        if existing.collector_id!=ctx.user.id or existing.client_payload_sha256!=digest(body):
+            raise HTTPException(409,'Request ID used for different data')
+        return {'id':existing.id,'version':existing.version,'stage':existing.delivery_state,'created':False}
+    if prepared is None:
+        _open_term(db,ctx.dairy.id,body.collection_date)
+        query=db.query(Customer,FarmerMasterProfile,CenterFarmer).outerjoin(
+            FarmerMasterProfile,and_(FarmerMasterProfile.farmer_id==Customer.id,
+                                     FarmerMasterProfile.dairy_id==ctx.dairy.id)
+        ).outerjoin(CenterFarmer,and_(CenterFarmer.farmer_id==Customer.id,
+                                      CenterFarmer.dairy_id==ctx.dairy.id)
+        ).filter(Customer.dairy_id==ctx.dairy.id,Customer.code==body.roll.strip(),
+                 Customer.active.is_(True))
+        if body.center_id is not None:
+            _center(db,ctx.dairy.id,body.center_id)
+            query=query.filter(CenterFarmer.center_id==body.center_id)
+        matches=query.limit(2).all()
+    else:
+        frozen,active_centers,by_roll,legacy=prepared
+        if any(a<=body.collection_date<=b for a,b in frozen):
+            raise HTTPException(409,'This collection belongs to a finalized term; use an adjustment workflow')
+        if body.center_id is not None and body.center_id not in active_centers:
+            raise HTTPException(404,'Collection center not found')
+        matches=[r for r in by_roll.get(body.roll.strip(),[]) if
+                 body.center_id is None or (r[2] and r[2].center_id==body.center_id)]
     if not matches:raise HTTPException(404,'Farmer roll number not found in selected centre')
     if len(matches)>1:raise HTTPException(409,'This roll exists at multiple centres; select a collection centre')
     farmer=matches[0]
@@ -704,16 +729,19 @@ def add_manual_to_check(body: ManualCreateIn, ctx: Manager, db: Session = Depend
         raise HTTPException(409, "Farmer assignment changed; review offline entry")
     if loc is None:raise HTTPException(422,'Assign this farmer to a collection center first')
     milk_type='buffalo' if p and p.milk_category=='BUFFALO' else 'cow'
-    already_legacy=db.query(ScanRow.id).join(ScanBatch,ScanBatch.id==ScanRow.batch_id).filter(
-        ScanRow.dairy_id==ctx.dairy.id,ScanRow.customer_id==c.id,
-        ScanRow.collection_date==body.collection_date,ScanRow.session==body.shift,
-        ScanRow.milk_type==milk_type,ScanRow.approved.is_(True),
-        ScanBatch.kind.in_(['milk','MILK_REGISTER'])).first()
+    if prepared is None:
+        already_legacy=db.query(ScanRow.id).join(ScanBatch,ScanBatch.id==ScanRow.batch_id).filter(
+            ScanRow.dairy_id==ctx.dairy.id,ScanRow.customer_id==c.id,
+            ScanRow.collection_date==body.collection_date,ScanRow.session==body.shift,
+            ScanRow.milk_type==milk_type,ScanRow.approved.is_(True),
+            ScanBatch.kind.in_(['milk','MILK_REGISTER'])).first()
+    else:
+        already_legacy=(c.id,body.collection_date,body.shift,milk_type) in legacy
     if already_legacy:
         raise HTTPException(409,'An approved legacy milk record already exists for this farmer and shift')
-    prior=db.query(V3MilkCollection).filter_by(
-        dairy_id=ctx.dairy.id,client_request_id=body.client_request_id).first()
+    prior=existing
     if prior:
+        if prior.collector_id != ctx.user.id: raise HTTPException(409,"Request ID used by another user")
         if (prior.farmer_id,prior.collection_date,prior.shift,prior.milk_type,prior.quantity_litres,prior.collector_fat,prior.collector_snf)!=(
             c.id,body.collection_date,body.shift,milk_type,body.quantity_litres,body.fat,body.snf):
             raise HTTPException(409,'Request ID used for different data')
@@ -721,14 +749,88 @@ def add_manual_to_check(body: ManualCreateIn, ctx: Manager, db: Session = Depend
     row=V3MilkCollection(dairy_id=ctx.dairy.id,center_id=loc.center_id,
          farmer_id=c.id,collector_id=ctx.user.id,collection_date=body.collection_date,
          shift=body.shift,milk_type=milk_type,quantity_litres=body.quantity_litres,
-         collector_fat=body.fat,collector_snf=body.snf,client_request_id=body.client_request_id,state='RECEIVED',delivery_state='CHECK')
+         collector_fat=body.fat,collector_snf=body.snf,client_request_id=body.client_request_id,client_payload_sha256=digest(body),state='RECEIVED',delivery_state='CHECK')
     try:
         db.add(row);db.flush()
         record_audit(db,ctx.dairy.id,ctx.user.id,'v3_owner_manual_to_check',
                      'v3_milk_collection',row.id,{'roll':c.code,'quantity':str(row.quantity_litres),
                       'fat':str(body.fat) if body.fat is not None else None,
                       'snf':str(body.snf) if body.snf is not None else None})
-        db.commit()
+        if commit: db.commit()
+        else: db.flush()
     except IntegrityError as exc:
+        if not commit: raise
         db.rollback();raise HTTPException(409,'This milk entry already exists for that date and shift') from exc
     return {'id':row.id,'version':row.version,'stage':'CHECK','created':True}
+
+
+
+class ManualBatchIn(BaseModel):
+    entries: list[ManualCreateIn] = Field(min_length=1, max_length=20)
+    queue_metrics: QueueMetrics | None = None
+
+
+@router.post('/manual/batch')
+def manual_batch(body: ManualBatchIn, ctx: Manager, db: Session = Depends(get_db)):
+    """Owner offline outbox: existing financial/checking semantics, one commit."""
+    from ..services.sync_receipts import digest, begin_sqlite_transaction
+    from ..services.admission import sync_rate_limit
+    dairy, user = ctx.dairy.id, ctx.user.id
+    sync_rate_limit(dairy, user)
+    lock_dairy_for_collection(db,dairy)
+    keys = [e.client_request_id for e in body.entries]
+    if len(set(keys)) != len(keys):
+        raise HTTPException(422, 'Duplicate request IDs')
+    existing={r.client_request_id:r for r in db.query(V3MilkCollection).filter(
+        V3MilkCollection.dairy_id==dairy,V3MilkCollection.client_request_id.in_(keys)).all()}
+    from ..models import MilkSyncReceipt
+    correction_keys={r[0] for r in db.query(MilkSyncReceipt.request_id).filter(
+        MilkSyncReceipt.dairy_id==dairy,MilkSyncReceipt.request_id.in_(keys)).all()}
+    days={e.collection_date for e in body.entries}
+    frozen=db.query(BillingPeriod.start_date,BillingPeriod.end_date).filter(
+        BillingPeriod.dairy_id==dairy,BillingPeriod.status=='FINALIZED',
+        BillingPeriod.start_date<=max(days),BillingPeriod.end_date>=min(days)).all()
+    center_ids={e.center_id for e in body.entries if e.center_id is not None}
+    active_centers={r[0] for r in db.query(DairyCenter.id).filter(
+        DairyCenter.dairy_id==dairy,DairyCenter.active.is_(True),DairyCenter.id.in_(center_ids)).all()}
+    rows=db.query(Customer,FarmerMasterProfile,CenterFarmer).outerjoin(
+        FarmerMasterProfile,and_(FarmerMasterProfile.farmer_id==Customer.id,FarmerMasterProfile.dairy_id==dairy)
+    ).outerjoin(CenterFarmer,and_(CenterFarmer.farmer_id==Customer.id,CenterFarmer.dairy_id==dairy)
+    ).filter(Customer.dairy_id==dairy,Customer.code.in_({e.roll.strip() for e in body.entries}),
+             Customer.active.is_(True)).all()
+    by_roll={}
+    for row in rows:by_roll.setdefault(row[0].code,[]).append(row)
+    farmer_ids={r[0].id for r in rows}
+    legacy=set(db.query(ScanRow.customer_id,ScanRow.collection_date,ScanRow.session,ScanRow.milk_type)
+        .join(ScanBatch,ScanBatch.id==ScanRow.batch_id).filter(
+            ScanRow.dairy_id==dairy,ScanRow.customer_id.in_(farmer_ids),ScanRow.collection_date.in_(days),
+            ScanRow.approved.is_(True),ScanBatch.kind.in_(['milk','MILK_REGISTER'])).all()) if farmer_ids else set()
+    prepared=(frozen,active_centers,by_roll,legacy)
+    begin_sqlite_transaction(db)
+    results=[]
+    for item in body.entries:
+        key=item.client_request_id
+        result={'client_request_id':key}
+        try:
+            if key in correction_keys:raise HTTPException(409,'Request ID already used for a correction')
+            with db.begin_nested():
+                value=_manual_to_check(item,ctx,db,commit=False,existing=existing.get(key),replay_checked=True,prepared=prepared)
+            result.update(state='confirmed',record=value)
+        except IntegrityError:
+            winner=db.query(V3MilkCollection).filter_by(dairy_id=dairy,client_request_id=key).first()
+            try:
+                if not winner or winner.collector_id!=user or winner.client_payload_sha256!=digest(item):
+                    raise HTTPException(409,'Milk record already exists')
+                result.update(state='confirmed',record={'id':winner.id,'version':winner.version,
+                              'stage':winner.delivery_state,'created':False})
+            except HTTPException as exc:
+                result.update(state='conflict',error=str(exc.detail),status_code=exc.status_code)
+        except HTTPException as exc:
+            result.update(state='conflict' if exc.status_code in (403,404,409) else 'invalid',
+                          error=str(exc.detail),status_code=exc.status_code)
+        results.append(result)
+    db.commit()
+    count=sum(r['state']=='confirmed' for r in results)
+    from ..telemetry import telemetry
+    telemetry.record_sync(len(results),count,body.queue_metrics)
+    return {'results':results,'confirmed':count,'needs_review':len(results)-count}

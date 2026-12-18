@@ -8,15 +8,15 @@ if url.startswith("postgres://"):
     url = url.replace("postgres://", "postgresql://", 1)
 if url.startswith("postgresql://"):
     url = url.replace("postgresql://", "postgresql+psycopg://", 1)
-connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {"connect_timeout": 8}
 # Keep the pool intentionally small by default; tune with load-test evidence.
 pg_pool = ({
-    'pool_size': max(1, min(50, int(os.getenv('DB_POOL_SIZE', '5')))),
-    'max_overflow': max(0, min(100, int(os.getenv('DB_MAX_OVERFLOW', '5')))),
-    'pool_timeout': max(1, int(os.getenv('DB_POOL_TIMEOUT', '15'))),
+    'pool_size': max(1, min(50, int(os.getenv('DB_POOL_SIZE', '3')))),
+    'max_overflow': max(0, min(10, int(os.getenv('DB_MAX_OVERFLOW', '0')))),
+    'pool_timeout': max(1, int(os.getenv('DB_POOL_TIMEOUT', '5'))),
     'pool_recycle': 1800,
 } if url.startswith('postgresql') else {})
-engine = create_engine(url, connect_args=connect_args, pool_pre_ping=True, **pg_pool)
+engine = create_engine(url, connect_args=connect_args, pool_pre_ping=True, hide_parameters=True, **pg_pool)
 if url.startswith("sqlite"):
     @event.listens_for(engine, "connect")
     def enable_sqlite_foreign_keys(connection, _):

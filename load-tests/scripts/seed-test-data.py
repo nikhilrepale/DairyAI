@@ -11,7 +11,7 @@ from app.database import SessionLocal, url
 from app.models import (Dairy, User, DairyMembership, DairyCenter, CenterCollector, CenterFarmer, AuditLog,
                         Customer, V3FarmerLogin, V3MilkCollection, MilkRateChart,
                         V3MilkQualityTest, V3MilkValuation, V3Notification, V3OutboxEvent,
-                        BillingPeriod, CustomerBill)
+                        BillingPeriod, CustomerBill, MilkSyncReceipt, ReportJob)
 from app.security import hash_password
 from app.services.settlements import SettlementService, dec
 
@@ -45,6 +45,8 @@ def main():
     with SessionLocal() as db:
         if args.action=='cleanup':
             dairy_ids=[r[0] for r in db.query(Dairy.id).filter(Dairy.dairy_code.like(f'{PREFIX}%')).all()]
+            db.execute(delete(ReportJob).where(ReportJob.dairy_id.in_(dairy_ids)))
+            db.execute(delete(MilkSyncReceipt).where(MilkSyncReceipt.dairy_id.in_(dairy_ids)))
             db.execute(delete(CustomerBill).where(CustomerBill.dairy_id.in_(dairy_ids)))
             db.execute(delete(BillingPeriod).where(BillingPeriod.dairy_id.in_(dairy_ids)))
             db.execute(delete(AuditLog).where(AuditLog.dairy_id.in_(dairy_ids)))

@@ -39,7 +39,7 @@
   }).join('')||'<p class="small">गेल्या १० दिवसांत नवीन संदेश नाहीत.</p>';
   async function downloadProtectedPdf(path,filename){
     if(demo){alert('डेमोमध्ये PDF नाही; वास्तविक खात्यात लॉगिन करा.');return}
-    const response=await fetch(path,{headers:{Authorization:'Bearer '+state.token},cache:'no-store'});
+    const response=await DairyAIReports.getReport(path,state.token);
     if(!response.ok){let detail=`HTTP ${response.status}`;try{const body=await response.json();detail=body.detail||detail}catch(_e){}throw Error(typeof detail==='string'?detail:'PDF तयार झाले नाही')}
     if(!response.headers.get('content-type')?.includes('application/pdf'))throw Error('सर्व्हरकडून PDF मिळाले नाही.');
     const blob=await response.blob();if(!blob.size)throw Error('PDF फाइल रिकामी आहे.');

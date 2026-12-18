@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v428-benefits";
+const CACHE_NAME = "dairyai-shell-v429-production";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
@@ -12,7 +12,7 @@ const SHELL_ASSETS = [
   "/farmer/manifest.webmanifest",
   "/app.js",
   "/remembered-login.js",
-  "/owner-offline.js",
+  "/owner-offline.js", "/ecosystem/sync-policy.js",
   "/owner-keyboard-navigation.js",
   "/remembered-login.css",
   "/owner-mobile-v364.css",
@@ -36,7 +36,7 @@ const SHELL_ASSETS = [
   "/ecosystem/farmers.js",
   "/ecosystem/farmer-experience.css",
   "/ecosystem/benefits.css",
-  "/ecosystem/benefits.js",
+  "/ecosystem/benefits.js", "/ecosystem/report-download.js",
   "/ecosystem/farmer-landscape.svg",
   "/ecosystem/app.js",
   "/ecosystem/farmer-offline.js",
@@ -57,10 +57,10 @@ const SHELL_ASSETS = [
 // it can activate. A failed update keeps the previous worker and cache usable.
 const REQUIRED_SHELL_ASSETS = [
   "/owner/", "/collector/", "/farmer/",
-  "/app.js", "/owner-offline.js", "/styles.css", "/pwa-update.js",
+  "/app.js", "/owner-offline.js", "/ecosystem/sync-policy.js", "/styles.css", "/pwa-update.js",
   "/owner-adaptive.css", "/owner-mobile-v364.css", "/owner-keyboard-navigation.js",
   "/remembered-login.css", "/print-bills.js", "/scan-review-v328.css", "/pwa-install.js",
-  "/ecosystem/styles.css", "/ecosystem/farmer-experience.css", "/ecosystem/benefits.css", "/ecosystem/benefits.js", "/ecosystem/collector-fast.css",
+  "/ecosystem/styles.css", "/ecosystem/farmer-experience.css", "/ecosystem/benefits.css", "/ecosystem/benefits.js", "/ecosystem/report-download.js", "/ecosystem/collector-fast.css",
   "/ecosystem/marathi-typing.js", "/remembered-login.js", "/offline-status.js",
   "/ecosystem/farmer.html", "/ecosystem/collector.html",
   "/ecosystem/farmers.html", "/ecosystem/farmers.css", "/ecosystem/farmers.js",

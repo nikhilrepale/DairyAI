@@ -1,7 +1,7 @@
 import { post, ids, TOKEN, asJson, MAX_VUS, think, foreignFarmerId, milkWorkItem } from '../lib/common.js';
 import { check } from 'k6';
 const farmers=()=>ids(__ENV.FARMER_IDS);
-const target=Number(__ENV.SYNC_ENTRIES||25);
+const target=Number(__ENV.SYNC_ENTRIES||15);
 const syncVus=Math.min(20,MAX_VUS);
 if(!Number.isInteger(target)||target<1||target>100)throw new Error('SYNC_ENTRIES must be an integer from 1 through 100.');
 export const options={scenarios:{offline_sync:{executor:'ramping-vus',startVUs:1,stages:[{duration:'30s',target:Math.min(5,syncVus)},{duration:'30s',target:syncVus},{duration:'1m',target:syncVus},{duration:'20s',target:0}]}},

@@ -19,7 +19,7 @@
    try{
      const r=await fetch(path,{method,headers:{Authorization:'Bearer '+state.token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:ctrl.signal});
      let data;try{data=await r.json()}catch{data={detail:'HTTP '+r.status}}
-     if(!r.ok){const rid=r.headers.get('x-request-id');const err=new Error((typeof data.detail==='string'?data.detail:'HTTP '+r.status)+(rid?' · Ref '+rid:''));err.status=r.status;err.requestId=rid;throw err;}
+     if(!r.ok){const rid=r.headers.get('x-request-id');const err=new Error((typeof data.detail==='string'?data.detail:'HTTP '+r.status)+(rid?' · Ref '+rid:''));err.status=r.status;err.requestId=rid;err.retryAfter=r.headers.get('Retry-After');throw err;}
      state.server='online';state.lastLatency=Math.round(performance.now()-ts);return data;
    }catch(error){if(transient(error)&&!(error.name==='AbortError'&&signal?.aborted))state.server='unreachable';throw error;
    }finally{clearTimeout(timeout);if(signal)signal.removeEventListener('abort',external);}
@@ -204,7 +204,7 @@
  };
  $('#keypad').onclick=e=>{const n=e.target.closest('[data-num]');if(n)keypad(n.dataset.num)};
  if(!state.reconnectWired){wireReconnect();state.reconnectWired=true;}updateOnline();
- $('#rows').addEventListener('focusout',e=>{const input=e.target.closest('[data-litre]');if(input)showVagueFeedback(Number(input.dataset.index));});$('#rows').addEventListener('keydown',gridKeys);$('#rows').addEventListener('focusin',e=>{const x=e.target.closest('[data-cell]');if(x)selectCell(x.dataset.index,x.dataset.col)});$('#rows').addEventListener('input',e=>{if(e.target.matches('[data-litre],[data-fat],[data-snf]')){const row=state.rows[Number(e.target.dataset.index)];if(row){if(row.localState==='syncing'||row.localState==='review'||row.status==='PRICED'){e.target.value=e.target.matches('[data-fat]')?(row.draftFat??''):e.target.matches('[data-snf]')?(row.draftSnf??''):(row.draft??'');return;}if(e.target.matches('[data-fat]'))row.draftFat=e.target.value;else if(e.target.matches('[data-snf]'))row.draftSnf=e.target.value;else row.draft=e.target.value;row.dirty=true;row.error='';const day=state.date,shift=state.shift;const previous=state.writes.get(row.id)||Promise.resolve();const next=previous.catch(()=>{}).then(()=>draftOnDevice(row,day,shift));state.writes.set(row.id,next);paintStatus(Number(e.target.dataset.index));updateTotal();updateStats();}}});$('#rows').addEventListener('click',e=>{
+ $('#rows').addEventListener('focusout',e=>{const input=e.target.closest('[data-litre]');if(input)showVagueFeedback(Number(input.dataset.index));});$('#rows').addEventListener('keydown',gridKeys);$('#rows').addEventListener('focusin',e=>{const x=e.target.closest('[data-cell]');if(x)selectCell(x.dataset.index,x.dataset.col)});$('#rows').addEventListener('input',e=>{if(e.target.matches('[data-litre],[data-fat],[data-snf]')){const row=state.rows[Number(e.target.dataset.index)];if(row){if(row.localState==='syncing'||row.localState==='review'||pendingFor(row)?.sync_attempted||row.status==='PRICED'){e.target.value=e.target.matches('[data-fat]')?(row.draftFat??''):e.target.matches('[data-snf]')?(row.draftSnf??''):(row.draft??'');return;}if(e.target.matches('[data-fat]'))row.draftFat=e.target.value;else if(e.target.matches('[data-snf]'))row.draftSnf=e.target.value;else row.draft=e.target.value;row.dirty=true;row.error='';const day=state.date,shift=state.shift;const previous=state.writes.get(row.id)||Promise.resolve();const next=previous.catch(()=>{}).then(()=>draftOnDevice(row,day,shift));state.writes.set(row.id,next);paintStatus(Number(e.target.dataset.index));updateTotal();updateStats();}}});$('#rows').addEventListener('click',e=>{
    const choice=e.target.closest('[data-pickfarmer]');if(choice){
      const i=Number(choice.dataset.pickfarmer);state.active=i;state.col=1;$('.collectorApp')?.classList.remove('show-keypad');renderRows();focusGrid(i,1);return;
    }
@@ -249,6 +249,7 @@
        : (cached && store.scopeId(cached)===sessionStorage.getItem('dairyai-v312-approved-scope'));
      if(approved&&state.cacheAvailable){loadDevice(cached);state.server='unreachable';shell();await load();notification('सर्व्हर बंद आहे. फोनवर ऑफलाइन काम सुरू ठेवता येईल.');}
      else {login();$('#authError').hidden=false;$('#authError').textContent='सर्व्हर उपलब्ध नाही; या फोनवर आधीची सुरक्षित सत्र-ओळख सापडली नाही.';}
+     if(state.scope&&state.token)scheduleMilkSync(5000);
    }
  }
  async function load(append=false){
@@ -480,9 +481,9 @@
         <div class="farmer-identity"><strong>रोल ${esc(r.code)} · ${esc(r.name)}</strong><small>दूध नोंदवही · ${esc(state.date)} · ${state.shift==='morning'?'सकाळ':'संध्याकाळ'}</small></div>${status}</div>
       <div class="entryEditor qualityEditor"><label>लिटर<input id="activeLitres" class="litres ${r.scanReview?'uncertain':''} ${r.dirty?'changed':''} ${vagueFor(r,r.draft??r.litres)?'vague-volume':''}"
          data-cell data-litre data-index="${i}" data-col="1" inputmode="decimal" value="${esc(r.draft??r.litres??'')}" placeholder="7.200"
-         ${(r.status==='PRICED'||r.localState==='syncing'||r.localState==='review')?'readonly title="तपासणी/समक्रमण सुरू"':''} aria-label="रोल ${esc(r.code)} लिटर"></label>
-       <label>FAT %<input class="litres" data-cell data-fat data-index="${i}" data-col="2" inputmode="decimal" type="number" min="0.001" max="15" step="0.001" value="${esc(r.draftFat??r.collector_fat??'')}" placeholder="4.2" ${(r.status==='PRICED'||r.localState==='syncing'||r.localState==='review')?'readonly':''}></label>
-       <label>SNF %<input class="litres" data-cell data-snf data-index="${i}" data-col="3" inputmode="decimal" type="number" min="0.001" max="20" step="0.001" value="${esc(r.draftSnf??r.collector_snf??'')}" placeholder="8.5" ${(r.status==='PRICED'||r.localState==='syncing'||r.localState==='review')?'readonly':''}></label>
+         ${(r.status==='PRICED'||r.localState==='syncing'||r.localState==='review'||pendingFor(r)?.sync_attempted)?'readonly title="तपासणी/समक्रमण सुरू"':''} aria-label="रोल ${esc(r.code)} लिटर"></label>
+       <label>FAT %<input class="litres" data-cell data-fat data-index="${i}" data-col="2" inputmode="decimal" type="number" min="0.001" max="15" step="0.001" value="${esc(r.draftFat??r.collector_fat??'')}" placeholder="4.2" ${(r.status==='PRICED'||r.localState==='syncing'||r.localState==='review'||pendingFor(r)?.sync_attempted)?'readonly':''}></label>
+       <label>SNF %<input class="litres" data-cell data-snf data-index="${i}" data-col="3" inputmode="decimal" type="number" min="0.001" max="20" step="0.001" value="${esc(r.draftSnf??r.collector_snf??'')}" placeholder="8.5" ${(r.status==='PRICED'||r.localState==='syncing'||r.localState==='review'||pendingFor(r)?.sync_attempted)?'readonly':''}></label>
        <button type="button" class="saveFarmer" data-save-farmer ${r.status==='PRICED'?'disabled':''}>✓ ${verified&&!r.dirty?'पुष्टी पहा':'नोंद जतन'}</button>
        <button type="button" class="outline" data-toggle-keypad title="अंक कीपॅड">⌨</button></div>
        <p class="vagueHint" role="status" ${vagueFor(r,r.draft??r.litres)?'':'hidden'}>${vagueFor(r,r.draft??r.litres)?`⚠ असामान्य दूध प्रमाण: मागील ३ दिवसांची सरासरी ${vagueFor(r,r.draft??r.litres).average.toFixed(2)} लि.; फरक ${vagueFor(r,r.draft??r.litres).difference.toFixed(2)} लि. तपासूनही जतन करता येईल.`:''}</p>
@@ -510,7 +511,7 @@
    if(!row.dirty&&row.collection_id&&!pendingFor(row)){notification(`✓ रोल ${row.code}: सर्व्हरवर जतन झाले · नोंद #${row.collection_id}`);if(advance)focusGrid(i+1,1);return;}
    try{await (state.writes.get(row.id)||Promise.resolve());
      if(!state.cacheAvailable){await saveDirectOnline(row);notification(`✓ रोल ${row.code}: सर्व्हरवर जतन पुष्टी झाली`);}
-     else{await queueRow(row);notification(`✓ रोल ${row.code} फोनमध्ये जतन. ${navigator.onLine?'सर्व्हरला पाठवत आहे.':'मोबाइल डेटा सुरू झाल्यावर पाठवू.'}`);if(navigator.onLine&&state.token)void syncQueue();}
+     else{await queueRow(row);notification(`✓ रोल ${row.code} फोनमध्ये जतन. ${navigator.onLine?'सर्व्हरला पाठवत आहे.':'मोबाइल डेटा सुरू झाल्यावर पाठवू.'}`);if(navigator.onLine&&state.token)scheduleMilkSync(state.queueItems.length>=MILK_BATCH?0:1500);}
      if(advance){state.active=-1;renderRows();$('#farmerSearch').focus();$('#farmerSearch').select();}
    }catch(e){row.error=e.message;paintStatus(i);notification(e.message,true);}
  }
@@ -626,7 +627,7 @@
    const q=Number(String(row.draft).replace(/,/g,'.'));
    if(!Number.isFinite(q)||q<=0||q>200) throw Error('लिटर ० पेक्षा जास्त आणि २०० पर्यंत असावेत');
    const fat=readQuality(row.draftFat,'FAT',15),snf=readQuality(row.draftSnf,'SNF',20);
-   if(pendingFor(row)?.status==='REVIEW') throw Error('संघर्ष असलेली नोंद आधी तपासा; आपोआप बदल करणार नाही');
+   if(pendingFor(row)?.sync_attempted||pendingFor(row)?.status==='REVIEW') throw Error('संघर्ष असलेली नोंद आधी तपासा; आपोआप बदल करणार नाही');
    const prev=pendingFor(row);
    const next={key:rowIdentity(row),scope:state.scope,farmer_id:row.id,
      code:row.code,name:row.name,collection_date:state.date,shift:state.shift,
@@ -634,7 +635,7 @@
      collector_fat:fat,collector_snf:snf,
      operation:row.collection_id?'CORRECT':'CREATE',collection_id:row.collection_id||null,
      expected_version:row.collection_id?row.version:null,
-     client_request_id:prev?.client_request_id||state.draftMap.get(row.id)?.client_request_id||uuid(),sync_attempted:prev?.sync_attempted===true,updated_at:new Date().toISOString(),
+     client_request_id:prev?.client_request_id||uuid(),sync_attempted:false,sync_protocol:429,created_at:prev?.created_at||new Date().toISOString(),retry_count:0,updated_at:new Date().toISOString(),
      status:'QUEUED',last_error:''};
    await store.enqueue(next); // Resolves only after IndexedDB commit.
    state.queueMap.set(row.id,next);
@@ -686,7 +687,7 @@
    const drafts=state.rows.filter(x=>x.localState==='draft').length;
    el.textContent='';
    const banner=$('#syncBanner');
-   if(banner){const down=!navigator.onLine||state.server==='unreachable';banner.hidden=!down;banner.className='syncBanner offline';banner.textContent=down?'इंटरनेट किंवा सर्व्हर उपलब्ध नाही. नोंदी या फोनवर सुरक्षित जतन होत आहेत.':'';}
+   if(banner){const down=!navigator.onLine||state.server==='unreachable';banner.hidden=!down;banner.className='syncBanner offline';banner.textContent=down?(state.cacheAvailable?'इंटरनेट किंवा सर्व्हर उपलब्ध नाही. जतन केलेल्या नोंदी फोनमध्ये आहेत.':'इंटरनेट आणि फोन स्टोरेज उपलब्ध नाही. नोंद जतन झाली नाही.'):'';}
  }
  async function saveAll() {
    if(state.syncing)return;
@@ -714,7 +715,7 @@
      try{await queueRow(row);stored++;}catch(e){row.error=e.message;invalid++;paintStatus(state.rows.indexOf(row));}
    }
    notification(`${stored} नोंदी फोनमध्ये जतन. ${invalid?invalid+' नोंदी तपासा.':''}`);
-   if(navigator.onLine&&state.token)await syncQueue();
+   if(navigator.onLine&&state.token)scheduleMilkSync(0);
    await showReceipt();
  }
 
@@ -765,14 +766,17 @@
  }
  async function syncFeedQueue(){
    if(state.feedSyncing||demo||!state.scope||!state.token||state.authRequired||!navigator.onLine||!state.cacheAvailable)return;
+   state.feedSyncing=true;
+   const scope=state.scope;
+   try{await store.withSyncLock(scope,async renew=>{
    let queue=[];
-   try{queue=(await store.feedPending(state.scope)).filter(x=>x.status==='QUEUED');}
+   try{queue=(await store.feedPending(scope)).filter(x=>x.status==='QUEUED');}
    catch(error){state.storageError=error.message;updateStats();return;}
    if(!queue.length)return;
-   state.feedSyncing=true;
    try{
-     for(let offset=0;offset<queue.length;offset+=25){
-       const chunk=queue.slice(offset,offset+25);
+     for(let offset=0;offset<queue.length;offset+=15){
+       if(state.scope!==scope||!await renew())break;
+       const chunk=queue.slice(offset,offset+15);
        const response=await api('/api/v3/collector/feed-sales/batch','POST',{sales:chunk.map(x=>x.payload)});
        for(const pending of chunk){
          const result=response.results?.find(x=>x.idempotency_key===pending.payload.idempotency_key);
@@ -786,7 +790,10 @@
    }catch(error){
      if(error.status===401||error.status===403)state.authRequired=true;
      state.server='unreachable';updateOnline();
-   }finally{state.feedSyncing=false;}
+   }
+   return true;
+   }).then(ran=>{if(ran===false)setTimeout(()=>void syncFeedQueue(),3000)});
+   }catch(_){state.server='unreachable';updateOnline()}finally{state.feedSyncing=false;}
  }
  function syncPayload(p) {
    return {client_request_id:p.client_request_id,farmer_id:p.farmer_id,
@@ -797,19 +804,19 @@
  }
  async function confirmLocal(p,record) {
    const farmer=state.directory.find(x=>x.id===p.farmer_id)||{};
-   await store.saveRows(state.scope,p.collection_date,p.shift,[{
+   const removed=await store.acknowledge(state.scope,p,{
      id:p.farmer_id,code:p.code||farmer.code||'',name:p.name||farmer.name||'',
      collector_fat:record.collector_fat??p.collector_fat??null,collector_snf:record.collector_snf??p.collector_snf??null,
      milk_category:p.milk_type==='buffalo'?'BUFFALO':farmer.milk_category||'COW1',
      collection_id:record.id,version:record.version,litres:record.litres,
      status:record.status||'RECEIVED'
-   }]);
-   await store.remove('pending',p.key);
+   });
+   if(!removed)return;
    state.queueItems=state.queueItems.filter(x=>x.key!==p.key);
    if(p.collection_date===state.date&&p.shift===state.shift)state.queueMap.delete(p.farmer_id);
    if(p.collection_date===state.date&&p.shift===state.shift){
      const row=state.rows.find(x=>x.id===p.farmer_id);
-     if(row){row.collection_id=record.id;row.version=record.version;row.status=record.status;
+     if(row&&Number(row.version||0)<=Number(record.version||0)){row.collection_id=record.id;row.version=record.version;row.status=record.status;
        row.litres=record.litres;row.draft=record.litres;row.collector_fat=record.collector_fat??p.collector_fat??null;row.collector_snf=record.collector_snf??p.collector_snf??null;row.draftFat=row.collector_fat??'';row.draftSnf=row.collector_snf??'';row.localState='';row.error='';row.dirty=false;
        paintStatus(state.rows.indexOf(row));if(state.active===state.rows.indexOf(row))renderRows();}
    }
@@ -826,64 +833,103 @@
    }
    updateStats();renderToday();
  }
+ const MILK_BATCH=window.DairyAISyncPolicy?.batchSize||15, MAX_SYNC_RETRIES=window.DairyAISyncPolicy?.maxRetries||12;
+ let milkTimer=null, timerAt=0;
+ function scheduleMilkSync(delay=0) {
+   if(!state.token||state.authRequired||!navigator.onLine)return;
+   const due=Date.now()+Math.max(0,delay);
+   if(milkTimer&&timerAt<=due)return;
+   clearTimeout(milkTimer);timerAt=due;
+   milkTimer=setTimeout(()=>{milkTimer=null;void syncQueue()},Math.max(0,due-Date.now()));
+ }
+ function retryDelay(error, attempts) {
+   const header=error?.retryAfter, seconds=Number(header);
+   const retryAfter=header?(Number.isFinite(seconds)?seconds*1000:Math.max(0,Date.parse(header)-Date.now())):0;
+   return Math.max(Number.isFinite(retryAfter)?retryAfter:0,
+      Math.min(300000,2000*2**Math.min(8,Math.max(0,attempts-1)))*(0.75+Math.random()*0.5));
+ }
  async function syncQueue() {
    if(state.syncing||demo||!state.scope||!state.token||state.authRequired||!navigator.onLine||!state.cacheAvailable)return;
-   let queue;
-   try{const held=new Set((await store.allDrafts(state.scope)).map(x=>x.key));queue=(await store.pending(state.scope)).filter(x=>x.status==='QUEUED'&&!held.has(x.key));}
-   catch(e){state.storageError=e.message;updateStats();return;}
-   if(!queue.length)return;
-   state.syncing=true;const btn=$('#syncNow');if(btn)btn.disabled=true;
-   let confirmed=0, review=0;
-   try{
-     for(let offset=0;offset<queue.length;offset+=50){
-       // Yield between backlog batches so other dairies can use the API.
-       if(offset) await new Promise(resolve=>setTimeout(resolve,150+Math.random()*150));
-       if(!navigator.onLine) throw Error("Offline");
-       const chunk=queue.slice(offset,offset+50);
-       const uncertain=chunk.filter(p=>p.sync_attempted!==false);
-       let remaining=chunk.filter(p=>p.sync_attempted===false);
-       if(uncertain.length){
-         const prior=await api('/api/v3/collector/collections/reconcile','POST',{entries:uncertain.map(syncPayload)});
-         const priorById=new Map((prior.results||[]).map(x=>[x.client_request_id,x]));
-         for(const p of uncertain){
-           const out=priorById.get(p.client_request_id);
-           if(out?.state==='confirmed'){await confirmLocal(p,out.record);confirmed++;}
-           else if(out?.state==='conflict'){await flagReview(p,out.error||'नोंद आधीच सर्व्हरवर वेगळी आहे');review++;}
-           else remaining.push(p);
+   state.syncing=true; // Set before first await: focus, online, save and timer can coincide.
+   const scope=state.scope, token=state.token;
+   let confirmed=0, review=0, touched=false;const drainStarted=Date.now();
+   try {
+     const ran=await store.withSyncLock(scope,async renew=>{
+       // Backoff is persisted per row. Sort by creation, never send acknowledged rows.
+       while(state.scope===scope&&state.token===token&&navigator.onLine&&!state.authRequired){
+         const allQueue=await store.pending(scope);
+         const queue=allQueue.filter(x=>x.status==='QUEUED')
+           .sort((a,b)=>String(a.created_at||a.updated_at).localeCompare(String(b.created_at||b.updated_at)));
+         const held=new Set((await store.allDrafts(scope)).map(x=>x.key));
+         const eligible=queue.filter(x=>!held.has(x.key)||x.sync_attempted);
+         if(!eligible.length)break;
+         const wait=Math.max(0,(eligible[0].next_attempt_at||0)-Date.now());
+         if(wait){scheduleMilkSync(wait);break;}
+         if(!await renew()){scheduleMilkSync(3000);break;}
+         // Legacy attempted corrections predate receipts; reconcile once without guessing on new operations.
+         let chunk=eligible.slice(0,MILK_BATCH).filter(x=>(x.next_attempt_at||0)<=Date.now());
+         const legacy=chunk.filter(x=>x.operation==='CORRECT'&&x.sync_attempted&&!x.sync_protocol);
+         if(legacy.length){
+           const prior=await api('/api/v3/collector/collections/reconcile','POST',{entries:legacy.map(syncPayload)});
+           for(const p of legacy){
+             const out=prior.results?.find(x=>x.client_request_id===p.client_request_id);
+             if(out?.state==='confirmed'&&out.record?.id){await confirmLocal(p,out.record);confirmed++;}
+             else if(out?.state==='conflict'){await flagReview(p,out.error);review++;}
+           }
+           const resolved=new Set((prior.results||[]).filter(x=>['confirmed','conflict'].includes(x.state)).map(x=>x.client_request_id));
+           chunk=chunk.filter(p=>!resolved.has(p.client_request_id));
          }
+         const attempted=await store.markAttempt(scope,chunk);
+         if(!attempted.length){if(chunk.length)scheduleMilkSync(1500);else continue;break;}
+         touched=true;
+         for(const p of attempted){
+           if(p.collection_date===state.date&&p.shift===state.shift)state.queueMap.set(p.farmer_id,p);
+           const row=state.rows.find(r=>r.id===p.farmer_id);
+           if(row&&p.collection_date===state.date&&p.shift===state.shift){row.localState='syncing';paintStatus(state.rows.indexOf(row));}
+         }
+         try{
+           const response=await api('/api/v3/collector/collections/batch','POST',{entries:attempted.map(syncPayload),queue_metrics:window.DairyAISyncPolicy?.summarize(allQueue,drainStarted)});
+           for(const p of attempted){
+             const out=response.results?.find(x=>x.client_request_id===p.client_request_id);
+             if(out?.state==='confirmed'&&Number(out.record?.id)>0){await confirmLocal(p,out.record);confirmed++;}
+             else if(out&&['conflict','invalid'].includes(out.state)){await flagReview(p,out.error);review++;}
+             else throw Error('Missing server acknowledgement');
+           }
+         }catch(error){
+           // Some rows may already have been acknowledged; never recreate them.
+           const remaining=new Map((await store.pending(scope)).map(p=>[p.key,p]));
+           for(const p of attempted){
+             const current=remaining.get(p.key);
+             if(current?.client_request_id!==p.client_request_id||current.status!=='QUEUED')continue;
+             const delay=retryDelay(error,current.retry_count||1);
+             if(error.status===401||error.status===403){state.authRequired=true;break;}
+             if(current.retry_count>=MAX_SYNC_RETRIES){
+               await flagReview({...current,retry_exhausted:true},'अनेक प्रयत्न झाले. नोंद सुरक्षित आहे; पुन्हा प्रयत्न करा.');
+             }else{
+               await store.put('pending',{...current,next_attempt_at:Date.now()+delay,last_error:'Retry pending'});
+               scheduleMilkSync(delay);
+             }
+           }
+           throw error;
+         }
+         await new Promise(resolve=>setTimeout(resolve,350+Math.random()*350));
        }
-       if(!remaining.length)continue;
-       for(const p of remaining){const row=state.rows.find(r=>r.id===p.farmer_id);
-         if(row&&p.collection_date===state.date&&p.shift===state.shift){row.localState='syncing';paintStatus(state.rows.indexOf(row));}}
-       const attempted=[];
-       for(const p of remaining){
-         const marked={...p,sync_attempted:true};
-         await store.put('pending',marked);
-         const itemIndex=state.queueItems.findIndex(x=>x.key===p.key);
-         if(itemIndex>=0)state.queueItems[itemIndex]=marked;
-         state.queueMap.set(marked.farmer_id,marked);
-         attempted.push(marked);
-       }
-       const result=await api('/api/v3/collector/collections/batch','POST',{entries:attempted.map(syncPayload)});
-       for(const p of attempted){
-         const out=result.results.find(x=>x.client_request_id===p.client_request_id);
-         if(out?.state==='confirmed'){await confirmLocal(p,out.record);confirmed++;}
-         else {await flagReview(p,out?.error||'नोंद जतन झाली नाही. तपासा.');review++;}
-       }
-       const label=$('#syncProgress');if(label)label.textContent=`${confirmed} नोंदी सर्व्हरवर पुष्टी · ${review} तपासा`;
-     }
-     state.server='online';updateOnline();state.todayKey='';renderToday();if(state.view==='today')void refreshToday(true);
-     notification(`✓ ${confirmed} सर्व्हरवर जतन. ${review?review+' नोंदी तपासाव्या लागतील.':'सर्व प्रलंबित नोंदी पाठवल्या.'}`);
+       return true;
+     });
+     if(ran===false)scheduleMilkSync(3000);
+     if(confirmed||review){console.info('DairyAI sync', {confirmed,review,drain_seconds:Math.round((Date.now()-drainStarted)/1000)});state.server='online';state.todayKey='';notification(`✓ ${confirmed} सर्व्हरवर जतन. ${review?review+' नोंदी तपासा.':''}`);}
    }catch(error){
-     if(error.status===401){state.authRequired=true;notification('सत्र संपले. फोनवरील नोंदी सुरक्षित आहेत. पुन्हा लॉगिन केल्यावर स्वयंचलित पाठवणी पुन्हा सुरू होईल.',true);}
-     else if(error.status===403){state.authRequired=true;notification('केंद्र/परवानगी बदलली. नोंदी सुरक्षित आहेत; व्यवस्थापकाला सांगा.',true);}
-     else{state.server='unreachable';notification('सर्व्हरपर्यंत नोंदी पोहोचल्या नाहीत. फोनवरील नोंदी सुरक्षित आहेत; इंटरनेट उपलब्ध झाल्यावर पुन्हा प्रयत्न होईल.',true);}
-     updateOnline();
+     if(error.status===401||error.status===403)state.authRequired=true;
+     else {state.server='unreachable';scheduleMilkSync(retryDelay(error,1));}
    }finally{
      state.syncing=false;
-     if(btn)btn.disabled=false;
-     for(const row of state.rows){if(row.localState==='syncing')row.localState='queued';paintStatus(state.rows.indexOf(row));}
-     updateStats();renderToday();await showReceipt();
+     if(scope===state.scope){await refreshLocal().catch(()=>{});for(const row of state.rows){
+       if(row.localState==='syncing')row.localState=pendingFor(row)?.status==='REVIEW'?'review':pendingFor(row)?'queued':'';
+       paintStatus(state.rows.indexOf(row));
+     }}
+     updateOnline();renderToday();if(touched)await showReceipt();
+     if(confirmed&&state.view==='today')void refreshToday(true);
+     if(!milkTimer&&state.queueItems.some(p=>p.status==='QUEUED'&&(!state.draftMap.has(p.farmer_id)||p.sync_attempted)))scheduleMilkSync(1500);
    }
  }
  async function recoverBackup(file) {
@@ -926,7 +972,7 @@
          collection_date:date,shift,milk_type:milkType,quantity_litres:litres.toFixed(3),collector_fat:collectorFat,collector_snf:collectorSnf,
          client_request_id:requestId||uuid(),collection_id:collectionId?Number(collectionId):null,
          expected_version:version?Number(version):null,operation:collectionId?'CORRECT':'CREATE',
-         status:status==='REVIEW'?'REVIEW':'QUEUED',updated_at:new Date().toISOString(),last_error:''};
+         status:status==='REVIEW'?'REVIEW':'QUEUED',sync_attempted:status!=='DRAFT',updated_at:new Date().toISOString(),last_error:''};
        prepared.push({item,status});
      }
      if(!prepared.length)throw Error('बॅकअपमध्ये नोंदी नाहीत');
@@ -936,9 +982,9 @@
      if(!window.confirm(`${prepared.length} नोंदी या फोनवर परत आणायच्या? तारीख, लिटर, रोल तपासले आहेत का?`))return;
      for(const {item,status} of prepared){
        if(status==='DRAFT')await store.put('drafts',{...item,status:'DRAFT'});
-       else await store.enqueue(item);
+       else if(!existing.some(x=>x.key===item.key))await store.enqueue(item);
      }
-     await load();notification(`${prepared.length} नोंदी फोनवर परत आणल्या. इंटरनेट उपलब्ध झाल्यावर सर्व्हर पुष्टी आपोआप होईल.`);
+     await load();scheduleMilkSync(0);notification(`${prepared.length} नोंदी फोनवर परत आणल्या. इंटरनेट उपलब्ध झाल्यावर सर्व्हर पुष्टी आपोआप होईल.`);
    }catch(e){notification('बॅकअप आयात: '+e.message,true);}
  }
  async function downloadBackup() {
@@ -948,7 +994,12 @@
  async function showConflicts() {
    const conflicts=(await store.pending(state.scope)).filter(x=>x.status==='REVIEW');
    if(!conflicts.length)return notification('तपासण्यासारख्या नोंदी नाहीत');
-   overlay(`<header><strong>⚠ सर्व्हर/फोन फरक · ${conflicts.length}</strong><button data-close>✕</button></header><p class="sheet-note">या नोंदी आपोआप बदलल्या जाणार नाहीत. आधी CSV बॅकअप घ्या, मालकाशी पडताळा.</p><div class="scan-list">${conflicts.map((p,i)=>`<div class="conflictLine"><b>${esc(p.code||p.farmer_id)} · ${esc(p.collection_date)} · ${esc(p.shift)}</b><p>${esc(p.quantity_litres)} L · ${esc(p.last_error)}</p><button data-remove-conflict="${i}">पडताळल्यानंतर फोनवरील प्रलंबित नोंद काढा</button></div>`).join('')}</div>`);
+   overlay(`<header><strong>⚠ सर्व्हर/फोन फरक · ${conflicts.length}</strong><button data-close>✕</button></header><p class="sheet-note">या नोंदी आपोआप बदलल्या जाणार नाहीत. आधी CSV बॅकअप घ्या, मालकाशी पडताळा.</p><div class="scan-list">${conflicts.map((p,i)=>`<div class="conflictLine"><b>${esc(p.code||p.farmer_id)} · ${esc(p.collection_date)} · ${esc(p.shift)}</b><p>${esc(p.quantity_litres)} L · ${esc(p.last_error)}</p>${p.retry_exhausted?`<button data-retry-conflict="${i}">पुन्हा प्रयत्न करा</button>`:''}<button data-remove-conflict="${i}">पडताळल्यानंतर फोनवरील प्रलंबित नोंद काढा</button></div>`).join('')}</div>`);
+   $('#dialogBody').querySelectorAll('[data-retry-conflict]').forEach(btn=>btn.onclick=async()=>{
+     const p=conflicts[Number(btn.dataset.retryConflict)];
+     await store.put('pending',{...p,status:'QUEUED',retry_count:0,retry_exhausted:false,next_attempt_at:0,last_error:''});
+     closeOverlay();await load();scheduleMilkSync(0);
+   });
    $('#dialogBody').querySelectorAll('[data-remove-conflict]').forEach(btn=>btn.onclick=async()=>{
      const p=conflicts[Number(btn.dataset.removeConflict)];
      if(!window.confirm('सर्व्हरवरील नोंद तपासली आहे आणि CSV बॅकअप घेतला आहे? फोनवरील प्रलंबित नोंदच काढली जाईल.'))return;
@@ -991,7 +1042,7 @@
        }
        closeOverlay();renderRows();
        notification(`✓ ${saved} नोंदी फोनमध्ये जतन. ${errors?errors+' नोंदी तपासा.':''}`);
-       if(saved&&navigator.onLine&&state.token)syncQueue();
+       if(saved&&navigator.onLine&&state.token)scheduleMilkSync(0);
      }catch(e){notification(e.message,true);}finally{btn.disabled=false;}
    };
  }

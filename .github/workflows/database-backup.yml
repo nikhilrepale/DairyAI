@@ -1,0 +1,51 @@
+name: Encrypted PostgreSQL daily backup
+on:
+  schedule:
+    - cron: '0 22 * * *' # 03:30 IST the following day
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dairyai-production-postgres-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Set this repository variable only after R2/age/database configuration.
+    if: vars.BACKUP_ENABLED == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install backup tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y age
+          python -m pip install 'boto3>=1.35,<2'
+      - name: Dump, encrypt, verify and retain
+        env:
+          RENDER_DATABASE_URL: ${{ secrets.RENDER_DATABASE_URL }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+          BACKUP_PG_MAJOR: ${{ vars.BACKUP_PG_MAJOR }}
+          BACKUP_RETENTION_ENABLED: ${{ vars.BACKUP_RETENTION_ENABLED }}
+        run: python scripts/backup/database_backup.py
+      - name: Failure alert (optional)
+        if: failure()
+        env:
+          BACKUP_ALERT_WEBHOOK: ${{ secrets.BACKUP_ALERT_WEBHOOK }}
+        run: |
+          python - <<'PY'
+          import os, json, urllib.request
+          url=os.getenv('BACKUP_ALERT_WEBHOOK')
+          if url:
+              try:
+                  req=urllib.request.Request(url,data=json.dumps({'text':'DairyAI encrypted DB backup failed. Check GitHub Actions.'}).encode(),headers={'Content-Type':'application/json'})
+                  with urllib.request.urlopen(req,timeout=10): pass
+              except Exception: print('Optional backup alert could not be delivered')
+          PY

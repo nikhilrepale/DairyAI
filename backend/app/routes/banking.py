@@ -105,7 +105,8 @@ def _prepare(db,dairy,period_id,remittances=None):
     if period is None:raise HTTPException(409,'Finalize this billing period before generating bank payments')
     bills=db.query(CustomerBill,Customer).join(Customer,Customer.id==CustomerBill.customer_id).filter(
         CustomerBill.dairy_id==dairy.id,CustomerBill.period_id==period.id,
-        Customer.dairy_id==dairy.id).order_by(Customer.code).all()
+        Customer.dairy_id==dairy.id).order_by(Customer.code).limit(2501).all()
+    if len(bills)>2500:raise HTTPException(413,'Bank export exceeds 2500 farmer bills; contact support')
     missing=[];rows=[];cash_bills=[]
     source=_decode(dairy.bank_details_encrypted)
     for bill,customer in bills:
@@ -197,6 +198,10 @@ def payment_preview(period_id:int,context:OwnerDep,response:Response,payment_dat
 
 @router.post('/billing/{period_id}/export')
 def download_bank_xlsx(period_id:int,context:OwnerDep,payment_date:date|None=Query(None),subscription_expected:Decimal|None=Query(None),db:Session=Depends(get_db)):
+    return build_bank_export(period_id, context, payment_date, subscription_expected, db)
+
+
+def build_bank_export(period_id, context, payment_date, subscription_expected, db, *, commit=True):
     from ..models import Dairy
     from ..services.platform_remittance import due_rows,total
     db.query(Dairy).filter_by(id=context.dairy.id).with_for_update().first()
@@ -215,7 +220,8 @@ def download_bank_xlsx(period_id:int,context:OwnerDep,payment_date:date|None=Que
     for remittance in remittances:remittance.export_id=item.id
     record_audit(db,context.dairy.id,context.user.id,'bank_batch_downloaded','bank_payment_export',item.id,
         {'period_id':period.id,'count':len(rows),'amount':str(item.total_amount),'format':'ICICI_PAB_VENDOR_19_COLUMNS','payment_date':str(selected_date)})
-    db.commit()
+    if commit: db.commit()
+    else: db.flush()
     return Response(content=data,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',headers={
         'Content-Disposition':f'attachment; filename="ICICI_PAB_Payments_{period.start_date}_{period.end_date}_pay_{selected_date}.xlsx"',
         'Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'})

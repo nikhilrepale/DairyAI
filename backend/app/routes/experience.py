@@ -547,7 +547,8 @@ def download_finalized_bills_pdf(period_id:int,
     query=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=period.id)
     if customer_id is not None:
         query=query.filter_by(customer_id=customer_id)
-    rows=query.all()
+    rows=query.limit(2501).all()
+    if len(rows)>2500:raise HTTPException(413,'Report exceeds 2500 farmers; select an individual bill')
     if customer_id is not None:
         if not rows:raise HTTPException(404,'Farmer has no finalized bill in this term')
     snapshots=[{'start':str(period.start_date),'end':str(period.end_date),'snapshot':b.snapshot}
@@ -574,18 +575,21 @@ def download_settlement_excel(period_id:int, context:OwnerManagerDep, db:Session
     from ..services.settlement_export import build_settlement_xlsx
     period=db.query(BillingPeriod).filter_by(id=period_id,dairy_id=context.dairy.id,status='FINALIZED').first()
     if period is None:raise HTTPException(404,'Finalized billing period not found')
-    bills=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=period.id).all()
+    bills=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=period.id).limit(2501).all()
+    if len(bills)>2500:raise HTTPException(413,'Report exceeds 2500 farmers')
     if not bills:raise HTTPException(409,'No finalized farmer bills in this period')
     snapshots=sorted((b.snapshot or {} for b in bills),key=lambda b:str(b.get('code','')))
+    period_start,period_end=period.start_date,period.end_date
+    db.rollback()
     try:
-        payload=build_settlement_xlsx(snapshots,str(period.start_date),str(period.end_date))
+        payload=build_settlement_xlsx(snapshots,str(period_start),str(period_end))
     except (ValueError, ArithmeticError) as exc:
         import logging
-        logging.getLogger(__name__).exception('Finalized settlement XLSX failed for period %s', period.id)
+        logging.getLogger(__name__).exception('Finalized settlement XLSX failed for period %s', period_id)
         raise HTTPException(422, 'Finalized bill contains invalid numeric data; review the server log for the affected period') from exc
     return Response(content=payload,
       media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      headers={'Content-Disposition':f'attachment; filename="DairyAI_Settlements_{period.start_date}_{period.end_date}.xlsx"',
+      headers={'Content-Disposition':f'attachment; filename="DairyAI_Settlements_{period_start}_{period_end}.xlsx"',
                'Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'})
 
 @router.post('/dispatch',status_code=201)

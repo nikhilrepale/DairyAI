@@ -55,12 +55,23 @@ app.add_middleware(
     allow_credentials="*" not in origins,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Retry-After","X-Request-ID","Content-Disposition"],
 )
+from .services.admission import install_admission
+install_admission(app)
 install_api_monitoring(app)
 install_database_metrics(engine)
 # The optional initial-admin bootstrap runs after Render's Alembic migration.
 # It is inert once DAIRYAI_BOOTSTRAP_ADMIN_PASSWORD has been removed.
 app.add_event_handler("startup", bootstrap_platform_admin)
+
+@app.on_event('startup')
+async def bound_sync_threads():
+    # FastAPI sync dependencies/handlers and the one report worker share this
+    # limiter. Keep it small on 0.1 CPU; healthz remains async and DB-free.
+    from anyio.to_thread import current_default_thread_limiter
+    current_default_thread_limiter().total_tokens = max(4,min(32,int(os.getenv('DAIRYAI_THREAD_LIMIT','8'))))
+
 
 # The free-tier demo may dispatch queued FCM messages without a second service.
 # This is deliberately opt-in and limited to a single Uvicorn worker.
@@ -115,6 +126,9 @@ from .routes.ecosystem import router as ecosystem_router
 app.include_router(ecosystem_router)
 from .routes.collector_sync import router as collector_sync_router
 app.include_router(collector_sync_router)
+from .routes.report_jobs import router as report_jobs_router, install_worker
+app.include_router(report_jobs_router)
+install_worker(app)
 from .routes.centers import router as centers_router
 app.include_router(centers_router)
 from .routes.finance_v39 import router as finance_v39_router
@@ -205,8 +219,9 @@ def deployment_version(response: Response):
             'assets': {name: digest(path) for name, path in assets.items()}}
 
 
+@app.get("/healthz", include_in_schema=False)
 @app.get("/api/health")
-def health():
+async def health():
     return {"status": "ok", "app": "DairyAI"}
 
 
@@ -256,8 +271,14 @@ def dashboard(context: TenantDep, db: Session = Depends(get_db)):
     customers = db.query(Customer).filter_by(
         dairy_id=context.dairy.id, active=True
     ).all()
-    ledger = LedgerService(db, context.dairy.id)
-    balances = {customer.id: float(ledger.balance(customer.id)) for customer in customers}
+    from sqlalchemy import func
+    from .services.ledger import NON_SETTLEMENT_ENTRY_TYPES
+    amounts = dict(db.query(LedgerEntry.customer_id, func.sum(LedgerEntry.amount)).filter(
+        LedgerEntry.dairy_id == context.dairy.id,
+        LedgerEntry.customer_id.in_([c.id for c in customers]),
+        LedgerEntry.entry_type.notin_(NON_SETTLEMENT_ENTRY_TYPES)
+    ).group_by(LedgerEntry.customer_id).all()) if customers else {}
+    balances = {c.id: float(Decimal(amounts.get(c.id) or 0).quantize(Decimal("0.01"))) for c in customers}
     return {
         "customer_count": len(customers),
         "total_outstanding": round(sum(balances.values()), 2),

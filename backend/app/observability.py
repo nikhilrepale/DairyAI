@@ -20,7 +20,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-RELEASE = "428"
+RELEASE = "429"
 from .request_metrics import RequestSQL, current_sql
 _log = logging.getLogger("dairyai.api")
 if not _log.handlers:
@@ -46,7 +46,7 @@ def _slow_threshold() -> int:
 def _safe_path(request: Request) -> str:
     # Prefer the declared route template over actual IDs and resource names.
     route = request.scope.get("route")
-    path = getattr(route, "path", None) or "{unmatched}"
+    path = getattr(route, "path", None) or request.scope.get("dairyai_admission_route") or "{unmatched}"
     path = re.sub(r"[a-fA-F0-9]{32,}", "{id}", str(path))
     return path[:200]  # No query strings, credentials, or URL fragments.
 

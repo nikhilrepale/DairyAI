@@ -89,9 +89,9 @@ async function apiImpl(path,method='GET',body=null){
  const headers={};if(state.token)headers.Authorization=`Bearer ${state.token}`;
  if(body!==null && !(body instanceof FormData))headers['Content-Type']='application/json';
  try{
-  const res=await fetch(path,{method,headers,cache:'no-store',signal:(isRead||['/api/v3/owner/workflow/manual','/api/feed/sales','/api/feed/sales/bulk'].includes(path))?globalThis.AbortSignal?.timeout?.(20000):undefined,body:body===null?undefined:body instanceof FormData?body:JSON.stringify(body)});
+  const res=await fetch(path,{method,headers,cache:'no-store',signal:(isRead||['/api/v3/owner/workflow/manual','/api/v3/owner/workflow/manual/batch','/api/feed/sales','/api/feed/sales/bulk'].includes(path))?globalThis.AbortSignal?.timeout?.(20000):undefined,body:body===null?undefined:body instanceof FormData?body:JSON.stringify(body)});
   let result;try{result=await res.json()}catch{if(res.ok)throw Error('Invalid server acknowledgement');result={detail:`Server returned ${res.status}`}}
-  if(!res.ok){let d=result.detail||result.message||`HTTP ${res.status}`;if(Array.isArray(d))d=d.map(e=>`${(e.loc||[]).slice(1).join('.')||'field'}: ${e.msg||String(e)}`).join('; ');const error=new Error(typeof d==='string'?d:JSON.stringify(d));error.status=res.status;error.requestId=res.headers.get('x-request-id');if(error.requestId)error.message+=' · Ref '+error.requestId;throw error}
+  if(!res.ok){let d=result.detail||result.message||`HTTP ${res.status}`;if(Array.isArray(d))d=d.map(e=>`${(e.loc||[]).slice(1).join('.')||'field'}: ${e.msg||String(e)}`).join('; ');const error=new Error(typeof d==='string'?d:JSON.stringify(d));error.status=res.status;error.retryAfter=res.headers.get('Retry-After');error.requestId=res.headers.get('x-request-id');if(error.requestId)error.message+=' · Ref '+error.requestId;throw error}
   if(sessionProbe&&cache&&state.token){state.session=result;await cache.putSession(state.token,result).catch(()=>{})}
   else if(isRead&&revision===ownerDataRevision&&cacheableOwnerRead(path)&&cache&&scope)await cache.put(scope,path,result).catch(()=>{});
   if(!isRead)await invalidateOwnerFinancialReads(path,scope);
@@ -116,7 +116,7 @@ async function ownerQueueStatus(){
  box.hidden=!rows.length&&navigator.onLine!==false&&!ownerSyncRunning;
  box.textContent=ownerSyncRunning?'नोंदी पाठवत आहे…':`${navigator.onLine===false?'इंटरनेट उपलब्ध नाही · ':''}${rows.length} नोंदी फोनमध्ये जतन · ${blocked} तपासणे आवश्यक`;
  if(rows.length){const details=document.createElement('details'), summary=document.createElement('summary');summary.textContent='प्रलंबित नोंदी';details.append(summary);
- for(const r of rows){const p=document.createElement('p');p.textContent=`${r.path.endsWith('/manual')?'दूध '+r.body.roll:r.path.endsWith('/bulk')?'पशुखाद्य · '+r.body.sales.length+' नोंदी':'पशुखाद्य '+r.body.customer_id} · ${r.body.collection_date||r.body.sale_date} · ${r.error||'पाठवणे बाकी'}`;details.append(p);if(r.error){const remove=document.createElement('button');remove.type='button';remove.className='btn outline';remove.textContent='तपासून नोंद काढा';remove.onclick=async()=>{if(scope!==ownerOfflineScope()||!confirm('ही स्थानिक नोंद काढायची? सर्व्हरवरील नोंद बदलणार नाही.'))return;await window.DairyAIOwnerOffline.queueRemove(scope,r.id);void ownerQueueStatus()};details.append(remove);}}box.append(details);}
+ for(const r of rows){const p=document.createElement('p');p.textContent=`${r.path.endsWith('/manual')?'दूध '+r.body.roll:r.path.endsWith('/bulk')?'पशुखाद्य · '+r.body.sales.length+' नोंदी':'पशुखाद्य '+r.body.customer_id} · ${r.body.collection_date||r.body.sale_date} · ${r.error||'पाठवणे बाकी'}`;details.append(p);if(r.error){if(r.retry_exhausted){const retry=document.createElement('button');retry.type='button';retry.className='btn outline';retry.textContent='पुन्हा प्रयत्न करा';retry.onclick=async()=>{await window.DairyAIOwnerOffline.queueWrite(scope,{...r,error:null,retry_exhausted:false,retry_count:0,next_attempt_at:0});scheduleOwnerFlush(0)};details.append(retry);}const remove=document.createElement('button');remove.type='button';remove.className='btn outline';remove.textContent='तपासून नोंद काढा';remove.onclick=async()=>{if(scope!==ownerOfflineScope()||!confirm('ही स्थानिक नोंद काढायची? सर्व्हरवरील नोंद बदलणार नाही.'))return;await window.DairyAIOwnerOffline.queueRemove(scope,r.id);void ownerQueueStatus()};details.append(remove);}}box.append(details);}
  }catch(e){box.hidden=false;box.textContent='फोनमधील नोंदी तपासता आल्या नाहीत. ॲप अपडेट तपासा; नोंदी हटवू नका.';}
 }
 function ownerWriteAcknowledged(r,result){
@@ -128,21 +128,67 @@ function ownerFlushQueue(){
  ownerFlushPromise=flushOwnerQueueOnce().finally(()=>{ownerFlushPromise=null;});
  return ownerFlushPromise;
 }
+let ownerRetryTimer=null,ownerRetryAt=0;
+function scheduleOwnerFlush(delay=0){
+ if(!state.session||navigator.onLine===false)return;
+ const due=Date.now()+Math.max(0,delay);
+ if(ownerRetryTimer&&ownerRetryAt<=due)return;
+ clearTimeout(ownerRetryTimer);ownerRetryAt=due;
+ ownerRetryTimer=setTimeout(()=>{ownerRetryTimer=null;void ownerFlushQueue()},Math.max(0,due-Date.now()));
+}
+function ownerRetryDelay(e,n){
+ const seconds=Number(e.retryAfter),retry=e.retryAfter?(Number.isFinite(seconds)?seconds*1000:Date.parse(e.retryAfter)-Date.now()):0;
+ return Math.max(Number.isFinite(retry)?retry:0,Math.min(300000,2000*2**Math.min(8,n-1))*(.75+Math.random()*.5));
+}
 async function flushOwnerQueueOnce(){
  if(ownerSyncRunning||navigator.onLine===false||!state.session)return;
  const scope=ownerOfflineScope(), token=state.token, store=window.DairyAIOwnerOffline;if(!scope||!store)return;
  ownerSyncRunning=true;void ownerQueueStatus();
- let acknowledged=0;const flush=async()=>{for(const r of await store.queueList(scope)){
-  if(scope!==ownerOfflineScope()||token!==state.token||navigator.onLine===false)break;
-  if(r.error)continue;
-  if(acknowledged && acknowledged%20===0) await new Promise(resolve=>setTimeout(resolve,150+Math.random()*150));
-  if(scope!==ownerOfflineScope()||token!==state.token||navigator.onLine===false)break;
-  try{const result=await api(r.path,'POST',r.body);if(!ownerWriteAcknowledged(r,result))throw Error('Server acknowledgement missing record ID');await store.queueRemove(scope,r.id);acknowledged++;}
-  catch(e){if(!e.status||e.status>=500||[401,403,408,429].includes(e.status))break;
-   await store.queueWrite(scope,{...r,error:e.message||String(e)});}
- }};
- try{if(navigator.locks)await navigator.locks.request('dairyai-owner-outbox:'+scope,flush);else await flush();}
- catch(e){toast('नोंदी पाठवता आल्या नाहीत',true)}finally{ownerSyncRunning=false;void ownerQueueStatus();if(acknowledged)toast('सर्व्हरवर '+acknowledged+' नोंदी जतन झाल्या');}
+ let acknowledged=0;const drainStarted=Date.now();
+ const same=()=>scope===ownerOfflineScope()&&token===state.token&&navigator.onLine!==false;
+ const flush=async()=>{
+  while(same()){
+   const allQueue=await store.queueList(scope);
+   const queue=allQueue.filter(r=>!r.error);
+   if(!queue.length)break;
+   if((queue[0].next_attempt_at||0)>Date.now()){scheduleOwnerFlush(queue[0].next_attempt_at-Date.now());break;}
+   const first=queue[0], milk=first.path==='/api/v3/owner/workflow/manual';
+   const batch=milk?queue.slice(0,window.DairyAISyncPolicy?.batchSize||15).filter(r=>r.path===first.path&&(r.next_attempt_at||0)<=Date.now()):[first];
+   for(const r of batch){r.retry_count=(r.retry_count||0)+1;r.last_attempt_at=new Date().toISOString();await store.queueWrite(scope,r);}
+   try{
+    if(milk){
+     const result=await api('/api/v3/owner/workflow/manual/batch','POST',{entries:batch.map(r=>r.body),queue_metrics:window.DairyAISyncPolicy?.summarize(allQueue,drainStarted)});
+     for(const r of batch){
+      const out=result.results?.find(x=>x.client_request_id===r.id);
+      if(out?.state==='confirmed'&&ownerWriteAcknowledged(r,out.record)){await store.queueRemove(scope,r.id);acknowledged++;}
+      else if(out&&['conflict','invalid'].includes(out.state))await store.queueWrite(scope,{...r,error:out.error||'Review required'});
+      else throw Error('Server acknowledgement missing record ID');
+     }
+    }else{
+     const result=await api(first.path,'POST',first.body);
+     if(!ownerWriteAcknowledged(first,result))throw Error('Server acknowledgement missing record ID');
+     await store.queueRemove(scope,first.id);acknowledged++;
+    }
+   }catch(e){
+    if([401,403].includes(e.status))break;
+    const remaining=new Map((await store.queueList(scope)).map(r=>[r.id,r]));
+    for(const r of batch){
+     if(!remaining.has(r.id)||remaining.get(r.id).error)continue;
+     if(!e.status||e.status>=500||[408,429].includes(e.status)){
+      const delay=ownerRetryDelay(e,r.retry_count);
+      await store.queueWrite(scope,{...r,next_attempt_at:Date.now()+delay,
+        ...(r.retry_count>=(window.DairyAISyncPolicy?.maxRetries||12)?{error:'Retry limit reached; retained locally',retry_exhausted:true}:{})});
+      if(r.retry_count<(window.DairyAISyncPolicy?.maxRetries||12))scheduleOwnerFlush(delay);
+     }else await store.queueWrite(scope,{...r,error:e.message||String(e)});
+    }
+    break;
+   }
+   await new Promise(resolve=>setTimeout(resolve,350+Math.random()*350));
+  }
+ };
+ try{if(navigator.locks)await navigator.locks.request('dairyai-owner-outbox:'+scope,{ifAvailable:true},lock=>lock?flush():scheduleOwnerFlush(3000));else if(!await store.withSyncLock(scope,flush))scheduleOwnerFlush(3000);}
+ catch(e){scheduleOwnerFlush(5000);toast('नोंदी पाठवता आल्या नाहीत',true)}
+ finally{ownerSyncRunning=false;void ownerQueueStatus();if(acknowledged)toast('सर्व्हरवर '+acknowledged+' नोंदी जतन झाल्या');}
 }
 async function ownerDurablePost(path,body){
  const scope=ownerOfflineScope(), store=window.DairyAIOwnerOffline;
@@ -156,8 +202,9 @@ async function ownerDurablePost(path,body){
  if(ownerSubmitting.has(key))throw Error('ही नोंद जतन होत आहे');
  ownerSubmitting.add(key);
  try{
-  await store.queueWrite(scope,{id,path,body,at:Date.now()});
+  await store.queueWrite(scope,{id,path,body,at:Date.now(),retry_count:0});
   void ownerQueueStatus();
+  if(path.endsWith('/manual')){scheduleOwnerFlush(1500);return {queued:true,error:null};}
   if(navigator.onLine!==false)await ownerFlushQueue();
   const pending=(await store.queueList(scope)).find(r=>r.id===id);
   return {queued:!!pending,error:pending?.error||null};
@@ -165,7 +212,7 @@ async function ownerDurablePost(path,body){
 }
 window.addEventListener('online',()=>{void ownerFlushQueue();void ownerQueueStatus()});
 window.addEventListener('offline',()=>void ownerQueueStatus());
-setInterval(()=>{if(!document.hidden&&state.session)void ownerFlushQueue()},30000);
+
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){void ownerFlushQueue();if(state.session&&['milk','check'].includes(state.page))schedulePendingRefresh();}});
 const post=(p,b)=>api(p,'POST',b),put=(p,b)=>api(p,'PUT',b);
 const run=async fn=>{try{return await fn()}catch(e){alertError(e);return null}};
@@ -2511,7 +2558,7 @@ async function printFinalizedBills(customerId=null, requestedPeriod=null) {
  if (!period) throw Error(t('PDF साठी अंतिम टर्म निवडा.','Select a finalized term to download.'));
  const suffix=customerId===null?'_All_Farmers':`_${Number(customerId)}`;
  const path=`/api/v2/billing/${period.id}/bills.pdf${customerId===null?'':'?customer_id='+Number(customerId)}`;
- const response=await fetch(path,{headers:{Authorization:`Bearer ${state.token}`},cache:'no-store'});
+ const response=await DairyAIReports.getReport(path,state.token,toast);
  if(!response.ok){let detail;try{detail=(await response.json()).detail}catch{detail=`HTTP ${response.status}`}
    throw Error(typeof detail==='string'?detail:JSON.stringify(detail));}
  if(!response.headers.get('content-type')?.includes('application/pdf'))throw Error('PDF सेवा उपलब्ध नाही. Backend अपडेट करा.');
@@ -2525,7 +2572,7 @@ async function printFinalizedBills(customerId=null, requestedPeriod=null) {
 }
 async function openReceiptPDF(customerId,periodId){
  const path=`/api/v2/billing/${periodId}/bills.pdf${customerId==null?'':'?customer_id='+Number(customerId)}`;
- const res=await fetch(path,{headers:{Authorization:`Bearer ${state.token}`},cache:'no-store'});
+ const res=await DairyAIReports.getReport(path,state.token,toast);
  if(!res.ok||!res.headers.get('content-type')?.includes('application/pdf'))throw Error(t('PDF उपलब्ध नाही','PDF unavailable'));
  const url=URL.createObjectURL(await res.blob());
  showModal(t('दूध बिल','Milk bill'),`<div class="receipt-pdf-preview"><iframe title="PDF" src="${url}"></iframe></div><p class="small-muted">${t('PDF दर्शकातून प्रिंटर निवडा. मोबाईलवर PDF उघडा.','Use the PDF viewer print control. On mobile open the PDF.')}</p>`,`<a class="btn outline" href="${url}" target="_blank" rel="noopener">${t('PDF उघडा / छापा','Open PDF / print')}</a><a class="btn primary" href="${url}" download="DairyAI_Bill.pdf">${t('PDF डाउनलोड','Download PDF')}</a>`);
@@ -2541,8 +2588,7 @@ async function downloadSettlementExcel(el){
  const period=chosen?(state.bankHistory||[]).find(p=>p.id===chosen&&p.status==='FINALIZED')
    :(state.bankHistory||[]).find(p=>p.status==='FINALIZED'&&p.start===state.start&&p.end===state.end);
  if(!period)throw Error(t('प्रथम अंतिम टर्म निवडा.','Select a finalized term first.'));
- const res=await fetch(`/api/v2/billing/${period.id}/settlement.xlsx`,{
-   headers:{Authorization:`Bearer ${state.token}`},cache:'no-store'});
+ const res=await DairyAIReports.getReport(`/api/v2/billing/${period.id}/settlement.xlsx`,state.token,toast);
  if(!res.ok){let detail;try{detail=(await res.json()).detail}catch{detail=`HTTP ${res.status}`};throw Error(typeof detail==='string'?detail:JSON.stringify(detail));}
  const url=URL.createObjectURL(await res.blob());
  try{const a=document.createElement('a');a.href=url;
@@ -2595,16 +2641,16 @@ async function bankPreviewDialog(periodId=null){
 }
 function goBankSettings(){closeModal();go('settings')}
 async function downloadBankExcel(){
- const period=state.bankPeriod;
+ const period=state.bankPeriod, preview=state.bankPreview;
  if(!state.bankPreview?.can_export || period!==state.bankPreview.period_id)throw Error(t('फाईलसाठी बँक तपशील अपूर्ण आहेत','Bank details must be completed before export'));
  const paymentDate=value('bankPaymentDate');
  if(!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate))throw Error(t('पेमेंटची तारीख निवडा','Choose a valid payment date'));
  const subscription=state.bankPreview.subscription_due||'0.00';
  if(Number(subscription)>0&&!confirm(t('या बँक फाईलमध्ये ॲप सदस्यत्व भरणा समाविष्ट आहे: ','This bank file includes subscription payment: ')+money(subscription)))return;
- const res=await fetch(`/api/v2/bank/billing/${period}/export?payment_date=${encodeURIComponent(paymentDate)}&subscription_expected=${encodeURIComponent(subscription)}`,{method:'POST',headers:{Authorization:`Bearer ${state.token}`}});
+ const res=await DairyAIReports.getReport(`/api/v2/bank/billing/${period}/export?payment_date=${encodeURIComponent(paymentDate)}&subscription_expected=${encodeURIComponent(subscription)}`,state.token,toast);
  if(!res.ok){let detail;try{detail=(await res.json()).detail}catch{detail=`HTTP ${res.status}`};throw Error(typeof detail==='string'?detail:JSON.stringify(detail))}
  const blob=await res.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;
- a.download=`ICICI_PAB_Payments_${state.bankPreview.start}_${state.bankPreview.end}_pay_${paymentDate}.xlsx`;
+ a.download=`ICICI_PAB_Payments_${preview.start}_${preview.end}_pay_${paymentDate}.xlsx`;
  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
  closeModal();toast(t('Excel डाउनलोड झाले. बँकेत अपलोड करण्यापूर्वी सर्व माहिती पडताळा.','Excel downloaded. Verify every bank detail before upload.'));
 }
@@ -2831,7 +2877,7 @@ async function salaryFinalize(){
 async function salaryFile(path,name,htmlSlip=false){
  const popup=htmlSlip?window.open('about:blank','_blank'):null;
  try{
-  const r=await fetch(path,{headers:{Authorization:`Bearer ${state.token}`},cache:'no-store'});
+  const r=await DairyAIReports.getReport(path,state.token,toast);
   if(!r.ok){let data=await r.json().catch(()=>({}));throw Error(data.detail||`HTTP ${r.status}`)}
   const blob=await r.blob(),url=URL.createObjectURL(blob);
   if(htmlSlip){if(popup){popup.opener=null;popup.location.href=url}else{const a=document.createElement('a');a.href=url;a.download=name;a.click()}}

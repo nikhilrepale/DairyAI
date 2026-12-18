@@ -51,6 +51,9 @@ class Telemetry:
                 return [Observation(method())] if method else []
             meter.create_observable_gauge('dairyai.db.pool.checkedout', callbacks=[checked_out])
             self.db_errors = meter.create_counter('dairyai.db.errors')
+            self.sync_entries = meter.create_counter('dairyai.sync.entries')
+            self.sync_batches = meter.create_counter('dairyai.sync.batches')
+            self.queue_metrics = {name: meter.create_histogram('dairyai.sync.queue.'+name) for name in ('pending','oldest_age_seconds','retries','failed','drain_seconds')}
             self.traces = TracerProvider(resource=resource, sampler=ParentBased(TraceIdRatioBased(float(os.getenv('OTEL_TRACES_SAMPLER_ARG','0.05')))))
             self.providers.append(self.traces)
             self.traces.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(timeout=5), max_queue_size=512, max_export_batch_size=128))
@@ -75,6 +78,15 @@ class Telemetry:
             try: provider.shutdown()
             except Exception: pass
         self.providers = []
+
+    def record_sync(self, total, confirmed, queue_metrics=None):
+        if self.enabled:
+            self.sync_entries.add(confirmed, {'result': 'confirmed'})
+            self.sync_entries.add(total-confirmed, {'result': 'review'})
+            self.sync_batches.add(1, {'result': 'complete' if total == confirmed else 'partial'})
+            if queue_metrics is not None:
+                for name, value in queue_metrics.model_dump().items():
+                    self.queue_metrics[name].record(value)
 
     def record(self, method, route, status, elapsed):
         if self.enabled:

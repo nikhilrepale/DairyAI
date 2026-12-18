@@ -1,0 +1,33 @@
+name: Lightweight API keep-alive
+on:
+  schedule:
+    - cron: '3,13,23,33,43,53 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dairyai-healthz-ping
+  cancel-in-progress: false
+jobs:
+  ping:
+    # Disabled by default: 144 private-runner jobs/day can exceed free minutes.
+    if: vars.KEEPALIVE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping public process health (no login and no DB)
+        env:
+          HEALTHCHECK_URL: ${{ vars.HEALTHCHECK_URL }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.request
+          from urllib.parse import urlsplit
+          url=os.environ['HEALTHCHECK_URL']
+          p=urlsplit(url)
+          if p.scheme!='https' or not p.hostname or p.path!='/healthz' or p.query or p.fragment or p.username:
+              raise SystemExit('Set an HTTPS /healthz URL without credentials')
+          with urllib.request.urlopen(url,timeout=85) as res:
+              if res.status!=200 or json.loads(res.read(1024)).get('status')!='ok':
+                  raise SystemExit('API health check failed')
+          print('API health OK')
+          PY

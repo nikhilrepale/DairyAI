@@ -181,6 +181,8 @@ def notify(db: Session, context: TenantContext, c: V3MilkCollection, kind: str, 
 
 @router.post('/collections', status_code=201)
 def record_collection(body: CollectionIn, context: CollectRole, db: Session = Depends(get_db)):
+    from ..services.sync_receipts import lock_dairy_for_collection
+    lock_dairy_for_collection(db,context.dairy.id)
     require_farmer_access(db, context, body.farmer_id)
     if db.query(BillingPeriod.id).filter(
         BillingPeriod.dairy_id==context.dairy.id, BillingPeriod.status=='FINALIZED',
@@ -192,6 +194,8 @@ def record_collection(body: CollectionIn, context: CollectRole, db: Session = De
         dairy_id=context.dairy.id, client_request_id=request_id
     ).first()
     if prior:
+        if prior.collector_id != context.user.id:
+            raise HTTPException(409, 'Request ID already used by another user')
         if (prior.farmer_id, prior.collection_date, prior.shift, prior.milk_type,
             prior.quantity_litres, prior.collector_fat, prior.collector_snf) != (
             body.farmer_id, body.collection_date, body.shift, body.milk_type,
@@ -199,6 +203,9 @@ def record_collection(body: CollectionIn, context: CollectRole, db: Session = De
         ):
             raise HTTPException(409, 'Idempotency key belongs to a different payload')
         return collection_json(prior)
+    from ..models import MilkSyncReceipt
+    if db.get(MilkSyncReceipt,(context.dairy.id,request_id)):
+        raise HTTPException(409,'Request ID already used for a correction')
     record = V3MilkCollection(
         dairy_id=context.dairy.id, center_id=farmer_center(db,context.dairy.id,body.farmer_id),
         farmer_id=body.farmer_id, collector_id=context.user.id,
@@ -216,7 +223,7 @@ def record_collection(body: CollectionIn, context: CollectRole, db: Session = De
         db.rollback()
         # A concurrent retry is safe if the winning transaction has identical content.
         existing = db.query(V3MilkCollection).filter_by(dairy_id=context.dairy.id, client_request_id=request_id).first()
-        if existing and (existing.farmer_id, existing.collection_date, existing.shift, existing.milk_type,
+        if existing and existing.collector_id==context.user.id and (existing.farmer_id, existing.collection_date, existing.shift, existing.milk_type,
                          existing.quantity_litres, existing.collector_fat, existing.collector_snf) == (
             body.farmer_id, body.collection_date, body.shift, body.milk_type,
             body.quantity_litres, body.collector_fat, body.collector_snf
@@ -237,6 +244,8 @@ class CollectionCorrectionIn(BaseModel):
 def correct_unpriced_collection(collection_id:int, body:CollectionCorrectionIn,
                                 context:CollectRole,db:Session=Depends(get_db)):
     """Inline correction with version checking; never change approved amounts."""
+    from ..services.sync_receipts import lock_dairy_for_collection
+    lock_dairy_for_collection(db,context.dairy.id)
     record=db.query(V3MilkCollection).filter_by(
         dairy_id=context.dairy.id,id=collection_id).with_for_update().first()
     if record is None: raise HTTPException(404,'Collection not found')
@@ -715,7 +724,9 @@ def farmer_advance_request_pdf(context:EcosystemDep,
     customer=db.query(Customer).filter_by(id=farmer_id,dairy_id=context.dairy.id,active=True).first()
     if not customer:raise HTTPException(404,'Farmer not available')
     today=datetime.now(ZoneInfo('Asia/Kolkata')).date()
-    payload=build_advance_request_pdf(context.dairy.name,customer.name,customer.code,amount,today)
+    dairy_name,customer_name,code=context.dairy.name,customer.name,customer.code
+    db.rollback()
+    payload=build_advance_request_pdf(dairy_name,customer_name,code,amount,today)
     return Response(payload,media_type='application/pdf',headers={
         'Content-Disposition':f'attachment; filename="DairyAI_Advance_Request_{today}.pdf"',
         'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})

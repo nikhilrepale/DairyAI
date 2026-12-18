@@ -126,12 +126,90 @@
     const db = await open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(['pending', 'drafts'], 'readwrite');
-      tx.objectStore('pending').put(record);
-      tx.objectStore('drafts').delete(record.key);
+      const queue = tx.objectStore('pending'), req = queue.get(record.key);
+      let failure;
+      req.onsuccess = () => {
+        if (req.result?.sync_attempted || req.result?.status === 'REVIEW') {
+          failure = Error('ही नोंद सर्व्हरवरून पुष्टी होईपर्यंत बदलता येणार नाही');
+          tx.abort(); return;
+        }
+        queue.put({...record, created_at:req.result?.created_at || record.created_at || record.updated_at});
+        tx.objectStore('drafts').delete(record.key);
+      };
       tx.oncomplete = resolve;
-      tx.onerror = () => reject(tx.error || Error('फोनवर सुरक्षित जतन झाले नाही'));
-      tx.onabort = () => reject(tx.error || Error('फोनवर सुरक्षित जतन झाले नाही'));
+      tx.onerror = tx.onabort = () => reject(failure || tx.error || Error('फोनवर सुरक्षित जतन झाले नाही'));
     });
+  }
+  // Mark before sending; another tab cannot replace the immutable request.
+  async function markAttempt(scope, records) {
+    const database = await open();
+    return new Promise((resolve, reject) => {
+      const tx = database.transaction(['pending','drafts'], 'readwrite'), queue = tx.objectStore('pending');
+      const attempted = [];
+      for (const record of records) {
+        const req = queue.get(record.key);
+        req.onsuccess = () => {
+          const row = req.result;
+          if (!row || row.scope !== scope || row.status !== 'QUEUED' ||
+              row.client_request_id !== record.client_request_id) return;
+          const draft = tx.objectStore('drafts').get(row.key);
+          draft.onsuccess = () => {
+            if (draft.result && !row.sync_attempted) return;
+            const next = {...row, sync_attempted:true, sync_protocol:429,
+              retry_count:(row.retry_count || 0)+1, last_attempt_at:new Date().toISOString()};
+            queue.put(next); attempted.push(next);
+          };
+        };
+      }
+      tx.oncomplete = () => resolve(attempted);
+      tx.onerror = tx.onabort = () => reject(tx.error || Error('Queue transaction failed'));
+    });
+  }
+  async function acknowledge(scope, pending, row) {
+    const database = await open();
+    return new Promise((resolve, reject) => {
+      const tx = database.transaction(['pending','snapshots'], 'readwrite');
+      const queue = tx.objectStore('pending'), snapshots = tx.objectStore('snapshots');
+      const req = queue.get(pending.key); let removed = false;
+      req.onsuccess = () => {
+        if (req.result?.client_request_id !== pending.client_request_id || req.result?.scope !== scope) return;
+        const key = rowKey(scope,pending.collection_date,pending.shift,pending.farmer_id);
+        const existing = snapshots.get(key);
+        existing.onsuccess = () => {
+          // A replay can return an old acknowledgement; don't regress a newer cache.
+          if (!existing.result || Number(existing.result.version||0) <= Number(row.version||0))
+            snapshots.put({key,...cleanRow(row), acknowledged_request_id:pending.client_request_id});
+          queue.delete(pending.key); removed = true;
+        };
+      };
+      tx.oncomplete = () => resolve(removed);
+      tx.onerror = tx.onabort = () => reject(tx.error || Error('Acknowledgement could not be stored'));
+    });
+  }
+  // Used only on browsers without Web Locks. Lease is renewed before each batch.
+  async function lease(scope, owner, release=false) {
+    const database = await open(), key = 'sync-lease:'+scope;
+    return new Promise((resolve,reject)=>{
+      const tx = database.transaction('meta','readwrite'), store = tx.objectStore('meta'), req = store.get(key);
+      let acquired = false;
+      req.onsuccess = () => {
+        const current = req.result, now = Date.now();
+        if (release) { if(current?.owner===owner) store.delete(key); return; }
+        if (!current || current.owner===owner || current.expires<=now) {
+          store.put({key,owner,expires:now+90000}); acquired=true;
+        }
+      };
+      tx.oncomplete=()=>resolve(acquired);
+      tx.onerror=tx.onabort=()=>reject(tx.error||Error('Sync lock unavailable'));
+    });
+  }
+  async function withSyncLock(scope, run) {
+    if (navigator.locks?.request)
+      return navigator.locks.request('dairyai-collector-sync:'+scope,{ifAvailable:true}, lock=>lock ? run(async()=>true) : false);
+    const owner = crypto.randomUUID?.() || String(Math.random())+Date.now();
+    if (!await lease(scope,owner)) return false;
+    try { return await run(()=>lease(scope,owner)); }
+    finally { await lease(scope,owner,true).catch(()=>{}); }
   }
   function backupCell(value) {
     let text = String(value ?? '');
@@ -167,6 +245,6 @@
     return !!(await navigator.storage.persist());
   }
   global.DairyAICollectorOffline = Object.freeze({ open, get, put, remove, scopeId, rowKey, baseKey,
-    saveRows, snapshots, drafts, allDrafts, pending, enqueue, feedPending, enqueueFeed, removeFeed, exportBackup, askForDurableStorage,
+    saveRows, snapshots, drafts, allDrafts, pending, enqueue, markAttempt, acknowledge, withSyncLock, feedPending, enqueueFeed, removeFeed, exportBackup, askForDurableStorage,
     snapshotRetentionDays: SNAPSHOT_RETENTION_DAYS });
 })(window);
