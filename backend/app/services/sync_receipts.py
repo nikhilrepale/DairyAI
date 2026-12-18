@@ -12,6 +12,9 @@ def digest(item):
     # and omitted measurements are identical; corrections preserve presence.
     from decimal import Decimal
     payload = item.model_dump(mode='python', exclude_unset=getattr(item,'operation',None)=='CORRECT')
+    # v429 manual receipts must remain replayable after the optional v430 term milk type.
+    if 'roll' in payload and payload.get('milk_type') is None:
+        payload.pop('milk_type', None)
     for field,value in payload.items():
         if isinstance(value,Decimal): payload[field]=str(value.normalize())
     payload=json.loads(json.dumps(payload,default=str))

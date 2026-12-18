@@ -76,6 +76,7 @@ class Customer(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     ledger = relationship("LedgerEntry", back_populates="customer")
     __table_args__ = (
+        Index('ix_customers_dairy_name', 'dairy_id', 'name'),
         CheckConstraint("payout_method IN ('BANK', 'CASH')", name='ck_customer_payout_method'),
         Index('uq_active_customer_center_roll', 'dairy_id', 'center_id', 'code',
               unique=True, postgresql_where=(active.is_(True) & center_id.isnot(None)),
@@ -401,7 +402,7 @@ class FeedSale(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     # A void preserves the original receipt and audit trail. All live reads exclude it.
     voided_at = Column(DateTime(timezone=True), nullable=True)
-    voided_by = Column(Integer, nullable=True)
+    voided_by = Column(Integer, ForeignKey("users.id", name="fk_feed_sales_voided_by"), nullable=True)
     void_reason = Column(String(200), nullable=True)
     customer = relationship("Customer")
     items = relationship("FeedSaleItem", back_populates="sale", cascade="all, delete-orphan")
@@ -643,6 +644,7 @@ class V3MilkCollection(Base):
         UniqueConstraint('dairy_id', 'client_request_id', name='uq_v3_collection_request'),
         UniqueConstraint('dairy_id', 'farmer_id', 'collection_date', 'shift', 'milk_type', name='uq_v3_farmer_shift_milk'),
         Index('idx_v3_farmer_recent', 'dairy_id', 'farmer_id', 'collection_date', 'shift'),
+        Index('idx_v3_center_day', 'dairy_id', 'center_id', 'collection_date'),
         Index('idx_v3_dairy_day', 'dairy_id', 'collection_date', 'state'),
         Index('idx_v3_workflow', 'dairy_id', 'delivery_state', 'collection_date', 'center_id', 'shift'),
         Index('idx_v3_pending_only', 'dairy_id', 'id', postgresql_where=text("state = 'RECEIVED' OR (state = 'PRICED' AND delivery_state IN ('READY','CHECK'))"), sqlite_where=text("state = 'RECEIVED' OR (state = 'PRICED' AND delivery_state IN ('READY','CHECK'))")),
@@ -1050,8 +1052,8 @@ class StaffActivationInvite(Base):
     """One-use, short-lived WhatsApp activation tokens; never store raw token/code."""
     __tablename__ = 'staff_activation_invites'
     id = Column(Integer, primary_key=True)
-    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
-    user_id = Column(Integer, ForeignKey('users.id'), nullable=False, index=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
     role = Column(String(20), nullable=False)
     token_hash = Column(String(64), nullable=False, unique=True)
     code_hash = Column(String(64), nullable=False)
@@ -1062,14 +1064,18 @@ class StaffActivationInvite(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+    __table_args__ = (Index('ix_staff_activation_dairy', 'dairy_id'), Index('ix_staff_activation_user', 'user_id'))
+
+
 class StaffPinState(Base):
     """Database-backed PIN lockout shared by API workers and restarts."""
     __tablename__ = 'staff_pin_states'
     id = Column(Integer, primary_key=True)
-    user_id = Column(Integer, ForeignKey('users.id'), nullable=False, unique=True, index=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False, unique=True)
     pin_enabled_at = Column(DateTime(timezone=True), nullable=False)
     failed_attempts = Column(Integer, nullable=False, default=0)
     locked_until = Column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (Index('ix_staff_pin_user', 'user_id'),)
 
 
 class PlatformRemittance(Base):

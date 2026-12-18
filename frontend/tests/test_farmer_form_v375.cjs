@@ -16,6 +16,7 @@ function formContext(fields = {}, consent = false) {
     value, focus() { this.focused = true; }, setAttribute(k, v) { this[k] = v; },
   }]));
   const ctx = {
+    profileFocus: id => nodes.get(id)?.focus(),
     t: (marathi, english) => english,
     $: id => nodes.get(id.slice(1)) || null,
     value: id => nodes.get(id)?.value || '',
@@ -51,7 +52,7 @@ test('12-digit Aadhaar requires consent and never accepts a partial number', () 
 });
 
 test('owner has one save button; bank names transliterate, not IFSC or account number', () => {
-  assert.match(source, /const bank_details=account\?readBankFields\('editBank'\):null/);
+  assert.match(source, /const bank_details=value\('fePayout'\)==='BANK'&&account\?validateProfileBank\('editBank',true\):null/);
   assert.match(source, /verified:check\('feVerified'\),bank_details/);
   assert.doesNotMatch(source, /btn\(t\('बँक तपशील स्वतंत्र जतन','Save bank details separately'/);
   assert.match(source, /prefix\+'Bank'.*data-marathi-phonetic="on"/);

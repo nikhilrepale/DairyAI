@@ -9,6 +9,7 @@ Finalized terms cannot be modified here.
 from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import uuid4
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -90,7 +91,8 @@ def milk_ledger(ctx: OwnerManagerDep, start: date, end: date,
                 q: str = Query('', max_length=80),
                 limit: int = Query(80, ge=1, le=100),
                 offset: int = Query(0, ge=0),
-                db: Session = Depends(get_db)):
+                db: Session = Depends(get_db),
+                farmer_id: Annotated[int | None, Query(ge=1)] = None):
     _validate_dates(start, end)
     query = db.query(V3MilkCollection, Customer, V3MilkQualityTest, V3MilkValuation).join(
         Customer, and_(Customer.id == V3MilkCollection.farmer_id,
@@ -101,6 +103,8 @@ def milk_ledger(ctx: OwnerManagerDep, start: date, end: date,
                                      V3MilkValuation.dairy_id == ctx.dairy.id)
     ).filter(V3MilkCollection.dairy_id == ctx.dairy.id,
              V3MilkCollection.collection_date.between(start, end))
+    if farmer_id is not None:
+        query = query.filter(V3MilkCollection.farmer_id == farmer_id)
     if q.strip():
         needle = f"%{q.strip().lower()}%"
         query = query.filter(or_(func.lower(Customer.name).like(needle),

@@ -52,6 +52,10 @@ def test_register_fast_filter_and_page_without_n_plus_one(env):
         if stmt.strip().lower().startswith('select'):statements.append(stmt)
     event.listen(engine,'before_cursor_execute',capture)
     try:
+        small=env.get('/api/v3/owner/farmer-register?limit=1',headers=owner)
+        assert small.status_code==200,small.text
+        single_count=len(statements)
+        statements.clear()
         response=env.get('/api/v3/owner/farmer-register?limit=100',headers=owner)
     finally:
         event.remove(engine,'before_cursor_execute',capture)
@@ -59,7 +63,8 @@ def test_register_fast_filter_and_page_without_n_plus_one(env):
     assert response.json()['total']==102
     assert len(response.json()['rows'])==100
     assert response.json()['next_offset']==100
-    assert len(statements)<=10, f'Unexpected N+1 queries: {len(statements)}'
+    assert len(statements)==single_count, f'Unexpected N+1: 1 row={single_count}, 100 rows={len(statements)}'
+    assert len(statements)<=12, f'Unexpected fixed query overhead: {len(statements)}'
     result=env.get('/api/v3/owner/farmer-register?limit=100&offset=100',headers=owner)
     assert len(result.json()['rows'])==2
     filtered=env.get('/api/v3/owner/farmer-register?q=101',headers=owner)

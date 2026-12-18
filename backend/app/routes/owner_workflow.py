@@ -671,6 +671,8 @@ def scan_to_check(batch_id:int,body:ScanToCheckIn,ctx:Manager,db:Session=Depends
 
 
 class ManualCreateIn(BaseModel):
+    # Full-term entry permits a milk type override, as the original term editor did.
+    milk_type: Literal['cow','buffalo'] | None = None
     expected_farmer_id: int | None = Field(None, ge=1)
     center_id: int | None = Field(None, ge=1)
     roll: str = Field(min_length=1, max_length=30)
@@ -728,7 +730,7 @@ def _manual_to_check(body, ctx, db, *, commit=True, existing=None, replay_checke
     if body.expected_farmer_id is not None and c.id != body.expected_farmer_id:
         raise HTTPException(409, "Farmer assignment changed; review offline entry")
     if loc is None:raise HTTPException(422,'Assign this farmer to a collection center first')
-    milk_type='buffalo' if p and p.milk_category=='BUFFALO' else 'cow'
+    milk_type=body.milk_type or ('buffalo' if p and p.milk_category=='BUFFALO' else 'cow')
     if prepared is None:
         already_legacy=db.query(ScanRow.id).join(ScanBatch,ScanBatch.id==ScanRow.batch_id).filter(
             ScanRow.dairy_id==ctx.dairy.id,ScanRow.customer_id==c.id,

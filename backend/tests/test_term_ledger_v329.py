@@ -122,8 +122,8 @@ def test_feed_correction_posts_delta_without_double_counting(dairy_data):
     assert db.query(StockMovement).filter_by(reason='sale_correction').count()==1
     assert LedgerService(db,ctx.dairy.id).balance(farmer.id)==Decimal('-630.00')
     assert SettlementService(db,ctx.dairy.id).customer_preview(farmer,DAY,DAY)['feed_amount']=='630.00'
-    assert db.query(DairyBroadcast).count()==1
-    assert db.query(DairyBroadcastRecipient).filter_by(farmer_id=farmer.id).count()==1
+    assert db.query(V3Notification).filter_by(dairy_id=ctx.dairy.id,feed_sale_id=sale.id,farmer_id=farmer.id).count()==1
+    assert db.query(V3OutboxEvent).count()==1
     with pytest.raises(HTTPException) as duplicate:
         correct_feed(sale.id,item.id,FeedCorrection(expected_quantity='2',expected_price='200',
         expected_sale_total='400',quantity='4',price='200',reason='Stale edit'),ctx,db)
@@ -152,7 +152,7 @@ def test_finalized_term_blocks_milk_and_feed_edits(dairy_data):
             expected_sale_total='400',quantity='3',price='200',reason='Trying finalized edit'),ctx,db)
     assert feed_lock.value.status_code==409
     assert db.query(V3Notification).count()==0
-    assert db.query(DairyBroadcast).count()==0
+    assert db.query(V3Notification).filter_by(feed_sale_id=sale.id).count()==0
 
 
 def test_out_of_stock_cannot_mutate_ledger_or_inventory(dairy_data):

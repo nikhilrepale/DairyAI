@@ -29,7 +29,7 @@ def marathi_transliteration_status(response: Response, _ctx: TenantDep):
 @router.post('/transliteration/mr')
 async def marathi_transliteration(body: MarathiWord, _ctx: TenantDep):
     """Azure transliteration, with no stored names or credentials in request logs."""
-    word = body.text.strip()
+    word = body.text.strip().lower()
     if not _LATIN_WORD.fullmatch(word):
         raise HTTPException(422, 'Only one Latin-script name or village word is allowed')
     secret = os.getenv('AZURE_TRANSLATOR_KEY', '').strip()

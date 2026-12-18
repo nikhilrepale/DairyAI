@@ -419,6 +419,7 @@ def owner_farmer_register(
     center_id: int | None = Query(default=None, ge=1),
     offset: int = Query(default=0, ge=0, le=100000),
     limit: int = Query(default=250, ge=1, le=250),
+    compact: Annotated[bool, Query()] = False,
 ):
     did = ctx.dairy.id
     query = (db.query(Customer, FarmerMasterProfile, CenterFarmer, DairyCenter)
@@ -440,6 +441,14 @@ def owner_farmer_register(
                                  Customer.village.ilike(safe + '%', escape='\\'),
                                  DairyCenter.name.ilike(safe + '%', escape='\\')))
     total = query.with_entities(func.count(Customer.id)).scalar() or 0
+    if compact:
+        rows = query.with_entities(Customer.id, Customer.code, Customer.name, Customer.phone,
+            Customer.whatsapp_phone, Customer.village, Customer.payout_method,
+            CenterFarmer.center_id, DairyCenter.name.label('center_name')).order_by(
+                Customer.code, Customer.id).offset(offset).limit(limit).all()
+        return {'rows': [dict(r._mapping) for r in rows], 'total': total,
+                'offset': offset, 'limit': limit,
+                'next_offset': offset + limit if offset + limit < total else None}
     joined = query.order_by(Customer.code, Customer.id).offset(offset).limit(limit).all()
     ids = [farmer.id for farmer, _, _, _ in joined]
     if not ids:

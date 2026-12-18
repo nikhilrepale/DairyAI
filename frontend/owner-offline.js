@@ -142,13 +142,33 @@
   }
 
   // Outbox records have a separate prefix and are never evicted by read-cache limits.
-  async function queueWrite(scope, operation) {
+  async function queueWrite(scope, operation, draftKey = null) {
     if (!scope || !operation.id) throw new Error('Missing account or operation ID');
     const database = await db();
     return new Promise((resolve,reject)=>{
       const tx=database.transaction(STORE,'readwrite');
-      tx.objectStore(STORE).put({...operation,key:`outbox|${scope}|${operation.id}`,scope});
+      const store=tx.objectStore(STORE);
+      store.put({...operation,key:`outbox|${scope}|${operation.id}`,scope});
+      if(draftKey)store.delete(`draft|${scope}|${draftKey}`);
       tx.oncomplete=()=>resolve();tx.onabort=tx.onerror=()=>reject(tx.error||new Error('Outbox write failed'));
+    });
+  }
+  // Drafts use their own prefix so read cache eviction never discards them.
+  async function draftWrite(scope,key,draft){
+    if(!scope||!key)throw Error('Missing draft scope or key');
+    const database=await db();
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),address=`draft|${scope}|${key}`;
+      if(draft)store.put({key:address,scope,draft});else store.delete(address);
+      tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error||Error('Draft write failed'));
+    });
+  }
+  async function draftList(scope){
+    if(!scope)return [];
+    const database=await db(),prefix=`draft|${scope}|`;
+    return new Promise((resolve,reject)=>{
+      const req=database.transaction(STORE,'readonly').objectStore(STORE).getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+      req.onsuccess=()=>resolve(req.result.map(r=>r.draft));req.onerror=()=>reject(req.error);
     });
   }
   async function queueList(scope) {
@@ -182,5 +202,5 @@
     const timer=setInterval(()=>{void update().catch(()=>{})},15000);
     try{await run();return true;}finally{clearInterval(timer);await update(true).catch(()=>{});}
   }
-  window.DairyAIOwnerOffline = Object.freeze({get, put, invalidateFinancial, getSession, putSession, clearScope, clearSession, queueWrite, queueList, queueRemove, withSyncLock});
+  window.DairyAIOwnerOffline = Object.freeze({get, put, invalidateFinancial, getSession, putSession, clearScope, clearSession, queueWrite, queueList, queueRemove, draftWrite, draftList, withSyncLock});
 })();

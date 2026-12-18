@@ -63,19 +63,27 @@ def test_change_collector_center_and_wage_in_one_update(setup):
         assert str(db.query(DairyWorker).one().monthly_salary)=='15200.00'
 
 
-def test_cannot_take_over_other_user_phone_and_cannot_double_link_collector(setup):
+def test_same_phone_roles_do_not_take_over_other_account_or_double_link_collector(setup):
     c,auth,session,fid,*_=setup
     center=c.get('/api/v3/centers',headers=auth).json()['centers'][0]['id']
     with session() as db:
-        from app.models import DairyMembership
         dairy_id=db.query(DairyMembership).filter_by(role='OWNER').first().dairy_id
-        old_user=User(name='Farmer login',phone='9345678901',password_hash='test',active=True)
-        db.add(old_user);db.flush();db.add(DairyMembership(dairy_id=dairy_id,user_id=old_user.id,role='FARMER',active=True));db.commit()
+        old_user=User(name='Farmer login',phone='9345678901',account_kind='FARMER',password_hash='test',active=True)
+        db.add(old_user);db.flush();old_id=old_user.id
+        db.add(DairyMembership(dairy_id=dairy_id,user_id=old_id,role='FARMER',active=True));db.commit()
+    body=new_collector(fid,phone='9345678901',center_id=center)
     invalid=c.post('/api/v2/payroll/collector-workers',headers=auth,
-                   json=new_collector(fid,phone='9345678901',center_id=center))
+                   json={**body,'collector_user_id':old_id})
     assert invalid.status_code==409
-    assert c.post('/api/v2/payroll/collector-workers',headers=auth,
-                  json=new_collector(fid,center_id=center)).status_code==201
+    created=c.post('/api/v2/payroll/collector-workers',headers=auth,json=body)
+    assert created.status_code==201,created.text
+    new_id=created.json()['collector_user_id']
+    assert new_id!=old_id
+    with session() as db:
+        assert db.get(User,old_id).password_hash=='test'
+        assert db.get(User,old_id).account_kind=='FARMER'
+        assert db.get(User,new_id).account_kind=='COLLECTOR'
+        assert db.query(DairyMembership).filter_by(user_id=old_id,dairy_id=dairy_id,role='FARMER',active=True).count()==1
     second=c.post('/api/v2/payroll/collector-workers',headers=auth,
-                  json=new_collector(fid,code='W-102',center_id=center))
+                  json={**body,'employee_code':'W-102'})
     assert second.status_code==409

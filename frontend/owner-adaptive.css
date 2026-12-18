@@ -360,3 +360,107 @@
  #shell .farmer-compact-row .farmer-financial-mini{gap:4px}
  #shell .mobile-card-list>.record-card:nth-child(even),#shell .owner-advance-card:nth-child(even){background:#edf3ee}
 }
+
+/* v430: compact dairy workspaces. No page-level horizontal scroll. */
+#shell .quick-milk-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#shell .quick-milk-form .quick-identity{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+#shell .quick-milk-form>.field:has(#quickName),#shell .quick-milk-form>.entry-shifts,#shell .quick-milk-form>button{grid-column:1/-1;grid-row:auto}
+#shell .quick-milk-form>.field:has(#quickLitres),#shell .quick-milk-form>.field:has(#quickFat),#shell .quick-milk-form>.field:has(#quickSnf){grid-column:auto;grid-row:auto;min-width:0}
+#shell .quick-milk-form .field input,#shell .quick-milk-form .field select{width:100%;min-width:0}
+#shell .quick-milk-form .entry-shifts{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;margin:0;align-items:center}
+#shell .entry-date-label{min-width:0}
+#shell .entry-date-label input{width:100%;min-width:0;padding:7px 4px;border:1px solid var(--line);border-radius:8px;min-height:42px}
+#shell .quick-milk-form .entry-shifts .chip{min-height:42px;padding:8px 6px;white-space:nowrap}
+#shell .entry-workflow{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+#shell .manual-milk-panel{max-width:760px;width:100%;padding:14px}
+#shell .mobile-scan-details,#shell .milk-centre-summary{max-width:760px;width:100%}
+#shell .mobile-scan-details>summary,#shell .milk-centre-summary>summary{cursor:pointer;padding:10px 3px;font-weight:700}
+#shell .milk-centre-summary>.center-summary{margin-top:8px}
+#shell .quick-farmer-name{min-height:40px;padding:9px 12px;overflow-wrap:anywhere}
+#shell #milkLocalReceipt{margin:0}
+#shell .review-register .review-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#shell .review-register .review-toolbar input{flex:1;min-width:0}
+#shell .review-register .review-toolbar .btn{flex:0 0 auto;max-width:100%;white-space:normal}
+#shell .review-register .workflow-table tbody tr:nth-child(even),#shell .compact-term-table tbody tr:nth-child(even),#shell .compact-directory-table tbody tr:nth-child(even){background:#edf4ee}
+#shell .review-register .workflow-table tr.workflow-row-vague{background:#fffaf0}
+#shell .compact-term-panel{min-width:0;padding:12px}
+#shell .compact-term-range,#shell .compact-term-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}
+#shell .compact-term-controls input,#shell .compact-term-controls select,#shell .compact-term-range input{min-width:0;width:100%;max-width:100%}
+#shell .compact-term-modes,#dialog .farmer-profile-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:#edf2ed;border-radius:9px;padding:3px;gap:3px;margin-bottom:9px}
+#shell .compact-term-modes button,#dialog .farmer-profile-tabs button{background:transparent;border:0;border-radius:7px;color:#52675b;min-width:0;font-weight:700;min-height:42px;padding:5px;font-size:14px}
+#shell .compact-term-modes button[aria-pressed=true],#dialog .farmer-profile-tabs button[aria-selected=true]{background:white;color:#155b37;box-shadow:0 1px 4px #183b2015}
+#shell .compact-term-panel #compactTermSearch{width:100%;min-width:0;margin-bottom:8px}
+#shell .compact-term-table{width:100%;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#shell .compact-term-table th:first-child,#shell .compact-term-table td:first-child{width:40%;text-align:left;overflow-wrap:anywhere}
+#shell .compact-term-table th,#shell .compact-term-table td{padding:5px 4px;min-width:0;border-bottom:1px solid #dbe6dc;text-align:center;vertical-align:middle}
+#shell .compact-term-table th{background:#e8f3ea;color:#365d44}
+#shell .compact-term-table input{width:100%;min-width:0;padding:5px 2px;border:1px solid #c8dacd;border-radius:5px;min-height:40px;text-align:center;font-variant-numeric:tabular-nums}
+#shell .compact-term-table input:focus{outline:2px solid #217654}
+#shell .compact-term-table .compact-term-person small{display:block;color:#63796b;font-size:10px}
+#shell .term-record-open{background:none;border:0;text-align:left;cursor:pointer;color:#176746;padding:0;min-height:28px;overflow-wrap:anywhere}
+#shell .term-read-value{font-weight:650;overflow-wrap:anywhere}
+#shell .compact-term-footer{position:sticky;bottom:0;background:white;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #dbe6dc;z-index:2}
+#shell .compact-term-footer .btn{min-width:110px}
+#shell #compactTermStatus{font-size:12px;color:#49695a}
+#shell .compact-directory-table{min-width:0;width:100%;white-space:normal}
+#shell .compact-directory-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+#shell .compact-directory-tools .directory-search,#shell .compact-directory-tools .directory-centre{min-width:0}
+#shell .compact-directory-tools .directory-search input,#shell .compact-directory-tools .directory-centre select{min-width:0;width:100%}
+#shell .compact-directory-tools .directory-centre{grid-column:1/-1;max-width:360px}
+#shell .directory-count{margin-bottom:8px;font-weight:650}
+#dialog.farmer-profile-dialog{max-width:850px}
+#dialog .farmer-profile-tabs{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:8px}
+#dialog .farmer-profile-tabs button:disabled{opacity:.45}
+#dialog .farmer-profile [hidden],#shell .compact-term-panel [hidden]{display:none!important}
+#dialog .profile-whatsapp{width:100%;margin-bottom:4px}
+#dialog .farmer-profile .profile-section{padding:8px 0}
+#dialog .farmer-profile .formgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#dialog .farmer-profile .formgrid>.field{min-width:0}
+#dialog .farmer-profile .field input,#dialog .farmer-profile .field select{width:100%;min-width:0}
+#dialog .profile-more{border:1px solid #dbe5dc;border-radius:8px;padding:9px;margin-top:10px}
+#dialog .profile-more summary{cursor:pointer;font-weight:700;color:#355b43;padding:4px 0}
+#dialog .profile-same-phone{grid-column:1/-1;display:flex;align-items:center;gap:8px}
+#dialog .profile-balances{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+#dialog .profile-balances>div{padding:10px;background:#edf4ee;border-radius:8px;color:#53675b;font-size:12px}
+#dialog .profile-balances b{display:block;color:#17654a;font-size:17px}
+#dialog.farmer-profile-dialog .dialog-foot{position:sticky;bottom:0;background:white;padding:10px 0;z-index:3}
+@media(max-width:720px){
+ #shell .review-register{padding:8px;min-width:0}
+ #shell .review-register .scrolltable{overflow:visible;width:100%;max-width:100%;min-width:0}
+ #shell .review-register .workflow-table{display:block;width:100%;min-width:0;max-width:100%}
+ #shell .review-register .workflow-table tbody{display:block}
+ #shell .review-register .workflow-table tr{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;padding:8px 4px;border:0;border-bottom:1px solid #d8e5db;border-radius:0}
+ #shell .review-register .workflow-table td:nth-child(1){grid-column:1/2;grid-row:1}
+ #shell .review-register .workflow-table td:nth-child(2){grid-column:2/10;grid-row:1;font-size:14px;min-width:0}
+ #shell .review-register .workflow-table td:nth-child(8){grid-column:10/13;grid-row:1;align-self:center}
+ #shell .review-register .workflow-table td:nth-child(3){grid-column:1/4;grid-row:2}
+ #shell .review-register .workflow-table td:nth-child(4){grid-column:4/6;grid-row:2}
+ #shell .review-register .workflow-table td:nth-child(5){grid-column:6/8;grid-row:2}
+ #shell .review-register .workflow-table td:nth-child(6){grid-column:8/10;grid-row:2}
+ #shell .review-register .workflow-table td:nth-child(7){grid-column:10/13;grid-row:2}
+ #shell .review-register .workflow-table td:nth-child(n+3):nth-child(-n+7){font-size:12px;text-align:center;overflow-wrap:anywhere}
+ #shell .review-register .workflow-table input[data-cell]{width:100%;min-width:0;max-width:100%;height:36px;min-height:36px;font-size:13px;padding:2px}
+ #shell .review-register .workflow-table td:last-child .btn{min-height:42px;padding:5px 3px;font-size:11px;line-height:1.2;white-space:normal}
+ #shell .review-register .workflow-table td[data-review-label]::before{font-size:10px;margin-bottom:3px}
+ #shell .review-register .workflow-table .namecell small{font-size:10px}
+ #shell .review-register .review-toolbar .btn{font-size:12px;max-width:47%;padding-inline:6px}
+ #shell .review-register .review-toolbar input{min-width:0;width:0}
+ #shell .compact-term-panel{padding:8px}
+ #shell .compact-term-panel .compact-term-table input{font-size:13px;min-height:40px}
+ #shell .compact-term-panel .compact-term-table td,#shell .compact-term-panel .compact-term-table th{padding:4px 2px;font-size:12px}
+ #shell .compact-term-footer{bottom:calc(78px + env(safe-area-inset-bottom))}
+ #shell .compact-directory-tools{display:grid!important;grid-template-columns:minmax(0,1fr) auto}
+ #shell .compact-directory-tools .directory-centre{display:block!important;grid-column:1/-1}
+ #shell .owner-directory-cards{gap:0;border:1px solid #dbe5dc;border-radius:8px;overflow:hidden}
+ #shell .owner-directory-cards .farmer-compact-row{display:grid;grid-template-columns:30px minmax(0,1fr) 18px;align-items:center;text-align:left;gap:7px;background:white;border:0;border-radius:0;min-height:48px;margin:0;padding:8px 9px;border-bottom:1px solid #dbe5dc}
+ #shell .owner-directory-cards .farmer-compact-row:nth-child(even){background:#edf4ee}
+ #shell .owner-directory-cards .farmer-compact-name{min-width:0;overflow-wrap:anywhere}
+ #shell .owner-directory-cards .farmer-compact-name b{font-size:15px}
+ #shell .owner-directory-cards .farmer-compact-name small{font-size:11px}
+ #dialog.farmer-profile-dialog{max-height:94dvh;width:100%;max-width:none}
+ #dialog.farmer-profile-dialog .dialog-inner{padding:12px 12px calc(8px + env(safe-area-inset-bottom))}
+ #dialog.farmer-profile-dialog .dialog-title h2{font-size:18px}
+ #dialog .farmer-profile .formgrid>.field:has(#feName),#dialog .farmer-profile .formgrid>.field:has(#fePhone),#dialog .farmer-profile .formgrid>.field:has(#feWhatsapp),#dialog .farmer-profile .formgrid>.field:has(#cName),#dialog .farmer-profile .formgrid>.field:has(#cPhone),#dialog .farmer-profile .formgrid>.field:has(#cWhatsapp),#dialog .farmer-profile .formgrid>.field:has(#editBankName),#dialog .farmer-profile .formgrid>.field:has(#newBankName),#dialog .farmer-profile .formgrid>.field:has(#editBankBank),#dialog .farmer-profile .formgrid>.field:has(#newBankBank){grid-column:1/-1}
+}
+
+@media(max-width:720px){#view[data-owner-page="customers"] .farmer-register-toolbar>label:has(#farmerRegisterCenter){display:block!important}}

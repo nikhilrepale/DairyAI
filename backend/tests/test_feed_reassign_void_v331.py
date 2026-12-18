@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base
 from app.models import (AuditLog, BillingPeriod, Customer, Dairy, DairyMembership,
-                        DairyBroadcast, DairyBroadcastRecipient, FeedProduct, FeedSale,
+                        V3OutboxEvent, FeedProduct, FeedSale,
                         FeedSaleItem, LedgerEntry, StockMovement, User, V3Notification,
                         V3MilkCollection, V3MilkQualityTest, V3MilkValuation, MilkRateChart)
 from app.routes.term_ledger import (FeedReassignIn, FeedVoidIn, MilkCorrection,
@@ -83,10 +83,10 @@ def test_transfer_product_quantity_price_and_void_clears_all_balances(scenario):
     assert LedgerService(db,ctx.dairy.id).balance(b.id) == Decimal('-450')
     assert SettlementService(db,ctx.dairy.id).customer_preview(a,DAY,DAY)['feed_amount'] == '0.00'
     assert SettlementService(db,ctx.dairy.id).customer_preview(b,DAY,DAY)['feed_amount'] == '450.00'
-    notices=db.query(DairyBroadcast,DairyBroadcastRecipient).join(
-        DairyBroadcastRecipient,DairyBroadcast.id==DairyBroadcastRecipient.broadcast_id).all()
-    assert {r.farmer_id for _,r in notices}=={a.id,b.id}
-    assert all('2026-11-19' in m.message and '₹' in m.message for m,_ in notices)
+    notices=db.query(V3Notification).filter_by(dairy_id=ctx.dairy.id,feed_sale_id=sale.id).all()
+    assert {r.farmer_id for r in notices}=={a.id,b.id}
+    assert all('2026-11-19' in m.message and '₹' in m.message for m in notices)
+    assert db.query(V3OutboxEvent).count()==2
     assert db.query(StockMovement).count()==2
     assert db.query(AuditLog).filter_by(action='term_feed_reassigned_or_revised').count()==1
 
@@ -100,7 +100,7 @@ def test_transfer_product_quantity_price_and_void_clears_all_balances(scenario):
     assert SettlementService(db,ctx.dairy.id).customer_preview(b,DAY,DAY)['feed_amount'] == '0.00'
     assert not feed_ledger(ctx,DAY,DAY,q='',sort='desc',limit=80,offset=0,db=db)['rows']
     assert db.query(FeedSale).count()==1  # audit/history is preserved
-    assert db.query(DairyBroadcast).count()==3
+    assert db.query(V3Notification).filter_by(feed_sale_id=sale.id).count()==3
     assert db.query(StockMovement).count()==3
     assert FeedInventoryService(db,ctx.dairy.id,ctx.user.id).sales_report(DAY,DAY)['total_sales']=='0.00'
     history=FeedInventoryService(db,ctx.dairy.id,ctx.user.id).sales_history()
@@ -109,7 +109,7 @@ def test_transfer_product_quantity_price_and_void_clears_all_balances(scenario):
         void_feed_sale(sale.id,FeedVoidIn(expected_farmer_id=b.id,
                        expected_sale_total='450',reason='Do it twice'),ctx,db)
     assert repeated.value.status_code==409
-    assert db.query(DairyBroadcast).count()==3
+    assert db.query(V3Notification).filter_by(feed_sale_id=sale.id).count()==3
 
 
 def test_quantity_update_uses_catalog_price_not_old_or_supplied_rate(scenario):
@@ -121,8 +121,8 @@ def test_quantity_update_uses_catalog_price_not_old_or_supplied_rate(scenario):
     assert sale.total_amount==Decimal('675')
     assert LedgerService(db,ctx.dairy.id).balance(a.id)==Decimal('-675')
     assert x.stock_quantity==Decimal('5')
-    assert db.query(DairyBroadcastRecipient).count()==1
-    assert '₹675.00' in db.query(DairyBroadcast).first().message
+    assert db.query(V3Notification).filter_by(feed_sale_id=sale.id).count()==1
+    assert '₹675.00' in db.query(V3Notification).filter_by(feed_sale_id=sale.id).first().message
 
 
 def test_guards_avoid_mutation_or_notifications(scenario):
@@ -139,7 +139,7 @@ def test_guards_avoid_mutation_or_notifications(scenario):
     assert updated.value.status_code==409
     assert item.product_id==x.id and sale.customer_id==a.id and sale.total_amount==Decimal('400')
     assert db.query(LedgerEntry).count()==1 and db.query(StockMovement).count()==0
-    assert db.query(DairyBroadcast).count()==0
+    assert db.query(V3Notification).filter_by(feed_sale_id=sale.id).count()==0
 
 
 def test_finalized_bill_and_role_guards(scenario):
@@ -199,7 +199,7 @@ def test_multi_item_sale_reassigns_every_line_and_void_restores_all(scenario):
     assert LedgerService(db,ctx.dairy.id).balance(a.id)==Decimal('0')
     assert LedgerService(db,ctx.dairy.id).balance(b.id)==Decimal('-550')
     assert SettlementService(db,ctx.dairy.id).customer_preview(b,DAY,DAY)['feed_amount']=='550.00'
-    assert db.query(DairyBroadcastRecipient).count()==2
+    assert db.query(V3Notification).filter_by(feed_sale_id=sale.id).count()==2
     result=void_feed_sale(sale.id,FeedVoidIn(expected_farmer_id=b.id,
                           expected_sale_total='550',reason='Entire receipt incorrect'),ctx,db)
     assert result['voided'] and y.stock_quantity==Decimal('11')

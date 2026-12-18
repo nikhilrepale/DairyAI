@@ -4,6 +4,8 @@ from pathlib import Path
 import subprocess
 import sys
 from sqlalchemy import create_engine, inspect
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from app.database import Base
 import app.models  # noqa F401
 
@@ -29,7 +31,10 @@ def test_initial_versioned_schema_and_repeated_upgrade(tmp_path):
         assert actual == set(Base.metadata.tables) | {'alembic_version'}
         with engine.connect() as conn:
             from sqlalchemy import text
-            assert conn.execute(text('select version_num from alembic_version')).scalar_one() == '0001_initial'
+            config = Config(str(BACKEND / 'alembic.ini'))
+            config.set_main_option('script_location', str(BACKEND / 'migrations'))
+            head = ScriptDirectory.from_config(config).get_current_head()
+            assert conn.execute(text('select version_num from alembic_version')).scalar_one() == head
     finally:
         engine.dispose()
     # Important: upgrade is idempotent; no duplicate CREATE TABLE operations.
