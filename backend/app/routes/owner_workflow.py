@@ -350,8 +350,14 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
         farmer=prepared[3] if prepared else db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
         return _row(row,farmer,test,valuation)
     try:
-        chart = prepared[4] if prepared else RateChartService(db, ctx.dairy.id, ctx.user.id).get_active_chart(
-            row.milk_type, row.collection_date)
+        if row.delivery_state == 'READY' and valuation is not None:
+            # An additional edit during checking still uses the recorded chart.
+            chart = db.query(MilkRateChart).filter_by(
+                id=valuation.rate_chart_id, dairy_id=ctx.dairy.id).first()
+            if chart is None: raise HTTPException(409, 'Original rate chart missing')
+        else:
+            chart = prepared[4] if prepared else RateChartService(db, ctx.dairy.id, ctx.user.id).get_active_chart(
+                row.milk_type, row.collection_date)
         rate, amount = RateChartService(db, ctx.dairy.id, ctx.user.id).calculate(
             chart, body.quantity_litres, body.fat, body.snf)
     except RateChartError as exc:
@@ -509,6 +515,15 @@ def pending_confirm(body: PendingBatchIn, ctx: Manager, db: Session = Depends(ge
             skipped.append(row.id); continue
         if row.state == 'PRICED' and (quality is None or valuation is None):
             skipped.append(row.id); continue
+        # An unchanged READY row already has an approved valuation (including
+        # a term correction calculated on its original chart). Send it as-is;
+        # no active-chart lookup or repricing is needed to acknowledge it.
+        if row.state == 'PRICED' and row.delivery_state == 'READY':
+            _prepare_impl(row.id, PrepareIn(expected_version=row.version,
+                quantity_litres=row.quantity_litres, fat=fat, snf=snf),
+                ctx, db, send=True, commit=False, prepared=(row,quality,valuation,farmer,None))
+            sent.append(row.id)
+            continue
         key = (row.milk_type, row.collection_date)
         try:
             if key not in charts:

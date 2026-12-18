@@ -47,7 +47,7 @@ def test_preview_does_not_touch_csv_or_database(db_csv):
 def test_apply_creates_all_farmers_preserves_local_csv_edits_and_is_repeatable(db_csv):
     db, path = db_csv
     content = path.read_text(encoding='utf-8-sig')
-    content = content.replace('शेतकरी क्र. 5', 'नाव सुधारले', 1)
+    content = content.replace('शेतकरी क्र. 5', 'नाव सुधारले', 1).replace('8805926634','8830481920',1)
     path.write_text(content, encoding='utf-8-sig')
     old = path.read_bytes()
     result = fix.perform(db, csv_path=path, apply=True, confirm='DC1/CC1',
@@ -126,7 +126,7 @@ def test_requires_dev_and_confirm_even_if_csv_modified(db_csv):
         fix.perform(db,csv_path=path,apply=True,confirm='DC1/CC1',environment='production')
     with pytest.raises(ValueError,match='confirm'):
         fix.perform(db,csv_path=path,apply=True,environment='development')
-    assert b'8830481920' in path.read_bytes()
+    assert b'8805926634' in path.read_bytes()
 
 
 def test_existing_photo_roll_without_center_is_linked_to_cc1(db_csv):

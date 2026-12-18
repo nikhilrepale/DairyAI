@@ -9,6 +9,7 @@ def app_client(tmp_path,monkeypatch):
     monkeypatch.setenv('DATABASE_URL',f'sqlite:///{tmp_path / "onboard.db"}')
     monkeypatch.setenv('JWT_SECRET_KEY','v310-onboarding-test-'+'p'*48)
     monkeypatch.setenv('OTP_HASH_PEPPER','v310-otp-test-pepper-'+'r'*48)
+    monkeypatch.setenv('FARMER_SMS_OTP_ENABLED', '1')
     monkeypatch.setenv('OTP_DEV_ECHO','1')
     monkeypatch.setenv('DAIRYAI_ENV','development')
     monkeypatch.setenv('PUBLIC_APP_BASE_URL','http://localhost:8000')

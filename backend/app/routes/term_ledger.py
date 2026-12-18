@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
 from ..models import (
-    BillingPeriod, Customer, DairyBroadcast, DairyBroadcastRecipient,
+    BillingPeriod, Customer, Dairy, DairyBroadcast, DairyBroadcastRecipient,
     FeedProduct, FeedSale, FeedSaleItem, LedgerEntry, MilkRateChart, StockMovement,
     ScanBatch, ScanRow,
     V3MilkCollection, V3MilkQualityTest, V3MilkValuation,
@@ -181,11 +181,15 @@ class MilkCorrection(BaseModel):
     fat: Decimal | None = Field(default=None, gt=0, le=15, max_digits=6, decimal_places=3)
     snf: Decimal | None = Field(default=None, gt=0, le=20, max_digits=6, decimal_places=3)
     reason: str = Field(min_length=3, max_length=200)
+    review: bool = False
 
 
 @router.put('/milk/{collection_id}')
 def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
                  db: Session = Depends(get_db)):
+    if body.review:
+        # Serialize against bill finalization, using its lock order.
+        db.query(Dairy.id).filter_by(id=ctx.dairy.id).with_for_update().first()
     row = db.query(V3MilkCollection).filter_by(
         id=collection_id, dairy_id=ctx.dairy.id).with_for_update().first()
     if row is None:
@@ -242,18 +246,21 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
     row.quantity_litres = body.litres
     row.version += 1
     before_delivery = row.delivery_state
-    # Changes to either quantity or quality must be visible in the farmer inbox.
-    # An unpriced record must never be described as an approved payable.
-    should_notify = True
-    previous_amount = f'₹{old["amount"]}' if old['amount'] is not None else 'तपासणी प्रलंबित'
-    revised_amount = f'₹{valuation.amount}' if valuation else 'तपासणी प्रलंबित'
-    notify(db, ctx, row, f'MILK_CORRECTED_V{row.version}', 'दूध नोंद दुरुस्त झाली',
-           (f'दिनांक {row.collection_date} · {row.shift} · {row.milk_type}. '
-            f'लिटर {old["litres"]} → {row.quantity_litres} L; '
-            f'FAT {old["fat"] or "—"} → {body.fat if body.fat is not None else "—"}; '
-            f'SNF {old["snf"] or "—"} → {body.snf if body.snf is not None else "—"}; '
-            f'दूध रक्कम {previous_amount} → {revised_amount}. '
-            f'कारण: {body.reason.strip()}')[:300])
+    # The compact register explicitly asks for revalidation; the historical
+    # correction API retains its immediate-notification behavior by default.
+    should_notify = not body.review
+    if body.review:
+        row.delivery_state = 'READY' if valuation is not None else 'CHECK'
+    if should_notify:
+        previous_amount = f'₹{old["amount"]}' if old['amount'] is not None else 'तपासणी प्रलंबित'
+        revised_amount = f'₹{valuation.amount}' if valuation else 'तपासणी प्रलंबित'
+        notify(db, ctx, row, f'MILK_CORRECTED_V{row.version}', 'दूध नोंद दुरुस्त झाली',
+               (f'दिनांक {row.collection_date} · {row.shift} · {row.milk_type}. '
+                f'लिटर {old["litres"]} → {row.quantity_litres} L; '
+                f'FAT {old["fat"] or "—"} → {body.fat if body.fat is not None else "—"}; '
+                f'SNF {old["snf"] or "—"} → {body.snf if body.snf is not None else "—"}; '
+                f'दूध रक्कम {previous_amount} → {revised_amount}. '
+                f'कारण: {body.reason.strip()}')[:300])
     record_audit(db, ctx.dairy.id, ctx.user.id, 'term_milk_corrected',
                  'v3_milk_collection', row.id,
                  {'before': old, 'after': {'litres':str(row.quantity_litres),
@@ -261,7 +268,7 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
                   'snf':str(body.snf) if body.snf is not None else None,
                   'amount':str(valuation.amount) if valuation else None},
                   'reason':body.reason.strip(), 'farmer_notified':should_notify,
-                  'version':row.version})
+                  'version':row.version, 'review':body.review, 'previous_delivery_state':before_delivery})
     db.commit()
     return {'changed': True, 'farmer_notified':should_notify,
             'row': _milk_line(row, farmer, quality, valuation)}

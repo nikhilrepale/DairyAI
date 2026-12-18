@@ -19,6 +19,7 @@ from app.services.settlements import SettlementService
 @pytest.fixture
 def demo(monkeypatch):
     monkeypatch.setenv('DAIRYAI_ENV', 'development')
+    monkeypatch.setenv('FARMER_SMS_OTP_ENABLED', '1')
     monkeypatch.setenv('OTP_DEV_ECHO', '1')
     monkeypatch.setenv('DAIRYAI_DEMO_FIXED_OTP_ENABLED', '1')
     monkeypatch.setenv('DAIRYAI_DEMO_FIXED_OTP', '123456')
@@ -136,27 +137,30 @@ def test_unregistered_or_production_phone_does_not_get_fixed_code(demo,monkeypat
     assert client.post('/api/v3/onboarding/otp/verify',json={'challenge_id':response.json()['challenge_id'],'code':'123456'}).status_code==401
 
 
-def test_collector_owner_provisioning_sms_otp_validation(demo):
+def test_collector_owner_provisioning_invitation_pin(demo,monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+    monkeypatch.setenv('COLLECTOR_OTP_ENABLED','0')
+    monkeypatch.setenv('PUBLIC_APP_BASE_URL','http://localhost:8000')
     client,db,dairy,center,auth=demo
     created=client.post('/api/v3/owner/collectors',headers=auth,json={
         'name':'Collector One','phone':'9123456789','center_id':center.id})
     assert created.status_code==201,created.text
-    assert created.json()['login_method']=='MOBILE_OTP'
-    response=client.post('/api/auth/collector-otp/start',json={'phone':'9123456789','dairy_code':'DC1'})
-    assert response.status_code==200,response.text
-    code=response.json().get('dev_otp')
-    assert code and len(code)==6
-    challenge=response.json()['challenge_id']
-    bad=client.post('/api/auth/collector-otp/verify',json={'challenge_id':challenge,'code':'999999' if code!='999999' else '888888'})
-    assert bad.status_code==401
-    verified=client.post('/api/auth/collector-otp/verify',json={'challenge_id':challenge,'code':code})
+    assert created.json()['login_method']=='INVITATION_PIN'
+    assert client.post('/api/auth/collector-otp/start',json={'phone':'9123456789','dairy_code':'DC1'}).status_code==404
+    invite=client.post(f"/api/v3/owner/collectors/{created.json()['user_id']}/invite",headers=auth)
+    assert invite.status_code==200,invite.text
+    secret=parse_qs(urlsplit(invite.json()['url']).fragment)['invite'][0]
+    activated=client.post('/api/staff-activation/activate',json={'invite':secret,'pin':'6194','confirm_pin':'6194'})
+    assert activated.status_code==200,activated.text
+    verified=client.post('/api/auth/collector-otp/password-login',json={'phone':'9123456789','dairy_code':'DC1','password':'6194'})
     assert verified.status_code==200,verified.text
     assert verified.json()['role']=='COLLECTOR'
     assert client.get('/api/v3/me',headers={'Authorization':'Bearer '+verified.json()['access_token']}).status_code==200
-    assert client.post('/api/auth/collector-otp/verify',json={'challenge_id':challenge,'code':code}).status_code==401
+    assert client.post('/api/staff-activation/activate',json={'invite':secret,'pin':'6194','confirm_pin':'6194'}).status_code==410
 
 
-def test_collector_timezone_aware_expiry(demo):
+def test_collector_timezone_aware_expiry(demo,monkeypatch):
+    monkeypatch.setenv('COLLECTOR_OTP_ENABLED','1')
     client,db,dairy,center,auth=demo
     client.post('/api/v3/owner/collectors',headers=auth,json={'name':'Collector T','phone':'9123456789','center_id':center.id})
     response=client.post('/api/auth/collector-otp/start',json={'phone':'9123456789','dairy_code':'DC1'})
@@ -178,8 +182,14 @@ def test_unlinked_fixed_demo_phone_is_not_ambiguous(demo):
 def test_unlinked_fixed_demo_staff_phone_cannot_be_taken_over(demo):
     client,db,dairy,center,auth=demo
     add_farmer(client,center,auth,'DEMO-NIKHIL','8805926634')
-    staff=User(name='Staff',phone='8805926634',password_hash=hash_password('staff-secret-pass'))
+    staff=User(name='Staff',account_kind='COLLECTOR',phone='8805926634',password_hash=hash_password('staff-secret-pass'))
     db.add(staff);db.flush()
     db.add(DairyMembership(dairy_id=dairy.id,user_id=staff.id,role='COLLECTOR',active=True));db.commit()
     res=client.post('/api/v3/onboarding/otp/start',json={'phone':'8805926634','dairy_code':'DC1'})
-    assert res.status_code==409
+    # Same number can belong to distinct role accounts, but may never take over staff.
+    assert res.status_code==200,res.text
+    login=client.post('/api/v3/onboarding/otp/verify',json={'challenge_id':res.json()['challenge_id'],'code':res.json()['dev_otp']})
+    assert login.status_code==200,login.text
+    assert db.get(User,staff.id).account_kind=='COLLECTOR'
+    assert db.query(DairyMembership).filter_by(user_id=staff.id,role='COLLECTOR').one().active
+    assert db.query(V3FarmerLogin).filter_by(user_id=staff.id).count()==0

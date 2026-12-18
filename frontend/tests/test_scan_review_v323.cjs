@@ -26,11 +26,14 @@ vm.runInContext(segment('function scanCanSelect(r){','function scanReviewRow(r,t
 vm.runInContext(segment('function readScanField(', 'async function saveScanRow()'),ctx);
 vm.runInContext(segment('async function queueScanCheck(){','async function approveScan(){'),ctx);
 vm.runInContext(segment('async function prepareRow(el){','async function workflowMore(){'),ctx);
+assert(!vm.runInContext('scanCanSelect(state.scan.rows[0])',ctx), 'invalid FAT cannot be selected');
+rows[0].fat=4.2;
 assert(vm.runInContext('scanCanSelect(state.scan.rows[0])',ctx));
+rows[0].fat=99;
 assert(!vm.runInContext('scanCanSelect(state.scan.rows[3])',ctx));
 assert(!vm.runInContext('scanCanSelect(state.scan.rows[4])',ctx));
 assert(vm.runInContext('scanQualityWarnings(state.scan.rows[0])',ctx).some(x=>x.includes('FAT')));
-const forms={reviewFat:'99'};
+const forms={reviewFat:'99'};ctx.forms=forms;
 assert.equal(vm.runInContext("readScanField('reviewFat','FAT',15,99).changed",ctx),false);
 forms.reviewFat='16';assert.throws(()=>vm.runInContext("readScanField('reviewFat','FAT',15,99)",ctx),/FAT/);
 forms.reviewFat='4.2';assert.equal(vm.runInContext("readScanField('reviewFat','FAT',15,99).value",ctx),4.2);
@@ -43,6 +46,7 @@ forms.reviewFat='4.2';assert.equal(vm.runInContext("readScanField('reviewFat','F
  state.workflowRows=[{id:45,code:'001',version:1}];
  ctx.fakeAction=fakeAction;await assert.rejects(()=>vm.runInContext('prepareRow(fakeAction)',ctx),/FAT/);
  assert.equal(posts.length,0);
+ rows[0].fat=4.2;
  await vm.runInContext('queueScanCheck()',ctx);
  assert.equal(destination,'milk'); // partial transfer: remain on review page
  assert.equal(state.scanTransferReport.length,1);

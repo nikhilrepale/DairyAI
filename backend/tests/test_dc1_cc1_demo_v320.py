@@ -92,6 +92,7 @@ def test_farmer_and_collector_auth_api(db, monkeypatch):
     from app.database import get_db
     from app.main import app
     monkeypatch.setenv('DAIRYAI_ENV','development')
+    monkeypatch.setenv('FARMER_SMS_OTP_ENABLED', '1')
     monkeypatch.setenv('OTP_DEV_ECHO','1')
     monkeypatch.setenv('OTP_HASH_PEPPER','z'*64)
     monkeypatch.setenv('JWT_SECRET_KEY','q'*64)
@@ -99,7 +100,7 @@ def test_farmer_and_collector_auth_api(db, monkeypatch):
     app.dependency_overrides[get_db]=lambda: db
     try:
         client=TestClient(app)
-        for phone in ('8830481920','7020444988'):
+        for phone in ('8805926634','7020444988'):
             started=client.post('/api/v3/onboarding/otp/start',json={'dairy_code':'DC1','phone':phone})
             assert started.status_code==200,started.text
             issued=started.json()

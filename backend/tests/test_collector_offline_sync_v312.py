@@ -44,7 +44,7 @@ def env(tmp_path, monkeypatch):
             db.add(CenterFarmer(dairy_id=dairy.id,farmer_id=f.id,center_id=center.id))
             db.add(FarmerMasterProfile(dairy_id=dairy.id,farmer_id=f.id,milk_category='COW1'))
         foreign=Customer(dairy_id=other.id,code='X1',name='Other Farmer',active=True);db.add(foreign);db.flush()
-        tokens={label: create_access_token(user.id,dairy.id) for label,user in
+        tokens={label: create_access_token(user.id,dairy.id,password_hash=user.password_hash) for label,user in
                 [('collector',collector),('owner',owner),('collector2',collector2)]}
         ids=[f.id for f in farmers]; foreign_id=foreign.id;db.commit()
     with TestClient(app) as client:
@@ -112,7 +112,7 @@ def test_correction_reconciliation_and_conflict(env):
     assert confirm.json()['results'][0]['state']=='confirmed'
     assert confirm.json()['results'][0]['record']['litres']=='7.250'
     second=client.post(url,headers=header(tokens),json={'entries':[correction]})
-    assert second.json()['results'][0]['state']=='conflict'
+    assert second.json()==updated.json()  # v429 durable correction receipt
     from app.models import V3MilkCollection
     with SessionLocal() as db:
         record=db.query(V3MilkCollection).one()
@@ -138,13 +138,13 @@ def test_collector_pwa_files_served(env):
     page = client.get('/ecosystem/collector.html')
     assert page.status_code == 200
     assert 'collector-offline.js' in page.text
-    assert 'collector-manifest.json' in page.text
+    assert '/collector/manifest.webmanifest' in page.text
     script = client.get('/ecosystem/collector-offline.js')
     assert script.status_code == 200
     assert 'indexedDB' in script.text
-    manifest = client.get('/ecosystem/collector-manifest.json')
+    manifest = client.get('/collector/manifest.webmanifest')
     assert manifest.status_code == 200
-    assert manifest.json()['start_url'] == '/ecosystem/collector.html'
+    assert manifest.json()['start_url'] == '/collector/'
     worker = client.get('/service-worker.js')
     assert worker.status_code == 200
     assert '/ecosystem/collector-offline.js' in worker.text

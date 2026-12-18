@@ -109,7 +109,18 @@ def test_collector_password_owner_and_admin_workflows(pilot):
         return c.post(url,json={'phone':'9567890123','dairy_code':code,'password':pw})
     assert login('wrongwrong').status_code==401
     assert login('Milk2026','BBBB2').status_code==401
-    good=login('Milk2026')
+    # The owner-supplied password is ignored; the invitee sets their own PIN.
+    assert login('Milk2026').status_code==401
+    invite_path=f'/api/v3/owner/collectors/{uid}/invite'
+    assert c.post(invite_path,headers={'Authorization':'Bearer '+other}).status_code==404
+    invite=c.post(invite_path,headers=headers)
+    assert invite.status_code==200,invite.text
+    secret=parse_qs(urlsplit(invite.json()['url']).fragment)['invite'][0]
+    activate='/api/staff-activation/activate'
+    assert c.post(activate,json={'invite':secret,'pin':'6194','confirm_pin':'7295'}).status_code==422
+    assert c.post(activate,json={'invite':secret,'pin':'6194','confirm_pin':'6194'}).status_code==200
+    assert c.post(activate,json={'invite':secret,'pin':'7295','confirm_pin':'7295'}).status_code==410
+    good=login('6194')
     assert good.status_code==200,good.text
     me=c.get('/api/v3/me',headers={'Authorization':'Bearer '+good.json()['access_token']})
     assert me.json()['role']=='COLLECTOR'
@@ -119,15 +130,15 @@ def test_collector_password_owner_and_admin_workflows(pilot):
     assert c.put(f'/api/v3/owner/collectors/{uid}/password',json={'password':'Updated123'},
                 headers=headers).status_code==200
     assert c.get('/api/v3/me',headers={'Authorization':'Bearer '+good.json()['access_token']}).status_code==401
-    assert login('Milk2026').status_code==401
+    assert login('6194').status_code==401
     assert login('Updated123').status_code==200
     own=c.post('/api/auth/collector-otp/change-password',json={
-        'current_password':'Updated123','new_password':'CollectorNew88'},
+        'current_password':'Updated123','new_password':'7295'},
         headers={'Authorization':'Bearer '+login('Updated123').json()['access_token']})
     assert own.status_code==200,own.text
     assert c.get('/api/v3/me',headers={'Authorization':'Bearer '+own.json()['access_token']}).status_code==200
     assert login('Updated123').status_code==401
-    assert login('CollectorNew88').status_code==200
+    assert login('7295').status_code==200
     assert c.put(f'/api/platform/dairies/{ids["dairy"]}/setup/collectors/{uid}/password',
         json={'password':'AdminNew88'},headers={'Authorization':'Bearer '+admin}).status_code==200
     assert login('AdminNew88').status_code==200
@@ -151,3 +162,11 @@ def test_password_policy_owner_not_twelve_but_not_weak():
     assert data.password=='Sarika25'
     with pytest.raises(Exception):RegisterDairyIn(dairy_name='Test Dairy',dairy_code='TEST01',
         name='Owner Name',email='owner@dummy.invalid',password='abcdefghi')
+
+
+def test_sms_otp_remains_disabled_by_default(pilot, monkeypatch):
+    c, _, _ = pilot
+    monkeypatch.delenv('FARMER_SMS_OTP_ENABLED', raising=False)
+    monkeypatch.delenv('COLLECTOR_OTP_ENABLED', raising=False)
+    assert c.post('/api/v3/onboarding/otp/start', json={'phone':'9876543210'}).status_code == 410
+    assert c.post('/api/auth/collector-otp/start', json={'phone':'9567890123','dairy_code':'AAAA1'}).status_code == 404

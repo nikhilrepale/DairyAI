@@ -12,7 +12,7 @@ import getpass
 import os
 import secrets
 from datetime import date
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 from uuid import uuid4
 import requests
 
@@ -36,12 +36,16 @@ def flow(send, *, admin_email, admin_password, owner_email, owner_password):
         'code':'T'+suffix, 'name':'Local Test Farmer', 'milk_category':'COW1',
         'bachat_per_litre':'0','center_id':center['id'],'verified':False},token=owner)
     phone = '9' + ''.join(str(secrets.randbelow(10)) for _ in range(9))
-    collector_password='LocalTest'+secrets.token_hex(8)
+    collector_pin = ''.join(secrets.SystemRandom().sample('013456789', 4))
+    while collector_pin == phone[-4:] or collector_pin in '0123456789' or collector_pin in '9876543210':
+        collector_pin = ''.join(secrets.SystemRandom().sample('013456789', 4))
     collector = send('POST','/api/v3/owner/collectors',{
-        'name':'Local Test Collector','phone':phone,'center_id':center['id'],
-        'password':collector_password},token=owner)
+        'name':'Local Test Collector','phone':phone,'center_id':center['id']},token=owner)
+    invitation = send('POST',f"/api/v3/owner/collectors/{collector['user_id']}/invite",token=owner)
+    invite = parse_qs(urlsplit(invitation['url']).fragment)['invite'][0]
+    send('POST','/api/staff-activation/activate',{'invite':invite,'pin':collector_pin,'confirm_pin':collector_pin})
     collector_token = send('POST','/api/auth/collector-otp/password-login',{
-        'phone':phone,'dairy_code':dairy['code'],'password':collector_password})['access_token']
+        'phone':phone,'dairy_code':dairy['code'],'password':collector_pin})['access_token']
     device = send('GET','/api/v3/collector/offline/bootstrap',token=collector_token)
     assert device['center']['id'] == center['id']
     assert any(f['id'] == farmer['id'] for f in device['farmers'])
@@ -64,7 +68,7 @@ def flow(send, *, admin_email, admin_password, owner_email, owner_password):
     report = {'dairy':dairy['code'],'center_id':center['id'],'farmer_id':farmer['id'],
               'collector_id':collector['user_id'],'collection_id':first_id,
               'checks':['admin login','owner login','tenant separation','center',
-                        'farmer','collector password login','offline directory',
+                        'farmer','collector invitation/PIN login','offline directory',
                         'idempotent milk save','owner CHECK visibility']}
     return report
 

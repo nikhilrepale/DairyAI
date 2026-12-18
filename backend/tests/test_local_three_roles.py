@@ -17,7 +17,9 @@ from app.security import hash_password
 from scripts.local_three_role_smoke import flow
 
 
-def test_admin_owner_collector_transaction_and_idempotency():
+def test_admin_owner_collector_transaction_and_idempotency(monkeypatch):
+    monkeypatch.setenv("DAIRYAI_ENV","development")
+    monkeypatch.setenv("PUBLIC_APP_BASE_URL","http://localhost:8000")
     engine = create_engine('sqlite://',connect_args={'check_same_thread':False},poolclass=StaticPool)
     @event.listens_for(engine,'connect')
     def fk_on(conn, _):

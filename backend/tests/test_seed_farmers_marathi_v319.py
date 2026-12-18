@@ -39,7 +39,7 @@ def test_photo_codes_deduplicated_and_demo_accounts_separate():
     assert len({r.code for r in rows}) == 57
     assert {'131','181','94','149','165','166'} <= {r.code for r in photo}
     assert '56' not in {r.code for r in photo}  # disputed handwriting never silently becomes a new farmer
-    assert {r.phone for r in demo} == {'8830481920','7020444988'}
+    assert {r.phone for r in demo} == {'8805926634','7020444988'}
     assert {r.name for r in demo} == {'Nikhil Repale','Demo Farmer 2'}
 
 
@@ -77,10 +77,11 @@ def test_login_provisioning_only_explicit_development(db, monkeypatch):
     assert db.query(V3FarmerLogin).count() == 2
     # OTP flows are real application endpoints, mocked SMS delivery only in development.
     monkeypatch.setenv('DAIRYAI_ENV','development')
+    monkeypatch.setenv('FARMER_SMS_OTP_ENABLED', '1')
     monkeypatch.setenv('OTP_DEV_ECHO','1')
     monkeypatch.setenv('OTP_HASH_PEPPER','x' * 64)
     monkeypatch.setenv('JWT_SECRET_KEY','x' * 64)
-    for phone in ('8830481920','7020444988'):
+    for phone in ('8805926634','7020444988'):
         started=otp_start(OtpStart(phone=phone,dairy_code='PHOTO-TEST'),db)
         assert len(started['dev_otp']) == 6
         verified=otp_verify(OtpVerify(challenge_id=started['challenge_id'], code=started['dev_otp']),Response(),db)
@@ -103,7 +104,7 @@ def test_csv_duplicate_codes_and_phones_rejected(tmp_path):
     with path.open('w',encoding='utf8',newline='') as file:
         writer=csv.DictWriter(file,fieldnames=columns)
         writer.writeheader()
-        writer.writerow(dict(code='001',name='Example One',phone='8830481920',village='',milk_category='COW1',bachat_per_litre='0',center_code=''))
+        writer.writerow(dict(code='001',name='Example One',phone='8805926634',village='',milk_category='COW1',bachat_per_litre='0',center_code=''))
         writer.writerow(dict(code='001',name='Example Two',phone='7020444988',village='',milk_category='COW1',bachat_per_litre='0',center_code=''))
     with pytest.raises(ValueError,match='duplicate roll code'):
         read_seed_csv(path)
@@ -115,6 +116,7 @@ def test_real_fastapi_otp_and_static_typing_assets(db, monkeypatch):
     from app.main import app
 
     monkeypatch.setenv('DAIRYAI_ENV','development')
+    monkeypatch.setenv('FARMER_SMS_OTP_ENABLED', '1')
     monkeypatch.setenv('OTP_DEV_ECHO','1')
     monkeypatch.setenv('OTP_HASH_PEPPER','z' * 64)
     monkeypatch.setenv('JWT_SECRET_KEY','q' * 64)
@@ -127,7 +129,7 @@ def test_real_fastapi_otp_and_static_typing_assets(db, monkeypatch):
         assert js.status_code == 200 and b'DairyMarathiTyping' in js.content
         farmer_html=client.get('/ecosystem/farmer.html')
         assert farmer_html.status_code == 200 and 'marathi-typing.js' in farmer_html.text
-        for phone,code in [('8830481920','DEMO-NIKHIL'),('7020444988','DEMO-02')]:
+        for phone,code in [('8805926634','DEMO-NIKHIL'),('7020444988','DEMO-02')]:
             started=client.post('/api/v3/onboarding/otp/start',json={
                 'phone':phone,'dairy_code':'PHOTO-TEST'})
             assert started.status_code == 200

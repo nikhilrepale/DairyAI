@@ -1,3 +1,4 @@
+const {release,asset}=require('./release_contract.js');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -69,8 +70,8 @@ test('both installable roles offer PIN-only return login and change-account fall
   const owner = read('app.js');
   const collector = read('ecosystem/collector-fast.js');
   for (const html of [ownerHtml, collectorHtml]) {
-    assert.match(html, /remembered-login\.js\?v=(374|381)/);
-    assert.match(html, /remembered-login\.css\?v=372/);
+    assert.match(html, asset('remembered-login.js'));
+    assert.match(html, asset('remembered-login.css'));
   }
   assert.match(owner, /quickLogin\?remembered\.identifier/);
   assert.match(owner, /quickLogin\?remembered\.dairy_code/);

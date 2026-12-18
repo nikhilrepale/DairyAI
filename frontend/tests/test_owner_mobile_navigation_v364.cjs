@@ -1,3 +1,4 @@
+const {release,asset}=require('./release_contract.js');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -21,40 +22,34 @@ function ownerNavigation(role = 'OWNER', page = 'home', actions = '') {
     addEventListener() {},
   };
   const storage = { getItem() { return null; }, setItem() {}, removeItem() {} };
-  const context = vm.createContext({document,window:{addEventListener(){}},navigator:{},localStorage:storage,sessionStorage:storage});
+  const context = vm.createContext({document,window:{addEventListener(){}},navigator:{},matchMedia:()=>({matches:!actions}),confirm:()=>true,location:{search:"",protocol:"https:"},localStorage:storage,sessionStorage:storage});
   let code = read('app.js');
-  assert.match(code, /\ninit\(\);\s*$/);
-  code = code.replace(/\ninit\(\);\s*$/, '\n');
+  assert.match(code, /\ninit\(\);/);
+  code = code.replace(/\ninit\(\);/, '\n');
   vm.runInContext(code, context);
   vm.runInContext(`state.session={role:${JSON.stringify(role)},dairy:{name:'Test dairy'}};state.page=${JSON.stringify(page)};buildNav()`, context);
   if (actions) vm.runInContext(actions, context);
   return nodes;
 }
 
-test('mobile owner navigation has three primary tabs with remaining tools in header menu', () => {
+test('mobile navigation has Home, Accounts and Management', () => {
   const nodes = ownerNavigation();
   const nav = nodes.get('#mobileNav').innerHTML;
   assert.equal((nav.match(/<button /g)||[]).length, 3);
-  for (const page of ['home','milk','feed'])
+  for (const page of ['home','billing'])
     assert.match(nav, new RegExp(`data-page="${page}"`));
-  assert.doesNotMatch(nav, /data-action="mobileMenu"/);
-  assert.match(read('index.html'), /id="ownerMoreTop"[^>]+data-action="mobileMenu"/);
+  assert.match(nav, /data-action="mobileMenu"/);
+  assert.match(nav,/व्यवस्थापन/);
 });
 
 test('mobile More groups related tools instead of showing one cluttered menu', () => {
-  const people = ownerNavigation('OWNER');
-  for (const page of ['customers','peopleWorkers','centers','messages'])
-    assert.match(people.get('#mobileMoreItems').innerHTML, new RegExp(`data-page="${page}"`));
-  assert.doesNotMatch(people.get('#mobileMoreItems').innerHTML, /data-page="rates"/);
-  const business=ownerNavigation('OWNER','rates',`handlers.mobileMoreCategory({dataset:{category:'business'}})`);
-  for(const page of ['feed','billing','payroll','rebates','rates','advances','reports','assistant'])
-    assert.match(business.get('#mobileMoreItems').innerHTML,new RegExp(`data-page="${page}"`));
-  assert.match(business.get('#mobileMoreItems').innerHTML,/aria-current="page"/);
-  assert.doesNotMatch(business.get('#mobileNav').innerHTML,/aria-current="page"/);
-  const system=ownerNavigation('OWNER','home',`handlers.mobileMoreCategory({dataset:{category:'system'}})`);
-  assert.match(system.get('#mobileMoreItems').innerHTML,/data-page="settings"/);
-  assert.match(system.get('#mobileMoreItems').innerHTML,/data-action="checkAppUpdate"/);
-  assert.doesNotMatch(system.get('#mobileMoreItems').innerHTML,/data-page="payroll"/);
+  const people=ownerNavigation('OWNER');
+  const menu=people.get('#mobileMoreItems').innerHTML;
+  for(const page of ['customers','peopleWorkers','centers','advances','rates','messages','reports','settings','referrals'])
+    assert.match(menu,new RegExp('data-page="'+page+'"'));
+  assert.equal((menu.match(/class="management-group"/g)||[]).length,3);
+  assert.doesNotMatch(menu,/data-page="(?:billing|payroll|rebates)"/);
+  assert.equal(people.get('#mobileMoreCategories').hidden,true);
 });
 
 test('mobile More menu respects role-dependent access to owner messages', () => {
@@ -74,14 +69,14 @@ test('mobile layout protects smaller screens, table scrolling and sticky actions
   const css = read('owner-mobile-v364.css');
   const sw = read('service-worker.js');
   assert.match(html, /id="mobileMoreDialog"[^>]+aria-labelledby="ownerMoreTitle"/);
-  assert.match(html, /id="ownerMoreTop"[^>]+data-action="mobileMenu"/);
-  assert.match(html, /owner-mobile-v364\.css\?v=378/);
+  assert.match(html, /id="mobileNav"/);
+  assert.match(html, asset('owner-mobile-v364.css'));
   assert.match(html, /id="mobileMoreCategories"/);
   assert.match(css, /@media \(max-width:720px\)/);
   assert.match(css, /\.scrolltable/);
   assert.match(css, /overflow-x:auto/);
   assert.match(css, /\.studio-savebar,\.farmer-editor-save\{bottom:calc\(68px/);
-  assert.match(sw, /dairyai-shell-v386-farmer-efficiency/);
+  assert.match(sw, new RegExp('dairyai-shell-v'+release+'-'));
   assert.match(sw, /"\/owner-mobile-v364\.css"/);
   assert.match(sw, /"\/remembered-login\.js"/);
 });

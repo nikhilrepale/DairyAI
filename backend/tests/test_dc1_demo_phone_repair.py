@@ -119,3 +119,23 @@ def test_other_dairy_phone_global_user_is_never_repurposed(db):
     with pytest.raises(ValueError, match='privileged'):
         release_demo_phones(db, apply=True, confirm='DC1/CC1', environment='development')
     assert db.query(Customer).filter_by(code='OLD-702').one().phone == '7020444988'
+
+
+def test_repair_after_successful_seed_is_noop(db):
+    setup(db, apply=True, environment='development', password='collector-demo-password')
+    assert release_demo_phones(db)['release_count'] == 0
+    assert release_demo_phones(db, apply=True, confirm='DC1/CC1', environment='development')['release_count'] == 0
+    assert db.query(AuditLog).filter_by(action='demo_phone_released').count() == 0
+
+
+def test_same_phone_multiple_role_accounts_refuse_repair(db):
+    old = conflict(db, login=True)
+    user = db.query(User).filter_by(phone=old.phone).one()
+    user.account_kind = 'FARMER'
+    db.add(User(name='Collector', phone=old.phone, account_kind='COLLECTOR',
+                password_hash=hash_password('collector-account-123')))
+    db.commit()
+    with pytest.raises(ValueError, match='multiple role accounts'):
+        release_demo_phones(db, apply=True, confirm='DC1/CC1', environment='development')
+    assert db.get(Customer, old.id).phone == '7020444988'
+    assert db.query(AuditLog).filter_by(action='demo_phone_released').count() == 0

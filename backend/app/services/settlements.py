@@ -57,6 +57,53 @@ class SettlementService:
 
         return self._policies[day]
 
+    def _anamat_for_lines(self, profile, milk_lines):
+        """One shared calculation; round each milk line exactly as the bill does."""
+        anamat = ZERO
+        anamat_rate_details = []
+        for row in milk_lines:
+            row_day = date.fromisoformat(row['date'])
+            row_policy = self.policy(row_day)
+            farmer_rate = dec(profile.bachat_per_litre) if profile else ZERO
+            effective_from = profile.financial_effective_from if profile else None
+            if farmer_rate > ZERO and (effective_from is None or effective_from <= row_day):
+                rate = farmer_rate
+            elif not row_policy or not row_policy.anamat_enabled:
+                rate = ZERO
+            elif row['milk_type'] == 'cow' and row_policy.anamat_cow_rate is not None:
+                rate = row_policy.anamat_cow_rate
+            elif row['milk_type'] == 'buffalo' and row_policy.anamat_buffalo_rate is not None:
+                rate = row_policy.anamat_buffalo_rate
+            else:
+                rate = row_policy.anamat_rate
+            line_amount = cash(dec(row['litres']) * dec(rate))
+            anamat += line_amount
+            anamat_rate_details.append({'date':row['date'],'rate':str(cash(dec(rate))),
+                                        'litres':str(dec(row['litres'])),'amount':str(line_amount)})
+        anamat = cash(anamat)
+        return anamat, anamat_rate_details
+
+    def available_anamat(self, start, end):
+        """Read-only distribution register; avoid full per-farmer bill previews."""
+        lines = defaultdict(list)
+        legacy = self.db.query(ScanRow.customer_id, ScanRow.collection_date,
+            ScanRow.quantity, ScanRow.milk_type).join(ScanBatch).filter(
+            ScanRow.dairy_id == self.dairy_id, ScanRow.approved.is_(True),
+            ScanBatch.kind.in_(['milk','MILK_REGISTER']),
+            ScanRow.collection_date.between(start, end)).all()
+        for fid, day, qty, kind in legacy:
+            lines[fid].append({'date': iso(day), 'litres': str(dec(qty)), 'milk_type': kind})
+        for fid, milk in self.reconciliation(start, end).lines_by_farmer.items():
+            lines[fid].extend(milk)
+        profiles = {r.farmer_id:r for r in self.db.query(FarmerMasterProfile).filter_by(
+            dairy_id=self.dairy_id).all()}
+        balances = dict(self.db.query(AnamatEntry.customer_id, func.sum(AnamatEntry.amount)).filter(
+            AnamatEntry.dairy_id==self.dairy_id, AnamatEntry.entry_date<=end)
+            .group_by(AnamatEntry.customer_id).all())
+        return {fid: max(ZERO, cash(balances.get(fid, ZERO)) +
+                self._anamat_for_lines(profiles.get(fid), lines.get(fid, []))[0])
+                for fid in balances.keys() | lines.keys()}
+
     def customer_preview(self, customer: Customer, start: date, end: date):
         # Only approved entries contribute. Use frozen per-row amounts and rates.
         milk_rows = self._batch["milk_rows"].get(customer.id, []) if self._batch is not None else self.db.query(ScanRow).join(ScanBatch).filter(
@@ -89,28 +136,7 @@ class SettlementService:
         policy = self.policy(end)
         profile = self._batch["profiles"].get(customer.id) if self._batch is not None else self.db.query(FarmerMasterProfile).filter_by(
             dairy_id=self.dairy_id, farmer_id=customer.id).first()
-        anamat = ZERO
-        anamat_rate_details = []
-        for row in milk_lines:
-            row_day = date.fromisoformat(row['date'])
-            row_policy = self.policy(row_day)
-            farmer_rate = dec(profile.bachat_per_litre) if profile else ZERO
-            effective_from = profile.financial_effective_from if profile else None
-            if farmer_rate > ZERO and (effective_from is None or effective_from <= row_day):
-                rate = farmer_rate
-            elif not row_policy or not row_policy.anamat_enabled:
-                rate = ZERO
-            elif row['milk_type'] == 'cow' and row_policy.anamat_cow_rate is not None:
-                rate = row_policy.anamat_cow_rate
-            elif row['milk_type'] == 'buffalo' and row_policy.anamat_buffalo_rate is not None:
-                rate = row_policy.anamat_buffalo_rate
-            else:
-                rate = row_policy.anamat_rate
-            line_amount = cash(dec(row['litres']) * dec(rate))
-            anamat += line_amount
-            anamat_rate_details.append({'date':row['date'],'rate':str(cash(dec(rate))),
-                                        'litres':str(dec(row['litres'])),'amount':str(line_amount)})
-        anamat = cash(anamat)
+        anamat, anamat_rate_details = self._anamat_for_lines(profile, milk_lines)
         anamat_rate = cash(anamat / litres) if litres > ZERO else ZERO
 
         advances = self._batch["advances"].get(customer.id, []) if self._batch is not None else self.db.query(Advance).filter(

@@ -11,42 +11,42 @@ def test_center_queue_pending_filter_and_term_corrections(env):
     assert first.status_code == 201, first.text
     other = collect(env, actors['COLLECTOR'], second, 'morning', qty='6.5', day='2026-11-12')
     assert other.status_code == 201
-    overview = env.get('/api/v3/owner/center-queue?collection_date=2026-11-12&shift=morning',headers=owner)
+    overview = env.get('/api/v3/owner/workflow/centers-summary?collection_date=2026-11-12&shift=morning',headers=owner)
     assert overview.status_code == 200, overview.text
-    assert overview.json()['centers'][0]['pending'] == 2
-    assert overview.json()['centers'][0]['farmers'] == 2
-    filtered = env.get('/api/v3/owner/entry-register?collection_date=2026-11-12&shift=morning&pending_only=true',headers=owner)
+    assert overview.json()['centers'][0]['check'] == 2
+    assert overview.json()['centers'][0]['ready'] == 0
+    filtered = env.get('/api/v3/owner/workflow/pending-entries?start=2026-11-12&end=2026-11-12',headers=owner)
     assert {x['code'] for x in filtered.json()['rows']} == {'101','102'}
-    assert env.get('/api/v3/owner/term-entries?start=2026-11-11&end=2026-11-20',headers=actors['COLLECTOR']).status_code == 403
-    assert env.get('/api/v3/owner/center-queue?collection_date=2026-11-12&shift=morning',headers=actors['COLLECTOR']).status_code == 403
+    assert env.get('/api/v3/owner/term-ledger/milk?start=2026-11-11&end=2026-11-20',headers=actors['COLLECTOR']).status_code == 403
+    assert env.get('/api/v3/owner/workflow/centers-summary?collection_date=2026-11-12&shift=morning',headers=actors['COLLECTOR']).status_code == 403
 
     priced = env.post('/api/v3/collections/'+str(first.json()['id'])+'/quality',headers=actors['TESTER'],json={'fat':'4.2','snf':'8.5'})
     assert priced.status_code == 201,priced.text
-    term = env.get('/api/v3/owner/term-entries?start=2026-11-11&end=2026-11-20&q=101',headers=owner)
+    term = env.get('/api/v3/owner/term-ledger/milk?start=2026-11-11&end=2026-11-20&q=101',headers=owner)
     assert term.status_code == 200,term.text
     assert len(term.json()['rows']) == 1
     row = term.json()['rows'][0]
-    assert row['amount'] == '340.00' and row['status']=='PRICED'
+    assert row['amount'] == '340.00' and row['quality_approved'] is True
 
-    endpoint = '/api/v3/owner/collections/'+str(row['id'])+'/revise'
-    correction = {'expected_version':row['version'],'quantity_litres':'9.500','fat':'4.2','snf':'8.5','reason':'Verified corrected meter reading'}
-    changed = env.patch(endpoint,headers=owner,json=correction)
+    endpoint = '/api/v3/owner/term-ledger/milk/'+str(row['id'])
+    correction = {'expected_version':row['version'],'litres':'9.500','fat':'4.2','snf':'8.5','reason':'Verified corrected meter reading'}
+    changed = env.put(endpoint,headers=owner,json=correction)
     assert changed.status_code==200,changed.text
-    assert changed.json()['amount']=='380.00' and changed.json()['notification_queued'] is True
-    assert env.patch(endpoint,headers=owner,json=correction).status_code==409
-    assert env.patch(endpoint,headers=actors['COLLECTOR'],json={**correction,'expected_version':changed.json()['version']}).status_code==403
+    assert changed.json()['row']['amount']=='380.00' and changed.json()['farmer_notified'] is True
+    assert env.put(endpoint,headers=owner,json=correction).status_code==409
+    assert env.put(endpoint,headers=actors['COLLECTOR'],json={**correction,'expected_version':changed.json()['row']['version']}).status_code==403
     notes=env.get('/api/v3/notifications',headers=actors['FARMER']).json()['notifications']
-    assert any(n['kind'].startswith('EARNINGS_REVISED') for n in notes)
+    assert any(n['kind'].startswith('MILK_CORRECTED_V') for n in notes)
 
     from app.database import SessionLocal
     from app.models import AuditLog, BillingPeriod
     with SessionLocal() as db:
-        log=db.query(AuditLog).filter_by(action='v3_priced_collection_revised').one()
+        log=db.query(AuditLog).filter_by(action='term_milk_corrected').one()
         assert log.details['before']['amount']=='340.00'
         assert log.details['after']['amount']=='380.00'
         db.add(BillingPeriod(dairy_id=1,start_date=date(2026,11,11),end_date=date(2026,11,20),status='FINALIZED'))
         db.commit()
-    blocked=env.patch(endpoint,headers=owner,json={**correction,'expected_version':changed.json()['version'],'quantity_litres':'10.000'})
+    blocked=env.put(endpoint,headers=owner,json={**correction,'expected_version':changed.json()['row']['version'],'litres':'10.000'})
     assert blocked.status_code==409 and 'finalized' in blocked.text.lower()
 
 

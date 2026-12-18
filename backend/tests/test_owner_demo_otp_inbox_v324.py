@@ -16,6 +16,7 @@ from app.routes.onboarding import fixed_demo_farmer_otp
 @pytest.fixture
 def environment(monkeypatch):
     monkeypatch.setenv('DAIRYAI_ENV', 'development')
+    monkeypatch.setenv('FARMER_SMS_OTP_ENABLED', '1')
     monkeypatch.setenv('OTP_DEV_ECHO', '1')
     monkeypatch.setenv('DAIRYAI_DEMO_FIXED_OTP_ENABLED', '1')
     monkeypatch.setenv('DAIRYAI_DEMO_FIXED_OTP', '123456')
@@ -37,7 +38,7 @@ def environment(monkeypatch):
         farmer_auth=[]
         for code,phone in [('DEMO-NIKHIL','8805926634'),('DEMO-02','7020444988')]:
             farmer=Customer(dairy_id=dairy.id, code=code, name=code, phone=phone, active=True)
-            user=User(name=code, phone=phone, password_hash=hash_password('sufficient-password'))
+            user=User(name=code, phone=phone, account_kind='FARMER', password_hash=hash_password('sufficient-password'))
             db.add_all([farmer,user]); db.flush()
             db.add_all([DairyMembership(dairy_id=dairy.id, user_id=user.id, role='FARMER'),
                         V3FarmerLogin(dairy_id=dairy.id, farmer_id=farmer.id, user_id=user.id),
@@ -86,7 +87,7 @@ def test_owner_can_create_center_and_collector_and_reassign(environment):
         json={'name':'Demo Collector','phone':'9123456789','center_id':center_id})
     assert user.status_code==201,user.text
     collector_id=user.json()['user_id']
-    assert user.json()['login_method']=='MOBILE_OTP'
+    assert user.json()['login_method']=='INVITATION_PIN'
     assert db.query(CenterCollector).filter_by(dairy_id=dairy.id,user_id=collector_id,center_id=center_id).count()==1
     assert len(client.get('/api/v3/owner/collectors',headers=mine).json()['collectors'])==1
     moved=client.post('/api/v3/owner/collectors',headers=mine,
@@ -97,7 +98,8 @@ def test_owner_can_create_center_and_collector_and_reassign(environment):
     no=client.get('/api/v3/owner/collectors',headers=token(other_owner,other))
     assert no.status_code==200 and no.json()['collectors']==[]
     bad=client.post('/api/v3/owner/collectors',headers=mine,json={'name':'Bad takeover','phone':farmer_auth[0][2],'center_id':1})
-    assert bad.status_code==409
+    assert bad.status_code==201,bad.text  # separate same-phone role accounts
+    assert db.query(V3FarmerLogin).filter_by(user_id=bad.json()['user_id']).count()==0
     deny=client.post('/api/v3/owner/collectors',headers=token(other_owner,other),
         json={'name':'Cross-dairy','phone':'9222222222','center_id':center_id})
     assert deny.status_code==404

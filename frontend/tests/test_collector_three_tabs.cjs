@@ -7,12 +7,12 @@ const section = src.slice(src.indexOf(' function buildTodayGroups(){'),src.index
 assert(section.startsWith(' function buildTodayGroups()'));
 const expectedTabs = ['data-collector-view="milk"','data-collector-view="feed"','data-collector-view="today"'];
 for(const tab of expectedTabs)assert(src.includes(tab),`Missing top tab ${tab}`);
-assert(src.includes('state.todayExpanded.add(Number(farmer.id))'), 'Feed confirmation should link to Today');
+assert(src.includes('await store.enqueueFeed(pending)'), 'Feed records are stored durably before confirmation');
 
 function boot() {
   const dom = Object.fromEntries(['#todayRecords','#todayTotals','#pendingTabCount','#todaySearch','#syncBanner'].map(k=>[k,{innerHTML:'',value:'',hidden:false,prepend(){}}]));
   const state = {date:'2026-11-22',shift:'evening',todayKey:'2026-11-22|evening',todayFilter:'all',
-    todayExpanded:new Set(),todayExpansionInitialized:false,queueItems:[],draftMap:new Map(),rows:[],
+    feedQueue:[],todayExpanded:new Set(),todayExpansionInitialized:false,queueItems:[],draftMap:new Map(),rows:[],
     directory:[{id:47,code:'101',name:'गणेश पाटील',milk_category:'COW1'}],
     todayProgress:{farmers:[{farmer_id:47,code:'101',name:'गणेश पाटील',entries:[
       {milk_type:'cow',status:'RECEIVED',editable:true,litres:'10.000',collector_fat:'4.200',collector_snf:'8.600',created_at:'2026-11-22T10:00:00Z'}],

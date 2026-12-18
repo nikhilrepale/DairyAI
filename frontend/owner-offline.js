@@ -78,7 +78,7 @@
         const cursor = req.result;
         if (!cursor) return;
         const r = cursor.value;
-        if (/^\/api\/(?:v3\/owner\/(?:workflow|term-ledger)|v2\/(?:billing|advances|anamat|finance|rebates))/.test(r.path) && r.value?.status !== 'FINALIZED') cursor.delete();
+        if (/^\/api\/(?:v3\/(?:owner\/(?:workflow|term-ledger|farmers)|farmer-profiles)|v2\/(?:billing|advances|anamat|finance|rebates|settlement-credits|payroll)|customers)/.test(r.path) && r.value?.status !== 'FINALIZED') cursor.delete();
         cursor.continue();
       };
       tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);

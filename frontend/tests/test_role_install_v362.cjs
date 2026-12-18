@@ -1,4 +1,5 @@
 'use strict';
+const {release,asset}=require('./release_contract.js');
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -30,7 +31,7 @@ test('all three install manifests have stable, distinct IDs and disjoint launch 
   assert.match(farmer,/href="\/farmer\/manifest\.webmanifest"/);
   assert.match(collector,/<base href="\/ecosystem\/">/);
   assert.match(farmer,/<base href="\/ecosystem\/">/);
-  for(const html of [owner,collector,farmer])assert.match(html,/\/pwa-install\.js\?v=362/);
+  for(const html of [owner,collector,farmer])assert.match(html,asset('pwa-install.js'));
 });
 
 function installPage(pathname,options={}){

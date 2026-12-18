@@ -11,7 +11,7 @@ test('owner payments screen removes unwanted adjustment breakdown but preserves 
   const accounting=read('backend/app/routes/experience.py');
   assert.match(accounting,/difference_amount/);
   assert.match(accounting,/annual_rebate/);
-  assert.match(owner,/सर्व शेतकऱ्यांची एकत्र PDF बिले/);
+  assert.match(owner,/सर्व बिले छापा/);
   assert.match(owner,/\/api\/v2\/billing\/\$\{period\.id\}\/bills\.pdf/);
   assert.match(owner,/new Blob|response\.blob\(\)/);
   assert.doesNotMatch(owner,/popup\.document\.write\(html\)/);
@@ -39,11 +39,11 @@ test('farmer app downloads authenticated PDFs instead of opening blocked popups'
   const farmer=read('frontend/ecosystem/app.js');
   const route=read('backend/app/routes/ecosystem.py');
   assert.match(farmer,/function downloadProtectedPdf\(path,filename\)/);
-  assert.match(farmer,/Authorization:'Bearer '\+state\.token/);
+  assert.match(read('frontend/ecosystem/report-download.js'),/Authorization:'Bearer '\+token/);
   assert.match(farmer,/link\.download=filename/);
   assert.match(farmer,/\/api\/v3\/farmer\/bills\.pdf/);
   assert.match(farmer,/\/api\/v3\/farmer\/advance-request\.pdf/);
-  assert.match(farmer,/type="hidden" id="billStart"/);
+  assert.match(farmer,/selectedBillKey/);
   assert.doesNotMatch(farmer,/window\.open\('','_blank'\)/);
   assert.match(route,/@router\.get\('\/farmer\/bills\.pdf'\)/);
   assert.match(route,/@router\.get\('\/farmer\/advance-request\.pdf'\)/);
@@ -66,10 +66,10 @@ test('mobile More menu uses category tabs and one compact action group at a time
   const owner=read('frontend/app.js');
   const css=read('frontend/owner-mobile-v364.css');
   assert.match(owner,/moreGroups=\[/);
-  assert.match(owner,/id:'people'/);
-  assert.match(owner,/id:'business'/);
-  assert.match(owner,/id:'system'/);
-  assert.match(owner,/chosen\.tools\.filter/);
+  assert.match(owner,/डेअरी व्यवस्थापन/);
+  assert.match(owner,/दूध व्यवस्थापन/);
+  assert.match(owner,/इतर सुविधा/);
+  assert.match(owner,/g\.tools\.filter/);
   assert.match(css,/\.owner-more-categories/);
   assert.match(css,/\.owner-more-grid/);
 });

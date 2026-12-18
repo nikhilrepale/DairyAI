@@ -34,11 +34,12 @@ def structured(rows, day='2026-11-14'):
     }
 
 
-def test_gemini_key_model_preflight_and_schema(monkeypatch):
+def test_gemini_single_image_request_and_schema(monkeypatch):
     from app.services.ocr import GeminiVisionOCRProvider
     monkeypatch.setenv('GEMINI_API_KEY', 'fake-private-test-key')
     monkeypatch.setenv('GEMINI_MODEL', 'gemini-2.5-flash')
     monkeypatch.setenv('AI_EXTRACTION_MAX_ATTEMPTS','1')
+    monkeypatch.setenv('GEMINI_REGISTER_MODE','legacy')
     p = GeminiVisionOCRProvider()
     calls = []
 
@@ -49,7 +50,7 @@ def test_gemini_key_model_preflight_and_schema(monkeypatch):
 
     def fake_post(url, **kw):
         calls.append(('post', url, kw))
-        response=Mock(status_code=200, ok=True)
+        response=Mock(status_code=200, ok=True, content=b"{}")
         response.json.return_value = {'candidates':[{'content':{'parts':[{'text':json.dumps(structured([('001','A',8.5,.98)]))}]}}]}
         return response
 
@@ -57,29 +58,34 @@ def test_gemini_key_model_preflight_and_schema(monkeypatch):
     monkeypatch.setattr('app.services.ocr.requests.post', fake_post)
     result = p.recognize_register(image_bytes(), 'MILK_REGISTER')
     assert result.provider == 'gemini'
-    assert calls[0][0] == 'get' and calls[1][0] == 'post'
-    schema = calls[1][2]['json']['generationConfig']['responseJsonSchema']
+    assert [x[0] for x in calls] == ['post']
+    schema = calls[0][2]['json']['generationConfig']['responseJsonSchema']
     assert schema['type'] == 'object'
     assert 'customer_code' in schema['properties']['extracted_rows']['items']['properties']
-    assert calls[1][2]['json']['generationConfig']['responseMimeType'] == 'application/json'
+    assert calls[0][2]['json']['generationConfig']['responseMimeType'] == 'application/json'
     assert len(result.metadata['structured_extraction']['extracted_rows']) == 1
-    # The same provider may reuse the successful read-only preflight briefly.
+    # Each scan uses exactly one image request; no metadata preflight.
     p.recognize_register(image_bytes(), 'MILK_REGISTER')
-    assert len([item for item in calls if item[0]=='get']) == 1
+    assert [x[0] for x in calls] == ['post','post']
 
 
-def test_no_gemini_image_submission_when_key_or_model_invalid(monkeypatch):
-    from app.services.ocr import GeminiVisionOCRProvider, OCRProviderUnavailable
+def test_gemini_rejected_key_is_not_retried_or_leaked(monkeypatch):
+    from app.services.ocr import GeminiVisionOCRProvider, OCRProviderError
+    from requests import Response
     monkeypatch.setenv('GEMINI_API_KEY', 'invalid-test-secret')
     monkeypatch.setenv('GEMINI_MODEL', 'bad-model')
     posts=[]
     def fake_get(url, **kw):
-        return Mock(status_code=403,ok=False)
+        raise AssertionError('No separate metadata request')
     monkeypatch.setattr('app.services.ocr.requests.get',fake_get)
-    monkeypatch.setattr('app.services.ocr.requests.post',lambda *a,**kw:posts.append(kw))
-    with pytest.raises(OCRProviderUnavailable,match='preflight failed') as error:
+    def fake_post(*a,**kw):
+        posts.append(kw)
+        r=Response();r.status_code=403;r._content=b'{"error":{"message":"invalid-test-secret"}}'
+        return r
+    monkeypatch.setattr('app.services.ocr.requests.post',fake_post)
+    with pytest.raises(OCRProviderError) as error:
         GeminiVisionOCRProvider().recognize_register(image_bytes(), 'MILK_REGISTER')
-    assert posts==[]
+    assert len(posts)==1
     assert 'invalid-test-secret' not in str(error.value)
 
 

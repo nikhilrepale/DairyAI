@@ -24,6 +24,16 @@ def main():
                 data={}
                 if path == '/api/auth/me': data={'role':'OWNER','user':{'id':1,'name':'Fixture'},'dairy':{'id':1,'name':'Fixture Dairy'}}
                 elif path == '/api/customers': data=FARMERS
+                elif path == '/api/v2/payroll/workers':
+                    data={'workers':[{'id':1,'code':'E01','name':'Fixture Collector','role':'MILK_COLLECTOR',
+                        'phone':'9000000000','collector_user_id':2,'farmer_id':None,'monthly_salary':'15000',
+                        'active':True,'bank':{'configured':True,'masked_account':'••••7890','beneficiary_name':'Fixture Collector','ifsc':'SBIN0000123','payment_mode':'NEFT'}}]}
+                elif path == '/api/v3/owner/collectors':
+                    data={'collectors':[{'user_id':2,'name':'Fixture Collector','phone':'9000000000','center_id':1,'center_name':'Centre'}]}
+                elif path.endswith('/settlement-credits/ANAMAT'):
+                    data={'rows':[{'id':1,'code':'1','name':'Farmer 1','available':'88','value':None},{'id':2,'code':'2','name':'Farmer 2','available':'112','value':None}]}
+                elif path.endswith('/settlement-credits/REBATE'):
+                    data={'rows':[{'id':1,'code':'1','name':'Farmer 1','available':'140','value':None},{'id':2,'code':'2','name':'Farmer 2','available':'61','value':None}]}
                 elif path == '/api/customers/1': data={'customer':FARMERS[0],'entries':[],'balance':0}
                 elif path == '/api/v2/anamat/1': data={'balance':0}
                 elif path == '/api/v2/advances': data=[]
@@ -82,6 +92,29 @@ def main():
         row.locator('[data-term-field=fat]').fill('3.5')
         row.locator('[data-term-field=snf]').fill('8.5')
         page.wait_for_function("async()=> (await DairyAIOwnerOffline.draftList(ownerOfflineScope())).length===1")
+        page.locator('[data-term-shift=evening]').click()
+        assert page.locator('#compactTermRows [data-term-key]').count()==4
+        assert page.locator('#compactTermRows [data-term-key]').first.get_attribute('data-term-key')!=key
+        evening=page.locator('#compactTermRows [data-term-key]').first
+        evening.locator('[data-term-field=litres]').fill('5')
+        evening.locator('[data-term-field=fat]').fill('3.5')
+        evening.locator('[data-term-field=snf]').fill('8.5')
+        page.wait_for_function("async()=> (await DairyAIOwnerOffline.draftList(ownerOfflineScope())).length===2")
+        page.locator('[data-term-shift=morning]').click()
+        # Date navigation must be independent of shift selection and draft values.
+        day=page.locator('#compactTermDay').input_value()
+        page.locator('#compactTermNext').click()
+        page.wait_for_function("() => !termUI.loading")
+        assert page.locator('#compactTermDay').input_value()!=day
+        page.locator('#compactTermPrev').click()
+        row.locator('[data-term-field=litres]').wait_for()
+        assert row.locator('[data-term-field=litres]').input_value()=='10'
+        assert '(2)' in page.locator('#compactTermSave').inner_text()
+        # Exact roll lookup jumps to the row, leaving the next farmer reachable.
+        page.locator('#compactTermSearch').fill('2')
+        page.locator('#compactTermSearch').press('Enter')
+        assert page.locator('#compactTermRows [data-term-key]').count()==4
+        assert page.locator('#compactTermRows input:focus').get_attribute('aria-label')=='2 litres'
         page.locator('[data-term-mode=farmer]').click()
         row.locator('[data-term-field=litres]').wait_for()
         assert row.locator('[data-term-field=litres]').input_value()=='10'
@@ -89,16 +122,16 @@ def main():
         assert row.locator('[data-term-field=litres]').input_value()=='10'
         page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>false})")
         page.locator('#compactTermSave').click()
-        page.wait_for_function('async()=> (await DairyAIOwnerOffline.queueList(ownerOfflineScope())).length===1 && (await DairyAIOwnerOffline.draftList(ownerOfflineScope())).length===0')
+        page.wait_for_function('async()=> (await DairyAIOwnerOffline.queueList(ownerOfflineScope())).length===2 && (await DairyAIOwnerOffline.draftList(ownerOfflineScope())).length===0')
         assert not requests
         page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true})")
         page.evaluate('ownerFlushQueue()')
-        assert len(acknowledged)==1
+        assert len(acknowledged)==2
         assert page.evaluate('async()=> (await DairyAIOwnerOffline.queueList(ownerOfflineScope())).length')==0
         page.evaluate("state.workflowStage='CHECK';go('check')")
         page.locator('#checkRows [data-workflow-row]').wait_for(); width_check()
-        assert page.locator('#checkRows [data-workflow-row]').count()==1
-        assert '1' in page.locator('#reviewCount').inner_text()
+        assert page.locator('#checkRows [data-workflow-row]').count()==2
+        assert '2' in page.locator('#reviewCount').inner_text()
         page.evaluate("go('customers')")
         page.locator('#ownerFarmerCards .farmer-compact-row').first.wait_for()
         width_check()
@@ -115,9 +148,33 @@ def main():
         page.locator('[data-profile-tab="1"]').click()
         assert page.locator('#editBankNumber').input_value()=='000012345678'
         width_check()
+        page.evaluate("document.querySelector('#dialog').close()")
+        page.evaluate("go('anamat')")
+        page.locator('.anamat-table').wait_for()
+        width_check()
+        assert page.locator('.anamat-table input[type=number]').count()==0
+        page.locator('#creditAll').check()
+        assert '200' in page.locator('#creditTotal').inner_text()
+        page.evaluate("go('rebates')")
+        page.locator('.rebate-table').wait_for()
+        page.locator('#creditCommon').fill('2')
+        page.locator('[data-credit-id="1"] input').fill('1')
+        assert '262' in page.locator('#creditTotal').inner_text()
+        width_check()
+        page.evaluate("go('peopleWorkers')")
+        page.locator('.worker-directory-row').wait_for()
+        assert 'Fixture Collector' in page.locator('.worker-directory-row').inner_text()
+        width_check()
+        page.locator('.worker-directory-row').click()
+        page.locator('.worker-profile').wait_for()
+        assert page.locator('.worker-profile [data-action="ownerInviteCollector"]').is_visible()
+        page.locator('.worker-profile [data-profile-tab="1"]').click()
+        assert page.locator('#workerBankNumber').is_visible()
+        assert '7890' in page.locator('#workerSection1').inner_text()
+        width_check()
         assert not errors, errors
         browser.close()
-        print('v430 Chromium checks passed: responsive daily/checking/directory/profile, term draft switching and reload, atomic queue and acknowledgement')
+        print('v431 Chromium checks passed: one-shift term register, local drafts, queue and acknowledgement, compact farmer and employee profiles, Anamat and rebate')
 
 
 if __name__=='__main__':

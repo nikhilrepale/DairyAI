@@ -159,7 +159,8 @@ def test_broadcast_scoped_to_one_farmer_and_authorized_only(pilot):
     assert len(client.get('/api/v3/messages/mine',headers=farmer_header).json()['messages'])==2
 
 
-def test_platform_collector_otp_and_auto_center_assignment(pilot):
+def test_platform_collector_otp_and_auto_center_assignment(pilot,monkeypatch):
+    monkeypatch.setenv('COLLECTOR_OTP_ENABLED','1')
     client,SessionLocal,did,owner,admin=pilot
     root=f'/api/platform/dairies/{did}/setup'
     forbidden=client.post(root+'/centers',headers=owner,json={'name':'Center One','code':'C01'})
@@ -167,9 +168,9 @@ def test_platform_collector_otp_and_auto_center_assignment(pilot):
     center=client.post(root+'/centers',headers=admin,json={'name':'Center One','code':'C01'})
     assert center.status_code==201,center.text
     cid=center.json()['id']
-    user=client.post(root+'/collectors',headers=admin,json={'name':'Collector One','phone':'9876543210','center_id':cid})
+    user=client.post(root+'/collectors',headers=admin,json={'name':'Collector One','phone':'9876543210','center_id':cid,'password':'Fixture2026'})
     assert user.status_code==201,user.text
-    assert user.json()['login_method']=='MOBILE_OTP'
+    assert user.json()['login_method']=='PASSWORD'
     otp=client.post('/api/auth/collector-otp/start',json={'phone':'9876543210','dairy_code':'TESTFARM'})
     assert otp.status_code==200,otp.text
     verified=client.post('/api/auth/collector-otp/verify',json={'challenge_id':otp.json()['challenge_id'],

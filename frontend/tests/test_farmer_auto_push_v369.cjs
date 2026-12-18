@@ -1,3 +1,4 @@
+const {release,asset}=require('./release_contract.js');
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -24,7 +25,7 @@ test('farmer activation uses the existing user tap to ask Android notification p
     history:{replaceState(){}},
     window:{isSecureContext:true,Notification:null},
     Notification:{permission:'default',requestPermission(){permissionRequested++;eventLog.push('permission');return Promise.resolve('granted')}},
-    sessionStorage:{setItem(key,value){store.set(key,value)}},
+    localStorage:{removeItem(){}},sessionStorage:{removeItem(){},setItem(key,value){store.set(key,value)}},
     navigator:{},
     document:{getElementById:el},
     fetch:async(url)=>{
@@ -52,7 +53,7 @@ test('activation still succeeds when notification API is unavailable',async()=>{
   const context={URLSearchParams,Promise,setTimeout,clearTimeout,
     location:{search:'?invite=abc',replace(url){redirected=url}},history:{replaceState(){}},
     window:{isSecureContext:true},navigator:{},document:{getElementById:el},
-    sessionStorage:{setItem(){}},fetch:async(url)=>({ok:true,json:async()=>
+    localStorage:{removeItem(){}},sessionStorage:{setItem(){},removeItem(){}},fetch:async(url)=>({ok:true,json:async()=>
       url.includes('/invite/preview')?{farmer_name:'F',dairy:'D',magic_link_activation:true}:{access_token:'token'}})};
   vm.runInNewContext(source,context);
   await Promise.resolve();await Promise.resolve();
@@ -73,11 +74,11 @@ test('farmer has no separate notification enable button, and registration is aut
 });
 
 test('V386 advertises a new PWA version to installed clients',()=>{
-  assert.match(read('backend/app/main.py'),/'pwa_release': '386'/);
-  assert.match(read('frontend/pwa-update.js'),/RELEASE='386'/);
-  assert.match(read('frontend/service-worker.js'),/dairyai-shell-v386/);
+  assert.match(read('backend/app/main.py'),/'pwa_release': RELEASE/);
+  assert.match(read('frontend/pwa-update.js'),new RegExp("RELEASE='"+release+"'"));
+  assert.match(read('frontend/service-worker.js'),new RegExp('dairyai-shell-v'+release+'-'));
   assert.doesNotMatch(read('frontend/service-worker.js'),/cache\.addAll\(SHELL_ASSETS\)/);
-  assert.match(read('frontend/ecosystem/farmer.html'),/app\.js\?v=386-farmer-efficiency/);
+  assert.match(read('frontend/ecosystem/farmer.html'),asset('app.js'));
 });
 
 test('one missing optional cached asset does not prevent service worker from installing',async()=>{

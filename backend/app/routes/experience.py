@@ -727,20 +727,20 @@ class CreditRow(BaseModel):
 
 class CreditBatch(DateRange):
     rows: list[CreditRow]
+    full_balance: bool = False
 
 @router.get('/settlement-credits/{kind}')
 def credit_register(kind:Literal['ANAMAT','REBATE'],start:date,end:date,context:OwnerDep,db:Session=Depends(get_db)):
-    from ..services.settlement_credits import eligible,balance,drafts
+    from ..services.settlement_credits import eligible,drafts
     from ..routes.bonus_messages import _assert_payout_unlocked
     if (start,end)!=term_for(start):raise HTTPException(422,'Choose a complete settlement term')
     _assert_payout_unlocked(db,context.dairy.id,start,end)
     did=context.dairy.id
     saved={r.customer_id:str(r.value) for r in drafts(db,did,start,end) if r.kind==kind}
-    service=SettlementService(db,did)
+    amounts=SettlementService(db,did).available_anamat(start,end) if kind=='ANAMAT' else {}
     rows=[]
     for f in db.query(Customer).filter_by(dairy_id=did).order_by(Customer.code).all():
-        available=(max(ZERO,balance(db,did,f.id,end)+dec(service.customer_preview(f,start,end)['anamat_amount']))
-                   if kind=='ANAMAT' else eligible(db,did,f.id,end)[3])
+        available=amounts.get(f.id,ZERO) if kind=='ANAMAT' else eligible(db,did,f.id,end)[3]
         if available>ZERO or f.id in saved:
             rows.append({'id':f.id,'code':f.code,'name':f.name,'available':str(available),'value':saved.get(f.id)})
     return {'rows':rows,'start':str(start),'end':str(end)}
@@ -756,6 +756,8 @@ def save_credit_register(kind:Literal['ANAMAT','REBATE'],body:CreditBatch,contex
         raise HTTPException(409,'Finish or clear the existing distribution in its settlement first')
     if len({r.farmer_id for r in body.rows})!=len(body.rows):raise HTTPException(422,'Duplicate farmer')
     for r in body.rows:
+        if kind=='ANAMAT' and body.full_balance and r.farmer_id in allowed and r.value != allowed[r.farmer_id]:
+            raise HTTPException(409,'Anamat balance changed; reload the register and select again')
         if r.farmer_id not in allowed or (kind=='ANAMAT' and (r.value>allowed[r.farmer_id] or cash(r.value)!=r.value)) or (kind=='REBATE' and r.value>100):
             raise HTTPException(422,'Invalid distribution or rebate rate')
     db.query(SettlementCreditDraft).filter_by(dairy_id=did,start_date=body.start,end_date=body.end,kind=kind).delete()

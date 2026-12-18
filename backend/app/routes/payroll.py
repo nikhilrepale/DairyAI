@@ -67,11 +67,14 @@ def _run(db, ctx, run_id, lock=False):
     return row
 
 
-def _bank(db,ctx,worker):
+def _bank(db,ctx,worker,linked_banks=None):
     encrypted=worker.bank_details_encrypted
     if not encrypted and worker.farmer_id:
-        farmer=db.query(Customer).filter_by(id=worker.farmer_id,dairy_id=ctx.dairy.id,active=True).first()
-        if farmer:encrypted=farmer.bank_details_encrypted
+        if linked_banks is not None:
+            encrypted=linked_banks.get(worker.farmer_id)
+        else:
+            farmer=db.query(Customer).filter_by(id=worker.farmer_id,dairy_id=ctx.dairy.id,active=True).first()
+            if farmer:encrypted=farmer.bank_details_encrypted
     if not encrypted:return None
     try:return decrypt_details(encrypted)
     except BankConfigurationError as exc:raise HTTPException(503,str(exc)) from exc
@@ -99,15 +102,25 @@ class WorkerIn(BaseModel):
     collector_user_id:int|None=Field(default=None,gt=0)
     monthly_salary:Decimal=Field(ge=0,le=10000000,max_digits=12,decimal_places=2)
     active:bool=True
+    bank_details: AccountIn | None = None
+
+
+def _worker_bank_payload(body):
+    if body.bank_details is None: return None
+    try: return encrypt_details(validate_details(body.bank_details.model_dump()))
+    except BankConfigurationError as exc: raise HTTPException(422,str(exc)) from exc
 
 
 @router.get('/workers')
 def list_workers(ctx:OwnerManagerDep,db:Session=Depends(get_db)):
     workers=db.query(DairyWorker).filter_by(dairy_id=ctx.dairy.id).order_by(DairyWorker.employee_code).limit(2000).all()
+    linked_ids={w.farmer_id for w in workers if w.farmer_id and not w.bank_details_encrypted}
+    linked_banks=dict(db.query(Customer.id,Customer.bank_details_encrypted).filter(
+        Customer.id.in_(linked_ids),Customer.dairy_id==ctx.dairy.id,Customer.active.is_(True)).all()) if linked_ids else {}
     return {'workers':[{'id':w.id,'code':w.employee_code,'name':w.full_name,
         'role':w.role,'phone':w.phone or '', 'farmer_id':w.farmer_id,
         'collector_user_id':w.collector_user_id,'monthly_salary':str(w.monthly_salary),
-        'active':w.active,'bank':_bank_mask(_bank(db,ctx,w)),
+        'active':w.active,'bank':_bank_mask(_bank(db,ctx,w,linked_banks)),
         'bank_source':'WORKER' if w.bank_details_encrypted else ('FARMER' if w.farmer_id else 'NONE')}
         for w in workers]}
 
@@ -125,7 +138,8 @@ def _validate_link(db,ctx,body):
 @router.post('/workers',status_code=201)
 def create_worker(body:WorkerIn,ctx:OwnerDep,db:Session=Depends(get_db)):
     _validate_link(db,ctx,body)
-    worker=DairyWorker(dairy_id=ctx.dairy.id,**body.model_dump())
+    worker=DairyWorker(dairy_id=ctx.dairy.id,**body.model_dump(exclude={'bank_details'}),
+                       bank_details_encrypted=_worker_bank_payload(body))
     try:
         db.add(worker);db.flush()
         record_audit(db,ctx.dairy.id,ctx.user.id,'payroll_worker_created','dairy_worker',worker.id,
@@ -199,11 +213,12 @@ def create_collector_worker(body: CollectorWorkerIn, ctx: OwnerDep,
                             db: Session = Depends(get_db)):
     """Provision collector and payroll together; a farmer link remains separate."""
     _validate_link(db, ctx, body.model_copy(update={'collector_user_id': None}))
+    bank = _worker_bank_payload(body)
     try:
         user, center = _bind_payroll_collector(db, ctx, body)
-        fields = body.model_dump(exclude={'center_id', 'collector_user_id', 'role', 'password'})
+        fields = body.model_dump(exclude={'center_id', 'collector_user_id', 'role', 'password', 'bank_details'})
         worker = DairyWorker(dairy_id=ctx.dairy.id, **fields,
-                             collector_user_id=user.id, role='MILK_COLLECTOR')
+                             collector_user_id=user.id, role='MILK_COLLECTOR', bank_details_encrypted=bank)
         # `role` is set explicitly, never accepted twice from the client.
         db.add(worker)
         db.flush()
@@ -229,12 +244,14 @@ def update_collector_worker(worker_id: int, body: CollectorWorkerIn,
         raise HTTPException(409, 'Cannot switch a collector login through a payroll edit')
     if worker.collector_user_id and not body.collector_user_id:
         body = body.model_copy(update={'collector_user_id':worker.collector_user_id})
+    bank = _worker_bank_payload(body)
     try:
         user, center = _bind_payroll_collector(db, ctx, body, existing_worker_id=worker.id)
-        for key, val in body.model_dump(exclude={'center_id','collector_user_id','role','password'}).items():
+        for key, val in body.model_dump(exclude={'center_id','collector_user_id','role','password','bank_details'}).items():
             setattr(worker, key, val)
         worker.role='MILK_COLLECTOR'
         worker.collector_user_id=user.id
+        if bank is not None: worker.bank_details_encrypted=bank
         record_audit(db, ctx.dairy.id, ctx.user.id, 'collector_payroll_updated',
                      'dairy_worker', worker.id,
                      {'collector_user_id':user.id,'center_id':center.id,
@@ -251,7 +268,9 @@ def update_worker(worker_id:int,body:WorkerIn,ctx:OwnerDep,db:Session=Depends(ge
     _validate_link(db,ctx,body)
     worker=_worker(db,ctx,worker_id,True)
     before={'farmer_id':worker.farmer_id,'salary':str(worker.monthly_salary)}
-    for key,value in body.model_dump().items():setattr(worker,key,value)
+    bank = _worker_bank_payload(body)
+    for key,value in body.model_dump(exclude={'bank_details'}).items():setattr(worker,key,value)
+    if bank is not None: worker.bank_details_encrypted=bank
     record_audit(db,ctx.dairy.id,ctx.user.id,'payroll_worker_updated','dairy_worker',worker.id,
         {'before':before,'after':{'farmer_id':worker.farmer_id,'salary':str(worker.monthly_salary)}})
     try:db.commit()

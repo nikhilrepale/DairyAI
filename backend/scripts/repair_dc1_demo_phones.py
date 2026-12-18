@@ -23,7 +23,7 @@ from scripts.seed_register_farmers import DEFAULT_CSV, read_seed_csv
 
 DAIRY_CODE = 'DC1'
 CENTER_CODE = 'CC1'
-EXPECTED_DEMOS = {'DEMO-NIKHIL': '8830481920', 'DEMO-02': '7020444988'}
+EXPECTED_DEMOS = {'DEMO-NIKHIL': '8805926634', 'DEMO-02': '7020444988'}
 
 
 @dataclass(frozen=True)
@@ -55,16 +55,20 @@ def plan(db):
         if len(others) > 1:
             raise ValueError(f'Multiple existing farmers use phone ending {phone[-4:]}; resolve manually')
         holder = others[0] if others else None
-        user = db.query(User).filter_by(phone=phone).one_or_none()
+        users = db.query(User).filter_by(phone=phone).all()
+        if len(users) > 1:
+            raise ValueError(f"Phone ending {phone[-4:]} is used by multiple role accounts; resolve manually")
+        user = users[0] if users else None
         if user:
             # Do not modify another dairy's user or an owner/manager/collector.
             memberships = db.query(DairyMembership).filter_by(user_id=user.id).all()
             links = db.query(V3FarmerLogin).filter_by(user_id=user.id).all()
             privileged = db.query(PlatformAdministrator.id).filter_by(user_id=user.id).first()
-            if (holder is None or privileged or len(memberships) != 1
+            expected_farmer = holder or target
+            if (expected_farmer is None or privileged or len(memberships) != 1
                     or memberships[0].dairy_id != dairy.id or memberships[0].role != 'FARMER'
                     or len(links) != 1 or links[0].dairy_id != dairy.id
-                    or links[0].farmer_id != holder.id):
+                    or links[0].farmer_id != expected_farmer.id):
                 raise ValueError(
                     f'Phone ending {phone[-4:]} is used by another or privileged login; '
                     'stop and resolve manually. No accounts were changed.')

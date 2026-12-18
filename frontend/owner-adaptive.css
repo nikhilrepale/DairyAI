@@ -464,3 +464,90 @@
 }
 
 @media(max-width:720px){#view[data-owner-page="customers"] .farmer-register-toolbar>label:has(#farmerRegisterCenter){display:block!important}}
+
+/* v431: register-first layouts with one visible shift, no wide mobile tables. */
+#shell .compact-term-panel{padding:12px;overflow:visible}
+#shell .term-filter{border:1px solid var(--line);border-radius:8px;margin-bottom:7px;background:#fafcfb;min-width:0}
+#shell .term-filter>summary{cursor:pointer;padding:9px;font-weight:650;color:#285641;overflow-wrap:anywhere}
+#shell .term-filter[open]>.compact-term-range,#shell .term-filter[open]>.compact-term-controls{padding:0 8px 8px;margin:0}
+#shell .term-navigation{display:grid;grid-template-columns:42px minmax(0,1fr) 42px;gap:6px;margin-bottom:7px;align-items:center}
+#shell .term-navigation>button{border:1px solid var(--line);background:#f4f8f5;border-radius:7px;color:#165b3b;font-size:23px;line-height:1;min-height:42px}
+#shell .term-navigation input,#shell .term-navigation select{width:100%;max-width:100%;min-width:0;min-height:42px;font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:7px;text-align:center;background:white}
+#shell .term-shifts{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#edf2ed;padding:3px;border-radius:8px;margin:0 0 7px}
+#shell .term-shifts button{display:flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-weight:650;min-height:42px;border:0;background:transparent;color:#3c5e4d;border-radius:6px;padding:3px 5px;min-width:0}
+#shell .term-shifts button[aria-pressed=true]{background:#176746;color:white}
+#shell .term-shifts button small{font-size:11px;font-variant-numeric:tabular-nums}
+#shell .term-search-line{display:flex;flex-wrap:wrap;gap:5px;align-items:start;margin:0 0 7px;min-width:0}
+#shell .term-search-line #compactTermSearch{flex:1 1 180px;margin:0;min-height:42px;padding:6px 9px;border:1px solid var(--line);border-radius:7px;font:inherit}
+#shell .term-search-line .term-options{margin:0;flex:0 0 auto;max-width:100%;font-size:12px}
+#shell .term-search-line .term-options[open]{flex:1 1 100%}
+#shell .term-search-line .term-options>summary{min-height:42px;display:list-item;padding:11px 7px}
+#shell .compact-term-table th{position:sticky;top:0;z-index:1}
+#shell .compact-term-table input{appearance:textfield;-moz-appearance:textfield;font-size:16px}
+#shell .compact-term-table input::-webkit-inner-spin-button,#shell .compact-term-table input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#shell .compact-term-table tbody tr:focus-within{outline:2px solid #27805b;outline-offset:-2px;background:#e0f0e5}
+#shell .compact-term-table td:first-child small:empty{display:none}
+#shell .term-discard{font:inherit;font-size:11px;color:#91392b;background:transparent;border:0;text-decoration:underline;padding:4px 0;white-space:normal}
+#shell .compact-term-table .term-conflict{background:#fff3db}
+#shell .compact-term-footer{box-shadow:0 -5px 14px #ffffffc9}
+#shell .credit-register{min-width:0;overflow:visible}
+#shell .credit-heading{margin-bottom:9px}
+#shell .credit-heading h2{margin:0 0 4px}
+#shell .credit-heading small{color:#526b5d;line-height:1.4}
+#shell .credit-register .search{display:block;width:100%;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;min-height:42px}
+#shell .credit-rate-common{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:650}
+#shell .credit-rate-common input{width:100px;max-width:40%;min-height:42px;font:inherit}
+#shell .credit-register input[type=number]{padding:6px 4px;border:1px solid #ccdcd0;border-radius:6px;text-align:right;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
+#shell .credit-register input[type=number]::-webkit-inner-spin-button,#shell .credit-register input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#shell .credit-table{table-layout:fixed;width:100%;min-width:0;border-collapse:collapse;white-space:normal;font-variant-numeric:tabular-nums}
+#shell .credit-table th,#shell .credit-table td{padding:8px 5px;overflow-wrap:anywhere;vertical-align:middle;text-align:right;border-bottom:1px solid var(--line)}
+#shell .credit-table th{background:#eaf4ed;color:#365d44;font-size:12px}
+#shell .credit-table th:first-child,#shell .credit-table td:first-child{text-align:left;width:40%}
+#shell .credit-table.anamat-table th:first-child{width:52%}
+#shell .credit-table.anamat-table th:last-child{width:60px}
+#shell .credit-table.anamat-table td:last-child,#shell .credit-table.anamat-table th:last-child{text-align:center}
+#shell .credit-table input[type=checkbox]{accent-color:#176746;width:20px;height:20px;cursor:pointer;vertical-align:middle}
+#shell .credit-select-all{display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
+#shell .credit-table input[type=number]{width:100%;max-width:110px;min-width:0;min-height:42px;font-size:16px}
+#shell .credit-register [hidden],#shell .worker-directory [hidden]{display:none!important}
+#shell .credit-footer{position:sticky;bottom:0;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid var(--line);z-index:2}
+#shell .credit-footer b{display:block;font-size:18px;color:#176746}
+#shell .credit-footer .btn{white-space:normal;max-width:65%;min-height:44px}
+#shell .worker-directory-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-bottom:10px}
+#shell .worker-directory-tools input{width:100%;min-width:0;min-height:42px;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit}
+#shell .worker-directory-list{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#shell .worker-directory-row{display:grid;grid-template-columns:minmax(30px, .25fr) minmax(0,1.4fr) minmax(0,.8fr) 14px;gap:8px;align-items:center;width:100%;min-height:55px;padding:9px 10px;background:white;color:inherit;border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:left;font:inherit;cursor:pointer}
+#shell .worker-directory-row:nth-child(even){background:#edf4ee}
+#shell .worker-directory-row:focus-visible{outline:2px solid #176746;outline-offset:-2px}
+#shell .worker-directory-row:last-child{border-bottom:0}
+#shell .worker-directory-row span{min-width:0;overflow-wrap:anywhere}
+#shell .worker-directory-row small{display:block;color:#58705e;font-size:11px}
+#shell .worker-pay{text-align:right;font-weight:650}
+#dialog .worker-profile-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+#dialog .worker-profile [hidden]{display:none!important}
+#dialog .worker-profile .field:has(#workerName),#dialog .worker-profile .field:has(#workerBankName),#dialog .worker-profile .field:has(#workerBankNumber),#dialog .worker-profile .field:has(#workerBankConfirm){grid-column:1/-1}
+@media(max-width:720px){
+ #shell .compact-term-panel{padding:7px}
+ #shell .compact-term-panel .compact-term-table input{font-size:16px;min-height:42px;padding:4px 1px}
+ #shell .compact-term-table th:first-child,#shell .compact-term-table td:first-child{width:34%}
+ #shell .compact-term-table th,#shell .compact-term-table td{font-size:12px}
+ #shell .term-search-line #compactTermSearch{flex-basis:120px;font-size:16px}
+ #shell .term-navigation input,#shell .term-navigation select{font-size:16px}
+ #shell .credit-register{padding:9px}
+ #shell .credit-table th,#shell .credit-table td{font-size:12px;padding:6px 3px}
+ #shell .credit-table.rebate-table th:first-child{width:35%}
+ #shell .credit-table.rebate-table th:nth-child(2){width:19%}
+ #shell .credit-table.rebate-table th:nth-child(3){width:23%}
+ #shell .credit-table.rebate-table th:nth-child(4){width:23%}
+ #shell .credit-footer{bottom:calc(78px + env(safe-area-inset-bottom));font-size:12px}
+ #shell .credit-footer .btn{font-size:12px;padding:7px 8px}
+ #shell .worker-directory{padding:9px}
+ #shell .worker-directory-tools{grid-template-columns:minmax(0,1fr)}
+ #shell .worker-directory-tools .btn{grid-row:1}
+ #shell .worker-directory-row{grid-template-columns:30px minmax(0,1fr) minmax(70px,.65fr) 10px;padding:8px 6px;gap:5px;font-size:13px}
+ #shell .worker-pay{font-size:12px}
+ #shell .unified-workspace-nav:has([data-page="anamat"]){padding:3px;margin-bottom:8px}
+ #shell .unified-workspace-nav:has([data-page="anamat"]) .workspace-tabbar{gap:3px;padding:3px;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #shell .unified-workspace-nav:has([data-page="anamat"]) .workspace-tab{min-height:36px;padding:5px;font-size:12px}
+ #shell .unified-workspace-nav:has([data-page="anamat"]) .workspace-tab small{display:none}
+}

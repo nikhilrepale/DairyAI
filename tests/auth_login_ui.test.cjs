@@ -28,8 +28,9 @@ function setup(){
     headers:{get:k=>k==='x-request-id'?'trace123':null},json:async()=>response.status===200?{access_token:'test-token'}:{detail:'error'}}};
   const esc=x=>x;
   const run=new Function('$','root','sessionStorage','location','esc','fetch','state','start','AbortController',
-    'setTimeout','clearTimeout',`${body}; return login;`);
-  const login=run($,root,sessionStorage,location,esc,fetch,state,async()=>{started++},AbortController,setTimeout,clearTimeout);
+    'setTimeout','clearTimeout','window','navigator',`let collectorUseFullLogin=true,collectorDeviceHintChecked=true;
+${body}; return login;`);
+  const login=run($,root,sessionStorage,location,esc,fetch,state,async()=>{started++},AbortController,setTimeout,clearTimeout,{},{});
   login();
   async function submit(){await elements.collectorPassword.on_submit({preventDefault(){}})}
   return {elements,requests,response,submit,state,store,started:()=>started};

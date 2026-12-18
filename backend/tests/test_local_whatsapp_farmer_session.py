@@ -27,6 +27,7 @@ def pilot(monkeypatch):
     monkeypatch.setenv('LOCAL_FARMER_LINK_ACTIVATION','1')
     monkeypatch.setenv('OTP_HASH_PEPPER','farmer-test-otp-pepper-'+'P'*48)
     monkeypatch.setenv('JWT_SECRET_KEY','farmer-test-signing-secret-'+'J'*48)
+    monkeypatch.setenv('FARMER_SMS_OTP_ENABLED', '1')
     monkeypatch.setenv('OTP_DEV_ECHO','1')
     engine=create_engine('sqlite://',connect_args={'check_same_thread':False},poolclass=StaticPool)
     @event.listens_for(engine,'connect')

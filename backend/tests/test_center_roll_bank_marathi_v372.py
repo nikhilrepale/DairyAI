@@ -28,15 +28,25 @@ def test_center_roll_assignment_gap_reuse_and_active_uniqueness(env):
         'name': 'Duplicate One', 'phone': '9876510004', 'center_id': first_center,
         'code': '001', 'milk_category': 'COW1', 'bachat_per_litre': '0'})
     assert duplicate.status_code == 409
-    disabled = env.put(f"/api/v3/onboarding/admin/farmers/{first.json()['id']}/status",
-                       headers=owner, json={'active': False})
+    from app.database import SessionLocal
+    from app.models import PlatformAdministrator, User, Dairy
+    with SessionLocal() as db:
+        did=db.query(Dairy.id).filter_by(dairy_code='ROLL372').scalar()
+        user=db.query(User).filter_by(email='owner-roll372@example.test').one()
+        db.add(PlatformAdministrator(user_id=user.id,active=True));db.commit()
+    # The owner is deliberately forbidden to administer a platform status.
+    admin=env.post('/api/platform/login',json={'identifier':'owner-roll372@example.test','password':'test-password-123456'})
+    assert admin.status_code==200,admin.text
+    authority={'Authorization':'Bearer '+admin.json()['access_token']}
+    path=f"/api/platform/dairies/{did}/setup/farmers/{first.json()['id']}/status"
+    disabled = env.put(path,
+                       headers=authority, json={'active': False})
     assert disabled.status_code == 200, disabled.text
     replacement = _new_farmer(env, owner, first_center, 'Reuse One', '9876510005')
     assert replacement.status_code == 201 and replacement.json()['code'] == '1'
     assert replacement.json()['id'] != first.json()['id']
     # A returning farmer retains ID/history, but cannot take the new farmer's roll.
-    restored = env.put(f"/api/v3/onboarding/admin/farmers/{first.json()['id']}/status",
-                       headers=owner, json={'active': True})
+    restored = env.put(path,headers=authority, json={'active': True})
     assert restored.status_code == 200 and restored.json()['code'] == '3'
 
 

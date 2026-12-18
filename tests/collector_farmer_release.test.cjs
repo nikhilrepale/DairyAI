@@ -6,11 +6,11 @@ const path=require('node:path');
 const base=path.resolve(__dirname,'..');
 const read=(p)=>fs.readFileSync(path.join(base,p),'utf8');
 
-test('collector uses exactly two visible work tabs and no unsupported scan/voice actions',()=>{
+test('collector uses exactly three visible work tabs and no unsupported scan/voice actions',()=>{
   const src=read('frontend/ecosystem/collector-fast.js');
   const shell=src.slice(src.indexOf('function shell()'),src.indexOf("document.querySelectorAll('[data-collector-view]')"));
   const tabs=[...shell.matchAll(/data-collector-view="(.*?)"/g)].map(m=>m[1]);
-  assert.deepEqual(tabs,['milk','today']);
+  assert.deepEqual(tabs,['milk','feed','today']);
   assert.doesNotMatch(shell,/id="(?:scanOpen|voiceOpen|voiceEntry|scanPreview)"/);
   assert.match(shell,/id="todayRecords"/);
   assert.match(shell,/id="saveNext"/);
@@ -29,7 +29,7 @@ test('collector uses downloaded directory on search and only confirms after Inde
 test('farmer message card is one-click with details opened immediately',()=>{
   const src=read('frontend/ecosystem/app.js');
   assert.match(src,/data-message-uid=/);
-  assert.match(src,/showEntrySheet\(\[\['दिनांक',date\],\['संदेश',note\.message/);
+  assert.match(src,/showEntrySheet\(\[\['दिनांक',date\],\['संदेश',\(uid\.startsWith\('b-'\)\?String:marathiNotice\)\(note\.message\)/);
   assert.match(src,/const d=await api\(`\/api\/v3\/notifications/);
   assert.match(src,/closest\('\[data-message-uid\]'\)/);
 });

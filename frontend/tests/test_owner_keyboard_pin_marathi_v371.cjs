@@ -1,3 +1,4 @@
+const {release,asset}=require('./release_contract.js');
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -40,7 +41,7 @@ test('owner PIN-only screen is restored from both activation and existing login 
   assert.match(activation,/destination\.hash=identity/);
   assert.match(activation,/staffLoginLink'\);link\.href=destination\.pathname\+destination\.search\+destination\.hash/);
   assert.match(activation,/staffInstallLink'\)\.href=destination\.pathname\+destination\.search\+destination\.hash/);
-  assert.match(html,/\/app\.js\?v=386-farmer-efficiency/);
+  assert.match(html,asset('app.js'));
 });
 
 test('owner return screen actually renders one PIN field with a remembered device',()=>{
@@ -120,8 +121,8 @@ test('Marathi names produce local suggestions and corrected forms without networ
 });
 
 test('V371 service worker caches new assets and exposes updated version',()=>{
-  assert.match(read('frontend/service-worker.js'),/dairyai-shell-v386-farmer-efficiency/);
+  assert.match(read('frontend/service-worker.js'),new RegExp('dairyai-shell-v'+release+'-'));
   assert.match(read('frontend/service-worker.js'),/"\/owner-keyboard-navigation\.js"/);
-  assert.match(read('frontend/pwa-update.js'),/RELEASE='382'/);
-  assert.match(read('backend/app/main.py'),/'pwa_release': '382'/);
+  assert.match(read('frontend/pwa-update.js'),new RegExp("RELEASE='"+release+"'"));
+  assert.match(read('backend/app/main.py'),/'pwa_release': RELEASE/);
 });

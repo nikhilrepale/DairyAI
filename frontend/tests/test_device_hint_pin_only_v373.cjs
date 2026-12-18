@@ -1,3 +1,4 @@
+const {release,asset}=require('./release_contract.js');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -72,5 +73,5 @@ test('both apps restore account metadata without enabling passwordless authentic
   assert.match(cookie, /httponly=True, samesite='lax'/);
   assert.match(cookie, /hmac\.compare_digest\(_sign\(raw\), signature\)/);
   assert.doesNotMatch(auth.split("@router.get('/device-hint')")[1].split('@router.get("/me")')[0], /create_access_token/);
-  assert.match(read('frontend/pwa-update.js'), /RELEASE='382'/);
+  assert.match(read('frontend/pwa-update.js'), new RegExp("RELEASE='"+release+"'"));
 });

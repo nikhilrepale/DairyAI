@@ -261,6 +261,7 @@ def farmer_profile(farmer_id:int,ctx:Manage,db:Session=Depends(get_db)):
     profile=db.query(FarmerMasterProfile).filter_by(dairy_id=ctx.dairy.id,farmer_id=farmer_id).first()
     cows=db.query(FarmerCowId.cow_id).filter_by(dairy_id=ctx.dairy.id,farmer_id=farmer_id).order_by(FarmerCowId.cow_id).all()
     return {'id':farmer.id,'code':farmer.code,'name':farmer.name,'phone':farmer.phone,'village':farmer.village,
+            'whatsapp_phone':farmer.whatsapp_phone or '', 'payout_method':farmer.payout_method,
             'center_id':farmer_center(db,ctx.dairy.id,farmer_id),
             'government_farmer_id':profile.govt_farmer_id if profile else '',
             'milk_category':profile.milk_category if profile else 'COW1',

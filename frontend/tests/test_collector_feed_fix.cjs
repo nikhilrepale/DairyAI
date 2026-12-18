@@ -13,18 +13,18 @@ async function fixture({products,failOnce=false}={}){
   const items=products||[{id:6,name:'Cotton feed',unit:'BAG',price:'150',available:'20'}];
   const form={values:{product_id:'6',quantity:'2'},handlers:{},addEventListener(type,callback){this.handlers[type]=callback;}};
   const nodes={'#feedForm':form,'#feedSubmit':{disabled:false,textContent:''},'#feedFormError':{hidden:true,textContent:''},'#feedEstimate':{textContent:''}};
-  let calls=[],shown='',closed=0,notice=[],seq=0;
+  let calls=[],queued=[],attempts=[],shown='',closed=0,notice=[],seq=0;
   const context={
-    navigator:{onLine:true},state:{token:'collector-token',date:'2026-11-22',server:'unreachable',todayExpanded:new Set()},demo:false,
+    navigator:{onLine:true},state:{token:'collector-token',date:'2026-11-22',server:'unreachable',todayExpanded:new Set(),cacheAvailable:true,scope:'1:2:3'},demo:false,
     Number,JSON,Map,FormData:class{constructor(target){return Object.entries(target.values)}[Symbol.iterator](){return this.entries[Symbol.iterator]()}get entries(){return Object.entries(form.values)}},
     esc:x=>String(x),uuid:()=>`request-${++seq}`,$:selector=>nodes[selector],
     overlay:html=>{shown=html},closeOverlay:()=>{closed++},notification:(...args)=>notice.push(args),refreshToday:async()=>{},
-    async api(url,method,body){calls.push({url,method,body});if(url.includes('feed-products'))return {products:items};
-      if(failOnce){failOnce=false;const err=new Error('Connection dropped');err.status=503;throw err}
-      return {created:true,total_amount:'300.00',sale_id:998};},
+    store:{put:async()=>{},enqueueFeed:async p=>{attempts.push(p);if(failOnce){failOnce=false;throw Error('Storage unavailable')}queued.push(p)},feedPending:async()=>queued},
+    syncFeedQueue:async()=>{},
+    async api(url,method,body){calls.push({url,method,body});if(url.includes('feed-products'))return {products:items};throw Error('Unexpected network write')},
   };
   const start=vm.runInNewContext(`(async function test(farmer){${fragment}\nreturn feedModal(farmer);})`,context);
-  return {start,form,nodes,calls:()=>calls,shown:()=>shown,closed:()=>closed,notice:()=>notice};
+  return {start,form,nodes,queued,attempts,calls:()=>calls,shown:()=>shown,closed:()=>closed,notice:()=>notice};
 }
 (async()=>{
   // Regression: a database ID of 50 is NOT row position 50.
@@ -33,19 +33,20 @@ async function fixture({products,failOnce=false}={}){
   assert.match(run.shown(),/TB733AA4B6/);
   assert.equal(run.nodes['#feedEstimate'].textContent.includes('300.00'),true);
   await run.form.onsubmit({preventDefault(){}});
-  assert.equal(run.calls().at(-1).body.customer_id,50);
+  assert.equal(run.queued[0].payload.customer_id,50);
   assert.equal(run.closed(),1);
-  assert.match(run.notice().at(-1)[0],/998/);
+  assert.match(run.notice().at(-1)[0],/नोंद जतन झाली/);
+  assert.equal(run.calls().length,1);
 
-  // A network timeout must retry the exact same idempotency key.
+  // A failed local transaction must not claim success; retry the same key.
   const retry=await fixture({failOnce:true});
   await retry.start({id:70,code:'70',name:'Second farmer'});
   await retry.form.onsubmit({preventDefault(){}});
   assert.equal(retry.closed(),0);
-  assert.match(retry.nodes['#feedFormError'].textContent,/Connection dropped/);
-  const first=retry.calls().at(-1).body.idempotency_key;
+  assert.match(retry.nodes['#feedFormError'].textContent,/Storage unavailable/);
+  const first=retry.attempts.at(-1).payload.idempotency_key;
   await retry.form.onsubmit({preventDefault(){}});
-  assert.equal(retry.calls().at(-1).body.idempotency_key,first);
+  assert.equal(retry.attempts.at(-1).payload.idempotency_key,first);
   assert.equal(retry.closed(),1);
 
   // Invalid stock cannot create a request; must show a visible error.
@@ -53,7 +54,7 @@ async function fixture({products,failOnce=false}={}){
   await unavailable.start({id:70,code:'70',name:'Another'});
   unavailable.form.values.quantity='40';
   await unavailable.form.onsubmit({preventDefault(){}});
-  assert.equal(unavailable.calls().filter(x=>x.method==='POST').length,0);
+  assert.equal(unavailable.queued.length,0);
   assert.match(unavailable.nodes['#feedFormError'].textContent,/साठा/);
 
   // No hidden failure when selected farmer cannot be found.

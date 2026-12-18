@@ -11,6 +11,7 @@ def pilot(tmp_path,monkeypatch):
     monkeypatch.setenv('JWT_SECRET_KEY','v311-admin-test-'+'x'*64)
     monkeypatch.setenv('OTP_HASH_PEPPER','v311-otp-test-'+'y'*64)
     monkeypatch.setenv('DAIRYAI_ENV','development')
+    monkeypatch.setenv('FARMER_SMS_OTP_ENABLED', '1')
     monkeypatch.setenv('OTP_DEV_ECHO','1')
     monkeypatch.setenv('PUBLIC_APP_BASE_URL','http://localhost:8000')
     for name in list(sys.modules):
