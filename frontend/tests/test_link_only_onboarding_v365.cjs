@@ -52,13 +52,15 @@ test('dairy owner can invite an existing collector with dairy-scoped authorizati
   assert.match(owner, /if\(newCollectorId\)\{try\{await ownerInviteCollectorById\(newCollectorId\)/);
 });
 
-test('centre screen shows collection progress only, not redundant collector management', () => {
+test('centre screen shows directory counts and allows owner details, not verification counters', () => {
   const source = read('frontend/app.js');
   const screen = source.split('async function centersPage(){')[1].split('function ownerNewCenter(){')[0];
-  assert.match(screen, /workflow\/centers-summary/);
+  assert.match(screen, /owner\/centres-directory/);
   assert.match(screen, /ownerNewCenter/);
-  assert.doesNotMatch(screen, /ownerCollectorDialog|ownerCollectorDirectory|ownerInviteCollector/);
-  assert.doesNotMatch(screen, /collector_name|collector_count|संकलक व्यवस्थापन/);
+  assert.match(screen, /farmer_count/);
+  assert.match(screen, /collector_count/);
+  assert.match(screen, /ownerCentreDetail/);
+  assert.doesNotMatch(screen, /workflow\/centers-summary/);
 });
 
 test('Cattle Feed opens on Sell, while other feed tabs remain selectable', () => {

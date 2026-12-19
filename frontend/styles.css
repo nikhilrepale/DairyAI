@@ -422,3 +422,17 @@ body:has(.studio-page) .workspace{max-width:none;width:100%;padding-inline:clamp
 .billing-reasons { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
 .billing-pending-list { margin:10px 0; padding-left:22px; max-height:150px; overflow:auto; }
 .billing-attention .btn { margin-top:10px; }
+
+/* Compact centre directory and referral workspace (mobile and desktop). */
+.centre-directory,.referral-workspace{max-width:760px;margin-inline:auto;min-width:0}
+.centre-directory-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.centre-directory-head h2{margin:0;font-size:1.15rem}
+.centre-directory-list,.centre-detail{display:grid;gap:8px}
+.centre-directory-row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;background:#fff;color:#163b2b;border:1px solid #dce6de;border-radius:10px;font:inherit;text-align:left;min-height:56px;cursor:pointer}
+.centre-directory-row:nth-child(odd){background:#edf5ef}.centre-directory-row span{min-width:0;overflow-wrap:anywhere}
+.centre-directory-row small{display:block;font-size:.85em;margin-top:4px;color:#4c6759}.centre-directory-row:disabled{cursor:default;opacity:1}
+.centre-detail-heading,.centre-collector-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.referral-workspace{text-align:center;display:grid;gap:14px}.referral-reward{background:#e8f4ec;border-radius:12px;padding:16px}.referral-reward h2{margin:5px 0;color:#175b3a;font-size:1.4rem}
+.referral-progress{display:grid;gap:8px;max-width:320px;width:100%;margin:auto}.referral-progress progress{width:100%;accent-color:#175b3a}
+.referral-share{justify-content:center;text-decoration:none}.referral-secondary{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.referral-history{text-align:left}.referral-history div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #dce6de;overflow-wrap:anywhere}

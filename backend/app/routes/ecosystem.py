@@ -137,6 +137,7 @@ def search_farmers(
 def me(context: EcosystemDep, db: Session = Depends(get_db)):
     return {
         'dairy': context.dairy.name,
+        'dairy_phone': context.dairy.phone if context.membership.role == 'FARMER' else None,
         'role': context.membership.role,
         'user_id': context.user.id, 'dairy_id': context.dairy.id,
         'name': context.user.name,

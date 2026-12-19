@@ -14,21 +14,27 @@
   const choice=choices[role],canonical=path===choice.path;
   const installed=()=>!!(window.matchMedia?.('(display-mode: standalone)').matches||
       window.matchMedia?.('(display-mode: fullscreen)').matches||navigator.standalone===true);
-  if(installed())return;
+  if(installed()){if(role==='farmer')localStorage.setItem('dairyai-farmer-installed','1');return;}
   const params=new URLSearchParams(location.search);
   const force=params.has('welcome')||params.has('install');
+  // An activated farmer never receives a manual reinstall banner. Only an
+  // actual browser install event (first install) or explicit install request.
+  const farmerFirst=role==='farmer'&&!params.has('install');
+  if(farmerFirst&&localStorage.getItem('dairyai-farmer-installed')==='1')return;
   const dismissKey='dairyai-install-dismissed-'+role;
   if(!force&&localStorage.getItem(dismissKey)==='1')return;
   let installEvent=null,card=null;
   if(canonical){
     window.addEventListener('beforeinstallprompt',event=>{
       event.preventDefault();installEvent=event;
+      if(farmerFirst&&!card)show();
       if(card){const b=card.querySelector('[data-pwa-install]');if(b)b.textContent='✓ ॲप इन्स्टॉल करा';}
     });
   }
   window.addEventListener('appinstalled',()=>{
     installEvent=null;
     localStorage.removeItem(dismissKey);
+    if(role==='farmer')localStorage.setItem('dairyai-farmer-installed','1');
     card?.remove();card=null;
   });
 
@@ -88,6 +94,7 @@
     later.addEventListener('click',()=>{localStorage.setItem(dismissKey,'1');card?.remove();card=null;});
     actions.append(button,later);card.append(title,detail,actions,help);document.body.append(card);
   }
+  if(farmerFirst&&!(params.has('welcome')&&/iPhone|iPad|iPod/i.test(navigator.userAgent)))return;
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',show,{once:true});
   else show();
 })();

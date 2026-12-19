@@ -6,7 +6,7 @@
   // A shared WhatsApp URL mistakenly opened as farmer.html?invite=… must still
   // enter the invitation flow, rather than dropping into the OTP login screen.
   if(role==='farmer'){const invited=new URLSearchParams(location.search).get('invite');
-    if(invited){location.replace('/onboarding/join.html?invite='+encodeURIComponent(invited));return}}
+    if(invited){location.replace('/farmer/activate?invite='+encodeURIComponent(invited));return}}
     const demo = new URLSearchParams(location.search).get('demo') === '1' || document.body.dataset.demo === '1';
     const uuid=()=>{if(globalThis.crypto&&typeof crypto.randomUUID==='function')return crypto.randomUUID();const bytes=new Uint8Array(16);if(globalThis.crypto&&typeof crypto.getRandomValues==='function')crypto.getRandomValues(bytes);else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')};
     const farmerIcons={home:'<path d="M3 10l9-7 9 7v10h-6v-7H9v7H3z"/>',account:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',messages:'<path d="M21 11a9 9 0 0 1-9 9H3l2-5a9 9 0 1 1 16-4z"/>',bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',profile:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>'};
@@ -238,7 +238,7 @@
   }
   async function initFarmerPush(){
     if(pushRegistrationPromise)return pushRegistrationPromise;
-    if(demo||role!=='farmer'||!state.token)return false;
+    if(demo||role!=='farmer'||!state.token||farmerSignedOut)return false;
     if(!window.isSecureContext){pushStatus('HTTPS पत्ता आवश्यक आहे. Chrome मध्ये डेअरीची HTTPS लिंक उघडा.');return false}
     if(!('Notification' in window)){pushStatus('या ब्राउझरमध्ये फोन सूचना उपलब्ध नाहीत. Android Chrome मधील स्थापित ॲप उघडा.');return false}
     if(!('serviceWorker' in navigator)){pushStatus('ब्राउझर Service Worker वापरू शकत नाही. Chrome अपडेट करून पुन्हा उघडा.');return false}
@@ -264,6 +264,7 @@
         vapidKey:cfg.vapid_public_key,serviceWorkerRegistration:reg
       }),30000,'Firebase टोकन मिळण्यास उशीर होतो आहे. इंटरनेट / Chrome सेटिंग्ज तपासा.');
       if(!token)throw Error('Firebase कडून फोन टोकन मिळाले नाही.');
+      if(farmerSignedOut)return false;
       await pushTimeout(api('/api/v3/push/token','POST',{token}),15000,
         'फोन नोंदणी सर्व्हरवर जतन झाली नाही. इंटरनेट तपासा.');
       pushLastRegisteredAt=Date.now();
@@ -271,6 +272,7 @@
       const testButton=document.getElementById('farmerTestPush');if(testButton)testButton.hidden=false;
       if(typeof pushMessageUnsubscribe==='function')pushMessageUnsubscribe();
       pushMessageUnsubscribe=window.firebase.messaging().onMessage(payload=>{
+        if(farmerSignedOut)return;
         invalidateFarmerReads();
         if(!document.hidden)void refreshFarmerInbox();
         // A foreground FCM event is not displayed by the Firebase SDK. Show it
@@ -341,6 +343,7 @@
   // not Firebase/FCM; it avoids two API calls every eight seconds per farmer.
   let lastInboxCheck=Date.now();
   function refreshFarmerOnResume(){
+    if(checkFarmerAuthChange())return;
     if(role==='farmer'&&!farmerSignedOut&&document.visibilityState==='visible'&&
         (farmerRefreshPending||Date.now()-lastResumeRefresh>=300000)){
       farmerRefreshPending=false;lastResumeRefresh=Date.now();invalidateFarmerReads();void loadRole(true);
@@ -397,14 +400,54 @@
     return `d${state.session.dairy_id}:u${state.session.user_id}:f${state.session.farmer_id}:${farmerDeviceId}`;
   }
   const persistentFarmerRead=async path=>{const scope=farmerOfflineScope();if(!scope||!window.DairyAIFarmerOffline)return undefined;try{return await window.DairyAIFarmerOffline.get(scope,path)}catch(_e){return undefined}};
-  let lastResumeRefresh=Date.now(), farmerRefreshPending=false, farmerRefreshPromise=null, farmerRecovery=false, farmerLoadPromise=null, farmerSignedOut=false;
+  const AUTH_CHANGE='dairyai-farmer-auth-change', CONTACT='dairyai-farmer-dairy-contact';
+  const localGet=key=>{try{return localStorage.getItem(key)||''}catch{return ''}};
+  const localSet=(key,value)=>{try{localStorage.setItem(key,value)}catch{}};
+  let authRevision=localGet(AUTH_CHANGE);
+  let lastResumeRefresh=Date.now(), farmerRefreshPending=false, farmerRefreshPromise=null, farmerRecovery=false, farmerLoadPromise=null, farmerSignedOut=authRevision.startsWith('logout:');
+  if(role==='farmer'&&!demo&&authRevision&&sessionGet(AUTH_CHANGE)!==authRevision){
+    state.token=null;sessionStorage.removeItem('dairyai-farmer-token');
+    sessionSet(AUTH_CHANGE,authRevision);
+  }
+  if(farmerSignedOut&&role==='farmer'&&!demo){state.token=null;sessionStorage.removeItem('dairyai-farmer-token')}
+  function checkFarmerAuthChange(){
+    if(role!=='farmer'||demo)return false;
+    const latest=localGet(AUTH_CHANGE);
+    if(latest===authRevision)return false;
+    // Only a marker crosses tabs, never a bearer token. Reload into the shared
+    // HttpOnly cookie session; stale account data must not survive the handoff.
+    farmerSignedOut=true;invalidateFarmerReads();state.token=null;state.session=null;
+    sessionStorage.removeItem('dairyai-farmer-token');sessionStorage.removeItem(OFFLINE_SESSION_KEY);
+    sessionSet(AUTH_CHANGE,latest);authRevision=latest;
+    root.innerHTML='';location.reload();return true;
+  }
+  window.addEventListener('storage',event=>{if(event.key===AUTH_CHANGE)checkFarmerAuthChange()});
+  window.addEventListener('focus',()=>checkFarmerAuthChange());
+  function clearFarmerSession(){
+    const scope=farmerOfflineScope();
+    if(scope&&window.DairyAIFarmerOffline)void window.DairyAIFarmerOffline.clearScope(scope).catch(()=>{});
+    invalidateFarmerReads();state.token=null;state.session=null;
+    sessionStorage.removeItem('dairyai-farmer-token');sessionStorage.removeItem(OFFLINE_SESSION_KEY);
+    localStorage.removeItem(OFFLINE_SESSION_KEY);
+    billHistory=null;selectedBillKey='';billDetailOpen=false;historyChecked=0;
+    state.farmerInboxLoaded=false;state.notifications=[];state.broadcasts=[];state.rows=[];
+    state.finalizedBills=[];state.profile=null;state.finance=null;state.summary=null;
+    state.todayRows=null;state.seenIds.clear();state.error='';state.message='';
+    if(typeof pushMessageUnsubscribe==='function')pushMessageUnsubscribe();
+    pushMessageUnsubscribe=null;pushLastRegisteredAt=0;
+  }
+  function expireFarmerSession(){
+    if(checkFarmerAuthChange())return;
+    farmerSignedOut=true;farmerRecovery=false;clearFarmerSession();loginPage();
+  }
   window.addEventListener('online',()=>{if(role==='farmer'&&!farmerSignedOut&&(state.token||state.session||farmerRecovery)){farmerRefreshPending=true;if(!document.hidden){farmerRefreshPending=false;lastResumeRefresh=Date.now();invalidateFarmerReads();void loadRole(true)}}});
   async function refreshFarmerToken(){
+    if(farmerSignedOut)throw Object.assign(new Error('Sign in required'),{status:401});
     if(farmerRefreshPromise)return farmerRefreshPromise;
     const refresh=async()=>{
       const response=await fetch('/api/v3/onboarding/session/refresh',{method:'POST',credentials:'same-origin',cache:'no-store'});
       if(!response.ok){const error=new Error('Session refresh failed');error.status=response.status;error.stage='refresh';error.ref=response.headers.get('x-request-id');throw error;}
-      const refreshed=await response.json();if(!refreshed.access_token||refreshed.role!=='FARMER')throw new Error('Invalid session response');state.token=refreshed.access_token;sessionSet('dairyai-farmer-token',state.token);
+      const refreshed=await response.json();if(farmerSignedOut||localGet(AUTH_CHANGE)!==authRevision)throw Object.assign(new Error('Session changed'),{status:401});if(!refreshed.access_token||refreshed.role!=='FARMER')throw new Error('Invalid session response');state.token=refreshed.access_token;sessionSet('dairyai-farmer-token',state.token);
       return state.token;
     };
     farmerRefreshPromise=(navigator.locks?.request ? navigator.locks.request('dairyai-farmer-refresh',refresh) : refresh()).finally(()=>{farmerRefreshPromise=null});
@@ -431,7 +474,7 @@
     }).catch(async error=>{
       if(error.status===401&&navigator.onLine!==false){
         try{await refreshFarmerToken();key=state.token+'|'+path;const value=await requestApi(path,method,body);if(generation===cacheGeneration){readCache.set(key,{value,until:Date.now()+60000});const scope=farmerOfflineScope();if(scope&&window.DairyAIFarmerOffline)await window.DairyAIFarmerOffline.put(scope,path,value).catch(()=>{})}return value}
-        catch(refreshError){throw refreshError}
+        catch(refreshError){if(refreshError.status===401||refreshError.status===403)expireFarmerSession();throw refreshError}
       }
       if(error.status===401||error.status===403||error.status===404)throw error;
       const saved=await persistentFarmerRead(path);
@@ -653,24 +696,51 @@
     root.querySelector('#farmerNoticesList')?.addEventListener('click',e=>{const b=e.target.closest('[data-message-uid]');if(b)void openNoticeEntry(b.dataset.messageUid)});
     const print=root.querySelector('#printStatement');if(print)print.onclick=printStatement;
     const logout=root.querySelector('#farmerLogout');if(logout)logout.onclick=async()=>{
-      farmerSignedOut=true;farmerRecovery=false;
-      if(!demo)await fetch('/api/v3/onboarding/session/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{});
-      const scope=farmerOfflineScope();if(scope&&window.DairyAIFarmerOffline)await window.DairyAIFarmerOffline.clearScope(scope).catch(()=>{});
-      invalidateFarmerReads();state.token=null;sessionStorage.removeItem('dairyai-farmer-token');sessionStorage.removeItem(OFFLINE_SESSION_KEY);localStorage.removeItem(OFFLINE_SESSION_KEY);billHistory=null;selectedBillKey='';billDetailOpen=false;historyChecked=0;state.farmerInboxLoaded=false;state.notifications=[];state.broadcasts=[];state.rows=[];state.finalizedBills=[];state.profile=null;state.finance=null;state.summary=null;state.todayRows=null;state.session=null;state.seenIds.clear();loginPage();
+      if(demo){location.replace('/farmer/');return}
+      if(farmerSignedOut||!confirm('लॉगआउट केल्यावर पुन्हा प्रवेशासाठी डेअरीकडून नवीन WhatsApp लिंक घ्यावी लागेल. लॉगआउट करायचे?'))return;
+      logout.disabled=true;farmerSignedOut=true;farmerRecovery=false;
+      // Hide account data immediately; serialize logout and activation/refresh.
+      const logoutRevision='logout:'+uuid();
+      authRevision=logoutRevision;sessionSet(AUTH_CHANGE,authRevision);localSet(AUTH_CHANGE,authRevision);
+      clearFarmerSession();loginPage();
+      const signOut=async()=>{
+        // A new activation may have queued behind this logout in another tab.
+        // Do not revoke its replacement cookie if it already finished.
+        if(localGet(AUTH_CHANGE)!==logoutRevision)return;
+        try{
+          const response=await fetch('/api/v3/onboarding/session/logout',{method:'POST',credentials:'same-origin',cache:'no-store',signal:globalThis.AbortSignal?.timeout?.(12000)});
+          if(!response.ok)throw Error('Logout failed');
+        }catch(_error){
+          const note=root.querySelector('#farmerLogoutNotice');
+          if(note)note.textContent='या फोनवर खाते बंद केले. सर्व्हरवर लॉगआउटची पुष्टी झाली नाही; नवीन लिंक मागवा.';
+        }
+      };
+      if(navigator.locks?.request)await navigator.locks.request('dairyai-farmer-refresh',signOut);else await signOut();
     };
     switchTab(state.farmerTab);
   }
-  function showError(error){state.error=String(error.message||error);state.message='';if(role==='collector')collectorPage();else if(role==='owner')ownerPage();else farmerPage()}
+  function showError(error){if(role==='farmer'&&!demo&&farmerSignedOut)return;state.error=String(error.message||error);state.message='';if(role==='collector')collectorPage();else if(role==='owner')ownerPage();else farmerPage()}
   function loginPage(recover=false,error=null){if(role==='farmer'&&!demo){
-    farmerRecovery=recover;
-    root.innerHTML=`<div class="panel login"><div class="farmer-login-art" aria-hidden="true"></div><div class="logo"><i>◒</i><span>माझी डेअरी</span></div>
-        <h2>${recover?'खाते जोडत आहे':'तुमचा दूध हिशोब'}</h2>
-        ${recover?'<p role="alert">खाते उघडता आले नाही. पुन्हा प्रयत्न करा.</p>':''}
-        ${error?`<p class="small">तपासणी: ${esc(error.stage||'startup')} · ${esc(error.status||error.name||'error')}${error.ref?' · Ref '+esc(error.ref):''} · v400</p>`:''}
-        <p class="sub">OTP, पासवर्ड किंवा डेअरी कोड लागत नाही.</p>
-        <p>पहिल्यांदा अ‍ॅप सुरू करण्यासाठी डेअरीकडून आलेली वैयक्तिक WhatsApp लिंक उघडा आणि <b>खाते सुरू करा</b> दाबा.</p>
-        <p class="sub">त्याच फोनवर पुढे अ‍ॅप आपोआप उघडेल. नवीन फोन किंवा मुदत संपलेले सत्र असल्यास डेअरीकडून नवीन लिंक मागा.</p><button class="primary" id="farmerRetry" type="button">पुन्हा प्रयत्न करा</button></div>`;
-    root.querySelector('#farmerRetry').onclick=()=>{farmerSignedOut=false;void loadRole()};
+    farmerRecovery=recover&&!farmerSignedOut;
+    const phone=localGet(CONTACT),validPhone=/^91[6-9]\d{9}$/.test(phone)?phone:'';
+    const wa='https://wa.me/'+validPhone+'?text='+encodeURIComponent('नमस्कार, माझी डेअरी अ‍ॅप पुन्हा सुरू करण्यासाठी नवीन वैयक्तिक लिंक पाठवा.');
+    const transient=farmerRecovery&&(!error||!error.status||error.status===429||error.status>=500);
+    root.innerHTML=`<main class="panel login farmer-recovery"><div class="logo"><i>◒</i><span>माझी डेअरी</span></div>
+        <h2>${transient?'खाते उघडता आले नाही':farmerSignedOut?'पुन्हा खाते सुरू करा':'तुमचा दूध हिशोब'}</h2>
+        <p id="farmerLogoutNotice" role="status">${transient?'इंटरनेट तपासा आणि पुन्हा प्रयत्न करा.':farmerSignedOut?'नवीन वैयक्तिक लिंक मिळाल्यावर खाते पुन्हा उघडेल.':'डेअरीकडून आलेली वैयक्तिक WhatsApp लिंक उघडा.'}</p>
+        ${transient?'<button class="primary" id="farmerRetry" type="button">पुन्हा प्रयत्न करा</button>':''}
+        <a class="primary farmer-link-request" href="${esc(wa)}" target="_blank" rel="noopener noreferrer">WhatsApp वर नवीन लिंक मागवा</a>
+        <details class="farmer-recovery-paste"><summary>नवीन लिंक मिळाली आहे?</summary><form id="farmerRecoveryLink"><label for="farmerInviteInput">WhatsApp मधील लिंक कॉपी करून येथे टाका.</label><input type="url" id="farmerInviteInput" autocomplete="off" required placeholder="https://…"><button class="primary" type="submit">लिंक उघडा</button><p id="farmerInviteError" role="alert" hidden>या डेअरी अ‍ॅपची वैध लिंक टाका.</p></form></details>
+        <p class="sub">${validPhone?'लिंक मिळाल्यावर ती WhatsApp मधून उघडा.':'WhatsApp मध्ये आपल्या डेअरी मालकाचा संपर्क निवडा.'} आधीचे अ‍ॅप काढण्याची किंवा पुन्हा इन्स्टॉल करण्याची गरज नाही.</p></main>`;
+    root.querySelector('#farmerRetry')?.addEventListener('click',()=>{void loadRole()});
+    root.querySelector('#farmerRecoveryLink').onsubmit=event=>{
+      event.preventDefault();
+      try{
+        const link=new URL(root.querySelector('#farmerInviteInput').value.trim()),invite=link.searchParams.get('invite')||'';
+        if(link.origin!==location.origin||!['/farmer/activate','/farmer/','/onboarding/join.html','/ecosystem/farmer.html'].includes(link.pathname)||!/^[A-Za-z0-9_-]{20,200}$/.test(invite))throw Error('Invalid invitation');
+        location.assign('/farmer/activate?invite='+encodeURIComponent(invite));
+      }catch(_error){root.querySelector('#farmerInviteError').hidden=false;}
+    };
     return;}root.innerHTML=`<div class="panel login"><div class="logo"><i>◒</i><span>DairyAI</span></div><h2 style="margin-top:32px">${role==='collector'?'Collector':role==='owner'?'Dairy owner / Tester':'Farmer'} login</h2><p class="sub">Use a pilot account created by the dairy owner.</p>${state.error?`<div class="alert error">${esc(state.error)}</div>`:""}<form id="login"><div class="field"><label>Email</label><input name="identifier" required type="email" autocomplete="username"></div><div class="field"><label>Password</label><input name="password" required type="password" autocomplete="current-password"></div><button type="submit" class="primary">Sign in</button><div class="alert error" id="login-error" hidden></div></form><div class="sep"></div><a class="link" href="${role}.html?demo=1">Preview sample interface →</a></div>`;
     root.querySelector('#login').onsubmit=async e=>{
       e.preventDefault();const data=Object.fromEntries(new FormData(e.target));try{
@@ -691,11 +761,11 @@
     state.offlineDataUsed=false;
     if(demo){state.session={role:role.toUpperCase()};state.farmers=sampleFarmers;state.rows=role==='farmer'?sampleRows.filter(r=>r.farmer_id===105):sampleRows;state.pending=sampleRows.filter(r=>r.status==='RECEIVED');state.pendingCursor=null;state.daySummary={litres:'24.450',confirmed_amount:'327.25',pending_quality:2};state.farmerId=105;state.notifications=demoNotes.map(n=>({...n,created_at:new Date().toISOString()}));state.profile={name:'सुनिता पाटील',code:'105',milk_category:'COW1',bachat_per_litre:'1.00',government_farmer_id:'MH-SAMPLE-105',cow_ids:['COW-SAMPLE-01'],verified:true};state.summary={litres:'23.700',milk_earnings:'908.85'};state.finance={available:false,advance_rates:[]};
     } else {
+      if(role==='farmer'&&farmerSignedOut){loginPage();return}
       if(!state.token && role==='farmer'){
-        if(farmerSignedOut){loginPage();return}
         if(navigator.onLine===false){state.session=readFarmerOfflineSession();if(!state.session){loginPage(true);return}}
         else try{await refreshFarmerToken()}catch(err){
-          if(err.status===401||err.status===403){state.session=null;sessionStorage.removeItem(OFFLINE_SESSION_KEY);localStorage.removeItem(OFFLINE_SESSION_KEY);billHistory=null;selectedBillKey='';billDetailOpen=false;historyChecked=0;loginPage(false,err);return}
+          if(err.status===401||err.status===403){expireFarmerSession();return}
           loginPage(true,err);return;
         }
       }
@@ -712,16 +782,17 @@
           if(saved&&(!err.status||err.status>=500)){state.session=saved;state.offlineDataUsed=true}
           else if(err.status===401||err.status===403){
             try{await refreshFarmerToken()}catch(refreshError){
-              if(refreshError.status===401||refreshError.status===403){invalidateFarmerReads();state.token=null;state.session=null;sessionStorage.removeItem('dairyai-farmer-token');sessionStorage.removeItem(OFFLINE_SESSION_KEY);localStorage.removeItem(OFFLINE_SESSION_KEY);billHistory=null;selectedBillKey='';billDetailOpen=false;historyChecked=0;loginPage(false,refreshError);return}
+              if(refreshError.status===401||refreshError.status===403){expireFarmerSession();return}
               loginPage(true,refreshError);return;
             }
             state.session=await api('/api/v3/me');
           }else throw err;
         }
+        if(role==='farmer'&&(farmerSignedOut||checkFarmerAuthChange()))return;
         const allowed=role==='collector'?['COLLECTOR','OWNER','MANAGER']:role==='owner'?['OWNER','MANAGER','TESTER']:['FARMER'];
         if(!allowed.includes(state.session?.role))throw new Error(`Your ${state.session?.role} account cannot open the ${role} interface`);
         if(role==='farmer'&&!validFarmerSession(state.session))throw new Error('Invalid farmer identity response');
-        if(role==='farmer'&&!state.offlineDataUsed)saveFarmerOfflineSession(state.session);
+        if(role==='farmer'&&!state.offlineDataUsed){saveFarmerOfflineSession(state.session);const contact=String(state.session.dairy_phone||'').replace(/[^0-9]/g,'');localSet(CONTACT,/^(?:91)?[6-9]\d{9}$/.test(contact)?(contact.length===10?'91'+contact:contact):'');}
         if(role!=='farmer'){
           const farmers=await api('/api/v3/farmers?limit=50');state.farmers=farmers.farmers;
           state.farmerId=state.farmerId||state.farmers[0]?.id;
@@ -740,6 +811,7 @@
         else{
           const qs=`start=${state.start}&end=${state.end}`;
           const {collections,summary,profile,finance,finalized_bills=[],previous_finalized_bill=null}=await api('/api/v3/farmer/dashboard?'+qs).catch(async error=>{if(navigator.onLine!==false)throw error;const saved=await persistentFarmerRead('last-dashboard');if(!saved)throw error;state.start=saved.summary.start;state.end=saved.summary.end;return saved});
+          if(farmerSignedOut||checkFarmerAuthChange())return;
           if(!state.offlineDataUsed&&navigator.onLine!==false){const scope=farmerOfflineScope();if(scope)await window.DairyAIFarmerOffline?.put(scope,'last-dashboard',{collections,summary,profile,finance,finalized_bills,previous_finalized_bill}).catch(()=>{})}state.rows=collections.rows;state.summary=summary;state.profile=profile;state.finance=finance;state.finalizedBills=finalized_bills;state.previousFinalizedBill=previous_finalized_bill;state.loadedRange=state.start+'|'+state.end;
           const now=dateOffset(0);if(state.start<=now&&state.end>=now){state.todayRows=collections.rows.filter(r=>r.collection_date===now);state.todayUnavailable=false}
           else state.todayUnavailable=!Array.isArray(state.todayRows);
@@ -756,6 +828,7 @@
         showError(err);return
       }
     }
+    if(role==='farmer'&&!demo&&farmerSignedOut){loginPage();return}
     farmerRecovery=false;
     if(role==='farmer'&&!demo)void loadBillHistory();
     if(role==='collector')collectorPage();else if(role==='owner')ownerPage();else farmerPage();

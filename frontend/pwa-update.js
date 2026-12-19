@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
-  const RELEASE='432'; // Keep in sync with /api/version; bump each release.
+  const RELEASE='433'; // Keep in sync with /api/version; bump each release.
   const farmer=location.pathname.startsWith('/farmer/')||location.pathname.endsWith('/farmer.html');
   const collector=location.pathname.startsWith('/collector/')||location.pathname.includes('/collector.html');
   let pending=null,activating=false,lastCheck=0,registration=null;
@@ -64,6 +64,7 @@
     }catch(error){if(manual)status('अपडेट तपासता आले नाही. इंटरनेट आणि सर्व्हर तपासा.');}
   }
   const versionLabel=document.createElement('small');
+  versionLabel.id='dairyai-version-label';
   versionLabel.textContent='DairyAI v'+RELEASE;
   versionLabel.style.cssText='position:fixed;top:2px;right:5px;z-index:1000;font:10px system-ui;color:#64748b;pointer-events:none';
   document.body.append(versionLabel);

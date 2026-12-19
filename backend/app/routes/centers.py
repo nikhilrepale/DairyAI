@@ -71,6 +71,44 @@ def centers(ctx: EcosystemDep, db: Session = Depends(get_db)):
     return {'centers':[{'id': x.id,'code': x.code,'name': x.name} for x in rows]}
 
 
+@router.get('/owner/centres-directory')
+def centres_directory(ctx: Manage, db: Session = Depends(get_db)):
+    # Three bounded tenant-scoped aggregates; no per-centre round trips.
+    did = ctx.dairy.id
+    rows = db.query(DairyCenter).filter_by(dairy_id=did, active=True).order_by(DairyCenter.name).all()
+    farmers = dict(db.query(CenterFarmer.center_id, func.count(Customer.id))
+        .join(Customer, and_(Customer.id == CenterFarmer.farmer_id, Customer.dairy_id == did))
+        .filter(CenterFarmer.dairy_id == did, Customer.active.is_(True))
+        .group_by(CenterFarmer.center_id).all())
+    collectors = dict(db.query(CenterCollector.center_id, func.count(User.id))
+        .join(User, User.id == CenterCollector.user_id)
+        .join(DairyMembership, and_(DairyMembership.user_id == User.id, DairyMembership.dairy_id == did))
+        .filter(CenterCollector.dairy_id == did, User.active.is_(True),
+                DairyMembership.active.is_(True), DairyMembership.role == 'COLLECTOR')
+        .group_by(CenterCollector.center_id).all())
+    return {'centers': [{'id': c.id, 'name': c.name, 'code': c.code,
+        'farmer_count': farmers.get(c.id, 0), 'collector_count': collectors.get(c.id, 0)} for c in rows]}
+
+
+@router.put('/centers/{center_id}')
+def update_center(center_id: int, body: CenterIn, ctx: Manage, db: Session = Depends(get_db)):
+    row = db.query(DairyCenter).filter_by(dairy_id=ctx.dairy.id, id=center_id, active=True).first()
+    if not row:
+        raise HTTPException(404, 'Collection centre not found')
+    code, name = body.code.strip(), body.name.strip()
+    if not code or len(name) < 2:
+        raise HTTPException(422, 'Enter a centre code and name')
+    row.code, row.name = code, name
+    try:
+        db.flush()
+        record_audit(db, ctx.dairy.id, ctx.user.id, 'center_updated', 'dairy_center', row.id, {'code': code})
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'Center code already exists') from exc
+    return {'id': center_id, 'code': code, 'name': name}
+
+
 @router.post('/centers', status_code=201)
 def create_center(body: CenterIn, ctx: Manage, db: Session = Depends(get_db)):
     row = DairyCenter(dairy_id=ctx.dairy.id, code=body.code.strip(),name=body.name.strip())

@@ -594,15 +594,37 @@ async function quickDialogSave(){const roll=value('qmdRoll').trim(),quantity=val
 // One keyboard-first quality workspace (CHECK -> READY -> SENT/Home).
 const rowCells=['litres','fat','snf','confirm'];
 async function centersPage(){
- const [list,summary]=await Promise.all([api('/api/v3/centers'),
-  api(`/api/v3/owner/workflow/centers-summary?${qs({collection_date:state.entryDay,shift:state.entryShift})}`)]);
- const stats=new Map((summary.centers||[]).map(c=>[c.id,c]));
- $('#view').innerHTML=`<section class="entry-head"><div><h2>${t('दूध संकलन केंद्रे','Collection centres')}</h2>
- <p class="small-muted">${t('प्रत्येक केंद्राची आजची दूध संकलन स्थिती.','Today’s milk collection progress by centre.')}</p></div>
- <div class="actions">${btn(t('＋ नवीन केंद्र','Create centre'),'ownerNewCenter','primary')}</div></section>
- <section class="centre-card-grid">${(list.centers||[]).map(c=>{const a=stats.get(c.id)||{check:0,ready:0,sent:0};
-  return `<article class="centre-card panel"><div class="centre-card-head"><div><h3>${clean(c.name)}</h3><small>${clean(c.code)}</small></div></div>
-  <div class="centre-card-summary"><span>${t('तपासणी बाकी','Checking')} <b>${num(a.check)}</b></span><span>${t('तयार','Ready')} <b>${num(a.ready)}</b></span><span>${t('पाठवले','Sent')} <b>${num(a.sent)}</b></span></div></article>`}).join('')||empty(t('अजून संकलन केंद्र नाही','No collection centres'))}</section>`;
+ const manage=['OWNER','MANAGER'].includes(state.session?.role),scope=ownerOfflineScope();
+ const list=await api(manage?'/api/v3/owner/centres-directory':'/api/v3/centers');
+ if(state.page!=='centers'||scope!==ownerOfflineScope())return;
+ state.centreDirectory=list.centers||[];
+ $('#view').innerHTML=`<section class="panel centre-directory"><div class="centre-directory-head"><h2>${t('संकलन केंद्रे','Collection centres')}</h2>${manage?btn(t('＋ नवीन केंद्र','New centre'),'ownerNewCenter','primary'):''}</div>
+ <div class="centre-directory-list">${state.centreDirectory.map(c=>`<button type="button" class="centre-directory-row" ${manage?`data-action="ownerCentreDetail" data-id="${Number(c.id)}"`:'disabled'}><span><b>${clean(c.name)}</b><small>${clean(c.code)}${manage?` · ${num(c.farmer_count)} ${t('शेतकरी','farmers')} · ${num(c.collector_count)} ${t('संकलक','collectors')}`:''}</small></span>${manage?'<span aria-hidden="true">›</span>':''}</button>`).join('')||empty(t('अजून संकलन केंद्र नाही','No collection centres'))}</div></section>`;
+}
+function ownerCentreDetail(el){
+ const c=state.centreDirectory?.find(row=>row.id===Number(el.dataset.id));if(!c)return;
+ state.selectedCentre=c.id;
+ showModal(clean(c.name),`<div class="centre-detail"><div class="centre-detail-heading"><span>${clean(c.code)}</span>${btn(t('संपादन','Edit'),'ownerCentreEdit','outline')}</div>
+ <button type="button" class="centre-directory-row" data-action="ownerCentreFarmers"><b>${t('शेतकरी','Farmers')}</b><span>${num(c.farmer_count)} ›</span></button>
+ <button type="button" class="centre-directory-row" data-action="ownerCentreCollectors"><b>${t('संकलक','Collectors')}</b><span>${num(c.collector_count)} ›</span></button></div>`);
+}
+function ownerCentreFarmers(){const id=state.selectedCentre;if(!id)return;farmerRegister.center=String(id);farmerRegister.q='';closeModal();return go('customers')}
+async function ownerCentreCollectors(){
+ const id=state.selectedCentre,scope=ownerOfflineScope(),c=state.centreDirectory?.find(row=>row.id===id);if(!c)return;
+ const data=await api('/api/v3/owner/collectors');
+ if(state.page!=='centers'||scope!==ownerOfflineScope()||id!==state.selectedCentre||!$('#dialog').open)return;
+ const rows=(data.collectors||[]).filter(row=>Number(row.center_id)===id);
+ showModal(`${clean(c.name)} · ${t('संकलक','Collectors')}`,`<div class="centre-detail">${rows.map(row=>`<div class="centre-collector-row"><b>${clean(row.name)}</b>${btn(t('WhatsApp लिंक','WhatsApp link'),'ownerInviteCollector','outline small',`data-id="${Number(row.user_id)}"`)}</div>`).join('')||empty(t('संकलक नेमलेला नाही','No assigned collector'))}</div>`,btn(t('मागे','Back'),'ownerCentreBack','outline'));
+}
+function ownerCentreBack(){ownerCentreDetail({dataset:{id:state.selectedCentre}})}
+function ownerCentreEdit(){
+ const c=state.centreDirectory?.find(row=>row.id===state.selectedCentre);if(!c)return;
+ showModal(t('केंद्र संपादन','Edit centre'),`<div class="formgrid">${input('ownerCenterCode',t('केंद्र कोड','Centre code'),c.code,'text','maxlength="32" required')}${input('ownerCenterName',t('केंद्राचे नाव','Centre name'),c.name,'text','maxlength="120" required')}</div>`,btn(t('जतन करा','Save'),'ownerCentreUpdate','primary'));
+}
+async function ownerCentreUpdate(){
+ const id=state.selectedCentre,code=value('ownerCenterCode').trim(),name=value('ownerCenterName').trim();
+ if(!id||!code||name.length<2)throw Error(t('केंद्र कोड आणि नाव भरा','Enter centre code and name'));
+ await put(`/api/v3/centers/${id}`,{code,name});closeModal();toast(t('केंद्र जतन झाले','Centre saved'));await go('centers');
 }
 
 function ownerNewCenter(){
@@ -3208,7 +3230,7 @@ billingPage=async function(...args){await originalBillingPage(...args);if(state.
 payrollPage=async function(...args){await originalPayrollPage(...args);decorateWorkspace('payments');};
 rebatesPage=async function(...args){await originalRebatesPage(...args);decorateWorkspace('payments');};
 customersPage=async function(...args){await originalCustomersPage(...args);decorateWorkspace('people');};
-centersPage=async function(...args){await originalCentersPage(...args);decorateWorkspace('people');};
+centersPage=async function(...args){await originalCentersPage(...args);if(state.page==='centers')decorateWorkspace('people');};
 const originalPeopleWorkersPage=peopleWorkersPage;
 peopleWorkersPage=async function(...args){await originalPeopleWorkersPage(...args);if(state.page==='peopleWorkers')decorateWorkspace('people');};
 
@@ -3249,7 +3271,7 @@ const handlers={
   openTermLedger:()=>{if(!ledgerConfirmDiscard())return;state.workflowStage='TERM';return go('check')},
   openFarmerSheet:()=>{storageWrite(sessionStorage,'dairyai-v3-token',state.token);location.href='/ecosystem/farmers.html'},
   openOnboarding:()=>{location.href='/platform-admin/'},
-  ownerNewCenter,ownerSaveCenter,ownerCollectorDialog,ownerSaveCollector,
+  ownerNewCenter,ownerSaveCenter,ownerCollectorDialog,ownerSaveCollector,ownerCentreDetail,ownerCentreFarmers,ownerCentreCollectors,ownerCentreBack,ownerCentreEdit,ownerCentreUpdate,
   openCollectorApp:()=>{location.href='/collector/'},
   openFarmerApp:()=>{location.href='/farmer/'},
  editFarmerProfile,saveFarmerProfile,
@@ -3415,8 +3437,13 @@ init();
 
 async function referralsPage(){
  const data=await api('/api/owner/referrals');if(state.page!=='referrals')return;
- const link=data.url;
+ const link=data.url,completed=Math.max(0,Number(data.completed)||0);
  const message=t('मी DairyAI वापरत आहे. आपल्या डेअरीचा खर्च व वेळेची संभाव्य बचत स्वतः मोजा: ','I use DairyAI. Learn more for your dairy: ')+link;
- $('#view').innerHTML=`<section class="panel"><h2>${t('२ यशस्वी शिफारसी = ₹१०० मासिक सवलत','2 successful referrals = ₹100 monthly discount')}</h2><p>${t('पूर्ण शिफारसी','Completed referrals')}: <strong>${data.completed} / 2</strong></p><progress max="2" value="${Math.min(2,data.completed)}"></progress><p>${data.discount_from? t('सवलत लागू तारीख: ','Discount effective: ')+clean(data.discount_from):t('नवीन डेअरी सुरू झाल्यानंतर प्रशासक शिफारस पूर्ण करेल.','Admin confirms after installation.')}</p><div class="actions"><a class="btn" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(message)}">WhatsApp ${t('वर पाठवा','share')}</a><button class="btn outline" id="copyReferral">${t('लिंक कॉपी करा','Copy link')}</button></div></section><section class="panel"><h2>${t('माझ्या शिफारसी','My referrals')}</h2>${data.referrals.length?data.referrals.map(r=>`<p>${clean(r.name)} · ${r.completed_on?clean(r.completed_on)+' · '+t('पूर्ण','Completed'):t('बाकी','Pending')}</p>`).join(''):t('अद्याप शिफारस पूर्ण नाही.','No completed referrals yet.')}</section>`;
+ $('#view').innerHTML=`<section class="panel referral-workspace"><div class="referral-reward"><span>${t('२ यशस्वी शिफारसी','2 successful referrals')}</span><h2>₹100 ${t('/ महिना सवलत','/ month discount')}</h2></div>
+ <div class="referral-progress"><strong>${num(completed)} / 2 ${t('पूर्ण','completed')}</strong><progress max="2" value="${Math.min(2,completed)}" aria-label="${t('पूर्ण शिफारसी','Completed referrals')}"></progress></div>
+ <p class="small-muted">${data.discount_from?t('सवलत लागू तारीख: ','Discount effective: ')+clean(data.discount_from):t('नवीन डेअरी सुरू झाल्यावर प्रशासक शिफारस पूर्ण करेल.','Admin confirms after installation.')}</p>
+ <a class="btn primary referral-share" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(message)}">WhatsApp ${t('वर लिंक पाठवा','share link')}</a>
+ <div class="referral-secondary"><a class="btn outline" target="_blank" rel="noopener noreferrer" href="${clean(link)}">${t('लिंक कशी दिसेल?','Preview link')} ›</a><button class="btn outline" id="copyReferral">${t('लिंक कॉपी करा','Copy link')}</button></div>
+ ${data.referrals.length?`<details class="referral-history"><summary>${t('माझ्या शिफारसी','My referrals')} (${data.referrals.length})</summary>${data.referrals.map(r=>`<div><span>${clean(r.name)}</span><b>${r.completed_on?t('पूर्ण','Completed')+' · '+clean(r.completed_on):t('बाकी','Pending')}</b></div>`).join('')}</details>`:''}</section>`;
  $('#copyReferral').onclick=async()=>{try{await navigator.clipboard.writeText(link);toast(t('लिंक कॉपी झाली','Link copied'))}catch(e){alertError(e)}};
 }

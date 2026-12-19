@@ -507,7 +507,7 @@ def _issue_farmer_invitation(farmer: Customer, context, db: Session):
                         recipient_phone=phone,expires_at=instant+INVITE_LIFETIME))
     record_audit(db,context.dairy.id,context.user.id,'farmer_invited','customer',farmer.id,{})
     db.commit()
-    return {'phone':phone,'url':f'{public_origin}/onboarding/join.html?invite={quote(raw)}',
+    return {'phone':phone,'url':f'{public_origin}/farmer/activate?invite={quote(raw)}',
             'expires_in_hours':24,'name':farmer.name,'local_only':local_only,
             'lan_only':public_origin.startswith('http://') and not local_only,
             'local_link_activation':allow_local_link_claim(),
@@ -827,7 +827,10 @@ def logout(request:Request,response:Response,db:Session=Depends(get_db)):
         db.query(FarmerRefreshSession).filter_by(token_hash=token_digest(raw)).update(
             {'revoked_at':now()},synchronize_session=False)
         db.commit()
-    response.delete_cookie('dairyai_farmer_refresh',path='/api/v3/onboarding/session')
+    response.delete_cookie('dairyai_farmer_refresh',path='/api/v3/onboarding/session',
+        httponly=True, secure=(os.getenv('DAIRYAI_ENV','production')!='development' or
+                                os.getenv('PUBLIC_APP_BASE_URL','').startswith('https://')), samesite='strict')
+    response.headers['Cache-Control']='no-store'
     return {'ok':True}
 
 

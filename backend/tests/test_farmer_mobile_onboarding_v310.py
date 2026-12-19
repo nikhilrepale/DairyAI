@@ -165,12 +165,12 @@ def test_local_dev_invitation_origin_default_and_private_lan(app_client, monkeyp
     monkeypatch.delenv('PUBLIC_APP_BASE_URL',raising=False)
     local=client.post(setup(auth,f'/farmers/{fid}/invite'),headers=auth)
     assert local.status_code==200,local.text
-    assert local.json()['url'].startswith('http://localhost:8000/onboarding/join.html?invite=')
+    assert local.json()['url'].startswith('http://localhost:8000/farmer/activate?invite=')
     assert local.json()['local_only'] is True
     monkeypatch.setenv('PUBLIC_APP_BASE_URL','http://192.168.1.20:8000')
     lan=client.post(setup(auth,f'/farmers/{fid}/invite'),headers=auth)
     assert lan.status_code==200,lan.text
-    assert lan.json()['url'].startswith('http://192.168.1.20:8000/onboarding/join.html?invite=')
+    assert lan.json()['url'].startswith('http://192.168.1.20:8000/farmer/activate?invite=')
     assert lan.json()['local_only'] is False
 
 

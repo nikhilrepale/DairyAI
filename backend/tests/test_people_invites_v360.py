@@ -17,7 +17,7 @@ def test_collector_creates_farmer_and_can_issue_only_own_centre_invite(env, monk
     assert result.status_code == 200, result.text
     body = result.json()
     assert body['phone'] == '9876543210'
-    assert body['url'].startswith('https://dairyai-test.example/onboarding/join.html?invite=')
+    assert body['url'].startswith('https://dairyai-test.example/farmer/activate?invite=')
     old = parse_qs(urlsplit(body['url']).query)['invite'][0]
     assert len(old) > 30
     second = env.post(url, headers=actors['COLLECTOR'])

@@ -73,5 +73,5 @@ def test_platform_created_farmer_can_have_different_whatsapp_phone(monkeypatch):
         assert row.whatsapp_phone=='9234567890'
         result=invite(row.id,request=None,context=ctx,db=db)
         assert result['local_only'] is True
-        assert '/onboarding/join.html?invite=' in result['url']
+        assert '/farmer/activate?invite=' in result['url']
     engine.dispose()

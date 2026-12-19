@@ -293,3 +293,14 @@ body[data-view="farmer"] .farmer-topbar > .farmer-profile-button{margin-inline-s
  body .scrolltable,body .table-wrap,body .receipt-table-wrap,body .grid-wrap,body .table-scroll{max-height:none;height:auto;overflow-x:auto;overflow-y:hidden;touch-action:auto;overscroll-behavior:auto}
  body img{touch-action:auto}
 }
+
+/* Account recovery is a single focused action, not a diagnostic screen. */
+.farmer-recovery{max-width:420px;margin:clamp(40px,12vh,120px) auto;padding:24px;text-align:center}
+.farmer-recovery .logo{justify-content:center;margin-bottom:24px}
+.farmer-recovery h2{font-size:1.35rem}
+.farmer-recovery p{line-height:1.55}
+.farmer-recovery .farmer-link-request{display:block;text-decoration:none;text-align:center;margin:14px 0}
+
+body:has(.farmer-recovery) #dairyai-version-label{display:none}
+
+.farmer-recovery-paste{margin:14px 0;text-align:left;font-size:.92rem}.farmer-recovery-paste summary{cursor:pointer;color:#175b3a;font-weight:650}.farmer-recovery-paste form{display:grid;gap:8px;margin-top:10px}.farmer-recovery-paste input{min-width:0;width:100%;box-sizing:border-box}

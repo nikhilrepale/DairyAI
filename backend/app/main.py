@@ -1349,11 +1349,19 @@ def staff_onboarding_page():
         headers={'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
                  'X-Content-Type-Options': 'nosniff'})
 
+@app.get('/farmer/activate', include_in_schema=False)
 @app.get('/onboarding/join.html', include_in_schema=False)
 def onboarding_join_page():
     return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'onboarding' / 'join.html',
         headers={'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer',
                  'X-Content-Type-Options':'nosniff'})
+
+@app.get('/farmer/activation.js', include_in_schema=False)
+def farmer_activation_script():
+    # Separate URL avoids an old installed worker serving a cached onboarding script.
+    return FileResponse(FRONTEND / 'onboarding' / 'join.js', media_type='application/javascript',
+        headers={'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'})
+
 
 _onboarding_ui = Path(__file__).resolve().parents[2] / 'frontend' / 'onboarding'
 if _onboarding_ui.exists():

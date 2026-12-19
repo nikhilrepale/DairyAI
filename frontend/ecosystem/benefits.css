@@ -1,1 +1,24 @@
 .benefit-calculator{color:#153e2d;line-height:1.5;min-width:0}.benefit-calculator label{display:block;margin:12px 0}.benefit-calculator input[type=range]{display:block;width:100%;accent-color:#175b3a;margin:10px 0}.benefit-calculator input[type=number]{display:block;width:100%;padding:8px;border:1px solid #ccd9cf;border-radius:8px;font:inherit}.benefit-calculator article{background:#f3f7f3;border:1px solid #dce8df;border-radius:12px;padding:14px;margin:12px 0}.benefit-calculator h3{margin:0 0 8px}.benefit-calculator strong{color:#175b3a;font-size:1.2em}.benefit-calculator summary{cursor:pointer;color:#175b3a;font-weight:600}.benefit-calculator small,.benefit-note{font-size:.85em;color:#526b5b}.benefit-calculator output{float:right;font-weight:600}.farmer-trust-link{display:block;width:100%;text-align:left;background:#edf4ee;border:1px solid #dce8df;border-radius:12px;padding:12px;color:#175b3a;font:inherit;margin:10px 0;cursor:pointer}.farmer-trust-link small{display:block;margin-top:3px}
+
+/* Referral page: both roles use the same compact shell, never shown together. */
+.ref-public{box-sizing:border-box;margin:0;background:#f3f7f3;color:#173f2e;font:16px/1.5 system-ui,sans-serif}
+.ref-public *{box-sizing:border-box}.ref-main{max-width:720px;margin:auto;padding:18px clamp(14px,3vw,28px)}
+.ref-main header{font-weight:800;font-size:1.35rem;color:#175b3a}.ref-main h1{font-size:1.4rem;margin:12px 0}.ref-main h2{font-size:1.13rem;margin:0 0 8px}
+.ref-tabs{display:grid;grid-template-columns:1fr 1fr;background:#e7eee7;border-radius:10px;padding:4px;gap:4px}
+.ref-tabs button{background:transparent;border:0;border-radius:8px;padding:12px;color:#173f2e;font:inherit;font-weight:650;cursor:pointer}
+.ref-tabs button[aria-pressed=true]{background:#175b3a;color:white}
+.ref-main [data-ref-panel]{margin-top:12px;background:white;border:1px solid #dce8df;border-radius:12px;padding:14px}
+.ref-main [hidden]{display:none!important}.ref-price{margin:0 0 12px;background:#e8f4eb;padding:9px;border-radius:8px;text-align:center;font-weight:650}
+.ref-price small{display:block;font-weight:400;font-size:.79em}.ref-benefits{margin:10px 0;padding-inline-start:20px}.ref-benefits li{padding:3px 0}
+.ref-main a.primary,.ref-main a.secondary,.ref-primary{display:block;text-align:center;padding:11px;border-radius:9px;text-decoration:none;font-weight:650;margin-top:8px;background:#175b3a;color:white}
+.ref-main a.secondary{background:white;border:1px solid #175b3a;color:#175b3a}
+.ref-main footer{text-align:center;font-size:.8em;color:#526b5b;margin:12px 0;overflow-wrap:anywhere}
+.benefit-breakdown{border:1px solid #dce8df;border-radius:9px;overflow:hidden}
+.benefit-line{display:flex;justify-content:space-between;gap:12px;padding:8px 10px;align-items:center;border-bottom:1px solid #e4ebe5}
+.benefit-line:last-child{border-bottom:0}.benefit-line span{min-width:0;overflow-wrap:anywhere}.benefit-line b{font-variant-numeric:tabular-nums;text-align:right;flex-shrink:0}
+.benefit-net{text-align:center;background:#e6f4ea;border-radius:10px;padding:12px;margin-top:10px;color:#175b3a}
+.benefit-net strong,.benefit-net small{display:block}.benefit-net strong{font-size:1.35rem}.benefit-time{font-size:.9em;margin:8px 0}
+.benefit-details{padding:10px 0;border-top:1px solid #e3ebe4}.benefit-details h3{font-size:1rem;margin-top:10px}
+.benefit-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.benefit-fields label{margin:5px 0;min-width:0;font-size:.85em}
+.benefit-fields input{min-width:0}.benefit-note{overflow-wrap:anywhere;margin-bottom:0}
+@media(max-width:360px){.benefit-fields{grid-template-columns:1fr}.benefit-line{font-size:.86em}}

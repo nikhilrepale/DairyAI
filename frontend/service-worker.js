@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v432-test-reliability";
+const CACHE_NAME = "dairyai-shell-v433-account-recovery";
 const SHELL_ASSETS = [
   "/",
   "/owner/",
@@ -139,6 +139,8 @@ self.addEventListener("fetch", event => {
   // fall back to the correct cached role shell when offline. Never cache API
   // responses or authenticated data as HTML navigation documents.
   if (request.mode === "navigate") {
+    // A private invitation must always be fetched, never replaced by a cached shell.
+    if (url.pathname === "/farmer/activate" || url.searchParams.has("invite")) return;
     const shellPath = roleShellFor(url.pathname);
     if (!shellPath) return;
     event.respondWith((async () => {
