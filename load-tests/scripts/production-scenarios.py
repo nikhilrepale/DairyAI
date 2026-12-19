@@ -5,6 +5,7 @@ journal (e.g. restart the staging API); never regenerate UUIDs on retry.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from datetime import date, timedelta
 import json
 import os
@@ -22,7 +23,7 @@ def safe_api(base):
     origin=urlsplit(base); production=urlsplit(os.environ.get('PRODUCTION_URL',''))
     if (os.getenv('STAGING_CONFIRM')!='I_UNDERSTAND' or origin.scheme!='https'
         or production.scheme!='https' or not origin.hostname or not production.hostname
-        or origin.hostname==production.hostname or origin.path not in ('','/') or origin.query or origin.fragment):
+        or origin.username or origin.password or origin.hostname==production.hostname or origin.path not in ('','/') or origin.query or origin.fragment):
         raise SystemExit('Refusing: explicit distinct HTTPS staging and production origins required')
 
 
@@ -78,16 +79,30 @@ def run_load(args, fixtures):
         if not fixture or not all(e['farmer_id'] in fixture['farmer_ids'] for e in task['entries']):
             raise SystemExit('Journal does not match synthetic fixture')
     started=time.monotonic()
+    writers_done=Event()
+    def preflight_get(conn,path):
+        for attempt in range(1,args.retries+1):
+            response=None
+            try:
+                response=conn.get(path)
+                if response.status_code not in (429,503,500,408):
+                    response.raise_for_status()
+                    return response
+            except httpx.RequestError:
+                pass
+            time.sleep(retry_after(response,attempt))
+        raise RuntimeError('Synthetic preflight unavailable; no permission to assume successful authentication')
+
     def device(task):
         token=by_code[task['dairy_code']]['collector_tokens'][task['collector_index']]
         latencies=[];statuses={};confirmed=set();failures=[]
         with httpx.Client(base_url=args.base,headers={'Authorization':'Bearer '+token},
                           timeout=30,follow_redirects=False) as conn:
             # Prove auth role and synthetic tenant before any writes.
-            me=conn.get('/api/v3/me');me.raise_for_status()
+            me=preflight_get(conn,'/api/v3/me')
             if me.json().get('role')!='COLLECTOR' or me.json().get('dairy')!='Synthetic Load Test Dairy '+task['dairy_code'][-2:]:
                 raise RuntimeError('Collector is not a synthetic fixture account')
-            boot=conn.get('/api/v3/collector/offline/bootstrap?limit=1000');boot.raise_for_status()
+            boot=preflight_get(conn,'/api/v3/collector/offline/bootstrap?limit=1000')
             permitted={f['id'] for f in boot.json()['farmers']}
             if not all(e['farmer_id'] in permitted for e in task['entries']):
                 raise RuntimeError('Staging collector scope is not the expected synthetic fixture')
@@ -138,7 +153,7 @@ def run_load(args, fixtures):
         token=t['owner_token']; output=[]
         if not t.get('billing_period_id'):raise RuntimeError('Fixture is missing finalized term')
         with httpx.Client(base_url=args.base,headers={'Authorization':'Bearer '+token},timeout=30,follow_redirects=False) as conn:
-            me=conn.get('/api/v3/me');me.raise_for_status()
+            me=preflight_get(conn,'/api/v3/me')
             if me.json().get('role')!='OWNER' or me.json().get('dairy')!='Synthetic Load Test Dairy '+t['dairy_code'][-2:]:
                 raise RuntimeError('Owner is not a synthetic fixture account')
             for kind in ('OWNER_BILLS','SETTLEMENT'):
@@ -161,21 +176,60 @@ def run_load(args, fixtures):
                 else:raise RuntimeError('Report timeout')
         return output
 
-    lat=[];statuses={};confirmed=set();failures=[]
-    with ThreadPoolExecutor(max_workers=min(40,len(tasks)+(len(fixtures) if args.reports else 0))) as executor:
-        jobs=[executor.submit(device,t) for t in tasks]
-        report_jobs=[executor.submit(reports,t) for t in fixtures] if args.reports else []
-        for future in jobs:
-            l,s,c,f=future.result();lat.extend(l);confirmed.update(c);failures.extend(f)
-            for k,v in s.items():statuses[k]=statuses.get(k,0)+v
-        for f in report_jobs:f.result()
-    lat.sort()
-    pct=lambda p:round(lat[min(len(lat)-1,int((len(lat)-1)*p))],1) if lat else None
+    def reader(t):
+        latencies=[];statuses={};invalid=0
+        with httpx.Client(base_url=args.base,headers={'Authorization':'Bearer '+t['owner_token']},timeout=30,follow_redirects=False) as conn:
+            me=preflight_get(conn,'/api/v3/me').json()
+            if me.get('role')!='OWNER' or me.get('dairy')!='Synthetic Load Test Dairy '+t['dairy_code'][-2:]:
+                raise RuntimeError('Owner is not a synthetic fixture account')
+            day=next(task['entries'][0]['collection_date'] for task in tasks if task['dairy_code']==t['dairy_code'])
+            paths=[('/api/v3/owner/workflow/pending-entries?limit=80','rows'),
+                   (f'/api/v3/owner/term-ledger/milk?start={day}&end={day}&limit=100&offset=0','rows')]
+            first=time.monotonic()
+            # At least one sustained window; no mutation requests from readers.
+            while not writers_done.is_set() or time.monotonic()-first<args.read_seconds:
+                for path,key in paths:
+                    before=time.monotonic()
+                    try:
+                        response=conn.get(path)
+                        statuses[str(response.status_code)]=statuses.get(str(response.status_code),0)+1
+                        if response.status_code==200:
+                            latencies.append((time.monotonic()-before)*1000)
+                            if not isinstance(response.json().get(key),list):invalid+=1
+                        elif response.status_code not in (429,503,500,408):invalid+=1
+                    except (httpx.RequestError,ValueError):statuses['network']=statuses.get('network',0)+1
+                    time.sleep(args.read_interval*(.8+random.random()*.4))
+        return latencies,statuses,invalid
+
+    lat=[];statuses={};confirmed=set();failures=[];read_lat=[];read_status={};read_invalid=0
+    with ThreadPoolExecutor(max_workers=min(40,len(tasks)+(len(fixtures) if args.reports else 0))) as executor, \
+         ThreadPoolExecutor(max_workers=min(10,len(fixtures))) as read_executor:
+        readers=[read_executor.submit(reader,t) for t in fixtures] if args.readers else []
+        try:
+            jobs=[executor.submit(device,t) for t in tasks]
+            report_jobs=[executor.submit(reports,t) for t in fixtures] if args.reports else []
+            for future in jobs:
+                l,s,c,f=future.result();lat.extend(l);confirmed.update(c);failures.extend(f)
+                for k,v in s.items():statuses[k]=statuses.get(k,0)+v
+            sync_elapsed=round(time.monotonic()-started,1)
+            for f in report_jobs:f.result()
+        finally:
+            writers_done.set()
+        for future in readers:
+            l,counts,invalid=future.result();read_lat.extend(l);read_invalid+=invalid
+            for k,v in counts.items():read_status[k]=read_status.get(k,0)+v
+    def pct(values,p):
+        values=sorted(values)
+        return round(values[min(len(values)-1,int((len(values)-1)*p))],1) if values else None
     result={'confirmed':len(confirmed),'failed_or_review':len(failures),'status_counts':statuses,
-            'p50_ms':pct(.5),'p95_ms':pct(.95),'p99_ms':pct(.99),
-            'elapsed_seconds':round(time.monotonic()-started,1),'requests':sum(statuses.values())}
+            'p50_ms':pct(lat,.5),'p95_ms':pct(lat,.95),'p99_ms':pct(lat,.99),
+            'sync_elapsed_seconds_including_preflight':sync_elapsed,
+            'entries_per_second_including_preflight':round(len(confirmed)/max(.001,sync_elapsed),2),
+            'elapsed_seconds':round(time.monotonic()-started,1),'requests':sum(statuses.values()),
+            'read_status_counts':read_status,'read_success_p95_ms':pct(read_lat,.95),
+            'read_success_p99_ms':pct(read_lat,.99),'read_invalid':read_invalid}
     print(json.dumps(result,indent=2))
-    if failures or len(confirmed)!=sum(len(x['entries']) for x in tasks):raise SystemExit(1)
+    if failures or len(confirmed)!=sum(len(x['entries']) for x in tasks) or read_invalid or (args.readers and not read_lat):raise SystemExit(1)
 
 
 def verify(args,fixtures):
@@ -217,10 +271,13 @@ def main():
     p.add_argument('--base',default=os.getenv('BASE_URL',''));p.add_argument('--date',type=date.fromisoformat,default=date.today()+timedelta(days=1))
     p.add_argument('--days',type=int,default=1);p.add_argument('--shifts',nargs='+',choices=['morning','evening'],default=['morning'])
     p.add_argument('--batch',type=int,default=15);p.add_argument('--spacing',type=float,default=.5)
+    p.add_argument('--readers',action='store_true',help='One read-only owner loop per dairy (up to ten concurrently)')
+    p.add_argument('--read-seconds',type=int,default=60);p.add_argument('--read-interval',type=float,default=5)
     p.add_argument('--retries',type=int,default=12);p.add_argument('--duplicate',action='store_true');p.add_argument('--reports',action='store_true')
     args=p.parse_args()
     if not 1<=args.days<=30 or not 1<=args.batch<=20 or not 1<=args.retries<=30 or (args.action=="prepare" and args.date<date.today()):
         p.error('Use 1–30 days, 1–20 batch, 1–30 retries and a new non-finalized date')
+    if not 1<=args.read_interval<=30 or not 1<=args.read_seconds<=1800:p.error('Read interval 1–30 s and duration 1–1800 s')
     fixtures=load_fixture(args.fixtures)
     {'prepare':prepare,'run':run_load,'verify':verify}[args.action](args,fixtures)
 

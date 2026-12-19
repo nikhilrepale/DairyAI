@@ -45,11 +45,13 @@ $raw=Join-Path $outDir "$Scenario-$stamp.json"
 $env:K6_SUMMARY_TREND_STATS='avg,med,p(90),p(95),p(99),max'
 $env:K6_SYSTEM_TAGS='status,method,name,scenario,expected_response'
 $env:K6_PROMETHEUS_RW_TREND_STATS='p(95),p(99),avg,max'
-$env:K6_TAGS="testid=$Scenario-$stamp"
+# Use the CLI tag syntax, not the version-dependent K6_TAGS env map syntax.
+Remove-Item Env:K6_TAGS -ErrorAction SilentlyContinue
+$tag="testid=$Scenario-$stamp"
 if ($Prometheus) {
   if (-not $env:K6_PROMETHEUS_RW_SERVER_URL) { $env:K6_PROMETHEUS_RW_SERVER_URL='http://localhost:9090/api/v1/write' }
-  k6 run --summary-export $summary --out experimental-prometheus-rw $script
-} else { k6 run --summary-export $summary --out "json=$raw" $script }
+  k6 run --tag $tag --summary-export $summary --out experimental-prometheus-rw $script
+} else { k6 run --tag $tag --summary-export $summary --out "json=$raw" $script }
 $k6Exit=$LASTEXITCODE
 $validationExit=1
 if (Test-Path -LiteralPath $summary) {

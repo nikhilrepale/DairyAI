@@ -18,12 +18,16 @@ required = {'http_reqs', 'http_req_failed', 'http_req_duration', 'checks', 'iter
 missing = sorted(required - metrics.keys())
 if missing:
     raise SystemExit('The k6 summary is missing required metrics: ' + ', '.join(missing))
-if not metrics['http_reqs'].get('values', {}).get('count', 0):
+def values_of(metric):
+    values = metric.get('values')
+    return values if isinstance(values, dict) else metric
+
+if not values_of(metrics['http_reqs']).get('count', 0):
     raise SystemExit('The k6 summary contains no HTTP requests.')
 
 for name in ('http_reqs', 'http_req_failed', 'http_req_duration', 'checks', 'iterations', 'dropped_iterations'):
-    values = metrics.get(name, {}).get('values', {})
-    print(f"{name}: count={values.get('count','-')} rate={values.get('rate','-')} "
+    values = values_of(metrics.get(name, {}))
+    print(f"{name}: count={values.get('count','-')} rate={values.get('rate',values.get('value','-'))} "
           f"p50={values.get('med','-')} p90={values.get('p(90)','-')} "
           f"p95={values.get('p(95)','-')} p99={values.get('p(99)','-')}")
 
@@ -31,12 +35,12 @@ failures = []
 threshold_count = 0
 for name, metric in metrics.items():
     if name.startswith('http_req_duration{'):
-        values = metric.get('values', {})
+        values = values_of(metric)
         print(f"{name}: p50={values.get('med','-')} p90={values.get('p(90)','-')} "
               f"p95={values.get('p(95)','-')} p99={values.get('p(99)','-')}")
     for threshold, result in metric.get('thresholds', {}).items():
         threshold_count += 1
-        if not isinstance(result, dict) or result.get('ok') is not True:
+        if not (result is False or (isinstance(result, dict) and result.get('ok') is True)):
             failures.append(f'{name}: {threshold}')
 if not threshold_count:
     raise SystemExit('The k6 summary contains no evaluated thresholds.')

@@ -59,47 +59,81 @@ function cacheableOwnerRead(path){
 const ownerMasterReads=new Map();
 let ownerDataRevision=0;
 async function invalidateOwnerFinancialReads(path,scope){
- if(!/^\/api\/(?:v3\/(?:owner\/(?:workflow|term-ledger|farmers)|farmer-profiles)|v2\/(?:advances|billing|finance|anamat|rebates|settlement-credits|payroll)|feed|customers|scan)/.test(path)||path.includes('/preview'))return;
- ownerDataRevision++; recentOwnerCache.clear(); milkPendingBadge.count=null;if(!(/\/(confirm-send|pending-confirm)$/.test(path))&&!(state.page==='check'&&state.workflowStage==='CHECK'&&$('#checkRows')))state.pendingReviewCount=null;state.pendingReviewSeed=null;
- await window.DairyAIOwnerOffline?.invalidateFinancial?.(scope).catch(()=>{});
- if(!(/\/(confirm-send|pending-confirm)$/.test(path))&&(path.startsWith('/api/v3/owner/workflow/')||path.startsWith('/api/v3/owner/term-ledger/')))schedulePendingRefresh();
+ if(path.includes('/preview')||path.startsWith('/api/auth/')||!scope)return;
+ const cache=window.DairyAIOwnerOffline;
+ if(scope===ownerOfflineScope()){
+  ownerDataRevision++;
+  for(const [key,hit] of ownerMasterReads)if(!cache?.affectsRead||cache.affectsRead(path,hit.path))ownerMasterReads.delete(key);
+  recentOwnerCache.clear();milkPendingBadge.count=null;
+  state.pendingReviewSeed=null;
+ }
+ await cache?.invalidateWrite?.(scope,path).catch(()=>{});
+ if(scope===ownerOfflineScope()&&!(/\/(confirm-send|pending-confirm)$/.test(path))&&(path.startsWith('/api/v3/owner/workflow/')||path.startsWith('/api/v3/owner/term-ledger/')))schedulePendingRefresh();
+}
+
+const OWNER_MASTER_TTL=60000, OWNER_TERM_TTL=30000, OWNER_CHECK_TTL=10000;
+function ownerSnapshotFresh(snapshot,ttl){const age=Date.now()-snapshot?.savedAt;return !!snapshot&&!snapshot.dirty&&age>=0&&age<ttl;}
+async function ownerSnapshot(scope,path){return window.DairyAIOwnerOffline?.getSnapshot?.(scope,path).catch(()=>undefined);}
+function ownerTemporaryReadError(error){return !error.status||error.status>=500||[408,429].includes(error.status);}
+
+// Identity lists used by entry screens may be displayed even during a server
+// restart. Background refresh writes the scoped cache, not an active roll
+// selection; the next page opening uses the refreshed directory.
+async function ownerDisplayRead(path,ttl){
+ const scope=ownerOfflineScope(),token=state.token,snapshot=await ownerSnapshot(scope,path);
+ if(scope!==ownerOfflineScope()||token!==state.token)throw Error('Account changed');
+ if(snapshot){
+  const fresh=ownerSnapshotFresh(snapshot,ttl)&&navigator.onLine!==false;
+  if(!fresh&&navigator.onLine!==false)void api(path,'GET',null,{fresh:true}).catch(()=>{});
+  return {value:snapshot.value,cached:!fresh};
+ }
+ return {value:await api(path),cached:navigator.onLine===false};
 }
 
 const ownerInflightReads=new Map();
-function api(path,method='GET',body=null){
- if(method!=='GET')return apiImpl(path,method,body);
- const key=JSON.stringify([ownerOfflineScope(),state.token,ownerDataRevision,path]);
+function api(path,method='GET',body=null,options={}){
+ if(method!=='GET')return apiImpl(path,method,body,options);
+ const key=JSON.stringify([ownerOfflineScope(),state.token,ownerDataRevision,path,!!options.fresh]);
  if(ownerInflightReads.has(key))return ownerInflightReads.get(key);
- const promise=apiImpl(path,method,body).finally(()=>ownerInflightReads.delete(key));
+ const promise=apiImpl(path,method,body,options).finally(()=>ownerInflightReads.delete(key));
  ownerInflightReads.set(key,promise);return promise;
 }
-async function apiImpl(path,method='GET',body=null){
+async function apiImpl(path,method='GET',body=null,options={}){
  const revision=ownerDataRevision;
  const isRead=method==='GET',offline=typeof navigator!=='undefined'&&navigator.onLine===false,cache=window.DairyAIOwnerOffline;
  const scope=ownerOfflineScope(),sessionProbe=isRead&&path==='/api/auth/me';
  const masterKey=scope+'|'+state.token+'|'+path,master=isRead&&!!scope&&['/api/customers','/api/feed/products','/api/v3/centers'].includes(path);
- if(!isRead)ownerMasterReads.clear();
- if(master&&!offline){const hit=ownerMasterReads.get(masterKey);if(hit&&hit.until>Date.now())return hit.value;}
+ const requestToken=state.token;
+ if(master&&!offline&&!options.fresh){
+  const snapshot=await ownerSnapshot(scope,path);
+  if(scope!==ownerOfflineScope()||requestToken!==state.token)throw Error('Account changed');
+  if(ownerSnapshotFresh(snapshot,OWNER_MASTER_TTL))return snapshot.value;
+  if(!cache?.getSnapshot){const hit=ownerMasterReads.get(masterKey);if(hit&&hit.until>Date.now())return hit.value;}
+ }
  if(offline&&!isRead)throw new Error('ही कृती करण्यासाठी इंटरनेट जोडणी आवश्यक आहे.');
  if(isRead&&offline){
+  if(options.fresh)throw Error('Internet connection unavailable');
   if(sessionProbe&&cache){const saved=await cache.getSession(state.token).catch(()=>undefined);if(saved){state.session=saved;return saved}}
   if(cacheableOwnerRead(path)&&cache){const saved=await cache.get(scope,path).catch(()=>undefined);if(saved!==undefined)return path.includes('/daily-summary?')?{...saved,__offlineCached:true}:saved}
   throw new Error('ही माहिती या फोनवर जतन केलेली नाही. इंटरनेट जोडल्यावर हे पान पुन्हा उघडा.');
  }
+ const persistentRevision=isRead&&scope?await cache?.revision?.(scope).catch(()=>undefined):undefined;
+ if(scope!==ownerOfflineScope()||requestToken!==state.token)throw Error('Account changed');
  const headers={};if(state.token)headers.Authorization=`Bearer ${state.token}`;
  if(body!==null && !(body instanceof FormData))headers['Content-Type']='application/json';
  try{
   const res=await fetch(path,{method,headers,cache:'no-store',signal:(isRead||['/api/v3/owner/workflow/manual','/api/v3/owner/workflow/manual/batch','/api/feed/sales','/api/feed/sales/bulk'].includes(path))?globalThis.AbortSignal?.timeout?.(20000):undefined,body:body===null?undefined:body instanceof FormData?body:JSON.stringify(body)});
   let result;try{result=await res.json()}catch{if(res.ok)throw Error('Invalid server acknowledgement');result={detail:`Server returned ${res.status}`}}
   if(!res.ok){let d=result.detail||result.message||`HTTP ${res.status}`;if(Array.isArray(d))d=d.map(e=>`${(e.loc||[]).slice(1).join('.')||'field'}: ${e.msg||String(e)}`).join('; ');const error=new Error(typeof d==='string'?d:JSON.stringify(d));error.status=res.status;error.retryAfter=res.headers.get('Retry-After');error.requestId=res.headers.get('x-request-id');if(error.requestId)error.message+=' · Ref '+error.requestId;throw error}
+  if(scope!==ownerOfflineScope()||requestToken!==state.token)throw Error('Account changed');
   if(sessionProbe&&cache&&state.token){state.session=result;await cache.putSession(state.token,result).catch(()=>{})}
-  else if(isRead&&revision===ownerDataRevision&&cacheableOwnerRead(path)&&cache&&scope)await cache.put(scope,path,result).catch(()=>{});
+  else if(isRead&&options.persist!==false&&revision===ownerDataRevision&&cacheableOwnerRead(path)&&cache&&scope)await cache.put(scope,path,result,persistentRevision).catch(()=>{});
   if(!isRead)await invalidateOwnerFinancialReads(path,scope);
   if(method!=='GET'&&path.startsWith('/api/v3/owner/workflow/'))recentOwnerCache.clear();
-  if(master&&revision===ownerDataRevision&&scope===ownerOfflineScope()){if(ownerMasterReads.size>=32)ownerMasterReads.clear();ownerMasterReads.set(masterKey,{value:result,until:Date.now()+30000});}
+  if(master&&revision===ownerDataRevision&&scope===ownerOfflineScope()){if(ownerMasterReads.size>=32)ownerMasterReads.clear();ownerMasterReads.set(masterKey,{path,value:result,until:Date.now()+OWNER_MASTER_TTL});}
   return result;
  }catch(error){
-  if(isRead&&cache&&!/^\/api\/(?:v3\/owner\/(?:workflow|term-ledger)|v2\/billing)/.test(path)&&(!error.status||error.status>=500||error.status===408||error.status===429)){
+  if(isRead&&!options.fresh&&cache&&scope===ownerOfflineScope()&&requestToken===state.token&&!/^\/api\/(?:v3\/owner\/(?:workflow|term-ledger)|v2\/billing)/.test(path)&&(!error.status||error.status>=500||error.status===408||error.status===429)){
    if(sessionProbe){const saved=await cache.getSession(state.token).catch(()=>undefined);if(saved){state.session=saved;return saved}}
    if(cacheableOwnerRead(path)){const saved=await cache.get(scope,path).catch(()=>undefined);if(saved!==undefined)return path.includes('/daily-summary?')?{...saved,__offlineCached:true}:saved}
   }
@@ -158,12 +192,19 @@ async function flushOwnerQueueOnce(){
    try{
     if(milk){
      const result=await api('/api/v3/owner/workflow/manual/batch','POST',{entries:batch.map(r=>r.body),queue_metrics:window.DairyAISyncPolicy?.summarize(allQueue,drainStarted)});
+     const acks=[];let missing=false;
      for(const r of batch){
       const out=result.results?.find(x=>x.client_request_id===r.id);
-      if(out?.state==='confirmed'&&ownerWriteAcknowledged(r,out.record)){await store.queueRemove(scope,r.id);acknowledged++;if(typeof termQueueAcknowledged==='function')termQueueAcknowledged(scope,r,out.record);if($('#milkLocalReceipt'))$('#milkLocalReceipt').hidden=true;}
+      if(out?.state==='confirmed'&&ownerWriteAcknowledged(r,out.record))acks.push({operation:r,record:out.record});
       else if(out&&['conflict','invalid'].includes(out.state))await store.queueWrite(scope,{...r,error:out.error||'Review required'});
-      else throw Error('Server acknowledgement missing record ID');
+      else missing=true;
      }
+     if(acks.length){
+      await store.queueAcknowledgeMany(scope,acks);
+      for(const {operation,record} of acks){acknowledged++;if(same()&&typeof termQueueAcknowledged==='function')termQueueAcknowledged(scope,operation,record);}
+      if(same()&&$('#milkLocalReceipt'))$('#milkLocalReceipt').hidden=true;
+     }
+     if(missing)throw Error('Server acknowledgement missing record ID');
     }else{
      const result=await api(first.path,'POST',first.body);
      if(!ownerWriteAcknowledged(first,result))throw Error('Server acknowledgement missing record ID');
@@ -188,7 +229,10 @@ async function flushOwnerQueueOnce(){
  };
  try{if(navigator.locks)await navigator.locks.request('dairyai-owner-outbox:'+scope,{ifAvailable:true},lock=>lock?flush():scheduleOwnerFlush(3000));else if(!await store.withSyncLock(scope,flush))scheduleOwnerFlush(3000);}
  catch(e){scheduleOwnerFlush(5000);toast('नोंदी पाठवता आल्या नाहीत',true)}
- finally{ownerSyncRunning=false;void ownerQueueStatus();if(acknowledged)toast('सर्व्हरवर '+acknowledged+' नोंदी जतन झाल्या');}
+ finally{ownerSyncRunning=false;void ownerQueueStatus();if(acknowledged&&same()){
+  toast('सर्व्हरवर '+acknowledged+' नोंदी जतन झाल्या');
+  if(typeof schedulePendingRefresh==='function')schedulePendingRefresh();
+ }}
 }
 async function ownerDurablePost(path,body,draftKey=null){
  const scope=ownerOfflineScope(), store=window.DairyAIOwnerOffline;
@@ -210,10 +254,10 @@ async function ownerDurablePost(path,body,draftKey=null){
   return {queued:!!pending,error:pending?.error||null};
  }finally{ownerSubmitting.delete(key);}
 }
-window.addEventListener('online',()=>{void ownerFlushQueue();void ownerQueueStatus();if($('#compactTermSave'))termUpdateFooter()});
+window.addEventListener('online',()=>{void ownerFlushQueue();void ownerQueueStatus();if($('#compactTermSave'))termUpdateFooter();schedulePendingRefresh();if(state.session&&state.page==='home')void homePage(true).catch(()=>{})});
 window.addEventListener('offline',()=>{void ownerQueueStatus();if($('#compactTermSave'))termUpdateFooter()});
 
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){void ownerFlushQueue();if(state.session&&['milk','check'].includes(state.page))schedulePendingRefresh();}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){void ownerFlushQueue();if(state.session&&['milk','check'].includes(state.page))schedulePendingRefresh();else if(state.session&&state.page==='home')void homePage().catch(()=>{});}});
 const post=(p,b)=>api(p,'POST',b),put=(p,b)=>api(p,'PUT',b);
 const run=async fn=>{try{return await fn()}catch(e){alertError(e);return null}};
 const loading=()=>'<div class="loading">'+t('माहिती येत आहे…','Loading…')+'</div>';
@@ -429,10 +473,27 @@ function previousCompletedTerm(){
 }
 function termControls(){return `<div class="filterbar auto-range"><div class="field"><label for="periodStart">${t('पासून','From')}</label><input id="periodStart" type="date" value="${state.start}"></div><div class="field"><label for="periodEnd">${t('पर्यंत','To')}</label><input id="periodEnd" type="date" value="${state.end}"></div>${btn(t('सध्याचा हिशोब','Current term'),'currentTerm')}<p class="date-range-error" id="periodRangeError" role="status" aria-live="polite" hidden></p></div>`}
 function actionTile(symbol,label,note,page){return `<button class="action-tile" data-page="${page}"><span class="big">${symbol}</span><b>${label}</b><small>${note}</small></button>`}
-async function homePage(){
- const start=state.start,end=state.end;
- const sent=await api(`/api/v3/owner/workflow/term?${qs({start,end})}`);
- if(state.page!=='home'||state.start!==start||state.end!==end)return false;
+let ownerHomeSeq=0;
+async function homePage(force=false){
+ const start=state.start,end=state.end,scope=ownerOfflineScope(),token=state.token,seq=++ownerHomeSeq,rev=ownerDataRevision;
+ const path='/api/v3/owner/workflow/term?'+qs({start,end});
+ const current=()=>seq===ownerHomeSeq&&scope===ownerOfflineScope()&&token===state.token&&state.page==='home'&&state.start===start&&state.end===end;
+ const snapshot=await ownerSnapshot(scope,path);
+ if(!current())return false;
+ if(snapshot){renderOwnerHome(snapshot.value,start,end,true);
+  if(navigator.onLine===false||(!force&&ownerSnapshotFresh(snapshot,OWNER_TERM_TTL)))return true;
+ }
+ try{
+  const sent=await api(path,'GET',null,{fresh:navigator.onLine!==false});
+  if(!current())return false;
+  if(rev!==ownerDataRevision){if(!snapshot)renderOwnerHome(sent,start,end,true);return true;}
+  // Avoid resetting a date/search input while the user is typing.
+  if(snapshot&&document.activeElement?.matches?.('#sentTermSearch,#periodStart,#periodEnd'))return true;
+  return renderOwnerHome(sent,start,end,navigator.onLine===false);
+ }catch(e){if(current()&&(!snapshot||!ownerTemporaryReadError(e)))throw e;return !!snapshot;}
+}
+function renderOwnerHome(sent,start,end,cached){
+ const previousSearch=$('#sentTermSearch')?.value||'',previousOpen=$('#ownerTermMobile')?.open;
  state.termSent=sent;
  const day=dairyDay(),showToday=start<=day&&day<=end;
  const daily=sent.farmers.map(f=>f.days?.[day]).filter(Boolean);
@@ -447,6 +508,7 @@ async function homePage(){
  $('#view').innerHTML=`<section class="hero compact-hero owner-home-hero"><div class="owner-home-desktop-heading"><h2>${t('सध्याचा दूध हिशोब','Current term milk')}</h2>
  <p>${clean(state.start)} — ${clean(state.end)} · ${t('पाठवलेल्या दूध नोंदी','Confirmed and sent entries')}</p></div>
  <div class="owner-mobile-summary"><div class="owner-summary-heading"><h2>${showToday?t('आजचे पाठवलेले दूध','Today’s sent milk'):t('निवडलेल्या कालावधीचा हिशोब','Selected period')}</h2><small>${showToday?clean(day):`${clean(start)} — ${clean(end)}`}</small></div><div><small>${t('दूध','Milk')}</small><strong>${num(summary.litres)} L</strong></div><div><small>${t('दूध रक्कम','Milk earnings')}</small><strong>${money(summary.amount)}</strong></div><div><small>${t('शेतकरी','Farmers')}</small><strong>${num(summary.farmers)}</strong></div></div>
+ ${cached?`<small class="small-muted">${t('शेवटची जतन केलेली माहिती','Last cached data')}</small>`:''}
  ${btn('＋ '+t('दूध नोंद','New milk entry'),'milkGo','primary')}</section>
  ${termControls()}
  <div class="stats owner-home-stats">${stat(t('टर्ममध्ये पाठवलेले दूध','Sent milk this term'),`${num(sent.total_litres)} L`,`${num(sent.total_entries)} ${t('नोंदी','entries')}`,'◉')}
@@ -461,7 +523,7 @@ async function homePage(){
  <details class="owner-term-mobile" id="ownerTermMobile"><summary>${t('शेतकऱ्यांचा संपूर्ण हिशोब पहा','View all farmer records')} · ${num(sent.farmers.length)}</summary><div class="owner-term-card-list">${mobileFarmers||empty(t('या टर्ममध्ये पाठवलेल्या नोंदी नाहीत','No sent entries yet this term'))}</div></details>
  <p class="small-muted">${t('ही पाठवलेली V3 दूध कमाई आहे. पशुखाद्य, अनामत, अॅडव्हान्स व अंतिम देय रक्कम वेगळ्या १०-दिवसांच्या बिलिंगमध्ये तपासा. पूर्ण टर्ममध्ये तपासून पाठवलेल्या V3 नोंदी अंतिम बिलात मोजल्या जातात.','V3 sent milk earnings are not final payable. Feed, savings, advances and bank payouts use the verified completed-term billing snapshot.')}</p>`)}
  <div class="actions">${btn(t('१० दिवसांचा हिशोब / जुन्या नोंदी','Open billing / legacy records'),'openBilling','outline')}</div>`;
- const search=$('#sentTermSearch');if(search)search.oninput=()=>{const q=search.value.trim().toLowerCase();if(q&&$('#ownerTermMobile'))$('#ownerTermMobile').open=true;$$('[data-sentfind]').forEach(el=>{el.hidden=!el.dataset.sentfind.includes(q)})};
+ const search=$('#sentTermSearch');if(search){search.value=previousSearch;search.oninput=()=>{const q=search.value.trim().toLowerCase();if(q&&$('#ownerTermMobile'))$('#ownerTermMobile').open=true;$$('[data-sentfind]').forEach(el=>{el.hidden=!el.dataset.sentfind.includes(q)})};if(previousOpen)$('#ownerTermMobile').open=true;search.oninput();}
  return true;
 }
 function homeFarmer(el){const id=Number(el.dataset.id),date=el.dataset.date||'';
@@ -499,19 +561,43 @@ function fieldBadge(row,key){const conf=row.field_confidence?.[key];const value=
 // Entries or Checking, never by an extra request after saving a manual entry.
 const milkPendingBadge={day:null,shift:null,count:null};
 function setMilkPendingFromSummary(summary){return (summary.centers||[]).reduce((n,c)=>n+Number(c.check||0),0)+Number(summary.unassigned?.check||0);}
-let pendingRefreshTimer, pendingRefreshSeq=0;
-function schedulePendingRefresh(){clearTimeout(pendingRefreshTimer);pendingRefreshTimer=setTimeout(()=>void refreshPendingCount(),150);}
-async function refreshPendingCount(){
+let pendingRefreshTimer, pendingRefreshSeq=0,pendingRefreshDue=0,lastPendingRefresh=0;
+function schedulePendingRefresh(){
+ if(!['milk','check'].includes(state.page)||navigator.onLine===false)return;
+ const delay=ownerSyncRunning?Math.max(1200,15000-(Date.now()-lastPendingRefresh)):1200;
+ const due=Date.now()+delay;
+ if(pendingRefreshTimer&&pendingRefreshDue<=due)return;
+ clearTimeout(pendingRefreshTimer);pendingRefreshDue=due;
+ pendingRefreshTimer=setTimeout(()=>{
+  pendingRefreshTimer=null;
+  if(!state.session||navigator.onLine===false||!['milk','check'].includes(state.page))return;
+  if(state.page==='check'&&state.workflowStage==='TERM'&&$('#compactTermRows')){
+   if(termUI.saving||document.activeElement?.matches?.('#compactTermRows input')){schedulePendingRefresh();return;}
+   void termLoadSelection(true);
+  }
+  lastPendingRefresh=Date.now();
+  void refreshPendingCount(true);
+  if(state.page==='milk')void refreshMilkCenterSummary(true);
+ },delay);
+}
+async function refreshPendingCount(force=false){
  if(state.page==='check'&&state.workflowStage!=='TERM'&&$('#checkRows')){
   if(state.reviewBusy||$('#checkRows .review-dirty')){state.reviewRefreshNeeded=true;return;}
-  state.reviewRefreshNeeded=false;try{await checkPage();}catch{state.reviewRefreshNeeded=true;}return;
+  state.reviewRefreshNeeded=false;try{await checkPage(true);}catch{state.reviewRefreshNeeded=true;}return;
  }
  const seq=++pendingRefreshSeq,revision=ownerDataRevision,scope=ownerOfflineScope();
  const term=state.page==='check'&&state.workflowStage!=='TERM'?state.reviewTerm:null;
- let pending=null;try{pending=await api('/api/v3/owner/workflow/pending-days'+(term?'?'+qs(term):''));}catch{}
- if(seq!==pendingRefreshSeq||revision!==ownerDataRevision||scope!==ownerOfflineScope()||term!==(state.page==='check'&&state.workflowStage!=='TERM'?state.reviewTerm:null))return;
- state.pendingReviewCount=pending?.days?.reduce((n,d)=>n+Number(d.check)+Number(d.ready),0)??null;
- $$('[data-pending-count]').forEach(el=>{el.textContent=state.pendingReviewCount==null?'—':String(state.pendingReviewCount);el.title=navigator.onLine===false?t('शेवटची जतन केलेली माहिती','Last cached count'):'';});
+ const path='/api/v3/owner/workflow/pending-days'+(term?'?'+qs(term):'');
+ const current=()=>seq===pendingRefreshSeq&&revision===ownerDataRevision&&scope===ownerOfflineScope()&&['milk','check'].includes(state.page)&&term===(state.page==='check'&&state.workflowStage!=='TERM'?state.reviewTerm:null);
+ const paint=(pending,cached)=>{if(!current())return;
+  state.pendingReviewCount=pending?.days?.reduce((n,d)=>n+Number(d.check)+Number(d.ready),0)??null;
+  $$('[data-pending-count]').forEach(el=>{el.textContent=state.pendingReviewCount==null?'—':String(state.pendingReviewCount);el.title=cached?t('शेवटची जतन केलेली माहिती','Last cached count'):'';});
+ };
+ const snapshot=await ownerSnapshot(scope,path);
+ if(!current())return;
+ if(snapshot)paint(snapshot.value,true);
+ if(navigator.onLine===false||(!force&&ownerSnapshotFresh(snapshot,OWNER_CHECK_TTL)))return;
+ try{paint(await api(path,'GET',null,{fresh:true}),false);}catch(e){if(!ownerTemporaryReadError(e))paint(null,false);}
 }
 function milkTabs(active){
  if(active==='rates')return '';
@@ -521,16 +607,30 @@ function milkTabs(active){
  <button type="button" role="tab" aria-selected="${active==='check'}" class="tab ${active==='check'?'active':''}" data-action="openCheck">${t('तपासणी','Checking')} <b class="milk-pending-count" data-pending-count>${count??'—'}</b></button>
  <button type="button" role="tab" aria-selected="${active==='term'}" class="tab ${active==='term'?'active':''}" data-action="openTermLedger">${t('संपूर्ण टर्म','Full term')}</button></nav>`;
 }
+function milkCenterSummaryMarkup(rows){return rows.map(c=>`<button class="center-summary-item" data-action="openCenterCheck" data-id="${c.id}"><strong>${clean(c.name)}</strong><span>${t('तपासणी बाकी','Pending')} <b>${c.check==null?'—':num(c.check)}</b></span></button>`).join('')||empty(t('केंद्रे उपलब्ध नाहीत','No centers configured'));}
+let milkCenterSummarySeq=0;
+async function refreshMilkCenterSummary(force=false){
+ const details=$('.milk-centre-summary');if(!details?.open||state.page!=='milk')return;
+ const scope=ownerOfflineScope(),day=state.entryDay,shift=state.entryShift,revision=ownerDataRevision,seq=++milkCenterSummarySeq;
+ const path='/api/v3/owner/workflow/centers-summary?'+qs({collection_date:day,shift});
+ const current=()=>seq===milkCenterSummarySeq&&details.isConnected&&scope===ownerOfflineScope()&&day===state.entryDay&&shift===state.entryShift&&revision===ownerDataRevision;
+ const paint=(rows,cached)=>{if(!current())return;const host=details.querySelector('.center-summary');host.innerHTML=milkCenterSummaryMarkup(rows);host.title=cached?t('जतन केलेली माहिती','Cached data'):'';};
+ details.querySelector('summary').textContent=t('केंद्रनिहाय आलेल्या नोंदी','Received from collection centers')+' · '+day+' · '+(shift==='morning'?t('सकाळ','Morning'):t('संध्याकाळ','Evening'));
+ const snapshot=await ownerSnapshot(scope,path);
+ if(!current())return;
+ paint(snapshot?.value?.centers||state.centers,true);
+ if(navigator.onLine===false||(!force&&ownerSnapshotFresh(snapshot,OWNER_CHECK_TTL)))return;
+ try{const summary=await api(path,'GET',null,{fresh:true});paint(summary.centers,false);}catch(e){if(!ownerTemporaryReadError(e))paint(state.centers,true);}
+}
 async function milkPage(){
  state.scanType='milk';
- const summary=await api(`/api/v3/owner/workflow/centers-summary?${qs({collection_date:state.entryDay,shift:state.entryShift})}`).catch(async e=>{if(e.status===401||e.status===403)throw e;const data=await api('/api/v3/centers').catch(()=>({centers:[]}));return {offlineFallback:true,centers:(data.centers||[]).map(c=>({...c,check:null,ready:null,sent:null}))};});
- let masterAvailable=true;await refreshCustomers().catch(()=>{masterAvailable=false;state.customers=[]});
- if(state.page!=='milk')return;
- state.centers=summary.centers||[];
- const todo=summary.offlineFallback?'—':setMilkPendingFromSummary(summary);
- state.pendingReviewCount=null;
+ const scope=ownerOfflineScope(),token=state.token;
+ const [centers,customers]=await Promise.all([ownerDisplayRead('/api/v3/centers',OWNER_MASTER_TTL).catch(e=>{if([401,403].includes(e.status))throw e;return {value:{centers:[]},cached:true};}),ownerDisplayRead('/api/customers',OWNER_MASTER_TTL).catch(e=>{if([401,403].includes(e.status))throw e;return {value:null,cached:true};})]);
+ if(state.page!=='milk'||scope!==ownerOfflineScope()||token!==state.token)return;
+ const masterAvailable=!!customers.value;
+ state.customers=customers.value||[];state.centers=centers.value.centers||[];
  $('#view').innerHTML=`${milkTabs('milk')}
- ${!masterAvailable||!state.centers.length?'<p class="notice">शेतकरी किंवा केंद्रांची यादी उपलब्ध नाही. नोंद करण्यापूर्वी इंटरनेट जोडून यादी मिळवा.</p>':''}
+ ${!masterAvailable||!state.centers.length?'<p class="notice">शेतकरी किंवा केंद्रांची यादी उपलब्ध नाही. नोंद करण्यापूर्वी इंटरनेट जोडून यादी मिळवा.</p>':(centers.cached||customers.cached)?`<p class="small-muted">${t('जतन केलेली शेतकरी यादी','Cached farmer directory')}</p>`:''}
  <div class="entry-shifts"><label class="entry-date-label"><input id="quickDate" type="date" aria-label="${t('तारीख','Date')}" value="${clean(state.entryDay)}" max="${dairyDay()}"></label>
  <button type="button" class="chip ${state.entryShift==='morning'?'active':''}" data-action="entryShift" data-value="morning">☀ सकाळ</button>
  <button type="button" class="chip ${state.entryShift==='evening'?'active':''}" data-action="entryShift" data-value="evening">☾ संध्याकाळ</button></div>
@@ -554,11 +654,12 @@ async function milkPage(){
  <div id="scanAiStatus" class="small-muted" role="status">${t('फोटो वाचल्यावर नोंदी तपासा','Review rows after extraction')}</div>
  <p class="small-muted">${t('अस्पष्ट स्कॅन नोंदी दुरुस्त करा. निवडलेले लिटर तपासणी पानावर जातील.','Correct unclear rows before adding quantities to Check.')}</p></section></div>
  <details class="panel milk-centre-summary"><summary>${t('केंद्रनिहाय आलेल्या नोंदी','Received from collection centers')} · ${clean(state.entryDay)} · ${state.entryShift==='morning'?t('सकाळ','Morning'):t('संध्याकाळ','Evening')}</summary><div class="actions">${btn(t('मागील फोटो स्कॅन','Previous scans'),'openScanArchive','outline')}</div>
- <div class="center-summary">${summary.centers.map(c=>`<button class="center-summary-item" data-action="openCenterCheck" data-id="${c.id}"><strong>${clean(c.name)}</strong><span>${t('तपासणी बाकी','Pending')} <b>${c.check==null?'—':num(c.check)}</b></span></button>`).join('')||empty(t('केंद्रे उपलब्ध नाहीत','No centers configured'))}</div></details>`;
+ <div class="center-summary">${milkCenterSummaryMarkup(state.centers)}</div></details>`;
+ $('.milk-centre-summary').ontoggle=()=>void refreshMilkCenterSummary();
  const scanPanel=$('.milk-scan-panel');if(scanPanel){const details=document.createElement('details');details.className='mobile-scan-details';details.innerHTML=`<summary>${t('फोटो स्कॅन करा','Scan photo')}</summary>`;scanPanel.before(details);details.append(scanPanel);if(state.scan)details.open=true;}
  const form=$('#quickMilkForm'),roll=$('#quickRoll').closest('.field'),center=$('#quickCenter').closest('.field'),name=$('#quickName').closest('.field'),shifts=$('.entry-shifts');
  const identity=document.createElement('div');identity.className='quick-identity';form.prepend(identity);identity.append(roll,center);name.after(shifts);
- $('#quickDate').onchange=e=>{if(!e.target.value||e.target.value>dairyDay()){e.target.value=state.entryDay;return;}state.entryDay=e.target.value;};
+ $('#quickDate').onchange=e=>{if(!e.target.value||e.target.value>dairyDay()){e.target.value=state.entryDay;return;}state.entryDay=e.target.value;void refreshMilkCenterSummary();};
  const onfile=e=>selectScanImage(e.target.files?.[0]);$('#scanCamera').onchange=onfile;$('#scanFile').onchange=onfile;
  const identifyRoll=()=>{const center=Number(value('quickCenter'));const r=state.customers.find(c=>Number(c.center_id)===center&&String(c.code).toLowerCase()===$('#quickRoll').value.trim().toLowerCase());$('#quickName').textContent=r?.name||'—'};
  const savedCentre=storageRead(localStorage,'milk-centre:'+ownerOfflineScope());if([...$('#quickCenter').options].some(o=>o.value===savedCentre)&&savedCentre)$('#quickCenter').value=savedCentre;$('#quickRoll').oninput=identifyRoll;$('#quickCenter').onchange=()=>{storageWrite(localStorage,'milk-centre:'+ownerOfflineScope(),value('quickCenter'));identifyRoll();};$('#quickRoll').focus({preventScroll:true});
@@ -732,21 +833,54 @@ async function openPendingCheck(){
 }
 function pendingPath(cursor){return '/api/v3/owner/workflow/pending-entries?'+qs({...state.reviewTerm,cursor,limit:80});}
 function updatePendingBadge(){ const count=$('#reviewCount');if(count)count.textContent=state.pendingReviewCount==null?'—':state.pendingReviewCount+' '+t('नोंदी बाकी','entries pending')+(state.workflowRows.length<state.pendingReviewCount?' · '+state.workflowRows.length+' '+t('दाखवल्या','shown'):'');$$('[data-pending-count]').forEach(el=>el.textContent=state.pendingReviewCount??'—'); const empty=$('#reviewEmpty');if(empty)empty.hidden=state.pendingReviewCount!==0;const bulk=$('.review-toolbar [data-action=workflowSendEligible]');if(bulk)bulk.hidden=!state.workflowRows.length;const table=$('.review-register .scrolltable');if(table)table.hidden=state.pendingReviewCount===0; }
-async function checkPage(){
+async function checkPage(force=false){
  if(state.workflowStage==='TERM')return termLedgerPage();
- state.workflowStage='CHECK';const search=$('#checkSearch')?.value||'';const seq=++state.workflowSeq,revision=ownerDataRevision;
- const data=await api(pendingPath());
- if(seq!==state.workflowSeq||state.page!=='check')return;
- if(revision!==ownerDataRevision)return checkPage();
+ state.workflowStage='CHECK';
+ const seq=++state.workflowSeq,revision=ownerDataRevision,scope=ownerOfflineScope(),path=pendingPath(),token=state.token;
+ const current=()=>seq===state.workflowSeq&&scope===ownerOfflineScope()&&token===state.token&&state.page==='check'&&state.workflowStage==='CHECK'&&path===pendingPath();
+ const snapshot=await ownerSnapshot(scope,path);
+ const persistentRevision=await window.DairyAIOwnerOffline.revision(scope).catch(()=>undefined);
+ if(!current())return;
+ // The initial cached page is read-only until server refresh succeeds.
+ const initial=!$('#checkRows');
+ if(initial&&snapshot){
+  if(!force&&navigator.onLine!==false&&ownerSnapshotFresh(snapshot,OWNER_CHECK_TTL)){renderChecking(snapshot.value,false);return;}
+  renderChecking(snapshot.value,true);
+ }
+ if(navigator.onLine===false){
+  if(!snapshot){const data=await api(path);if(current())renderChecking(data,true);}
+  return;
+ }
+ try{
+  const data=await api(path,'GET',null,{fresh:true});
+  if(!current())return;
+  if(revision!==ownerDataRevision||(persistentRevision!==undefined&&persistentRevision!==await window.DairyAIOwnerOffline.revision(scope).catch(()=>-1))){
+   if(!$('#checkRows')&&current())renderChecking(data,true);
+   schedulePendingRefresh();return;
+  }
+  if(!current())return;
+  if(state.reviewBusy||$('#checkRows .review-dirty')||document.activeElement?.matches?.('#checkRows input:not(:disabled)')){
+   state.reviewRefreshNeeded=true;return;
+  }
+  renderChecking(data,false);
+ }catch(error){
+  if(!current())return;
+  if(!ownerTemporaryReadError(error)||!snapshot)throw error;
+  if(!state.reviewBusy&&!$('#checkRows .review-dirty')&&!document.activeElement?.matches?.('#checkRows input:not(:disabled)'))renderChecking(snapshot.value,true);
+ }
+}
+function renderChecking(data,cached){
+ const search=$('#checkSearch')?.value||'';
  state.workflowRows=data.rows;state.workflowHistory={};state.workflowCursor=data.next_cursor;state.pendingReviewCount=data.total_pending;
  $('#view').innerHTML=`${milkTabs('check')}<section class="panel review-register"><div class="review-toolbar"><input class="search" id="checkSearch" value="${clean(search)}" placeholder="${t('रोल / नाव / केंद्र','Roll / name / center')}">${btn(t('पूर्ण नोंदी पुष्टी व पाठवा','Confirm complete visible rows'),'workflowSendEligible','primary')}</div>
- ${navigator.onLine===false?`<p>${t('शेवटची जतन केलेली माहिती','Last cached data')}</p>`:''}
+ ${cached?`<p class="small-muted">${t('शेवटची जतन केलेली माहिती · अद्ययावत झाल्यावर पुष्टी करा','Last cached data · confirm after refresh')}</p>`:''}
  <p class="small-muted review-count" id="reviewCount" aria-live="polite"></p>
  <p id="reviewEmpty" ${data.rows.length||data.total_pending?'hidden':''}>${t('सर्व नोंदी तपासल्या आहेत','All entries checked')}</p>
  <div class="scrolltable"><table class="workflow-table"><thead><tr><th>रोल</th><th>शेतकरी / तारीख</th><th>लिटर</th><th>FAT</th><th>SNF</th><th>₹/L</th><th>रक्कम</th><th>क्रिया</th></tr></thead><tbody id="checkRows">${workflowRowsMarkup(data.rows,'CHECK')}</tbody></table></div>
  <div class="actions">${data.next_cursor?btn(t('पुढील नोंदी','Load more'),'workflowMore','outline small'):''}</div><div id="workflowMessage" role="status"></div></section>`;
  updatePendingBadge();filterPendingRows();
  $('#checkSearch').oninput=filterPendingRows;
+ if(cached)$$('.review-register button,.review-register #checkRows input').forEach(el=>el.disabled=true);
  $('#checkRows').onkeydown=workflowKeyNav;
  $('#checkRows').oninput=e=>{if(e.target.matches('[data-cell="litres"],[data-cell="fat"],[data-cell="snf"]'))reviewPreviewChange(e.target)};
 }
@@ -979,14 +1113,26 @@ const termKey=(id,day,shift,type)=>[id,day,shift,type].join('|');
 const defaultMilkType=f=>f.milk_category==='BUFFALO'?'buffalo':'cow';
 const termEntryKey=r=>termKey(r.farmer_id,r.date,r.shift,r.milk_type);
 function termQueueKey(body){const f=state.customers.find(c=>Number(c.id)===Number(body.expected_farmer_id));return termKey(body.expected_farmer_id,body.collection_date,body.shift,body.milk_type||(f?defaultMilkType(f):'cow'));}
+function termAckValue(operation,record){
+ const key=record.farmer_id&&record.date&&record.shift&&record.milk_type?
+  termKey(record.farmer_id,record.date,record.shift,record.milk_type):termQueueKey(operation.body);
+ const values=record.created===true||(Number(record.version)===1&&record.stage==='CHECK')?operation.body:{};
+ return {key,ack:{...values,id:record.id,version:record.version,state:record.stage,request_id:operation.id}};
+}
 function termQueueAcknowledged(scope,operation,record){
  if(termUI.scope!==scope)return;
- const key=termQueueKey(operation.body);termUI.queued.delete(key);
- termUI.acks.set(key,{...operation.body,id:record.id,version:record.version,state:record.stage});
+ const {key,ack}=termAckValue(operation,record);
+ termUI.queued.delete(termQueueKey(operation.body));termUI.queued.delete(key);
+ termUI.acks.set(key,ack);
  const row=$('#compactTermRows')?.querySelector(`[data-term-key="${key}"]`);
- if(row){row.querySelector('.term-row-status').innerHTML=termAckButton();row.querySelector('.term-row-status').classList.add('term-saved');}
+ if(row&&!termUI.loading&&!termUI.loadFailed){
+  const updated=termRowList().find(r=>r.key===key);
+  if(updated)row.outerHTML=termRowMarkup(updated);
+  if(updated)termUI.visible?.set(key,updated);
+  termUpdateFooter();termUpdateShiftProgress();
+ }
 }
-function termAckButton(){return `<button type="button" class="term-discard term-saved" data-refresh-term>${t('जतन · बदला','Saved · edit')}</button>`;}
+function termAckButton(){return `<button type="button" class="term-discard term-saved" data-refresh-term>${t('जतन · अद्ययावत करा','Saved · refresh')}</button>`;}
 function termRangeLocked(day){return termUI.locked.some(p=>p.start<=day&&day<=p.end);}
 function termDraftComplete(d){return [['litres',200],['fat',15],['snf',20]].every(([key,max])=>/^\d+(?:\.\d{1,3})?$/.test(String(d[key]??''))&&Number(d[key])>0&&Number(d[key])<=max);}
 function termDraftReady(d){return /^\d+(?:\.\d{1,3})?$/.test(String(d.litres??''))&&Number(d.litres)>0&&Number(d.litres)<=200&&[['fat',15],['snf',20]].every(([key,max])=>!d[key]||(/^\d+(?:\.\d{1,3})?$/.test(String(d[key]))&&Number(d[key])>0&&Number(d[key])<=max));}
@@ -1022,7 +1168,7 @@ function termDraftMatches(d,r){
 }
 function termRowMarkup(r){
  const conflict=!!(r.draft&&!termDraftMatches(r.draft,r.record));
- const source=(!conflict&&r.draft)||r.record||r.queue?.body||r.ack||{};
+ const source=(!conflict&&r.draft)||(r.ack&&(!r.record||Number(r.record.version)<Number(r.ack.version))?r.ack:r.record)||r.queue?.body||r.ack||{};
  const readOnly=!!(r.queue||r.ack||r.locked||(r.record&&!r.record.editable)||conflict);
  const title=termUI.mode==='day'?`<b>${clean(r.f.code)}</b> ${clean(r.f.name)}`:`<b>${clean(r.day.slice(8))}/${clean(r.day.slice(5,7))}</b>`;
  const stateText=conflict?t('बदल संघर्ष','Draft conflict'):r.queue?(r.queue.error?t('तपासणे आवश्यक','Review required'):t('फोनमध्ये जतन','Saved locally')):r.ack?termAckButton():r.locked?t('बंद','Locked'):r.draft?t('मसुदा','Draft'):r.record&&!r.record.editable?t('अंतिम','Finalized'):'';
@@ -1061,7 +1207,7 @@ function termUpdateFooter(){
  const eligible=termEligibleDrafts(),drafts=[...termUI.drafts.values()].filter(d=>d.date>=state.ledgerStart&&d.date<=state.ledgerEnd);
  $('#compactTermSave').disabled=termUI.saving||termUI.loading||termUI.loadFailed||!eligible.length;
  $('#compactTermSave').textContent=t('जतन करा','Save')+' ('+eligible.length+')';
- $('#compactTermStatus').textContent=termUI.errors.size?t('काही मसुदे जतन झाले नाहीत','Some drafts need attention'):`${eligible.length} ${t('नोंदी','entries')}${drafts.length>eligible.length?' · '+(drafts.length-eligible.length)+' '+t('बाकी','remaining'):''}`;
+ $('#compactTermStatus').textContent=((termUI.cached||termUI.masterCached)?t('जतन केलेली माहिती · ','Cached data · '):'')+(termUI.errors.size?t('काही मसुदे जतन झाले नाहीत','Some drafts need attention'):`${eligible.length} ${t('नोंदी','entries')}${drafts.length>eligible.length?' · '+(drafts.length-eligible.length)+' '+t('बाकी','remaining'):''}`);
 }
 function termPersistDraft(row,field,val){
  const key=row.key,record=row.record,before=termDraftReady(termUI.drafts.get(key)||{});
@@ -1106,26 +1252,77 @@ async function termSaveComplete(){
    }catch(e){failed++;if(failed===1)firstError=e.message;if(e.status===409||d.record_id){termUI.selectionCache?.clear();refresh=true;}}
   }
   if(scope===ownerOfflineScope()&&(local||corrected||failed))toast(`${local} ${t('फोनमध्ये जतन','saved locally')} · ${corrected} ${t('दुरुस्त्या तपासणीसाठी','corrections for review')}${failed?' · '+failed+' '+t('जतन झाले नाहीत','not saved')+': '+firstError:''}`,!!failed);
- }finally{if(termUI.scope===scope){termUI.saving=false;controls.forEach(x=>x.disabled=false);if($('#compactTermRows')){if(refresh)await termLoadSelection();else{termPaintRows();termUpdateNav();}}}}
+ }finally{if(termUI.scope===scope){termUI.saving=false;controls.forEach(x=>x.disabled=false);if($('#compactTermRows')){if(refresh)await termLoadSelection(true);else{termPaintRows();termUpdateNav();}}}}
 }
-async function termLoadSelection(){
+async function termLoadSelection(force=false){
  const seq=++termUI.seq,scope=termUI.scope,host=$('#compactTermRows');if(!host)return;
- termUI.loading=true;termUI.loadFailed=false;termUpdateShiftProgress();
+ const revision=ownerDataRevision,token=state.token,store=window.DairyAIOwnerOffline;
+ const current=()=>seq===termUI.seq&&scope===ownerOfflineScope()&&token===state.token&&host.isConnected&&state.page==='check'&&state.workflowStage==='TERM';
  const args=termUI.mode==='day'?{start:termUI.day,end:termUI.day}:{start:state.ledgerStart,end:state.ledgerEnd,farmer_id:Number(termUI.farmer)};
- host.innerHTML=`<tr><td colspan="4">${t('नोंदी येत आहेत…','Loading entries…')}</td></tr>`;termUI.visible=new Map();termUI.rows=[];termUpdateFooter();
+ const cacheKey='/api/v3/owner/term-ledger/milk?'+qs(args)+'&__local_complete=1';
+ const [snapshot,outbox]=await Promise.all([ownerSnapshot(scope,cacheKey),store.queueAndAcks(scope).catch(()=>null)]);
+ if(!current())return;
+ // A second tab may have synchronized entries while this tab remained open.
+ // Refresh the outbox and receipt overlays together before painting a selection.
+ if(outbox){termUI.acks=new Map(outbox.receipts.map(r=>{const {key,ack}=termAckValue(r.operation,r.record);return [key,ack];}));
+ termUI.queued=new Map(outbox.queue.filter(r=>r.path==='/api/v3/owner/workflow/manual'&&!termUI.acks.has(termQueueKey(r.body))).map(r=>[termQueueKey(r.body),r]));}
+ termUI.loading=true;termUI.loadFailed=false;termUI.cached=false;termUI.rows=[];termUI.visible=new Map();
+ termUpdateShiftProgress();
+ if(!args.farmer_id&&termUI.mode==='farmer'){termUI.loading=false;termPaintRows();return;}
+ if(snapshot&&Array.isArray(snapshot.value?.rows)){
+  termUI.rows=snapshot.value.rows;termUI.cached=true;termUI.loading=false;termPaintRows();termUpdateNav();
+  const unreconciled=[...termUI.acks].some(([key,ack])=>{
+   const [farmer,date]=key.split('|');
+   return date>=args.start&&date<=args.end&&(!args.farmer_id||Number(farmer)===args.farmer_id)&&
+    !termUI.rows.some(r=>r.id===ack.id&&Number(r.version)>=Number(ack.version));
+  });
+  if(navigator.onLine===false||(!force&&!unreconciled&&ownerSnapshotFresh(snapshot,OWNER_TERM_TTL)))return;
+ }else{
+  host.innerHTML=`<tr><td colspan="4">${t('नोंदी येत आहेत…','Loading entries…')}</td></tr>`;termUpdateFooter();
+ }
  try{
-  if(!args.farmer_id&&termUI.mode==='farmer'){termUI.rows=[];termUI.loading=false;termPaintRows();return;}
-  const cacheKey=JSON.stringify([scope,ownerDataRevision,args]),cached=termUI.selectionCache?.get(cacheKey);
-  const rows=cached&&Date.now()-cached.at<30000&&navigator.onLine!==false?[...cached.rows]:[];let offset=cached&&Date.now()-cached.at<30000&&navigator.onLine!==false?null:0;
-  while(offset!==null){const page=await api('/api/v3/owner/term-ledger/milk?'+qs({...args,limit:100,offset}));
-   if(seq!==termUI.seq||scope!==ownerOfflineScope()||!host.isConnected)return;
+  const persistentRevision=await store.revision(scope).catch(()=>undefined);
+  const rows=[];let offset=0;
+  while(offset!==null){
+   const page=await api('/api/v3/owner/term-ledger/milk?'+qs({...args,limit:100,offset}),'GET',null,{fresh:navigator.onLine!==false,persist:false});
+   if(!current())return;
    rows.push(...page.rows);offset=page.next_offset;
   }
-  if(seq!==termUI.seq||scope!==ownerOfflineScope()||!host.isConnected)return;
-  if(navigator.onLine!==false){termUI.selectionCache??=new Map();if(termUI.selectionCache.size>=6)termUI.selectionCache.delete(termUI.selectionCache.keys().next().value);termUI.selectionCache.set(cacheKey,{rows:[...rows],at:Date.now()});}
-  termUI.rows=rows;termUI.loading=false;for(const r of rows)termUI.acks.delete(termEntryKey(r));
-  termPaintRows();termUpdateNav();
- }catch(e){if(seq===termUI.seq&&host.isConnected){termUI.loading=false;termUI.loadFailed=true;host.innerHTML=`<tr><td colspan="4">${clean(e.message)}</td></tr>`;termUpdateFooter();}}
+  if(!current())return;
+  const online=navigator.onLine!==false;
+  const unchanged=revision===ownerDataRevision&&(persistentRevision===undefined||persistentRevision===await store.revision(scope).catch(()=>-1));
+  if(!current())return;
+  // A later mutation invalidates an in-flight multi-page snapshot. Never store
+  // it as fresh or clear acknowledgement overlays on the strength of it.
+  if(online&&unchanged){
+   const saved=await store.put(scope,cacheKey,{rows},persistentRevision).catch(()=>false);
+   if(!current())return;
+   if(revision!==ownerDataRevision||(persistentRevision!==undefined&&persistentRevision!==await store.revision(scope).catch(()=>-1))){
+    if(current()&&!snapshot){termUI.rows=rows;termUI.loading=false;termUI.cached=true;termPaintRows();termUpdateNav();}
+    schedulePendingRefresh();return;
+   }
+   if(!current())return;
+   const retired=[];
+   for(const r of rows){
+    const key=termEntryKey(r),ack=termUI.acks.get(key);
+    if(saved&&ack&&Number(r.id)===Number(ack.id)&&Number(r.version)>=Number(ack.version)){retired.push(ack.request_id);termUI.acks.delete(key);}
+   }
+   await store.ackRetire(scope,retired.filter(Boolean)).catch(()=>{});
+   if(!current())return;
+  }else if(online&&snapshot){schedulePendingRefresh();return;}
+  // Don't replace the active input or reset a save in progress. Drafts are
+  // durable; reconcile again after the user leaves the input.
+  if(termUI.saving||document.activeElement?.matches?.('#compactTermRows input')){
+   termUI.cached=true;termUI.loading=false;termUpdateFooter();schedulePendingRefresh();return;
+  }
+  termUI.rows=rows;termUI.loading=false;termUI.cached=!online||!unchanged;termPaintRows();termUpdateNav();
+  if(online&&!unchanged)schedulePendingRefresh();
+ }catch(e){
+  if(!current())return;
+  termUI.loading=false;
+  if(snapshot&&ownerTemporaryReadError(e)){termUI.cached=true;termUpdateFooter();return;}
+  termUI.loadFailed=true;host.innerHTML=`<tr><td colspan="4">${clean(e.message)}</td></tr>`;termUpdateFooter();
+ }
 }
 function termChooseFarmerOptions(){
  const selectEl=$('#compactTermFarmer');if(!selectEl)return;
@@ -1155,10 +1352,16 @@ async function termLedgerPage(){
  const scope=ownerOfflineScope(),start=state.ledgerStart,end=state.ledgerEnd,seq=++termUI.seq;
  if(termUI.scope!==scope){Object.assign(termUI,{scope,mode:'day',day:'',shift:'morning',type:'auto',center:'',farmer:'',q:'',drafts:new Map(),queued:new Map(),acks:new Map(),writes:new Map(),errors:new Map(),selectionCache:new Map()});}
  const store=window.DairyAIOwnerOffline;
- const [locked,drafts,queue]=await Promise.all([api('/api/v3/owner/term-ledger/locked?'+qs({start,end})),store.draftList(scope),store.queueList(scope),loadFinancialFarmers()]);
+ const lockedPath='/api/v3/owner/term-ledger/locked?'+qs({start,end});
+ const [locked,drafts,{queue,receipts},customers,centers]=await Promise.all([
+  ownerDisplayRead(lockedPath,OWNER_TERM_TTL),store.draftList(scope),store.queueAndAcks(scope),
+  ownerDisplayRead('/api/customers',OWNER_MASTER_TTL),ownerDisplayRead('/api/v3/centers',OWNER_MASTER_TTL)]);
  if(seq!==termUI.seq||scope!==ownerOfflineScope()||state.page!=='check'||state.workflowStage!=='TERM')return;
- termUI.locked=locked.periods;termUI.masterById=new Map(state.customers.map(f=>[Number(f.id),f]));const rolls=new Set();termUI.duplicateRolls=new Set();for(const f of state.customers){const code=String(f.code);if(rolls.has(code))termUI.duplicateRolls.add(code);rolls.add(code);}for(const d of drafts)if(!termUI.writes.has(d.key))termUI.drafts.set(d.key,d);
- termUI.queued=new Map(queue.filter(r=>r.path==='/api/v3/owner/workflow/manual').map(r=>[termQueueKey(r.body),r]));
+ state.customers=customers.value;state.centers=centers.value.centers||[];
+ termUI.masterCached=locked.cached||customers.cached||centers.cached;
+ termUI.locked=locked.value.periods;termUI.masterById=new Map(state.customers.map(f=>[Number(f.id),f]));const rolls=new Set();termUI.duplicateRolls=new Set();for(const f of state.customers){const code=String(f.code);if(rolls.has(code))termUI.duplicateRolls.add(code);rolls.add(code);}for(const d of drafts)if(!termUI.writes.has(d.key))termUI.drafts.set(d.key,d);
+ for(const receipt of receipts){const {key,ack}=termAckValue(receipt.operation,receipt.record);termUI.acks.set(key,ack);}
+ termUI.queued=new Map(queue.filter(r=>r.path==='/api/v3/owner/workflow/manual'&&!termUI.acks.has(termQueueKey(r.body))).map(r=>[termQueueKey(r.body),r]));
  if(!termUI.day||termUI.day<start||termUI.day>end)termUI.day=start;
  $('#view').innerHTML=`${milkTabs('term')}<section class="panel compact-term-panel">
  <details class="term-filter"><summary>${clean(settlementLabel({start,end}))}</summary>
@@ -1192,7 +1395,7 @@ async function termLedgerPage(){
  $('#compactTermRows').oninput=e=>{const key=e.target.closest('[data-term-key]')?.dataset.termKey,row=termUI.visible.get(key);if(row&&e.target.dataset.termField)termPersistDraft(row,e.target.dataset.termField,e.target.value);};
  $('#compactTermRows').onfocusin=e=>{if(e.target.dataset.termField)e.target.select();};
  $('#compactTermRows').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.target.dataset.termField){e.preventDefault();const cells=[...$$('#compactTermRows input:not(:disabled)')];const next=cells[cells.indexOf(e.target)+1];if(next)next.focus();else $('#compactTermSave').focus();}};
- $('#compactTermRows').onclick=e=>{if(termUI.saving)return;if(e.target.closest('[data-refresh-term]')){termUI.selectionCache?.clear();void termLoadSelection();return;}if(!e.target.closest('[data-discard-term]'))return;const key=e.target.closest('[data-term-key]').dataset.termKey;if(!confirm(t('स्थानिक मसुदा काढायचा?','Discard this local draft?')))return;void run(async()=>{await (termUI.writes.get(key)||Promise.resolve()).catch(()=>{});await store.draftWrite(scope,key,null);termUI.drafts.delete(key);termUI.errors.delete(key);termPaintRows();});};
+ $('#compactTermRows').onclick=e=>{if(termUI.saving)return;if(e.target.closest('[data-refresh-term]')){termUI.selectionCache?.clear();void termLoadSelection(true);return;}if(!e.target.closest('[data-discard-term]'))return;const key=e.target.closest('[data-term-key]').dataset.termKey;if(!confirm(t('स्थानिक मसुदा काढायचा?','Discard this local draft?')))return;void run(async()=>{await (termUI.writes.get(key)||Promise.resolve()).catch(()=>{});await store.draftWrite(scope,key,null);termUI.drafts.delete(key);termUI.errors.delete(key);termPaintRows();});};
  $('#compactTermSave').onclick=()=>run(termSaveComplete);
  updateMode();void refreshPendingCount();await termLoadSelection();
 }
@@ -3285,7 +3488,7 @@ const handlers={
    workflowRefresh:()=>go('check'),workflowSend:sendReady,workflowSendEligible:sendEligibleReview,workflowMore,ownerTenDays:el=>showOwnerTenDay(Number(el.dataset.id)),
  openCheck:openPendingCheck,
  openCenterCheck:el=>{state.workflowCenter=el.dataset.id;state.workflowStage='CHECK';return go('check')},
- entryShift:el=>{state.entryShift=el.dataset.value;$$('.entry-shifts [data-action="entryShift"]').forEach(b=>b.classList.toggle('active',b.dataset.value===state.entryShift));},
+ entryShift:el=>{state.entryShift=el.dataset.value;$$('.entry-shifts [data-action="entryShift"]').forEach(b=>b.classList.toggle('active',b.dataset.value===state.entryShift));void refreshMilkCenterSummary();},
  manualMilk:quickMilkDialog,saveMilk,saveMilkCorrection,milkDetail:el=>{state.editReturnPage='milk';milkDetails(el.dataset.id)},homeFarmer,editHomeMilk,toggleAllFarmers:()=>{state.showAllFarmers=!state.showAllFarmers;return go('home')},
  scanType:el=>{state.scanType=el.dataset.value;$$('#scanTypes .chip').forEach(x=>x.classList.toggle('active',x===el))},
  scanUpload,takeScanPhoto:()=>$('#scanCamera')?.click(),selectScanPhoto:()=>$('#scanFile')?.click(),openBatch:el=>openBatch(el.dataset.id),reviewRow:el=>scanRowDialog(el.dataset.id),saveScanRow,addScanRow:addScanRowDialog,saveNewRow,approveScan,

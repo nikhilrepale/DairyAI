@@ -106,7 +106,8 @@ def main():
                           client_request_id=request_id,state='PRICED',delivery_state='SENT',version=2,
                           created_at=collection_time))
             db.execute(insert(V3MilkCollection),entries)
-            request_ids=[item['client_request_id'] for item in entries]
+            entry_by_request={item['client_request_id']:item for item in entries}
+            request_ids=list(entry_by_request)
             collections=[]
             # Stay below PostgreSQL's bind-parameter limit for a one-year fixture.
             for start in range(0,len(request_ids),10000):
@@ -129,7 +130,6 @@ def main():
                 for collection_id,request_id in collections]
             db.execute(insert(V3MilkValuation),valuation_rows)
             notification_rows=[]
-            entry_by_request={item['client_request_id']:item for item in entries}
             for collection_id,request_id in collections:
                 entry=entry_by_request[request_id]
                 farmer_id=entry['farmer_id'];shift=entry['shift'];quantity=entry['quantity_litres']

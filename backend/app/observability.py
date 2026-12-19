@@ -20,7 +20,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-RELEASE = "433"
+RELEASE = "434"
 from .request_metrics import RequestSQL, current_sql
 _log = logging.getLogger("dairyai.api")
 if not _log.handlers:
@@ -72,7 +72,13 @@ def _emit(status: int, method: str, path: str, elapsed: float, request_id: str, 
     stats = current_sql.get()
     if stats is not None:
         event.update(sql_query_count=stats.count, sql_select_count=stats.selects,
-                     sql_duration_ms=round(stats.milliseconds, 2))
+                     sql_duration_ms=round(stats.milliseconds, 2),
+                     admission_wait_ms=round(stats.admission_ms, 2),
+                     admission_kind=stats.admission_kind,
+                     pool_acquire_ms=round(stats.pool_acquire_ms, 2),
+                     pool_acquisitions=stats.pool_acquisitions)
+        if stats.rejection_reason:
+            event["rejection_reason"] = stats.rejection_reason
     if exception_type:
         event["exception_type"] = exception_type
     if stacktrace:

@@ -29,17 +29,28 @@
   }
 
   function keyFor(scope, path) { return `read|${scope}|${path}`; }
-  async function get(scope, path) {
+  async function getSnapshot(scope, path) {
     if (!scope) return undefined;
     const database = await db();
     return new Promise((resolve, reject) => {
       const request = database.transaction(STORE, 'readonly').objectStore(STORE).get(keyFor(scope, path));
-      request.onsuccess = () => resolve(request.result?.value);
+      request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error || new Error('IndexedDB read failed'));
     });
   }
 
-  async function put(scope, path, value) {
+  async function get(scope, path) { return (await getSnapshot(scope,path))?.value; }
+
+  async function revision(scope) {
+    if(!scope)return 0;
+    const database=await db();
+    return new Promise((resolve,reject)=>{
+      const req=database.transaction(STORE,'readonly').objectStore(STORE).get('revision|'+scope);
+      req.onsuccess=()=>resolve(req.result?.revision||0);req.onerror=()=>reject(req.error);
+    });
+  }
+
+  async function put(scope, path, value, expectedRevision) {
     if (!scope) return false;
     let serialized;
     try { serialized = JSON.stringify(value); } catch (_) { return false; }
@@ -50,7 +61,12 @@
     return new Promise((resolve, reject) => {
       const transaction = database.transaction(STORE, 'readwrite');
       const store = transaction.objectStore(STORE);
-      store.put({key: keyFor(scope, path), kind: 'read', scope, path, value, bytes, savedAt: Date.now()});
+      let saved=false;
+      const check=store.get('revision|'+scope);
+      check.onsuccess=()=>{
+      if(expectedRevision!==undefined&&(check.result?.revision||0)!==expectedRevision)return;
+      saved=true;
+      store.put({key: keyFor(scope, path), kind: 'read', scope, path, value, bytes, savedAt: Date.now(), dirty:false});
       const request = store.getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
       request.onsuccess = () => {
         const essential = r => ['/api/customers','/api/v3/centers','/api/feed/products'].includes(r.path);
@@ -61,29 +77,51 @@
           if (index >= MAX_RECORDS || used > MAX_SCOPE_BYTES) store.delete(record.key);
         });
       };
-      transaction.oncomplete = () => resolve(true);
+      };
+      transaction.oncomplete = () => resolve(saved);
       transaction.onerror = () => reject(transaction.error || new Error('IndexedDB write failed'));
       transaction.onabort = () => reject(transaction.error || new Error('IndexedDB write aborted'));
     });
   }
 
-  // Invalidate only mutable financial reads; never remove queued writes or sessions.
-  async function invalidateFinancial(scope) {
+  // Keep snapshots available during outages; mark affected data stale instead of
+  // deleting it. Master lists are unaffected by routine milk writes.
+  function affectsRead(write, read) {
+    if(write.includes('/preview')||write.startsWith('/api/auth/'))return false;
+    const master=['/api/customers','/api/v3/centers','/api/feed/products'].includes(read);
+    // Manual creation stages a milk record for review and does not post a
+    // ledger entry. /api/customers DOES include balances, so other milk
+    // mutations (confirmation/correction) must invalidate it.
+    if(['/api/v3/owner/workflow/manual','/api/v3/owner/workflow/manual/batch'].includes(write)){
+      if(master||read.startsWith('/api/v3/owner/workflow/term?')||read.startsWith('/api/v3/owner/workflow/term/farmer/'))return false;
+      return true;
+    }
+    if(/^\/api\/(?:v3\/owner\/(?:workflow|term-ledger\/milk)|v3\/collector\/collections)(?:\/|$)/.test(write)){
+      if(read==='/api/v3/centers'||read==='/api/feed/products')return false;
+      return true;
+    }
+    if(/^\/api\/feed\/(?:sales|purchases)(?:\/|$)/.test(write)&&master)return read!=='/api/v3/centers';
+    return true; // unfamiliar mutations: conservative invalidation
+  }
+  async function invalidateWrite(scope,write) {
     if (!scope) return;
-    const database = await db(), prefix = `read|${scope}|`;
+    const database = await db(), prefix = 'read|'+scope+'|';
     return new Promise((resolve, reject) => {
       const tx = database.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE);
-      const req = store.openCursor(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      const key='revision|'+scope, version=store.get(key);
+      version.onsuccess=()=>store.put({key,revision:(version.result?.revision||0)+1});
+      const req = store.openCursor(IDBKeyRange.bound(prefix, prefix+'\uffff'));
       req.onsuccess = () => {
         const cursor = req.result;
         if (!cursor) return;
         const r = cursor.value;
-        if (/^\/api\/(?:v3\/(?:owner\/(?:workflow|term-ledger|farmers)|farmer-profiles)|v2\/(?:billing|advances|anamat|finance|rebates|settlement-credits|payroll)|customers)/.test(r.path) && r.value?.status !== 'FINALIZED') cursor.delete();
+        if (!r.dirty&&affectsRead(write,r.path))cursor.update({...r,dirty:true});
         cursor.continue();
       };
       tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
     });
   }
+  const invalidateFinancial=scope=>invalidateWrite(scope,'/api/v3/owner/workflow/manual/batch');
 
   async function tokenKey(token) {
     if (!token || !globalThis.crypto?.subtle || !globalThis.TextEncoder) return '';
@@ -122,8 +160,12 @@
     return new Promise((resolve, reject) => {
       const transaction = database.transaction(STORE, 'readwrite');
       const store = transaction.objectStore(STORE);
+      const rev=store.get('revision|'+scope);
+      rev.onsuccess=()=>store.put({key:'revision|'+scope,revision:(rev.result?.revision||0)+1});
       const request = store.getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
       request.onsuccess = () => request.result.forEach(key => store.delete(key));
+      const ackPrefix='ack|'+scope+'|',acks=store.getAllKeys(IDBKeyRange.bound(ackPrefix,ackPrefix+'\uffff'));
+      acks.onsuccess=()=>acks.result.forEach(key=>store.delete(key));
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error || new Error('IndexedDB clear failed'));
     });
@@ -185,6 +227,41 @@
       tx.oncomplete=()=>resolve();tx.onabort=tx.onerror=()=>reject(tx.error);
     });
   }
+  // Atomically persist a server receipt and remove its local outbox record.
+  // Receipts are a display cache, not a second pending queue.
+  async function queueAcknowledgeMany(scope,acknowledgements) {
+    const database=await db(),prefix='ack|'+scope+'|';
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);
+      for(const {operation,record} of acknowledgements){
+        // Do not retain retry metadata or unnecessary payload fields.
+        store.put({key:prefix+operation.id,operation:{id:operation.id,body:operation.body},record,savedAt:Date.now()});
+        store.delete('outbox|'+scope+'|'+operation.id);
+      }
+      const req=store.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+      req.onsuccess=()=>req.result.sort((a,b)=>b.savedAt-a.savedAt).slice(3000).forEach(r=>store.delete(r.key));
+      tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error||Error('Acknowledgement write failed'));
+    });
+  }
+  async function queueAndAcks(scope){
+    const database=await db(),ackPrefix='ack|'+scope+'|',queuePrefix='outbox|'+scope+'|';
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readonly'),store=tx.objectStore(STORE);
+      const acks=store.getAll(IDBKeyRange.bound(ackPrefix,ackPrefix+'\uffff'));
+      const queue=store.getAll(IDBKeyRange.bound(queuePrefix,queuePrefix+'\uffff'));
+      tx.oncomplete=()=>resolve({receipts:acks.result,queue:queue.result.sort((a,b)=>a.at-b.at)});
+      tx.onabort=tx.onerror=()=>reject(tx.error);
+    });
+  }
+  async function ackRetire(scope,ids){
+    if(!ids.length)return;
+    const database=await db();
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);
+      for(const id of ids)store.delete('ack|'+scope+'|'+id);
+      tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error);
+    });
+  }
   // Older browsers without Web Locks use an atomic renewable IDB lease.
   async function withSyncLock(scope, run) {
     const database=await db(), key='outbox-lock|'+scope, owner=String(Date.now())+Math.random();
@@ -202,5 +279,5 @@
     const timer=setInterval(()=>{void update().catch(()=>{})},15000);
     try{await run();return true;}finally{clearInterval(timer);await update(true).catch(()=>{});}
   }
-  window.DairyAIOwnerOffline = Object.freeze({get, put, invalidateFinancial, getSession, putSession, clearScope, clearSession, queueWrite, queueList, queueRemove, draftWrite, draftList, withSyncLock});
+  window.DairyAIOwnerOffline = Object.freeze({get, getSnapshot, revision, put, affectsRead, invalidateWrite, invalidateFinancial, queueAcknowledgeMany, queueAndAcks, ackRetire, getSession, putSession, clearScope, clearSession, queueWrite, queueList, queueRemove, draftWrite, draftList, withSyncLock});
 })();

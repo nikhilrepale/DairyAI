@@ -1,7 +1,32 @@
 import os
+from time import perf_counter
+from sqlalchemy.pool import QueuePool
+from .request_metrics import current_sql
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
+
+class MeasuredQueuePool(QueuePool):
+    """Measure checkout acquisition including wait, new connect and pre-ping."""
+    def connect(self):
+        started = perf_counter()
+        result = "ok"
+        try:
+            return super().connect()
+        except BaseException:
+            result = "error"
+            raise
+        finally:
+            ms = (perf_counter()-started)*1000
+            stats = current_sql.get()
+            if stats is not None:
+                stats.pool_acquire_ms += ms
+                stats.pool_acquisitions += 1
+            # Import lazily: database and telemetry are initialized together.
+            from .telemetry import telemetry
+            if telemetry.enabled:
+                telemetry.pool_acquisition.record(ms, {"result": result})
+
 
 url = os.getenv("DATABASE_URL", "sqlite:///./dairyai.db")
 if url.startswith("postgres://"):
@@ -11,6 +36,7 @@ if url.startswith("postgresql://"):
 connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {"connect_timeout": 8}
 # Keep the pool intentionally small by default; tune with load-test evidence.
 pg_pool = ({
+    'poolclass': MeasuredQueuePool,
     'pool_size': max(1, min(50, int(os.getenv('DB_POOL_SIZE', '3')))),
     'max_overflow': max(0, min(10, int(os.getenv('DB_MAX_OVERFLOW', '0')))),
     'pool_timeout': max(1, int(os.getenv('DB_POOL_TIMEOUT', '5'))),

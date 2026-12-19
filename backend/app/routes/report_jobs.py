@@ -323,7 +323,18 @@ def install_worker(app):
                     # A single bounded thread; sleep between jobs so milk
                     # writes need not compete with a continuous report burst.
                     while True:
-                        if await run_in_threadpool(process_one):
+                        gate = getattr(app.state, 'admission_gate', None)
+                        if gate:
+                            accepted, _ = await gate.acquire('report')
+                            if not accepted:
+                                await asyncio.sleep(5)
+                                continue
+                        try:
+                            processed = await run_in_threadpool(process_one)
+                        finally:
+                            if gate:
+                                gate.release('report')
+                        if processed:
                             await asyncio.sleep(1)
                         elif not report_slot.acquire(blocking=False):
                             await asyncio.sleep(5)

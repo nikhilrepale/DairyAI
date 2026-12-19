@@ -716,7 +716,7 @@ def _manual_to_check(body, ctx, db, *, commit=True, existing=None, replay_checke
     if existing and existing.client_payload_sha256:
         if existing.collector_id!=ctx.user.id or existing.client_payload_sha256!=digest(body):
             raise HTTPException(409,'Request ID used for different data')
-        return {'id':existing.id,'version':existing.version,'stage':existing.delivery_state,'created':False}
+        return _manual_receipt(existing, False)
     if prepared is None:
         _open_term(db,ctx.dairy.id,body.collection_date)
         query=db.query(Customer,FarmerMasterProfile,CenterFarmer).outerjoin(
@@ -762,7 +762,7 @@ def _manual_to_check(body, ctx, db, *, commit=True, existing=None, replay_checke
         if (prior.farmer_id,prior.collection_date,prior.shift,prior.milk_type,prior.quantity_litres,prior.collector_fat,prior.collector_snf)!=(
             c.id,body.collection_date,body.shift,milk_type,body.quantity_litres,body.fat,body.snf):
             raise HTTPException(409,'Request ID used for different data')
-        return {'id':prior.id,'version':prior.version,'stage':prior.delivery_state,'created':False}
+        return _manual_receipt(prior, False)
     row=V3MilkCollection(dairy_id=ctx.dairy.id,center_id=loc.center_id,
          farmer_id=c.id,collector_id=ctx.user.id,collection_date=body.collection_date,
          shift=body.shift,milk_type=milk_type,quantity_litres=body.quantity_litres,
@@ -778,8 +778,16 @@ def _manual_to_check(body, ctx, db, *, commit=True, existing=None, replay_checke
     except IntegrityError as exc:
         if not commit: raise
         db.rollback();raise HTTPException(409,'This milk entry already exists for that date and shift') from exc
-    return {'id':row.id,'version':row.version,'stage':'CHECK','created':True}
+    return _manual_receipt(row, True)
 
+
+
+def _manual_receipt(row, created):
+    # Identity and version come from the persisted row, not the request's
+    # inferred milk category. Replays may have since been corrected.
+    return {'id':row.id,'version':row.version,'stage':row.delivery_state,
+            'created':created,'farmer_id':row.farmer_id,
+            'date':row.collection_date.isoformat(),'shift':row.shift,'milk_type':row.milk_type}
 
 
 class ManualBatchIn(BaseModel):
@@ -838,8 +846,7 @@ def manual_batch(body: ManualBatchIn, ctx: Manager, db: Session = Depends(get_db
             try:
                 if not winner or winner.collector_id!=user or winner.client_payload_sha256!=digest(item):
                     raise HTTPException(409,'Milk record already exists')
-                result.update(state='confirmed',record={'id':winner.id,'version':winner.version,
-                              'stage':winner.delivery_state,'created':False})
+                result.update(state='confirmed',record=_manual_receipt(winner, False))
             except HTTPException as exc:
                 result.update(state='conflict',error=str(exc.detail),status_code=exc.status_code)
         except HTTPException as exc:
