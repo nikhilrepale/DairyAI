@@ -4,8 +4,10 @@ const source=fs.readFileSync('frontend/app.js','utf8');
 const rows=new Map(), requests=[]; let mode='ok';
 let clock=Date.now();class Clock extends Date{static now(){return clock}};
 const store={withSyncLock:async(_s,run)=>{await run();return true},queueWrite:async(s,r)=>rows.set(r.id,r),queueList:async()=>[...rows.values()],queueRemove:async(s,id)=>rows.delete(id),queueAcknowledgeMany:async(s,acks)=>acks.forEach(x=>rows.delete(x.operation.id))};
-const ctx=vm.createContext({Date:Clock,setTimeout:(cb,ms)=>{if(ms<1000)cb();return 1},clearTimeout:()=>{},$:()=>null,window:{DairyAIOwnerOffline:store},navigator:{onLine:true},state:{token:'t',session:{},customers:[{id:7,center_id:1,code:'1'}]},ownerOfflineScope:()=> 'scope',ownerQueueStatus:async()=>{},toast:()=>{},api:async(p,m,b)=>{requests.push([p,b]);if(mode==='lost')throw Error('network');if(mode==='reject')throw Object.assign(Error('conflict'),{status:409});if(mode==='invalid')return {};return p.endsWith('/manual/batch')?{results:b.entries.map(e=>({client_request_id:e.client_request_id,state:'confirmed',record:{id:1}}))}:p.endsWith('/bulk')?{sales:b.sales.map((_,i)=>({id:i+1}))}:p.endsWith('/sales')?{sale:{id:1}}:{id:1};}});
-vm.runInContext('let ownerSyncRunning=false,ownerFlushPromise=null;const ownerSubmitting=new Set();'+source.slice(source.indexOf('function ownerWriteAcknowledged('),source.indexOf("window.addEventListener('online',()=>{void ownerFlushQueue()")),ctx);
+const ctx=vm.createContext({Date:Clock,setTimeout:(cb,ms)=>{if(ms<1000)cb();return 1},clearTimeout:()=>{},$:()=>null,window:{DairyAIOwnerOffline:store,DairyAISyncPolicy:{batchDelay:()=>0,summarize:()=>({})}},navigator:{onLine:true},state:{token:'t',session:{},customers:[{id:7,center_id:1,code:'1'}]},ownerOfflineScope:()=> 'scope',ownerQueueStatus:async()=>{},toast:()=>{},api:async(p,m,b)=>{requests.push([p,b]);if(mode==='lost')throw Error('network');if(mode==='busy')throw Object.assign(Error('Busy'),{status:503});if(mode==='auth')throw Object.assign(Error('PIN'),{status:401});if(mode==='reject')throw Object.assign(Error('conflict'),{status:409});if(mode==='invalid')return {};return p.endsWith('/manual/batch')?{results:b.entries.map(e=>({client_request_id:e.client_request_id,state:'confirmed',record:{id:1}}))}:p.endsWith('/bulk')?{sales:b.sales.map((_,i)=>({id:i+1}))}:p.endsWith('/sales')?{sale:{id:1}}:{id:1};}});
+vm.runInContext(fs.readFileSync('frontend/ecosystem/sync-policy.js','utf8'),ctx);
+ctx.window.DairyAISyncPolicy={...ctx.window.DairyAISyncPolicy,batchDelay:()=>0};
+vm.runInContext('let ownerSyncRunning=false,ownerFlushPromise=null;const ownerSubmitting=new Set();'+source.slice(source.indexOf('let ownerPaused=null'),source.indexOf("window.addEventListener('online',()=>{scheduleOwnerFlush(")),ctx);
 (async()=>{
  const milk={roll:'1',center_id:1,client_request_id:'milk-1',quantity_litres:'2'};
  ctx.navigator.onLine=false;
@@ -27,5 +29,16 @@ vm.runInContext('let ownerSyncRunning=false,ownerFlushPromise=null;const ownerSu
  clock+=600000;mode='ok';await ctx.ownerFlushQueue();assert.equal(rows.size,0);
  const bulk={sales:[{idempotency_key:'a'},{idempotency_key:'b'}]};assert.equal((await ctx.ownerDurablePost('/api/feed/sales/bulk',bulk)).queued,false);
  mode='reject';const rejected=await ctx.ownerDurablePost('/api/feed/sales',{idempotency_key:'bad'});assert.equal(rejected.error,'conflict');assert.equal(rows.size,1);
+ // Older exhausted retry records silently rejoin the remaining queue.
+ ctx.navigator.onLine=false;
+ await ctx.ownerDurablePost('/api/feed/sales',{idempotency_key:'retry-13'});
+ Object.assign(rows.get('retry-13'),{retry_count:12,error:'retry exhausted',retry_exhausted:true});
+ ctx.navigator.onLine=true;mode='busy';await ctx.ownerFlushQueue();
+ assert.equal(rows.get('retry-13').retry_count,13);assert.equal(rows.get('retry-13').error,null);
+ assert.equal(rows.get('retry-13').body.idempotency_key,'retry-13');
+ clock+=600000;mode='auth';await ctx.ownerFlushQueue();
+ assert.ok(ctx.ownerSyncPaused());assert.ok(rows.has('retry-13'));
+ const beforeAuth=requests.length;await ctx.ownerFlushQueue();assert.equal(requests.length,beforeAuth);
+ ctx.state.token='new-token';mode='ok';await ctx.ownerFlushQueue();assert.ok(!rows.has('retry-13'));
  console.log('Owner queue: offline, lost response, stable ID, invalid acknowledgement, bulk and conflict passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

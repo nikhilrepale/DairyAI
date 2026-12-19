@@ -21,7 +21,7 @@
      let data;try{data=await r.json()}catch{data={detail:'HTTP '+r.status}}
      if(!r.ok){const rid=r.headers.get('x-request-id');const err=new Error((typeof data.detail==='string'?data.detail:'HTTP '+r.status)+(rid?' · Ref '+rid:''));err.status=r.status;err.requestId=rid;err.retryAfter=r.headers.get('Retry-After');throw err;}
      state.server='online';state.lastLatency=Math.round(performance.now()-ts);return data;
-   }catch(error){if(transient(error)&&!(error.name==='AbortError'&&signal?.aborted))state.server='unreachable';throw error;
+   }catch(error){if(transient(error)&&!(error.name==='AbortError'&&signal?.aborted)&&method==='GET')state.server='unreachable';throw error;
    }finally{clearTimeout(timeout);if(signal)signal.removeEventListener('abort',external);}
  }
  function notification(message,err=false){state.message=message;state.error=err?message:'';const box=$('#flash');if(box){box.textContent=message;box.className='flash '+(err?'bad':'ok');box.hidden=false;} }
@@ -125,7 +125,7 @@
        window.DairyAIRememberedLogin?.remember('collector',{identifier:phone,dairy_code,
          dairy_name:remembered?.identifier===phone&&remembered?.dairy_code===dairy_code?remembered.dairy_name:dairy_code});
        collectorUseFullLogin=false;
-       state.token=out.access_token;sessionStorage.setItem('dairyai-collector-token',state.token);
+       state.authRequired=false;state.token=out.access_token;sessionStorage.setItem('dairyai-collector-token',state.token);
        await start();
      }catch(error){
        displayError(error.name==='AbortError'?'सर्व्हरकडून १५ सेकंदांत प्रतिसाद आला नाही. इंटरनेट आणि सर्व्हर तपासा.':
@@ -144,7 +144,7 @@
    $('#changePwForm').onsubmit=async e=>{
      e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;
      try{const out=await api('/api/auth/collector-otp/change-password','POST',Object.fromEntries(new FormData(e.target)));
-       state.token=out.access_token;sessionStorage.setItem('dairyai-collector-token',state.token);
+       state.authRequired=false;state.token=out.access_token;sessionStorage.setItem('dairyai-collector-token',state.token);
        closeOverlay();notification('PIN बदलला. तुमचे सत्र सुरक्षितपणे सुरू आहे.');
      }catch(ex){notification(ex.message,true)}finally{btn.disabled=false}
    };
@@ -273,7 +273,7 @@
          if(e.status===401)state.authRequired=true;
          else if(e.status===403){notification('केंद्र/परवानगी बदलली आहे. व्यवस्थापकाला सांगा.',true);}
          else state.server='unreachable';
-         notification('API ला संपर्क झाला नाही. फोनवरची यादी वापरत आहोत. '+(e.message||''),true);
+         if(!state.cacheAvailable||!transient(e))notification('यादी मिळाली नाही. इंटरनेट किंवा परवानगी तपासा.',true);
        }
      }
      if(sequence!==state.requestSeq)return;
@@ -338,7 +338,7 @@
      const result=await api('/api/v3/collector/shift/progress?'+new URLSearchParams({collection_date:state.date,shift:state.shift}));
      if(key!==state.date+'|'+state.shift)return;
      state.todayProgress=result;state.todayKey=key;state.todayError='';renderToday();
-   }catch(error){state.todayError=error.message;renderToday();}
+   }catch(error){state.todayError=state.cacheAvailable&&transient(error)?'': 'सध्याची स्थिती मिळाली नाही. पुन्हा प्रयत्न करा.';renderToday();}
    finally{state.todayBusy=false;if(state.todayRefreshPending){state.todayRefreshPending=false;void refreshToday(true);}}
  }
  async function editFromToday(farmerId,milkType){
@@ -415,7 +415,7 @@
      }).join('');
      return `<section class="todayFarmerCard"><button type="button" class="todayFarmerHead" data-toggle-today="${g.id}" aria-expanded="${expanded}"><span class="todayFarmerIdentity"><strong>${esc(g.code||'—')} · ${esc(g.name||'')}</strong><small>${g.entries.length} व्यवहार${milkEntries.length?' · दूध '+milkLitres.toFixed(2)+' लि.':''}${milkAmountsKnown?' · ₹'+milkAmount.toFixed(2):''}${activeFeed.length?' · पशुखाद्य ₹'+sales.toFixed(2):''}</small></span><span aria-hidden="true">${expanded?'⌃':'⌄'}</span></button><div class="todayFarmerActivities" ${expanded?'':'hidden'}>${activities}</div></section>`;
    }).join('')||'<p class="empty">या तारखेला निवडलेल्या प्रकारच्या नोंदी नाहीत.</p>';
-   const banner=$('#syncBanner');if(banner){const show=!!local&&!navigator.onLine;banner.hidden=!show;if(show){banner.className='syncBanner offline';banner.textContent=`${local} दूध नोंदी फोनवर आहेत. मोबाइल डेटा सुरू केल्यावर सर्व्हरवर पाठवता येतील.`;}}
+   const banner=$('#syncBanner');if(banner){const show=!!local&&!navigator.onLine; if(!state.authRequired)banner.hidden=!show;if(show&&!state.authRequired){banner.className='syncBanner offline';banner.textContent=`${local} दूध नोंदी फोनवर आहेत. मोबाइल डेटा सुरू केल्यावर सर्व्हरवर पाठवता येतील.`;}}
    if(!navigator.onLine&&!state.todayProgress){const tip=document.createElement('p');tip.className='feedNetworkTip';tip.textContent='ऑफलाइन असताना फोनवरील दूध नोंदी दिसतात; पशुखाद्य खरेदी पाहण्यासाठी इंटरनेट आवश्यक आहे.';list.prepend(tip);}
    if(state.todayProgress?.feed_truncated){const warning=document.createElement('p');warning.className='todayError';warning.textContent='खूप व्यवहार असल्यामुळे काही पशुखाद्य नोंदी दाखवलेल्या नाहीत. मालकाकडून संपूर्ण अहवाल घ्या.';list.prepend(warning);}
    if(state.todayError&&navigator.onLine){const error=document.createElement('p');error.className='todayError';error.textContent='स्थिती तपासता आली नाही: '+state.todayError;list.prepend(error);}
@@ -511,7 +511,7 @@
    if(!row.dirty&&row.collection_id&&!pendingFor(row)){notification(`✓ रोल ${row.code}: सर्व्हरवर जतन झाले · नोंद #${row.collection_id}`);if(advance)focusGrid(i+1,1);return;}
    try{await (state.writes.get(row.id)||Promise.resolve());
      if(!state.cacheAvailable){await saveDirectOnline(row);notification(`✓ रोल ${row.code}: सर्व्हरवर जतन पुष्टी झाली`);}
-     else{await queueRow(row);notification(`✓ रोल ${row.code} फोनमध्ये जतन. ${navigator.onLine?'सर्व्हरला पाठवत आहे.':'मोबाइल डेटा सुरू झाल्यावर पाठवू.'}`);if(navigator.onLine&&state.token)scheduleMilkSync(state.queueItems.length>=MILK_BATCH?0:1500);}
+     else{await queueRow(row);notification(`✓ रोल ${row.code} · नोंद जतन झाली`);if(navigator.onLine&&state.token)scheduleMilkSync(state.queueItems.length>=MILK_BATCH?0:1500);}
      if(advance){state.active=-1;renderRows();$('#farmerSearch').focus();$('#farmerSearch').select();}
    }catch(e){row.error=e.message;paintStatus(i);notification(e.message,true);}
  }
@@ -522,7 +522,7 @@
    return store.rowKey(state.scope, day, shift, row.id);
  }
  function transient(error) {
-   return !error.status || error.status >= 500 || error.status === 408 || error.status === 429;
+   return !error.status || error.status >= 500 || error.status === 408 || error.status === 425 || error.status === 429;
  }
  function localLabel(row) {
    if (row.localState === 'review') return ['⚠ तपासा','err'];
@@ -558,7 +558,7 @@
      const previous=await cachedDevice();
      if(previous&&store.scopeId(previous)!==store.scopeId(device)){
        const oldScope=store.scopeId(previous);
-       const unsynced=(await store.pending(oldScope)).length+(await store.allDrafts(oldScope)).length;
+       const unsynced=(await store.pending(oldScope)).length+(await store.allDrafts(oldScope)).length+(await store.feedPending(oldScope)).length;
        if(unsynced)throw Error(`आधीच्या केंद्रात ${unsynced} नोंदी फोनमध्ये बाकी आहेत. केंद्र बदलण्यापूर्वी त्या सिंक/बॅकअप करा.`);
      }
      await store.put('meta',{key:'device',device});
@@ -586,8 +586,9 @@
  }
  async function refreshLocal() {
    if(!state.cacheAvailable||!state.scope) return;
-   state.queueItems=await store.pending(state.scope);
+   state.queueItems=(await store.pending(state.scope)).map(row=>window.DairyAISyncPolicy.recover(row));
    state.feedQueue=await store.feedPending(state.scope);
+   paintFeedSyncStatus();
    const drafts=await store.drafts(state.scope,state.date,state.shift);
    state.queueMap=new Map(state.queueItems.filter(x=>x.collection_date===state.date&&x.shift===state.shift).map(x=>[x.farmer_id,x]));
    state.draftMap=new Map(drafts.map(x=>[x.farmer_id,x]));
@@ -602,7 +603,7 @@
      // A newer unsubmitted edit takes precedence over an older queued payload.
      // syncQueue holds the pending write while this draft exists.
      if(draft){row.draft=draft.quantity_litres;row.draftFat=draft.collector_fat??'';row.draftSnf=draft.collector_snf??'';row.dirty=true;row.localState='draft';}
-     else if(saved){row.draft=saved.quantity_litres;row.draftFat=saved.collector_fat??'';row.draftSnf=saved.collector_snf??'';row.localState=saved.status==='REVIEW'?'review':'queued';row.error=saved.last_error||'';}
+     else if(saved){row.draft=saved.quantity_litres;row.draftFat=saved.collector_fat??'';row.draftSnf=saved.collector_snf??'';row.localState=saved.status==='REVIEW'?'review':'queued';row.error=saved.status==='REVIEW'?(saved.last_error||'नोंद तपासा'):'';}
    }
    return rows;
  }
@@ -687,7 +688,7 @@
    const drafts=state.rows.filter(x=>x.localState==='draft').length;
    el.textContent='';
    const banner=$('#syncBanner');
-   if(banner){const down=!navigator.onLine||state.server==='unreachable';banner.hidden=!down;banner.className='syncBanner offline';banner.textContent=down?(state.cacheAvailable?'इंटरनेट किंवा सर्व्हर उपलब्ध नाही. जतन केलेल्या नोंदी फोनमध्ये आहेत.':'इंटरनेट आणि फोन स्टोरेज उपलब्ध नाही. नोंद जतन झाली नाही.'):'';}
+   if(banner){const down=!navigator.onLine||(!state.cacheAvailable&&state.server==='unreachable')||state.authRequired;banner.hidden=!down;banner.className='syncBanner offline';banner.textContent=state.authRequired?'नोंदी सुरक्षित आहेत. पाठवण्यासाठी पुन्हा लॉगिन करा किंवा परवानगी तपासा.':down?(state.cacheAvailable?'नोंदी फोनमध्ये जतन आहेत. इंटरनेट उपलब्ध झाल्यावर पाठवू.':'फोनवर जतन उपलब्ध नाही. इंटरनेट जोडून नोंद जतन करा.'):'';if(state.authRequired&&navigator.onLine){const loginButton=document.createElement('button');loginButton.type='button';loginButton.className='outline';loginButton.textContent='PIN टाका';loginButton.onclick=()=>{state.token=null;sessionStorage.removeItem('dairyai-collector-token');login();};banner.append(loginButton);}}
  }
  async function saveAll() {
    if(state.syncing)return;
@@ -737,7 +738,7 @@
  async function showReceipt(){
    if(!state.scope||demo)return;
    try{
-     const pending=state.cacheAvailable?await store.pending(state.scope):[];
+     const pending=state.cacheAvailable?(await store.pending(state.scope)).map(row=>window.DairyAISyncPolicy.recover(row)):[];
      const drafts=state.cacheAvailable?await store.allDrafts(state.scope):[];
      const date=state.date,shift=state.shift;
      const relevant=arr=>arr.filter(x=>x.collection_date===date&&x.shift===shift);
@@ -772,37 +773,81 @@
    })().finally(()=>{reconnectPromise=null});
    return reconnectPromise;
  }
+ let feedTimer=null,feedTimerAt=0;
+ function scheduleFeedSync(delay=0){
+   if(!state.token||state.authRequired||!navigator.onLine)return;
+   const due=Date.now()+Math.max(0,delay);
+   if(feedTimer&&feedTimerAt<=due)return;
+   clearTimeout(feedTimer);feedTimerAt=due;
+   feedTimer=setTimeout(()=>{feedTimer=null;void syncFeedQueue()},Math.max(0,due-Date.now()));
+ }
  async function syncFeedQueue(){
    if(state.feedSyncing||demo||!state.scope||!state.token||state.authRequired||!navigator.onLine||!state.cacheAvailable)return;
    state.feedSyncing=true;
-   const scope=state.scope;
-   try{await store.withSyncLock(scope,async renew=>{
-   let queue=[];
-   try{queue=(await store.feedPending(scope)).filter(x=>x.status==='QUEUED');}
-   catch(error){state.storageError=error.message;updateStats();return;}
-   if(!queue.length)return;
-   try{
-     for(let offset=0;offset<queue.length;offset+=15){
-       if(state.scope!==scope||!await renew())break;
-       const chunk=queue.slice(offset,offset+15);
-       const response=await api('/api/v3/collector/feed-sales/batch','POST',{sales:chunk.map(x=>x.payload)});
-       for(const pending of chunk){
-         const result=response.results?.find(x=>x.idempotency_key===pending.payload.idempotency_key);
-         if(result?.state==='confirmed')await store.removeFeed(pending.key);
-         else await store.enqueueFeed({...pending,status:'REVIEW',last_error:result?.error||'विक्रीची पुष्टी मिळाली नाही'});
+   let acknowledged=0;
+   const scope=state.scope,token=state.token,policy=window.DairyAISyncPolicy;
+   const same=()=>state.scope===scope&&state.token===token&&navigator.onLine&&!state.authRequired;
+   try {
+     const ran=await store.withSyncLock(scope,async renew=>{
+       while(same()){
+         const queue=(await store.feedPending(scope)).filter(x=>x.status==='QUEUED')
+           .sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
+         if(!queue.length)break;
+         const wait=Math.max(0,(queue[0].next_attempt_at||0)-Date.now());
+         if(wait){scheduleFeedSync(wait);break;}
+         if(!await renew()){scheduleFeedSync(3000);break;}
+         const chunk=queue.slice(0,policy.batchSize).filter(x=>(x.next_attempt_at||0)<=Date.now())
+           .map(x=>({...x,retry_count:(x.retry_count||0)+1,last_attempt_at:new Date().toISOString()}));
+         for(const row of chunk)await store.enqueueFeed(row);
+         let response,error;
+         try{response=await api('/api/v3/collector/feed-sales/batch','POST',{sales:chunk.map(x=>x.payload)});}
+         catch(e){error=e;}
+         // Never remove a row without a matching positive acknowledgement.
+         let deferred=false;
+         for(const row of chunk){
+           const result=response?.results?.find(x=>x.idempotency_key===row.payload.idempotency_key);
+           if(result?.state==='confirmed'&&Number(result.sale_id)>0){await store.removeFeed(row.key);acknowledged++;continue;}
+           const failure=error||(result?{status:result.status_code||(['conflict','invalid'].includes(result.state)?409:0)}:Error('Missing acknowledgement'));
+           // Per-item forbidden/conflict responses require review, not a global auth pause.
+           const kind=error?policy.classify(failure):(result&&[403,404,409].includes(result.status_code)?'review':policy.classify(failure));
+           if(kind==='auth'){if(state.scope===scope&&state.token===token)state.authRequired=true;break;}
+           if(kind==='review'){await store.enqueueFeed({...row,status:'REVIEW',last_error:result?.error||'पशुखाद्य नोंद तपासा'});continue;}
+           const next=policy.deferred(row,failure);await store.enqueueFeed(next);
+           scheduleFeedSync(next.next_attempt_at-Date.now());deferred=true;
+         }
+         if(deferred||state.authRequired)break;
+         await new Promise(resolve=>setTimeout(resolve,policy.batchDelay()));
        }
-       if(offset+15<queue.length)await new Promise(resolve=>setTimeout(resolve,window.DairyAISyncPolicy?.batchDelay?.()??1500));
+       return true;
+     });
+     if(ran===false)scheduleFeedSync(3000);
+   }catch(e){scheduleFeedSync(5000);}
+   finally{
+     state.feedSyncing=false;
+     if(scope===state.scope){
+       try{
+         state.feedQueue=await store.feedPending(scope);
+         const outstanding=state.feedQueue.filter(x=>x.status==='QUEUED');
+         if(outstanding.length&&!feedTimer)scheduleFeedSync(Math.max(1500,Math.min(...outstanding.map(x=>x.next_attempt_at||0))-Date.now()));
+         updateStats();renderToday();paintFeedSyncStatus();
+         if(acknowledged&&state.view==='today')void refreshToday(true);
+       }catch(e){scheduleFeedSync(5000);}
      }
-     state.feedQueue=await store.feedPending(state.scope);
-     if(state.feedQueue.some(x=>x.status==='REVIEW'))notification('एक पशुखाद्य नोंद मालकाकडून तपासणे आवश्यक आहे.',true);
-     if(state.view==='today')void refreshToday(true);
-   }catch(error){
-     if(error.status===401||error.status===403)state.authRequired=true;
-     state.server='unreachable';updateOnline();
    }
-   return true;
-   }).then(ran=>{if(ran===false)setTimeout(()=>void syncFeedQueue(),3000)});
-   }catch(_){state.server='unreachable';updateOnline()}finally{state.feedSyncing=false;}
+ }
+ function paintFeedSyncStatus(){
+   const el=$('#feedReceipt');if(!el)return;
+   const pending=(state.feedQueue||[]).filter(x=>x.status==='QUEUED').length;
+   const review=(state.feedQueue||[]).filter(x=>x.status==='REVIEW').length;
+   el.hidden=!pending&&!review;
+   el.textContent=[pending?pending+' पशुखाद्य नोंदी जतन · पाठवणे बाकी':'',review?review+' पशुखाद्य नोंदी तपासा':''].filter(Boolean).join(' · ');
+   if(review){
+     const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='तपासायच्या विक्री';details.append(summary);
+     for(const row of (state.feedQueue||[]).filter(x=>x.status==='REVIEW')){
+       const p=document.createElement('p');p.textContent=[row.farmer_code,row.farmer_name,row.product_name,row.quantity,row.last_error].filter(Boolean).join(' · ');details.append(p);
+     }
+     el.append(details);
+   }
  }
  function syncPayload(p) {
    return {client_request_id:p.client_request_id,farmer_id:p.farmer_id,
@@ -813,14 +858,14 @@
  }
  async function confirmLocal(p,record) {
    const farmer=state.directory.find(x=>x.id===p.farmer_id)||{};
-   const removed=await store.acknowledge(state.scope,p,{
+   const removed=await store.acknowledge(p.scope,p,{
      id:p.farmer_id,code:p.code||farmer.code||'',name:p.name||farmer.name||'',
      collector_fat:record.collector_fat??p.collector_fat??null,collector_snf:record.collector_snf??p.collector_snf??null,
      milk_category:p.milk_type==='buffalo'?'BUFFALO':farmer.milk_category||'COW1',
      collection_id:record.id,version:record.version,litres:record.litres,
      status:record.status||'RECEIVED'
    });
-   if(!removed)return;
+   if(!removed||state.scope!==p.scope)return;
    state.queueItems=state.queueItems.filter(x=>x.key!==p.key);
    if(p.collection_date===state.date&&p.shift===state.shift)state.queueMap.delete(p.farmer_id);
    if(p.collection_date===state.date&&p.shift===state.shift){
@@ -834,6 +879,7 @@
  async function flagReview(p,why) {
    const changed={...p,status:'REVIEW',last_error:String(why||'सर्व्हरवरील नोंदीशी फरक आहे').slice(0,200)};
    await store.put('pending',changed);
+   if(state.scope!==p.scope)return;
    state.queueItems=state.queueItems.map(x=>x.key===p.key?changed:x);
    if(p.collection_date===state.date&&p.shift===state.shift){
      state.queueMap.set(p.farmer_id,changed);
@@ -842,7 +888,7 @@
    }
    updateStats();renderToday();
  }
- const MILK_BATCH=window.DairyAISyncPolicy?.batchSize||15, MAX_SYNC_RETRIES=window.DairyAISyncPolicy?.maxRetries||12;
+ const MILK_BATCH=window.DairyAISyncPolicy?.batchSize||15;
  let milkTimer=null, timerAt=0;
  function scheduleMilkSync(delay=0) {
    if(!state.token||state.authRequired||!navigator.onLine)return;
@@ -868,6 +914,12 @@
        // Backoff is persisted per row. Sort by creation, never send acknowledged rows.
        while(state.scope===scope&&state.token===token&&navigator.onLine&&!state.authRequired){
          const allQueue=await store.pending(scope);
+         for(let i=0;i<allQueue.length;i++){
+           if(allQueue[i].retry_exhausted){
+             allQueue[i]=window.DairyAISyncPolicy.recover(allQueue[i]);
+             await store.put('pending',allQueue[i]);
+           }
+         }
          const queue=allQueue.filter(x=>x.status==='QUEUED')
            .sort((a,b)=>String(a.created_at||a.updated_at).localeCompare(String(b.created_at||b.updated_at)));
          const held=new Set((await store.allDrafts(scope)).map(x=>x.key));
@@ -899,26 +951,27 @@
          }
          try{
            const response=await api('/api/v3/collector/collections/batch','POST',{entries:attempted.map(syncPayload),queue_metrics:window.DairyAISyncPolicy?.summarize(allQueue,drainStarted)});
+           let missing=false;
            for(const p of attempted){
              const out=response.results?.find(x=>x.client_request_id===p.client_request_id);
              if(out?.state==='confirmed'&&Number(out.record?.id)>0){await confirmLocal(p,out.record);confirmed++;}
-             else if(out&&['conflict','invalid'].includes(out.state)){await flagReview(p,out.error);review++;}
-             else throw Error('Missing server acknowledgement');
+             else if(out&&['conflict','invalid'].includes(out.state)&&window.DairyAISyncPolicy.classify({status:out.status_code||409})!=='retry'){await flagReview(p,out.error);review++;}
+             else missing=true;
            }
+           if(missing)throw Error('Missing server acknowledgement');
          }catch(error){
            // Some rows may already have been acknowledged; never recreate them.
            const remaining=new Map((await store.pending(scope)).map(p=>[p.key,p]));
            for(const p of attempted){
              const current=remaining.get(p.key);
              if(current?.client_request_id!==p.client_request_id||current.status!=='QUEUED')continue;
-             const delay=retryDelay(error,current.retry_count||1);
-             if(error.status===401||error.status===403){state.authRequired=true;break;}
-             if(current.retry_count>=MAX_SYNC_RETRIES){
-               await flagReview({...current,retry_exhausted:true},'अनेक प्रयत्न झाले. नोंद सुरक्षित आहे; पुन्हा प्रयत्न करा.');
-             }else{
-               await store.put('pending',{...current,next_attempt_at:Date.now()+delay,last_error:'Retry pending'});
-               scheduleMilkSync(delay);
-             }
+             const policy=window.DairyAISyncPolicy;
+             const kind=policy?.classify(error)??([401,403].includes(error.status)?'auth':(!error.status||error.status>=500||[408,425,429].includes(error.status)?'retry':'review'));
+             if(kind==='auth'){if(state.scope===scope&&state.token===token)state.authRequired=true;break;}
+             if(kind==='review'){await flagReview(current,'नोंद तपासा; माहिती किंवा परवानगी बदलली असू शकते.');review++;continue;}
+             const next=policy?.deferred(current,error)??{...current,next_attempt_at:Date.now()+retryDelay(error,current.retry_count||1),last_error:'',retry_exhausted:false};
+             await store.put('pending',next);
+             scheduleMilkSync(Math.max(0,next.next_attempt_at-Date.now()));
            }
            throw error;
          }
@@ -929,17 +982,17 @@
      if(ran===false)scheduleMilkSync(3000);
      if(confirmed||review){console.info('DairyAI sync', {confirmed,review,drain_seconds:Math.round((Date.now()-drainStarted)/1000)});state.server='online';state.todayKey='';notification(`✓ ${confirmed} सर्व्हरवर जतन. ${review?review+' नोंदी तपासा.':''}`);}
    }catch(error){
-     if(error.status===401||error.status===403)state.authRequired=true;
-     else {state.server='unreachable';scheduleMilkSync(retryDelay(error,1));}
+     if(error.status===401||error.status===403){if(state.scope===scope&&state.token===token)state.authRequired=true;}
+     else if(window.DairyAISyncPolicy?.classify(error)!=='review')scheduleMilkSync(retryDelay(error,1));
    }finally{
      state.syncing=false;
      if(scope===state.scope){await refreshLocal().catch(()=>{});for(const row of state.rows){
-       if(row.localState==='syncing')row.localState=pendingFor(row)?.status==='REVIEW'?'review':pendingFor(row)?'queued':'';
+       if(row.localState==='syncing'||row.localState==='queued'){const pending=pendingFor(row);row.localState=pending?.status==='REVIEW'?'review':pending?'queued':'';row.error=pending?.status==='REVIEW'?(pending.last_error||'नोंद तपासा'):'';}
        paintStatus(state.rows.indexOf(row));
      }}
      updateOnline();renderToday();if(touched)await showReceipt();
      if(confirmed&&state.view==='today')void refreshToday(true);
-     if(!milkTimer&&state.queueItems.some(p=>p.status==='QUEUED'&&(!state.draftMap.has(p.farmer_id)||p.sync_attempted)))scheduleMilkSync(1500);
+     if(!milkTimer&&state.queueItems.some(p=>(p.status==='QUEUED'||p.retry_exhausted)&&(!state.draftMap.has(p.farmer_id)||p.sync_attempted)))scheduleMilkSync(1500);
    }
  }
  async function recoverBackup(file) {
@@ -1002,7 +1055,7 @@
    catch(e){notification(e.message,true);}
  }
  async function showConflicts() {
-   const conflicts=(await store.pending(state.scope)).filter(x=>x.status==='REVIEW');
+   const conflicts=(await store.pending(state.scope)).filter(x=>x.status==='REVIEW'&&!x.retry_exhausted);
    if(!conflicts.length)return notification('तपासण्यासारख्या नोंदी नाहीत');
    overlay(`<header><strong>⚠ सर्व्हर/फोन फरक · ${conflicts.length}</strong><button data-close>✕</button></header><p class="sheet-note">या नोंदी आपोआप बदलल्या जाणार नाहीत. आधी CSV बॅकअप घ्या, मालकाशी पडताळा.</p><div class="scan-list">${conflicts.map((p,i)=>`<div class="conflictLine"><b>${esc(p.code||p.farmer_id)} · ${esc(p.collection_date)} · ${esc(p.shift)}</b><p>${esc(p.quantity_litres)} L · ${esc(p.last_error)}</p>${p.retry_exhausted?`<button data-retry-conflict="${i}">पुन्हा प्रयत्न करा</button>`:''}<button data-remove-conflict="${i}">पडताळल्यानंतर फोनवरील प्रलंबित नोंद काढा</button></div>`).join('')}</div>`);
    $('#dialogBody').querySelectorAll('[data-retry-conflict]').forEach(btn=>btn.onclick=async()=>{
@@ -1178,15 +1231,15 @@
        if(payloadKey!==savedPayload){savedKey=uuid();savedPayload=payloadKey;}
        const body={customer_id:Number(farmer.id),sale_date:state.date,
          idempotency_key:savedKey,items:[{product_id:order.productId,quantity:order.quantity}]};
-       button.disabled=true;button.textContent='सर्व्हरवर विक्री जतन करत आहोत…';error.hidden=true;
+       button.disabled=true;button.textContent='विक्री जतन करत आहोत…';error.hidden=true;
        try{
          if(!state.cacheAvailable||!state.scope)throw Error('या फोनवर सुरक्षित ऑफलाइन जतन उपलब्ध नाही. इंटरनेट जोडून पुन्हा प्रयत्न करा.');
          const pending={key:body.idempotency_key,scope:state.scope,payload:body,status:'QUEUED',created_at:new Date().toISOString(),farmer_name:farmer.name,farmer_code:farmer.code,product_name:order.product.name,quantity:order.quantity,unit:order.product.unit,estimated_amount:order.amount};
          await store.enqueueFeed(pending);
          state.feedQueue=await store.feedPending(state.scope);
          closeOverlay();
-         if(navigator.onLine)void syncFeedQueue();
-         const receipt=$('#feedReceipt');if(receipt){receipt.hidden=false;receipt.textContent='पशुखाद्य नोंद फोनमध्ये सुरक्षित जतन झाली. इंटरनेट उपलब्ध झाल्यावर सर्व्हरवर पुष्टी होईल.';}
+         if(navigator.onLine)scheduleFeedSync(0);
+         paintFeedSyncStatus();
          notification('पशुखाद्य नोंद जतन झाली.');
        }catch(ex){error.hidden=false;error.textContent=ex.message;}
        finally{button.disabled=false;button.textContent='पशुखाद्य विक्री जतन करा';}

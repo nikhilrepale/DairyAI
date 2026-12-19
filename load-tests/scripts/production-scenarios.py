@@ -48,8 +48,8 @@ def prepare(args, fixtures):
     if args.journal.exists():raise SystemExit('Journal exists. Use a fresh filename or run the existing journal.')
     tasks=[]
     for t in fixtures:
-        farmers=t['farmer_ids'];tokens=t['collector_tokens']
-        if len(tokens)<2 or len(farmers)!=len(set(farmers)):
+        farmers=t['farmer_ids'][:getattr(args,'entries_per_dairy',None)];tokens=t['collector_tokens']
+        if len(tokens)<2 or len(farmers)<len(tokens) or len(farmers)!=len(set(farmers)):
             raise SystemExit('Need at least two collectors and unique farmer IDs per synthetic dairy')
         for n in range(len(tokens)):
             rows=[]
@@ -73,6 +73,9 @@ def retry_after(response, attempt):
 
 def run_load(args, fixtures):
     safe_api(args.base)
+    paced_seconds=getattr(args,'paced_seconds',0)
+    farmer_readers=getattr(args,'farmer_readers',False)
+    farmer_interval=getattr(args,'farmer_interval',60)
     tasks=json.loads(args.journal.read_text());by_code={t['dairy_code']:t for t in fixtures}
     seen_ids=set();seen_keys=set()
     for task in tasks:
@@ -98,7 +101,7 @@ def run_load(args, fixtures):
         before=time.monotonic()
         sample={'ts':datetime.now(timezone.utc).isoformat(timespec='milliseconds'),
                 'method':method,'route':route or path.split('?')[0],'phase':phase,
-                'during_sync':phase=='read' and not writers_done.is_set()}
+                'during_sync':phase in ('read','farmer_read') and not writers_done.is_set()}
         response=None
         try:
             response=conn.request(method,path,**kwargs)
@@ -150,12 +153,22 @@ def run_load(args, fixtures):
             if me.get('role')!='OWNER' or me.get('dairy')!='Synthetic Load Test Dairy '+t['dairy_code'][-2:]:
                 raise RuntimeError('Owner is not a synthetic fixture account')
 
+    def farmer_preflight(t):
+        if not t.get('farmer_token') or t.get('farmer_id') not in t['farmer_ids']:
+            raise RuntimeError('Authenticated synthetic farmer fixture required')
+        with httpx.Client(base_url=args.base,headers={'Authorization':'Bearer '+t['farmer_token']},timeout=30,follow_redirects=False) as conn:
+            me=preflight_get(conn,'/api/v3/me').json()
+            if (me.get('role')!='FARMER' or me.get('dairy')!='Synthetic Load Test Dairy '+t['dairy_code'][-2:]
+                    or me.get('farmer_id')!=t['farmer_id']):
+                raise RuntimeError('Farmer identity does not match synthetic fixture')
+
     # Global barrier: no device can write before every participating identity
     # and collector scope has been validated. Small preflight concurrency.
     try:
         with ThreadPoolExecutor(max_workers=3) as pool:
             jobs=[pool.submit(collector_preflight,t) for t in tasks]
             if args.readers or args.reports:jobs.extend(pool.submit(owner_preflight,t) for t in fixtures)
+            if farmer_readers:jobs.extend(pool.submit(farmer_preflight,t) for t in fixtures)
             for job in jobs:job.result()
     except Exception:
         print(json.dumps({'preflight_failed':True,'status_counts':status_counts(samples),
@@ -167,11 +180,19 @@ def run_load(args, fixtures):
     def device(task):
         token=by_code[task['dairy_code']]['collector_tokens'][task['collector_index']]
         confirmed=set();failures=[];dispositions={}
-        if args.start_jitter:time.sleep(random.random()*args.start_jitter)
+        if args.start_jitter and not paced_seconds:time.sleep(random.random()*args.start_jitter)
         with httpx.Client(base_url=args.base,headers={'Authorization':'Bearer '+token},
                           timeout=30,follow_redirects=False) as conn:
             entries=task['entries']
+            # Independent fixed-rate device timelines: not a synchronized batch storm.
+            # If a previous batch ran late, never send more than the usual spacing.
+            batches=(len(entries)+args.batch-1)//args.batch
+            slot= paced_seconds/max(1,batches)
+            phase=random.random()*slot if paced_seconds else 0
             for off in range(0,len(entries),args.batch):
+                if paced_seconds:
+                    due=sync_started+phase+(off//args.batch)*slot
+                    time.sleep(max(0,due-time.monotonic()))
                 chunk=entries[off:off+args.batch]
                 pending=chunk;ack_ids={}
                 for attempt in range(1,args.retries+1):
@@ -297,10 +318,42 @@ def run_load(args, fixtures):
                     time.sleep(args.read_interval*(.8+random.random()*.4))
         return latencies,statuses,invalid
 
+    def farmer_reader(t):
+        invalid=0
+        day=next(task['entries'][0]['collection_date'] for task in tasks if task['dairy_code']==t['dairy_code'])
+        start=time.monotonic()
+        with httpx.Client(base_url=args.base,headers={'Authorization':'Bearer '+t['farmer_token']},timeout=30,follow_redirects=False) as conn:
+            # One genuine farmer identity per seeded dairy, not 70 distinct users.
+            # Alternate opening the dashboard and bill history.
+            paths=[(f'/api/v3/farmer/dashboard?start={day}&end={day}','collections'),
+                   ('/api/v3/farmer/bill-history','bills')]
+            time.sleep(random.random()*min(farmer_interval,5))
+            n=0
+            while not writers_done.is_set() or time.monotonic()-start<args.read_seconds:
+                path,key=paths[n%len(paths)];n+=1
+                try:
+                    response=request(conn,'GET',path,'farmer_read')
+                    if response.status_code==200:
+                        data=response.json()
+                        if not isinstance(data,dict) or key not in data:invalid+=1
+                    elif response.status_code not in retryable:invalid+=1
+                except httpx.RequestError:pass
+                except (ValueError,AttributeError,TypeError):invalid+=1
+                # Poll writers_done while waiting, but respect
+                # the minimum reader duration.
+                deadline=time.monotonic()+farmer_interval*(.8+random.random()*.4)
+                while time.monotonic()<deadline:
+                    if writers_done.is_set() and time.monotonic()-start>=args.read_seconds:return invalid
+                    time.sleep(min(1,max(0,deadline-time.monotonic())))
+        return invalid
+
     confirmed=set();failures=[];dispositions={};read_lat=[];read_status={};read_invalid=0
+    farmer_invalid=0
     with ThreadPoolExecutor(max_workers=min(40,len(tasks)+(len(fixtures) if args.reports else 0))) as executor, \
-         ThreadPoolExecutor(max_workers=min(10,len(fixtures))) as read_executor:
+         ThreadPoolExecutor(max_workers=min(10,len(fixtures))) as read_executor, \
+         ThreadPoolExecutor(max_workers=min(10,len(fixtures))) as farmer_executor:
         readers=[read_executor.submit(reader,t) for t in fixtures] if args.readers else []
+        farmer_jobs=[farmer_executor.submit(farmer_reader,t) for t in fixtures] if farmer_readers else []
         try:
             jobs=[executor.submit(device,t) for t in tasks]
             report_jobs=[executor.submit(reports,t) for t in fixtures] if args.reports else []
@@ -311,6 +364,7 @@ def run_load(args, fixtures):
             for f in report_jobs:f.result()
         finally:
             writers_done.set()
+        for future in farmer_jobs:farmer_invalid+=future.result()
         for future in readers:
             l,counts,invalid=future.result();read_lat.extend(l);read_invalid+=invalid
             for k,v in counts.items():read_status[k]=read_status.get(k,0)+v
@@ -331,6 +385,7 @@ def run_load(args, fixtures):
     sync_samples=[r for r in samples if r['phase']=='sync']
     read_samples=[r for r in samples if r['phase']=='read']
     duplicate_samples=[r for r in samples if r['phase']=='duplicate']
+    farmer_samples=[r for r in samples if r['phase']=='farmer_read']
     statuses=status_counts(sync_samples)
     lat=[r['ms'] for r in sync_samples]
     success=[r['ms'] for r in sync_samples if r['status']=='200']
@@ -364,11 +419,15 @@ def run_load(args, fixtures):
             'read_success_p99_ms':pct(read_lat,.99),'read_invalid':read_invalid,
             'read_during_sync_status_counts':status_counts(during),
             'read_during_sync_success_p95_ms':pct([r['ms'] for r in during if r['status']=='200'],.95),
-            'read_by_route':per_route,'owner_visibility':visibility,'evidence':str(evidence_path)}
+            'read_by_route':per_route,'owner_visibility':visibility,'evidence':str(evidence_path),
+            'paced_seconds':paced_seconds,'farmer_read_status_counts':status_counts(farmer_samples),
+            'farmer_read_success_p95_ms':pct([r['ms'] for r in farmer_samples if r['status']=='200'],.95),
+            'farmer_read_during_sync_status_counts':status_counts([r for r in farmer_samples if r['during_sync']]),
+            'farmer_read_invalid':farmer_invalid}
     summary_path=evidence_path.with_suffix('.summary.json')
     with summary_path.open('x',encoding='utf-8') as out:json.dump(result,out,indent=2)
     print(json.dumps(result,indent=2))
-    if failures or len(confirmed)!=sum(len(x['entries']) for x in tasks) or read_invalid or (args.readers and not read_lat) or visibility['missing'] or visibility['incorrect_or_duplicate'] or visibility.get('error') or (args.require_fresh and not fresh_ok):
+    if failures or len(confirmed)!=sum(len(x['entries']) for x in tasks) or read_invalid or farmer_invalid or (farmer_readers and not any(r['status']=='200' for r in farmer_samples)) or (args.readers and not read_lat) or visibility['missing'] or visibility['incorrect_or_duplicate'] or visibility.get('error') or (args.require_fresh and not fresh_ok):
         raise SystemExit(1)
 
 
@@ -409,8 +468,12 @@ def main():
     p.add_argument('action',choices=['prepare','run','verify'])
     p.add_argument('--fixtures',type=Path,required=True);p.add_argument('--journal',type=Path,required=True)
     p.add_argument('--base',default=os.getenv('BASE_URL',''));p.add_argument('--date',type=date.fromisoformat,default=date.today()+timedelta(days=1))
+    p.add_argument('--entries-per-dairy',type=int,help='Prepare only this many synthetic farmers per dairy; minimum two collectors represented')
     p.add_argument('--days',type=int,default=1);p.add_argument('--shifts',nargs='+',choices=['morning','evening'],default=['morning'])
     p.add_argument('--batch',type=int,default=15);p.add_argument('--spacing',type=float,default=1.5)
+    p.add_argument('--paced-seconds',type=int,default=0,help='Spread each device’s journal over this many seconds; 0 retains burst behaviour')
+    p.add_argument('--farmer-readers',action='store_true',help='One authenticated farmer read loop per synthetic dairy')
+    p.add_argument('--farmer-interval',type=float,default=60)
     p.add_argument('--start-jitter',type=float,default=0);p.add_argument('--require-fresh',action='store_true',help='Fail benchmark unless all journal entries are newly inserted')
     p.add_argument('--evidence',type=Path,help='New JSONL request evidence path (default: unique sibling of journal)')
     p.add_argument('--readers',action='store_true',help='One read-only owner loop per dairy (up to ten concurrently)')
@@ -419,7 +482,9 @@ def main():
     args=p.parse_args()
     if not 1<=args.days<=30 or not 1<=args.batch<=20 or not 1<=args.retries<=30 or (args.action=="prepare" and args.date<date.today()):
         p.error('Use 1–30 days, 1–20 batch, 1–30 retries and a new non-finalized date')
-    if not 1<=args.read_interval<=30 or not 1<=args.read_seconds<=1800:p.error('Read interval 1–30 s and duration 1–1800 s')
+    if not 1<=args.read_interval<=30 or not 1<=args.read_seconds<=14400:p.error('Read interval 1–30 s and duration 1–14400 s')
+    if not 0<=args.paced_seconds<=14400 or not 5<=args.farmer_interval<=600:p.error('Paced duration 0–14400 s, farmer interval 5–600 s')
+    if args.entries_per_dairy is not None and args.entries_per_dairy<2:p.error('At least two entries per dairy required')
     if not 0<=args.spacing<=30 or not 0<=args.start_jitter<=30:p.error("Spacing and start jitter must be 0–30 seconds")
     fixtures=load_fixture(args.fixtures)
     {'prepare':prepare,'run':run_load,'verify':verify}[args.action](args,fixtures)

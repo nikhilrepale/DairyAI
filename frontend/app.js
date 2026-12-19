@@ -146,13 +146,19 @@ const ownerSubmitting=new Set();
 async function ownerQueueStatus(){
  const scope=ownerOfflineScope(), box=$('#ownerSyncStatus');if(!box||!scope)return;
  try{const rows=await window.DairyAIOwnerOffline.queueList(scope);if(scope!==ownerOfflineScope())return;
- const blocked=rows.filter(r=>r.error).length;
- box.hidden=!rows.length&&navigator.onLine!==false&&!ownerSyncRunning;
- box.textContent=ownerSyncRunning?'नोंदी पाठवत आहे…':`${navigator.onLine===false?'इंटरनेट उपलब्ध नाही · ':''}${rows.length} नोंदी फोनमध्ये जतन · ${blocked} तपासणे आवश्यक`;
+ const blocked=rows.filter(r=>r.error&&!r.retry_exhausted).length;
+ box.hidden=!rows.length&&!ownerSyncRunning;
+ box.textContent=ownerSyncPaused()?'नोंदी सुरक्षित आहेत · पाठवण्यासाठी पुन्हा लॉगिन करा किंवा परवानगी तपासा.':ownerSyncRunning?'नोंदी पाठवत आहे…':`${rows.length} नोंदी फोनमध्ये जतन${blocked?' · '+blocked+' तपासणे आवश्यक':rows.length?' · पाठवणे बाकी':''}`;
+ if(rows.length&&ownerSyncPaused()&&navigator.onLine!==false){
+  const loginButton=document.createElement('button');loginButton.type='button';loginButton.className='btn outline';loginButton.textContent='PIN टाका';
+  loginButton.onclick=()=>{state.token='';storageForget(sessionStorage,'dairyai_token');storageForget(sessionStorage,'dairyai-v3-token');registering=false;ownerUseFullLogin=false;authPage();};box.append(loginButton);
+ }
  if(rows.length){const details=document.createElement('details'), summary=document.createElement('summary');summary.textContent='प्रलंबित नोंदी';details.append(summary);
- for(const r of rows){const p=document.createElement('p');p.textContent=`${r.path.endsWith('/manual')?'दूध '+r.body.roll:r.path.endsWith('/bulk')?'पशुखाद्य · '+r.body.sales.length+' नोंदी':'पशुखाद्य '+r.body.customer_id} · ${r.body.collection_date||r.body.sale_date} · ${r.error||'पाठवणे बाकी'}`;details.append(p);if(r.error){if(r.retry_exhausted){const retry=document.createElement('button');retry.type='button';retry.className='btn outline';retry.textContent='पुन्हा प्रयत्न करा';retry.onclick=async()=>{await window.DairyAIOwnerOffline.queueWrite(scope,{...r,error:null,retry_exhausted:false,retry_count:0,next_attempt_at:0});scheduleOwnerFlush(0)};details.append(retry);}const remove=document.createElement('button');remove.type='button';remove.className='btn outline';remove.textContent='तपासून नोंद काढा';remove.onclick=async()=>{if(scope!==ownerOfflineScope()||!confirm('ही स्थानिक नोंद काढायची? सर्व्हरवरील नोंद बदलणार नाही.'))return;await window.DairyAIOwnerOffline.queueRemove(scope,r.id);void ownerQueueStatus()};details.append(remove);}}box.append(details);}
+ for(const r of rows){const p=document.createElement('p');p.textContent=`${r.path.endsWith('/manual')?'दूध '+r.body.roll:r.path.endsWith('/bulk')?'पशुखाद्य · '+r.body.sales.length+' नोंदी':'पशुखाद्य '+r.body.customer_id} · ${r.body.collection_date||r.body.sale_date} · ${r.retry_exhausted?'पाठवणे बाकी':r.error||'पाठवणे बाकी'}`;details.append(p);if(r.error&&!r.retry_exhausted){const remove=document.createElement('button');remove.type='button';remove.className='btn outline';remove.textContent='तपासून नोंद काढा';remove.onclick=async()=>{if(scope!==ownerOfflineScope()||!confirm('ही स्थानिक नोंद काढायची? सर्व्हरवरील नोंद बदलणार नाही.'))return;await window.DairyAIOwnerOffline.queueRemove(scope,r.id);void ownerQueueStatus()};details.append(remove);}}box.append(details);}
  }catch(e){box.hidden=false;box.textContent='फोनमधील नोंदी तपासता आल्या नाहीत. ॲप अपडेट तपासा; नोंदी हटवू नका.';}
 }
+let ownerPaused=null;
+function ownerSyncPaused(){return ownerPaused?.token===state.token&&ownerPaused?.scope===ownerOfflineScope()?ownerPaused:null;}
 function ownerWriteAcknowledged(r,result){
  if(r.path==='/api/feed/sales/bulk')return Array.isArray(result?.sales)&&result.sales.length===r.body.sales.length&&result.sales.every(x=>Number(x.id)>0);
  return Number(r.path==='/api/feed/sales'?result?.sale?.id:result?.id)>0;
@@ -164,7 +170,7 @@ function ownerFlushQueue(){
 }
 let ownerRetryTimer=null,ownerRetryAt=0;
 function scheduleOwnerFlush(delay=0){
- if(!state.session||navigator.onLine===false)return;
+ if(!state.session||navigator.onLine===false||ownerSyncPaused())return;
  const due=Date.now()+Math.max(0,delay);
  if(ownerRetryTimer&&ownerRetryAt<=due)return;
  clearTimeout(ownerRetryTimer);ownerRetryAt=due;
@@ -176,7 +182,7 @@ function ownerRetryDelay(e,n){
  return Math.max(Number.isFinite(retry)?retry:0,Math.min(300000,2000*2**Math.min(8,n-1))*(.75+Math.random()*.5));
 }
 async function flushOwnerQueueOnce(){
- if(ownerSyncRunning||navigator.onLine===false||!state.session)return;
+ if(ownerSyncRunning||navigator.onLine===false||!state.session||ownerSyncPaused())return;
  const scope=ownerOfflineScope(), token=state.token, store=window.DairyAIOwnerOffline;if(!scope||!store)return;
  ownerSyncRunning=true;void ownerQueueStatus();
  let acknowledged=0;const drainStarted=Date.now();
@@ -184,6 +190,9 @@ async function flushOwnerQueueOnce(){
  const flush=async()=>{
   while(same()){
    const allQueue=await store.queueList(scope);
+   for(let i=0;i<allQueue.length;i++)if(allQueue[i].retry_exhausted){
+    allQueue[i]=window.DairyAISyncPolicy.recover(allQueue[i]);await store.queueWrite(scope,allQueue[i]);
+   }
    const queue=allQueue.filter(r=>!r.error);
    if(!queue.length)break;
    if((queue[0].next_attempt_at||0)>Date.now()){scheduleOwnerFlush(queue[0].next_attempt_at-Date.now());break;}
@@ -197,7 +206,7 @@ async function flushOwnerQueueOnce(){
      for(const r of batch){
       const out=result.results?.find(x=>x.client_request_id===r.id);
       if(out?.state==='confirmed'&&ownerWriteAcknowledged(r,out.record))acks.push({operation:r,record:out.record});
-      else if(out&&['conflict','invalid'].includes(out.state))await store.queueWrite(scope,{...r,error:out.error||'Review required'});
+      else if(out&&['conflict','invalid'].includes(out.state)&&window.DairyAISyncPolicy.classify({status:out.status_code||409})!=='retry')await store.queueWrite(scope,{...r,error:out.error||'Review required'});
       else missing=true;
      }
      if(acks.length){
@@ -212,16 +221,15 @@ async function flushOwnerQueueOnce(){
      await store.queueRemove(scope,first.id);acknowledged++;
     }
    }catch(e){
-    if([401,403].includes(e.status))break;
+    if([401,403].includes(e.status)){ownerPaused={token,scope};break;}
     const remaining=new Map((await store.queueList(scope)).map(r=>[r.id,r]));
     for(const r of batch){
      if(!remaining.has(r.id)||remaining.get(r.id).error)continue;
-     if(!e.status||e.status>=500||[408,429].includes(e.status)){
-      const delay=ownerRetryDelay(e,r.retry_count);
-      await store.queueWrite(scope,{...r,next_attempt_at:Date.now()+delay,
-        ...(r.retry_count>=(window.DairyAISyncPolicy?.maxRetries||12)?{error:'Retry limit reached; retained locally',retry_exhausted:true}:{})});
-      if(r.retry_count<(window.DairyAISyncPolicy?.maxRetries||12))scheduleOwnerFlush(delay);
-     }else await store.queueWrite(scope,{...r,error:e.message||String(e)});
+     if((window.DairyAISyncPolicy?.classify(e)??(!e.status||e.status>=500||[408,425,429].includes(e.status)?'retry':'review'))==='retry'){
+      const next=window.DairyAISyncPolicy?.deferred(r,e)??{...r,next_attempt_at:Date.now()+ownerRetryDelay(e,r.retry_count),error:null,retry_exhausted:false};
+      await store.queueWrite(scope,next);
+      scheduleOwnerFlush(Math.max(0,next.next_attempt_at-Date.now()));
+     }else await store.queueWrite(scope,{...r,error:e.message||'नोंद तपासा'});
     }
     break;
    }
@@ -229,8 +237,8 @@ async function flushOwnerQueueOnce(){
   }
  };
  try{if(navigator.locks)await navigator.locks.request('dairyai-owner-outbox:'+scope,{ifAvailable:true},lock=>lock?flush():scheduleOwnerFlush(3000));else if(!await store.withSyncLock(scope,flush))scheduleOwnerFlush(3000);}
- catch(e){scheduleOwnerFlush(5000);toast('नोंदी पाठवता आल्या नाहीत',true)}
- finally{ownerSyncRunning=false;void ownerQueueStatus();if(acknowledged&&same()){
+ catch(e){scheduleOwnerFlush(5000);}
+ finally{ownerSyncRunning=false;void ownerQueueStatus();if(same()&&!ownerSyncPaused()&&!ownerRetryTimer){try{const pending=(await store.queueList(scope)).filter(r=>!r.error||r.retry_exhausted);if(pending.length)scheduleOwnerFlush(Math.max(1500,(pending[0].next_attempt_at||0)-Date.now()));}catch(e){scheduleOwnerFlush(5000);}}if(acknowledged&&same()){
   toast('सर्व्हरवर '+acknowledged+' नोंदी जतन झाल्या');
   if(typeof schedulePendingRefresh==='function')schedulePendingRefresh();
  }}
@@ -372,7 +380,7 @@ async function init(){
      identifier,dairy_code:dairy.dairy_code,dairy_name:dairy.name,display_name:user.name
    });
  }
- $('#auth').hidden=true;$('#shell').hidden=false;scheduleOwnerFlush(window.DairyAISyncPolicy?.reconnectDelay?.()??1500);void ownerQueueStatus();
+ ownerPaused=null;$('#auth').hidden=true;$('#shell').hidden=false;scheduleOwnerFlush(window.DairyAISyncPolicy?.reconnectDelay?.()??1500);void ownerQueueStatus();
  if(navigator.onLine!==false)void warmOwnerOperations();
  try{await go('home');}catch(e){
    // A failed dashboard load must never log out a successfully authenticated owner.
