@@ -64,23 +64,29 @@ def item(farmer,**fields):
 
 def test_batch_partial_replay_after_correction_and_tenant_isolation(env):
     client,tokens,ids,foreign,_,_,session,_=env
-    url='/api/v3/collector/collections/batch'
+    url='/api/v3/collector/collections/batch?include_dispositions=true'
     first=item(ids[0]);entries=[first,item(ids[1]),item(foreign)]
     response=client.post(url,headers=tokens['COLLECTOR'],json={'entries':entries})
     assert response.status_code==200,response.text
     r=response.json()
     assert r['confirmed']==2 and r['needs_review']==1
+    assert r['dispositions']=={'inserted':2,'corrected':0,'replayed':0}
     rec=r['results'][0]['record']
     correction=item(ids[0],operation='CORRECT',collection_id=rec['id'],expected_version=1,quantity_litres='7.250')
     corrected=client.post(url,headers=tokens['COLLECTOR'],json={'entries':[correction]}).json()
     assert corrected['confirmed']==1,corrected
     # Lost correction response: original exact result, no repeated notification.
-    assert client.post(url,headers=tokens['COLLECTOR'],json={'entries':[correction]}).json()==corrected
+    replayed_correction=client.post(url,headers=tokens['COLLECTOR'],json={'entries':[correction]}).json()
+    assert corrected['results'][0]['disposition']=='corrected'
+    assert replayed_correction['results'][0]['disposition']=='replayed'
+    assert replayed_correction['results'][0]['record']==corrected['results'][0]['record']
+    assert replayed_correction['confirmed']==corrected['confirmed']==1
     stale=item(ids[0],operation='CORRECT',collection_id=rec['id'],expected_version=1,quantity_litres='9')
     assert client.post(url,headers=tokens['COLLECTOR'],json={'entries':[stale]}).json()['needs_review']==1
     # Create replay after a later correction returns current record, not a write.
     replay=client.post(url,headers=tokens['COLLECTOR'],json={'entries':[first]}).json()
     assert replay['confirmed']==1 and replay['results'][0]['record']['litres']=='7.250'
+    assert replay['dispositions']['replayed']==1
     assert client.post(url,headers=tokens['COLLECTOR2'],json={'entries':[first]}).json()['needs_review']==1
     assert client.post(url,headers=tokens['OWNER2'],json={'entries':[first]}).status_code==403
     from app.models import V3MilkCollection,V3Notification,MilkSyncReceipt

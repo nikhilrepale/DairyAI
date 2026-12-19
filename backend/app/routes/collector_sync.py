@@ -173,7 +173,8 @@ def reconcile(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db)):
 
 
 @router.post('/collections/batch')
-def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db)):
+def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db),
+               include_dispositions: bool = False):
     """One bounded transaction, per-row savepoints, tenant-scoped bulk reads.
 
     Receipts, notifications and collections commit together. The client can
@@ -272,16 +273,20 @@ def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db)):
             if item.farmer_id not in accessible:
                 raise HTTPException(404, 'Farmer not found in your center')
             if key in created:
+                disposition = 'inserted'
                 value = collection_json(created[key])
             elif key in receipts:
+                disposition = 'replayed'
                 value = replay(receipts[key], user_id, item)
             elif key in prior:
+                disposition = 'replayed'
                 if item.operation != 'CREATE' or not create_matches(prior[key], item):
                     raise HTTPException(409, 'Request ID belongs to a different operation')
                 value = collection_json(prior[key])
             elif key in bulk_attempted:
                 raise HTTPException(409,'A collection already exists for this farmer and shift')
             else:
+                disposition = 'inserted' if item.operation == 'CREATE' else 'corrected'
                 with db.begin_nested():
                     if any(a <= item.collection_date <= b for a, b in frozen):
                         raise HTTPException(409, 'This collection belongs to a finalized term')
@@ -307,7 +312,7 @@ def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db)):
                             receipt = db.get(MilkSyncReceipt,(dairy_id,key))
                             if receipt:
                                 value=replay(receipt,user_id,item)
-                                result.update(state='confirmed',record=value)
+                                result.update(state='confirmed',record=value,disposition='replayed')
                                 results.append(result)
                                 continue
                             raise HTTPException(409, 'Entry changed elsewhere. Refresh before editing')
@@ -330,7 +335,7 @@ def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db)):
                         remember(db, dairy_id, user_id, item, value)
                     else:
                         db.flush()
-            result.update(state='confirmed', record=value)
+            result.update(state='confirmed', record=value, disposition=disposition)
         except IntegrityError:
             # A competing transaction may have won after our initial bulk read.
             receipt = db.get(MilkSyncReceipt, (dairy_id, key))
@@ -344,7 +349,7 @@ def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db)):
                     value=collection_json(winner)
                 else:
                     raise HTTPException(409,'Entry changed elsewhere')
-                result.update(state='confirmed',record=value)
+                result.update(state='confirmed',record=value,disposition='replayed')
             except HTTPException as exc:
                 result.update(state='conflict', error=str(exc.detail), status_code=409)
         except HTTPException as exc:
@@ -355,11 +360,19 @@ def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db)):
     db.commit()
     confirmed = sum(r['state'] == 'confirmed' for r in results)
     from ..telemetry import telemetry
-    telemetry.record_sync(len(results), confirmed, body.queue_metrics)
+    dispositions = {name: sum(r.get('disposition') == name for r in results) for name in ('inserted','corrected','replayed')}
+    telemetry.record_sync(len(results), confirmed, body.queue_metrics, dispositions)
     logging.getLogger('dairyai.sync').info(
         'milk_sync count=%d confirmed=%d review=%d duration_ms=%d',
         len(results), confirmed, len(results)-confirmed, (time.monotonic()-started)*1000)
-    return {'results': results, 'confirmed': confirmed, 'needs_review': len(results)-confirmed}
+    response = {'results': results, 'confirmed': confirmed, 'needs_review': len(results)-confirmed}
+    if include_dispositions:
+        response['dispositions'] = dispositions
+    else:
+        # Preserve the original response contract for existing clients.
+        for item in results:
+            item.pop('disposition', None)
+    return response
 
 @router.get('/shift/progress')
 def shift_progress(ctx: Collector, collection_date: date, shift: Literal['morning', 'evening'],

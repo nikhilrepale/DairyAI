@@ -43,7 +43,7 @@ $outDir=Join-Path $PSScriptRoot 'results'; New-Item -ItemType Directory -Force -
 $stamp=Get-Date -Format 'yyyyMMdd-HHmmss'; $summary=Join-Path $outDir "$Scenario-$stamp-summary.json"
 $raw=Join-Path $outDir "$Scenario-$stamp.json"
 $env:K6_SUMMARY_TREND_STATS='avg,med,p(90),p(95),p(99),max'
-$env:K6_SYSTEM_TAGS='status,method,name,scenario,expected_response'
+$env:K6_SYSTEM_TAGS='status,method,name,scenario,expected_response,error,error_code'
 $env:K6_PROMETHEUS_RW_TREND_STATS='p(95),p(99),avg,max'
 # Use the CLI tag syntax, not the version-dependent K6_TAGS env map syntax.
 Remove-Item Env:K6_TAGS -ErrorAction SilentlyContinue

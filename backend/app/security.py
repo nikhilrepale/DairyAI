@@ -4,6 +4,7 @@ import os
 import re
 import hmac
 import hashlib
+from time import perf_counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -16,8 +17,10 @@ from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
+from sqlalchemy import and_
 
 from .database import get_db
+from .request_metrics import current_sql
 from .models import Dairy, DairyMembership, User
 
 password_hasher = PasswordHasher()
@@ -79,10 +82,15 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, password_hash: str) -> bool:
+    started = perf_counter()
     try:
         return password_hasher.verify(password_hash, password)
     except (VerificationError, ValueError):
         return False
+    finally:
+        stats = current_sql.get()
+        if stats is not None:
+            stats.password_verify_ms += (perf_counter()-started)*1000
 
 
 def _credential_version(password_hash: str) -> str:
@@ -127,19 +135,24 @@ def get_ecosystem_context(
     except (jwt.PyJWTError, KeyError, TypeError, ValueError) as exc:
         raise unauthorized from exc
 
-    user = db.get(User, user_id)
-    if user is None or not user.active:
+    # One snapshot and round trip for the unique user/dairy membership.
+    # OUTER JOINs preserve the distinction between missing user, membership
+    # and inactive dairy. Authorization and PIN revocation still apply.
+    identity = db.query(User, DairyMembership, Dairy).outerjoin(
+        DairyMembership, and_(DairyMembership.user_id == User.id,
+                              DairyMembership.dairy_id == dairy_id,
+                              DairyMembership.active.is_(True))
+    ).outerjoin(Dairy, and_(Dairy.id == DairyMembership.dairy_id, Dairy.active.is_(True))
+    ).filter(User.id == user_id).first()
+    if identity is None or not identity[0].active:
         raise unauthorized
-    membership = (
-        db.query(DairyMembership)
-        .filter_by(user_id=user_id, dairy_id=dairy_id, active=True)
-        .first()
-    )
+    user, membership, dairy = identity
     if membership is None:
         raise HTTPException(status_code=403, detail="No active membership for this dairy")
     if membership.role in ('OWNER', 'COLLECTOR'):
         from .models import StaffPinState
-        activated = db.query(StaffPinState.id).filter_by(user_id=user.id).first() is not None
+        activated = (membership.role == 'OWNER' and 'pwdv' not in payload
+                     and db.query(StaffPinState.id).filter_by(user_id=user.id).first() is not None)
         # Older owner tokens are tolerated only until their first PIN activation.
         # On activation/recovery all old sessions become invalid immediately.
         if (membership.role == 'COLLECTOR' or activated or 'pwdv' in payload) and not hmac.compare_digest(
@@ -152,7 +165,6 @@ def get_ecosystem_context(
         # Changing a farmer's phone or deactivating their record immediately blocks old sessions.
         if customer is None or (customer.phone or '') != (user.phone or ''):
             raise HTTPException(status_code=403, detail='Farmer access must be reverified')
-    dairy = db.query(Dairy).filter_by(id=dairy_id, active=True).first()
     if dairy is None:
         raise HTTPException(status_code=403, detail="Dairy is inactive")
     return TenantContext(user=user, dairy=dairy, membership=membership)

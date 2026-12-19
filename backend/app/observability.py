@@ -20,7 +20,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-RELEASE = "434"
+RELEASE = "435"
 from .request_metrics import RequestSQL, current_sql
 _log = logging.getLogger("dairyai.api")
 if not _log.handlers:
@@ -55,7 +55,7 @@ def _emit(status: int, method: str, path: str, elapsed: float, request_id: str, 
     from .telemetry import telemetry
     telemetry.record(method, path, status, elapsed)
     mode = _mode()
-    if mode == "off" or (mode == "errors" and status < 400 and elapsed < _slow_threshold() and path != "/api/auth/login"):
+    if mode == "off" or (mode == "errors" and exception_type is None and status < 400 and elapsed < _slow_threshold() and path != "/api/auth/login"):
         return
     level = logging.ERROR if status >= 500 else logging.WARNING if status >= 400 else logging.INFO
     event = {
@@ -76,7 +76,14 @@ def _emit(status: int, method: str, path: str, elapsed: float, request_id: str, 
                      admission_wait_ms=round(stats.admission_ms, 2),
                      admission_kind=stats.admission_kind,
                      pool_acquire_ms=round(stats.pool_acquire_ms, 2),
-                     pool_acquisitions=stats.pool_acquisitions)
+                     pool_acquisitions=stats.pool_acquisitions,
+                     pool_hold_ms=round(stats.pool_hold_ms, 2),
+                     pool_hold_max_ms=round(stats.pool_hold_max_ms, 2),
+                     commit_ms=round(stats.commit_ms, 2),
+                     password_verify_ms=round(stats.password_verify_ms, 2),
+                     rollback_ms=round(stats.rollback_ms, 2),
+                     session_close_ms=round(stats.session_close_ms, 2),
+                     response_start_ms=round(stats.response_start_ms, 2))
         if stats.rejection_reason:
             event["rejection_reason"] = stats.rejection_reason
     if exception_type:
@@ -94,44 +101,62 @@ def _safe_trace(exc: Exception) -> str | None:
     return "\n".join([f"{Path(f.filename).name}:{f.lineno} in {f.name}" for f in frames] + [type(exc).__name__])
 
 
+class RequestMonitoring:
+    """ASGI boundary: record after response and dependency cleanup, not headers."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http' or not scope.get('path', '').startswith('/api/'):
+            return await self.app(scope, receive, send)
+        from contextlib import nullcontext
+        from opentelemetry.trace import Status, StatusCode
+        from .telemetry import telemetry
+        request = Request(scope, receive)
+        started = time.perf_counter()
+        request_id = uuid4().hex[:16]
+        status = 500
+        response_started = False
+        exception = None
+        stats = RequestSQL()
+        token = current_sql.set(stats)
+        context = telemetry.tracer.start_as_current_span("api.request", record_exception=False, set_status_on_exception=False) if telemetry.enabled else nullcontext()
+
+        async def tracked_send(message):
+            nonlocal response_started, status
+            if message['type'] == 'http.response.start':
+                status = message['status']
+                response_started = True
+                stats.response_start_ms = (time.perf_counter()-started)*1000
+                message = {**message, 'headers': [(k,v) for k,v in message.get('headers', []) if k.lower()!=b'x-request-id'] +
+                           [(b'x-request-id',request_id.encode())]}
+            await send(message)
+
+        try:
+            with context as span:
+                try:
+                    await self.app(scope, receive, tracked_send)
+                except Exception as exc:
+                    exception = exc
+                    if response_started:
+                        raise
+                    await JSONResponse(status_code=500, content={"detail":"Internal server error","request_id":request_id})(scope,receive,tracked_send)
+                finally:
+                    path = _safe_path(request)
+                    if span is not None:
+                        span.update_name(request.method+" "+path)
+                        span.set_attribute("http.response.status_code", status)
+                        if status >= 500 or exception is not None:
+                            span.set_status(Status(StatusCode.ERROR))
+                    _emit(status, request.method, path, (time.perf_counter()-started)*1000, request_id,
+                          exception_type=type(exception).__name__ if exception else None,
+                          stacktrace=_safe_trace(exception) if exception else None)
+        finally:
+            current_sql.reset(token)
+
+
 def install_api_monitoring(app: FastAPI) -> None:
     from .telemetry import telemetry
     app.add_event_handler("startup", telemetry.start)
     app.add_event_handler("shutdown", telemetry.stop)
-    @app.middleware("http")
-    async def capture_api_requests(request: Request, call_next):
-        if not request.scope.get("path", "").startswith("/api/"):
-            return await call_next(request)
-        started = time.perf_counter()
-        request_id = uuid4().hex[:16]  # Generated by server, never copied from client headers.
-        from contextlib import nullcontext
-        span_context = telemetry.tracer.start_as_current_span("api.request", record_exception=False, set_status_on_exception=False) if telemetry.enabled else nullcontext()
-        token = current_sql.set(RequestSQL())
-        try:
-            with span_context as span:
-                return await monitored(request, call_next, started, request_id, span)
-        finally:
-            current_sql.reset(token)
-
-    async def monitored(request, call_next, started, request_id, span):
-        from opentelemetry.trace import Status, StatusCode
-        try:
-            response = await call_next(request)
-        except Exception as exc:
-            if span is not None:
-                span.update_name(request.method + " " + _safe_path(request))
-                span.set_status(Status(StatusCode.ERROR))
-            _emit(500, request.method, _safe_path(request),
-                  (time.perf_counter()-started)*1000, request_id,
-                  exception_type=type(exc).__name__, stacktrace=_safe_trace(exc))
-            return JSONResponse(status_code=500,
-                    content={"detail":"Internal server error", "request_id":request_id},
-                    headers={"X-Request-ID":request_id})
-        if span is not None:
-            span.update_name(request.method + " " + _safe_path(request))
-            span.set_attribute("http.response.status_code", response.status_code)
-            if response.status_code >= 500: span.set_status(Status(StatusCode.ERROR))
-        response.headers["X-Request-ID"] = request_id
-        _emit(response.status_code, request.method, _safe_path(request),
-              (time.perf_counter()-started)*1000, request_id)
-        return response
+    app.add_middleware(RequestMonitoring)

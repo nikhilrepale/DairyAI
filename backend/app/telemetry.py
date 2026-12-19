@@ -31,20 +31,33 @@ class Telemetry:
             self.providers.append(self.metrics)
             meter = self.metrics.get_meter('dairyai')
             self.requests = meter.create_counter('dairyai.api.requests')
-            self.duration = meter.create_histogram('dairyai.api.duration', unit='ms', explicit_bucket_boundaries_advisory=[5,10,25,50,100,200,300,500,750,1000,2000,5000,10000,30000])
+            self.duration = meter.create_histogram('dairyai.api.duration', unit='ms', explicit_bucket_boundaries_advisory=[5,10,25,50,100,200,300,500,750,1000,1500,2000,2500,3000,3500,4000,5000,10000,30000])
             self.db_duration = meter.create_histogram('dairyai.db.duration', unit='ms', explicit_bucket_boundaries_advisory=[1,2,5,10,20,50,100,200,500,1000,5000])
             self.sql_count = meter.create_histogram('dairyai.api.sql.count', explicit_bucket_boundaries_advisory=[0,1,2,5,10,20,50,100,250,500,1000])
             self.sql_selects = meter.create_histogram('dairyai.api.sql.selects', explicit_bucket_boundaries_advisory=[0,1,2,5,10,20,50,100,250,500,1000])
             self.sql_time = meter.create_histogram('dairyai.api.sql.duration', unit='ms', explicit_bucket_boundaries_advisory=[1,5,10,25,50,100,250,500,1000,5000,30000])
-            latency_buckets = [1,5,10,25,50,100,250,500,1000,1500,2000,5000,10000]
+            latency_buckets = [1,5,10,25,50,100,250,500,1000,1500,2000,2500,3000,3500,4000,5000,10000]
             self.admission_wait = meter.create_histogram('dairyai.api.admission.wait', unit='ms', explicit_bucket_boundaries_advisory=latency_buckets)
             self.admission_rejections = meter.create_counter('dairyai.api.admission.rejections')
+            for kind in ('read','write','sync','report'):
+                for reason in ('queue_full','wait_timeout','busy'):
+                    self.admission_rejections.add(0, {'kind':kind,'reason':reason})
+            self.admission_rejections.add(0, {'kind':'sync','reason':'tenant_queue_full'})
+            self.request_phases = {name: meter.create_histogram('dairyai.api.phase.'+name, unit='ms', explicit_bucket_boundaries_advisory=latency_buckets)
+                                   for name in ('hold','hold_max','commit','rollback','close','response_start','password_verify')}
             self.request_pool_time = meter.create_histogram('dairyai.api.pool.acquire', unit='ms', explicit_bucket_boundaries_advisory=latency_buckets)
             self.pool_acquisition = meter.create_histogram('dairyai.db.pool.acquire', unit='ms', explicit_bucket_boundaries_advisory=latency_buckets)
             self.pool_hold = meter.create_histogram('dairyai.db.pool.hold', unit='ms', explicit_bucket_boundaries_advisory=latency_buckets)
             self.pool_occupancy = meter.create_histogram('dairyai.db.pool.occupancy', explicit_bucket_boundaries_advisory=[0,1,2,3,4,5,8,10,20,50])
             from opentelemetry.metrics import Observation
             from .database import engine
+            def admission_snapshot(index):
+                gate = getattr(self, 'admission_gate', None)
+                if gate is None:
+                    return []
+                return [Observation(value, {'kind': kind}) for kind,value in gate.snapshot()[index].items()]
+            meter.create_observable_gauge('dairyai.api.admission.active', callbacks=[lambda _: admission_snapshot(0)])
+            meter.create_observable_gauge('dairyai.api.admission.waiting', callbacks=[lambda _: admission_snapshot(1)])
             def rss(_):
                 try:
                     with open('/proc/self/statm') as f:
@@ -63,6 +76,11 @@ class Telemetry:
             meter.create_observable_gauge('dairyai.db.pool.capacity', callbacks=[capacity])
             self.db_errors = meter.create_counter('dairyai.db.errors')
             self.sync_entries = meter.create_counter('dairyai.sync.entries')
+            self.sync_disposition = meter.create_counter('dairyai.sync.disposition')
+            for result in ('confirmed','review'):
+                self.sync_entries.add(0, {'result':result})
+            for result in ('inserted','corrected','replayed'):
+                self.sync_disposition.add(0, {'result':result})
             self.sync_batches = meter.create_counter('dairyai.sync.batches')
             self.queue_metrics = {name: meter.create_histogram('dairyai.sync.queue.'+name) for name in ('pending','oldest_age_seconds','retries','failed','drain_seconds')}
             self.traces = TracerProvider(resource=resource, sampler=ParentBased(TraceIdRatioBased(float(os.getenv('OTEL_TRACES_SAMPLER_ARG','0.05')))))
@@ -90,11 +108,13 @@ class Telemetry:
             except Exception: pass
         self.providers = []
 
-    def record_sync(self, total, confirmed, queue_metrics=None):
+    def record_sync(self, total, confirmed, queue_metrics=None, dispositions=None):
         if self.enabled:
             self.sync_entries.add(confirmed, {'result': 'confirmed'})
             self.sync_entries.add(total-confirmed, {'result': 'review'})
             self.sync_batches.add(1, {'result': 'complete' if total == confirmed else 'partial'})
+            for name, count in (dispositions or {}).items():
+                self.sync_disposition.add(count, {'result': name})
             if queue_metrics is not None:
                 for name, value in queue_metrics.model_dump().items():
                     self.queue_metrics[name].record(value)
@@ -109,6 +129,11 @@ class Telemetry:
                 self.sql_count.record(stats.count, attrs)
                 self.sql_selects.record(stats.selects, attrs)
                 self.sql_time.record(stats.milliseconds, attrs)
+                for name, value in [('hold',stats.pool_hold_ms),('hold_max',stats.pool_hold_max_ms),
+                                    ('commit',stats.commit_ms),('rollback',stats.rollback_ms),('password_verify',stats.password_verify_ms),
+                                    ('close',stats.session_close_ms),('response_start',stats.response_start_ms)]:
+                    if value > 0:
+                        self.request_phases[name].record(value, {'http.route':route})
                 if stats.admission_kind:
                     self.admission_wait.record(stats.admission_ms, {**attrs, 'kind': stats.admission_kind})
                 if stats.pool_acquisitions:
@@ -122,7 +147,7 @@ def install_database_metrics(engine):
     from sqlalchemy import event
     @event.listens_for(engine, 'checkout')
     def checkout(_connection, record, _proxy):
-        record.record_info['dairyai_checkout'] = time.perf_counter()
+        record.record_info['dairyai_checkout'] = (time.perf_counter(), current_sql.get())
         checkedout = getattr(engine.pool, 'checkedout', None)
         if telemetry.enabled and checkedout:
             telemetry.pool_occupancy.record(checkedout())
@@ -130,8 +155,14 @@ def install_database_metrics(engine):
     @event.listens_for(engine, 'checkin')
     def checkin(_connection, record):
         started = record.record_info.pop('dairyai_checkout', None)
-        if started is not None and telemetry.enabled:
-            telemetry.pool_hold.record((time.perf_counter()-started)*1000)
+        if started is not None:
+            when, stats = started
+            elapsed = (time.perf_counter()-when)*1000
+            if stats is not None:
+                stats.pool_hold_ms += elapsed
+                stats.pool_hold_max_ms = max(stats.pool_hold_max_ms, elapsed)
+            if telemetry.enabled:
+                telemetry.pool_hold.record(elapsed)
 
     @event.listens_for(engine, 'before_cursor_execute')
     def before(conn, cursor, statement, parameters, context, executemany):

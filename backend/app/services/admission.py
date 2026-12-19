@@ -52,16 +52,17 @@ class _Waiter:
     kind: str
     future: asyncio.Future
     granted: bool = False
+    tenant: int | None = None
 
 
 class AdmissionGate:
-    """FIFO among eligible requests; no threads or DB sessions while waiting.
+    """Bounded, fair dispatch among eligible requests; no threads or DB sessions while waiting.
 
     A write cannot consume the last read-reserved slot. Reads may use all slots.
     This is a request budget, not a physical connection reservation. Work using
     extra connections or outside the gate can still create pool contention.
     """
-    def __init__(self, capacity, reserve, sync_limit, max_waiters, wait_seconds):
+    def __init__(self, capacity, reserve, sync_limit, max_waiters, wait_seconds, class_limits=None, tenant_waiters=3):
         self.capacity = capacity
         self.write_limit = max(1, capacity - reserve)
         self.sync_limit = min(sync_limit, self.write_limit)
@@ -69,42 +70,88 @@ class AdmissionGate:
         self.wait_seconds = wait_seconds
         self.active = self.writes = self.syncs = 0
         self.waiters = deque()
+        self.class_limits = class_limits
+        self.foreground_streak = 0
+        self.tenant_waiters = tenant_waiters
+        self.sync_order = deque()
+        self.active_by_kind = dict.fromkeys(('read', 'write', 'sync', 'report'), 0)
+
+    def snapshot(self):
+        # Called from the exporter thread. Copy before computing counts.
+        waiting = tuple(self.waiters)
+        return dict(self.active_by_kind), {k: sum(w.kind == k for w in waiting)
+                                           for k in self.active_by_kind}
 
     def _eligible(self, kind):
         return (self.active < self.capacity
                 and (kind == 'read' or self.writes < self.write_limit)
-                and (kind != 'sync' or self.syncs < self.sync_limit))
+                and (kind != 'sync' or self.syncs < self.sync_limit)
+                and (not self.class_limits or kind != 'report' or self.active_by_kind['report'] < 1))
 
     def _take(self, kind):
+        self.active_by_kind[kind] += 1
         self.active += 1
         self.writes += kind != 'read'
         self.syncs += kind == 'sync'
 
     def _dispatch(self):
-        for waiter in list(self.waiters):
-            if self._eligible(waiter.kind):
-                self.waiters.remove(waiter)
-                self._take(waiter.kind)
-                waiter.granted = True
-                waiter.future.set_result(True)
+        while True:
+            eligible = [w for w in self.waiters if self._eligible(w.kind)]
+            if not eligible:
+                return
+            waiter = eligible[0]
+            if self.class_limits is not None:
+                foreground = [w for w in eligible if w.kind in ('read', 'write')]
+                background = [w for w in eligible if w.kind in ('sync', 'report')]
+                if foreground and (not background or self.foreground_streak < 3):
+                    waiter = foreground[0]
+                    self.foreground_streak = min(3, self.foreground_streak + 1)
+                elif background:
+                    waiter = background[0]
+                    self.foreground_streak = 0
+            if self.class_limits is not None and waiter.kind == 'sync':
+                # Round-robin tenant queues; FIFO within each tenant. Unknown
+                # identities share one bucket, never trusted as authorization.
+                self._prune_sync_order()
+                tenant = self.sync_order.popleft()
+                waiter = next(w for w in eligible if w.kind == 'sync' and w.tenant == tenant)
+                self.sync_order.append(tenant)
+            self.waiters.remove(waiter)
+            self._prune_sync_order()
+            self._take(waiter.kind)
+            waiter.granted = True
+            waiter.future.set_result(True)
+
+    def _prune_sync_order(self):
+        pending = {w.tenant for w in self.waiters if w.kind == 'sync'}
+        self.sync_order = deque(t for t in self.sync_order if t in pending)
 
     def release(self, kind):
+        self.active_by_kind[kind] -= 1
         self.active -= 1
         self.writes -= kind != 'read'
         self.syncs -= kind == 'sync'
         self._dispatch()
 
-    async def acquire(self, kind):
+    async def acquire(self, kind, tenant_hint=None):
         self._dispatch()
         if self._eligible(kind):
             self._take(kind)
             return True, 'accepted'
-        if len(self.waiters) >= self.max_waiters:
+        if (len(self.waiters) >= self.max_waiters or
+                (self.class_limits is not None and
+                 sum(w.kind == kind for w in self.waiters) >= self.class_limits[kind])):
             return False, 'queue_full'
         if self.wait_seconds <= 0:
             return False, 'busy'
-        waiter = _Waiter(kind, asyncio.get_running_loop().create_future())
+        tenant = tenant_hint() if kind == 'sync' and tenant_hint is not None else None
+        if (self.class_limits is not None and kind == 'sync' and tenant is not None
+                and sum(w.kind == 'sync' and w.tenant == tenant for w in self.waiters) >= self.tenant_waiters):
+            return False, 'tenant_queue_full'
+        waiter = _Waiter(kind, asyncio.get_running_loop().create_future(), tenant=tenant)
         self.waiters.append(waiter)
+        if kind == 'sync' and tenant not in self.sync_order:
+            self.sync_order.append(tenant)
         try:
             await asyncio.wait_for(asyncio.shield(waiter.future), self.wait_seconds)
             return True, 'accepted'
@@ -114,6 +161,7 @@ class AdmissionGate:
                 self.release(kind)
             else:
                 self.waiters.remove(waiter)
+                self._prune_sync_order()
                 waiter.future.cancel()
             if isinstance(exc, asyncio.CancelledError):
                 raise
@@ -125,6 +173,23 @@ SYNC_PATHS = {'/api/v3/collector/collections/batch', '/api/v3/collector/collecti
 LEGACY_REPORTS = re.compile(r'^/api/(?:v2/billing/\d+/(?:bills\.pdf|settlement\.xlsx)|'
                             r'v2/bank/billing/\d+/export|v2/payroll/runs/\d+/bank\.xlsx|'
                             r'v3/farmer/(?:bills|advance-request)\.pdf)$')
+
+
+def _sync_tenant_hint(scope):
+    """Validate signed tenant claim for scheduling only, never authorization."""
+    import jwt
+    from ..security import _jwt_secret
+    header = next((v for k,v in scope.get('headers',[]) if k == b'authorization'), b'')
+    if not header.lower().startswith(b'bearer ') or len(header) > 4096:
+        return None
+    try:
+        payload = jwt.decode(header[7:], _jwt_secret(), algorithms=['HS256'], options={'require':['exp']})
+        if payload.get('type') == 'access':
+            tenant = int(payload['dairy_id'])
+            return tenant if tenant > 0 else None
+    except (jwt.PyJWTError, HTTPException, ValueError, TypeError, KeyError):
+        pass
+    return None
 
 
 class AdmissionMiddleware:
@@ -141,7 +206,7 @@ class AdmissionMiddleware:
         kind = ('sync' if path in SYNC_PATHS else 'report' if legacy_report
                 else 'read' if method in ('GET', 'HEAD') else 'write')
         started = monotonic()
-        accepted, reason = await self.gate.acquire(kind)
+        accepted, reason = await self.gate.acquire(kind, lambda: _sync_tenant_hint(scope))
         stats = current_sql.get()
         if stats is not None:
             stats.admission_ms = (monotonic()-started)*1000
@@ -176,9 +241,18 @@ def install_admission(app):
     pool = _int_env('DB_POOL_SIZE', 3, 1, 50)
     capacity = _int_env('API_DB_CONCURRENCY', pool, 1, pool)
     reserve = _int_env('API_READ_RESERVE', 1, 0, max(0, capacity-1))
+    max_waiters = _int_env('API_ADMISSION_MAX_WAITERS', 16, 0, 100)
+    # Partition the existing queue budget; sync bursts cannot exhaust the
+    # interactive queue. The total bound still applies, including on small pools.
+    class_limits = {kind: _int_env('API_ADMISSION_'+kind.upper()+'_WAITERS', default, 0, max_waiters)
+                    for kind, default in [('read', 6), ('write', 3), ('sync', 6), ('report', 1)]}
     gate = AdmissionGate(capacity, reserve, _int_env('MILK_SYNC_CONCURRENCY', 2, 1, capacity),
-                         _int_env('API_ADMISSION_MAX_WAITERS', 16, 0, 100),
-                         max(0, min(5, float(os.getenv('API_ADMISSION_WAIT_SECONDS', '1.5')))))
+                         max_waiters,
+                         max(0, min(5, float(os.getenv('API_ADMISSION_WAIT_SECONDS', '3')))),
+                         class_limits=class_limits, tenant_waiters=_int_env(
+                             'API_ADMISSION_SYNC_TENANT_WAITERS', 3, 1, max(1,max_waiters)))
+    from ..telemetry import telemetry
+    telemetry.admission_gate = gate
     app.state.admission_gate = gate
     app.add_middleware(AdmissionMiddleware, gate=gate)
 

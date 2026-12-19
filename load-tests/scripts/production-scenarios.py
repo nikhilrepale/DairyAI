@@ -5,15 +5,15 @@ journal (e.g. restart the staging API); never regenerate UUIDs on retry.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from threading import Event
-from datetime import date, timedelta
+from threading import Event, Lock
+from datetime import date, timedelta, datetime, timezone
+from decimal import Decimal
 import json
 import os
 from pathlib import Path
 import random
-import statistics
 import time
-from urllib.parse import urlsplit, quote
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
@@ -68,24 +68,63 @@ def prepare(args, fixtures):
 def retry_after(response, attempt):
     try:delay=float(response.headers.get('Retry-After','0')) if response else 0
     except ValueError:delay=0
-    return max(delay,min(60,2**min(attempt,6))*(.75+random.random()*.5))
+    return max(delay,min(60,2**min(attempt,6)))+random.random()
 
 
 def run_load(args, fixtures):
     safe_api(args.base)
     tasks=json.loads(args.journal.read_text());by_code={t['dairy_code']:t for t in fixtures}
+    seen_ids=set();seen_keys=set()
     for task in tasks:
         fixture=by_code.get(task['dairy_code'])
         if not fixture or not all(e['farmer_id'] in fixture['farmer_ids'] for e in task['entries']):
             raise SystemExit('Journal does not match synthetic fixture')
+        for entry in task['entries']:
+            identity=entry['client_request_id']
+            natural=(task['dairy_code'],entry['farmer_id'],entry['collection_date'],entry['shift'],entry['milk_type'])
+            if identity in seen_ids or natural in seen_keys or entry.get('operation')!='CREATE':
+                raise SystemExit('Journal has duplicate request/natural keys or non-create entries')
+            seen_ids.add(identity);seen_keys.add(natural)
     started=time.monotonic()
     writers_done=Event()
+    retryable=(429,500,502,503,504,408)
+    # Do not overwrite evidence from an earlier run; no bodies, headers or tokens.
+    evidence_path=args.evidence or args.journal.with_name(args.journal.stem+'-run-'+uuid4().hex[:8]+'.jsonl')
+    evidence_lock=Lock()
+    samples=[]
+    with evidence_path.open('x'):
+        pass
+    def request(conn, method, path, phase, route=None, **kwargs):
+        before=time.monotonic()
+        sample={'ts':datetime.now(timezone.utc).isoformat(timespec='milliseconds'),
+                'method':method,'route':route or path.split('?')[0],'phase':phase,
+                'during_sync':phase=='read' and not writers_done.is_set()}
+        response=None
+        try:
+            response=conn.request(method,path,**kwargs)
+            sample.update(status=str(response.status_code),request_id=response.headers.get('X-Request-ID'))
+            return response
+        except httpx.RequestError:
+            sample['status']='network'
+            raise
+        finally:
+            sample['ms']=round((time.monotonic()-before)*1000,2)
+            with evidence_lock:
+                samples.append(sample)
+                with evidence_path.open('a',encoding='utf-8') as out:
+                    out.write(json.dumps(sample)+'\n')
+
+    def status_counts(rows):
+        counts={}
+        for row in rows:
+            k=row['status'];counts[k]=counts.get(k,0)+1
+        return counts
     def preflight_get(conn,path):
         for attempt in range(1,args.retries+1):
             response=None
             try:
-                response=conn.get(path)
-                if response.status_code not in (429,503,500,408):
+                response=request(conn,"GET",path,"preflight")
+                if response.status_code not in retryable:
                     response.raise_for_status()
                     return response
             except httpx.RequestError:
@@ -93,12 +132,10 @@ def run_load(args, fixtures):
             time.sleep(retry_after(response,attempt))
         raise RuntimeError('Synthetic preflight unavailable; no permission to assume successful authentication')
 
-    def device(task):
+    def collector_preflight(task):
         token=by_code[task['dairy_code']]['collector_tokens'][task['collector_index']]
-        latencies=[];statuses={};confirmed=set();failures=[]
         with httpx.Client(base_url=args.base,headers={'Authorization':'Bearer '+token},
                           timeout=30,follow_redirects=False) as conn:
-            # Prove auth role and synthetic tenant before any writes.
             me=preflight_get(conn,'/api/v3/me')
             if me.json().get('role')!='COLLECTOR' or me.json().get('dairy')!='Synthetic Load Test Dairy '+task['dairy_code'][-2:]:
                 raise RuntimeError('Collector is not a synthetic fixture account')
@@ -106,6 +143,33 @@ def run_load(args, fixtures):
             permitted={f['id'] for f in boot.json()['farmers']}
             if not all(e['farmer_id'] in permitted for e in task['entries']):
                 raise RuntimeError('Staging collector scope is not the expected synthetic fixture')
+
+    def owner_preflight(t):
+        with httpx.Client(base_url=args.base,headers={'Authorization':'Bearer '+t['owner_token']},timeout=30,follow_redirects=False) as conn:
+            me=preflight_get(conn,'/api/v3/me').json()
+            if me.get('role')!='OWNER' or me.get('dairy')!='Synthetic Load Test Dairy '+t['dairy_code'][-2:]:
+                raise RuntimeError('Owner is not a synthetic fixture account')
+
+    # Global barrier: no device can write before every participating identity
+    # and collector scope has been validated. Small preflight concurrency.
+    try:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            jobs=[pool.submit(collector_preflight,t) for t in tasks]
+            if args.readers or args.reports:jobs.extend(pool.submit(owner_preflight,t) for t in fixtures)
+            for job in jobs:job.result()
+    except Exception:
+        print(json.dumps({'preflight_failed':True,'status_counts':status_counts(samples),
+                          'evidence':str(evidence_path),'writes_started':False},indent=2))
+        raise SystemExit('Preflight failed; no sync requests were sent') from None
+    preflight_elapsed=time.monotonic()-started
+    sync_started=time.monotonic()
+
+    def device(task):
+        token=by_code[task['dairy_code']]['collector_tokens'][task['collector_index']]
+        confirmed=set();failures=[];dispositions={}
+        if args.start_jitter:time.sleep(random.random()*args.start_jitter)
+        with httpx.Client(base_url=args.base,headers={'Authorization':'Bearer '+token},
+                          timeout=30,follow_redirects=False) as conn:
             entries=task['entries']
             for off in range(0,len(entries),args.batch):
                 chunk=entries[off:off+args.batch]
@@ -113,15 +177,15 @@ def run_load(args, fixtures):
                 for attempt in range(1,args.retries+1):
                     response=None
                     try:
-                        before=time.monotonic()
-                        response=conn.post('/api/v3/collector/collections/batch',json={'entries':pending})
-                        latencies.append((time.monotonic()-before)*1000)
-                        statuses[str(response.status_code)]=statuses.get(str(response.status_code),0)+1
+                        response=request(conn,'POST','/api/v3/collector/collections/batch?include_dispositions=true','sync',json={'entries':pending})
                         if response.status_code==200:
                             result=response.json();expected={e['client_request_id']:e for e in pending}
                             ack={o['client_request_id'] for o in result['results'] if o['state']=='confirmed'
                                 and o.get('record',{}).get('id') and o.get('farmer_id')==expected.get(o['client_request_id'],{}).get('farmer_id')}
                             confirmed.update(ack)
+                            for o in result['results']:
+                                if o['client_request_id'] in ack:
+                                    dispositions[o['client_request_id']]=o.get('disposition','unknown')
                             ack_ids.update({o['client_request_id']:o['record']['id'] for o in result['results'] if o['client_request_id'] in ack})
                             conflicts={o['client_request_id'] for o in result['results'] if o['state'] in ('conflict','invalid')}
                             failures.extend(conflicts)
@@ -130,58 +194,89 @@ def run_load(args, fixtures):
                                 if args.duplicate:
                                     # Same full payload: compare acknowledged IDs and ensure no changes.
                                     for replay_attempt in range(1,args.retries+1):
-                                        retry=conn.post('/api/v3/collector/collections/batch',json={'entries':chunk})
-                                        statuses[str(retry.status_code)]=statuses.get(str(retry.status_code),0)+1
+                                        try:
+                                            retry=request(conn,'POST','/api/v3/collector/collections/batch?include_dispositions=true','duplicate',json={'entries':chunk})
+                                        except httpx.RequestError:
+                                            time.sleep(retry_after(None,replay_attempt));continue
                                         if retry.status_code==200:
                                             if {o['client_request_id']:o['record']['id'] for o in retry.json()['results'] if o['state']=='confirmed'}!=ack_ids:
                                                 failures.append('replay-mismatch')
                                             break
-                                        if retry.status_code not in (429,503,500,408):
+                                        if retry.status_code not in retryable:
                                             failures.append('replay-rejected');break
                                         time.sleep(retry_after(retry,replay_attempt))
                                     else:failures.append('replay-timeout')
                                 break
-                        elif response.status_code not in (429,503,500,408):
+                        elif response.status_code not in retryable:
                             failures.extend(p['client_request_id'] for p in pending);break
-                    except (httpx.RequestError,ValueError):statuses['network']=statuses.get('network',0)+1
+                    except (httpx.RequestError,ValueError):pass
                     time.sleep(retry_after(response,attempt))
                 else:failures.extend(p['client_request_id'] for p in pending)
-                if args.spacing:time.sleep(args.spacing)
-        return latencies,statuses,confirmed,failures
+                if args.spacing and off+args.batch<len(entries):time.sleep(args.spacing)
+        return confirmed,failures,dispositions
 
     def reports(t):
         token=t['owner_token']; output=[]
         if not t.get('billing_period_id'):raise RuntimeError('Fixture is missing finalized term')
         with httpx.Client(base_url=args.base,headers={'Authorization':'Bearer '+token},timeout=30,follow_redirects=False) as conn:
-            me=preflight_get(conn,'/api/v3/me')
-            if me.json().get('role')!='OWNER' or me.json().get('dairy')!='Synthetic Load Test Dairy '+t['dairy_code'][-2:]:
-                raise RuntimeError('Owner is not a synthetic fixture account')
             for kind in ('OWNER_BILLS','SETTLEMENT'):
                 key=str(uuid4());deadline=time.monotonic()+180
                 while time.monotonic()<deadline:
-                    response=conn.post('/api/v3/report-jobs',json={'request_id':key,'kind':kind,'period_id':t['billing_period_id']})
-                    if response.status_code in (429,503):time.sleep(retry_after(response,2));continue
+                    response=request(conn,'POST','/api/v3/report-jobs','report',json={'request_id':key,'kind':kind,'period_id':t['billing_period_id']})
+                    if response.status_code in retryable:time.sleep(retry_after(response,2));continue
                     response.raise_for_status();break
                 else:raise RuntimeError('Report submission timeout')
                 while time.monotonic()<deadline:
-                    r=conn.get('/api/v3/report-jobs/'+key)
-                    if r.status_code in (429,503):time.sleep(retry_after(r,2));continue
+                    r=request(conn,'GET','/api/v3/report-jobs/'+key,'report',route='/api/v3/report-jobs/{id}')
+                    if r.status_code in retryable:time.sleep(retry_after(r,2));continue
                     r.raise_for_status()
                     if r.json()['status']=='FAILED':raise RuntimeError('Report failed')
                     if r.json()['status']=='COMPLETED':
-                        f=conn.get('/api/v3/report-jobs/'+key+'/file');f.raise_for_status()
+                        f=request(conn,'GET','/api/v3/report-jobs/'+key+'/file','report',route='/api/v3/report-jobs/{id}/file');f.raise_for_status()
                         if not f.content.startswith(b'%PDF-' if kind=='OWNER_BILLS' else b'PK'):raise RuntimeError('Invalid output')
                         output.append(key);break
                     time.sleep(5)
                 else:raise RuntimeError('Report timeout')
         return output
 
+    def verify_owner_visibility(t):
+        expected={}
+        for task in tasks:
+            if task['dairy_code']==t['dairy_code']:
+                for e in task['entries']:
+                    expected[(e['farmer_id'],e['collection_date'],e['shift'],e['milk_type'])]=Decimal(e['quantity_litres'])
+        seen=set();incorrect=0
+        with httpx.Client(base_url=args.base,headers={'Authorization':'Bearer '+t['owner_token']},timeout=30,follow_redirects=False) as conn:
+            for day in sorted({k[1] for k in expected}):
+                offset=0
+                while True:
+                    path=f'/api/v3/owner/term-ledger/milk?start={day}&end={day}&limit=100&offset={offset}'
+                    for attempt in range(1,args.retries+1):
+                        response=None
+                        try:
+                            response=request(conn,'GET',path,'visibility_verify')
+                            if response.status_code not in retryable:
+                                response.raise_for_status();break
+                        except httpx.RequestError:
+                            pass
+                        time.sleep(retry_after(response,attempt))
+                    else:raise RuntimeError('Owner visibility verification unavailable')
+                    data=response.json()
+                    for row in data['rows']:
+                        key=(row['farmer_id'],row['date'],row['shift'],row['milk_type'])
+                        if key in expected:
+                            if key in seen or Decimal(row['litres'])!=expected[key]:incorrect+=1
+                            seen.add(key)
+                    next_offset=data.get('next_offset')
+                    if next_offset is None:break
+                    if not isinstance(next_offset,int) or next_offset<=offset or next_offset>100000:
+                        raise RuntimeError('Invalid owner ledger pagination')
+                    offset=next_offset
+        return len(expected)-len(seen),incorrect,len(seen)
+
     def reader(t):
         latencies=[];statuses={};invalid=0
         with httpx.Client(base_url=args.base,headers={'Authorization':'Bearer '+t['owner_token']},timeout=30,follow_redirects=False) as conn:
-            me=preflight_get(conn,'/api/v3/me').json()
-            if me.get('role')!='OWNER' or me.get('dairy')!='Synthetic Load Test Dairy '+t['dairy_code'][-2:]:
-                raise RuntimeError('Owner is not a synthetic fixture account')
             day=next(task['entries'][0]['collection_date'] for task in tasks if task['dairy_code']==t['dairy_code'])
             paths=[('/api/v3/owner/workflow/pending-entries?limit=80','rows'),
                    (f'/api/v3/owner/term-ledger/milk?start={day}&end={day}&limit=100&offset=0','rows')]
@@ -191,17 +286,18 @@ def run_load(args, fixtures):
                 for path,key in paths:
                     before=time.monotonic()
                     try:
-                        response=conn.get(path)
+                        response=request(conn,'GET',path,'read')
                         statuses[str(response.status_code)]=statuses.get(str(response.status_code),0)+1
                         if response.status_code==200:
-                            latencies.append((time.monotonic()-before)*1000)
                             if not isinstance(response.json().get(key),list):invalid+=1
-                        elif response.status_code not in (429,503,500,408):invalid+=1
-                    except (httpx.RequestError,ValueError):statuses['network']=statuses.get('network',0)+1
+                            else:latencies.append((time.monotonic()-before)*1000)
+                        elif response.status_code not in retryable:invalid+=1
+                    except httpx.RequestError:statuses['network']=statuses.get('network',0)+1
+                    except (ValueError,AttributeError,TypeError):invalid+=1
                     time.sleep(args.read_interval*(.8+random.random()*.4))
         return latencies,statuses,invalid
 
-    lat=[];statuses={};confirmed=set();failures=[];read_lat=[];read_status={};read_invalid=0
+    confirmed=set();failures=[];dispositions={};read_lat=[];read_status={};read_invalid=0
     with ThreadPoolExecutor(max_workers=min(40,len(tasks)+(len(fixtures) if args.reports else 0))) as executor, \
          ThreadPoolExecutor(max_workers=min(10,len(fixtures))) as read_executor:
         readers=[read_executor.submit(reader,t) for t in fixtures] if args.readers else []
@@ -209,27 +305,71 @@ def run_load(args, fixtures):
             jobs=[executor.submit(device,t) for t in tasks]
             report_jobs=[executor.submit(reports,t) for t in fixtures] if args.reports else []
             for future in jobs:
-                l,s,c,f=future.result();lat.extend(l);confirmed.update(c);failures.extend(f)
-                for k,v in s.items():statuses[k]=statuses.get(k,0)+v
-            sync_elapsed=round(time.monotonic()-started,1)
+                c,f,d=future.result();confirmed.update(c);failures.extend(f);dispositions.update(d)
+            sync_elapsed=time.monotonic()-sync_started
+            writers_done.set()
             for f in report_jobs:f.result()
         finally:
             writers_done.set()
         for future in readers:
             l,counts,invalid=future.result();read_lat.extend(l);read_invalid+=invalid
             for k,v in counts.items():read_status[k]=read_status.get(k,0)+v
+    # Independent final visibility check, excluded from write/read latency.
+    visibility={'missing':0,'incorrect_or_duplicate':0,'visible':0,'performed':bool(args.readers)}
+    if args.readers:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            try:
+                for missing,incorrect,visible in pool.map(verify_owner_visibility,fixtures):
+                    visibility['missing']+=missing
+                    visibility['incorrect_or_duplicate']+=incorrect
+                    visibility['visible']+=visible
+            except Exception:
+                visibility['error']='Owner ledger verification failed'
     def pct(values,p):
         values=sorted(values)
         return round(values[min(len(values)-1,int((len(values)-1)*p))],1) if values else None
+    sync_samples=[r for r in samples if r['phase']=='sync']
+    read_samples=[r for r in samples if r['phase']=='read']
+    duplicate_samples=[r for r in samples if r['phase']=='duplicate']
+    statuses=status_counts(sync_samples)
+    lat=[r['ms'] for r in sync_samples]
+    success=[r['ms'] for r in sync_samples if r['status']=='200']
+    during=[r for r in read_samples if r['during_sync']]
+    confirmed_dispositions={k:sum(v==k for v in dispositions.values())
+                            for k in ('inserted','corrected','replayed','unknown')}
+    fresh_ok=confirmed_dispositions['inserted']==sum(len(x['entries']) for x in tasks)
+    per_route={}
+    for path in sorted({r['route'] for r in read_samples}):
+        rows=[r for r in read_samples if r['route']==path]
+        overlap=[r for r in rows if r['during_sync']]
+        per_route[path]={'status_counts':status_counts(rows),
+                         'success_p95_ms':pct([r['ms'] for r in rows if r['status']=='200'],.95),
+                         'during_sync_status_counts':status_counts(overlap),
+                         'during_sync_success_p95_ms':pct([r['ms'] for r in overlap if r['status']=='200'],.95)}
     result={'confirmed':len(confirmed),'failed_or_review':len(failures),'status_counts':statuses,
+            'dispositions':confirmed_dispositions,'fresh_insert_run':fresh_ok,
             'p50_ms':pct(lat,.5),'p95_ms':pct(lat,.95),'p99_ms':pct(lat,.99),
-            'sync_elapsed_seconds_including_preflight':sync_elapsed,
-            'entries_per_second_including_preflight':round(len(confirmed)/max(.001,sync_elapsed),2),
-            'elapsed_seconds':round(time.monotonic()-started,1),'requests':sum(statuses.values()),
-            'read_status_counts':read_status,'read_success_p95_ms':pct(read_lat,.95),
-            'read_success_p99_ms':pct(read_lat,.99),'read_invalid':read_invalid}
+            'sync_success_p95_ms':pct(success,.95),'sync_success_p99_ms':pct(success,.99),
+            'preflight_seconds':round(preflight_elapsed,2),
+            'preflight_status_counts':status_counts([r for r in samples if r['phase']=='preflight']),
+            'sync_elapsed_seconds_including_preflight':round(sync_elapsed+preflight_elapsed,2),
+            'entries_per_second_including_preflight':round(len(confirmed)/max(.001,sync_elapsed+preflight_elapsed),2),
+            'sync_elapsed_seconds':round(sync_elapsed,2),
+            'confirmed_entries_per_second':round(len(confirmed)/max(.001,sync_elapsed),2),
+            'inserted_entries_per_second':round(confirmed_dispositions['inserted']/max(.001,sync_elapsed),2),
+            'elapsed_seconds':round(time.monotonic()-started,2),'requests':len(sync_samples),
+            'duplicate_status_counts':status_counts(duplicate_samples),
+            'report_status_counts':status_counts([r for r in samples if r['phase']=='report']),
+            'read_status_counts':status_counts(read_samples),'read_success_p95_ms':pct(read_lat,.95),
+            'read_success_p99_ms':pct(read_lat,.99),'read_invalid':read_invalid,
+            'read_during_sync_status_counts':status_counts(during),
+            'read_during_sync_success_p95_ms':pct([r['ms'] for r in during if r['status']=='200'],.95),
+            'read_by_route':per_route,'owner_visibility':visibility,'evidence':str(evidence_path)}
+    summary_path=evidence_path.with_suffix('.summary.json')
+    with summary_path.open('x',encoding='utf-8') as out:json.dump(result,out,indent=2)
     print(json.dumps(result,indent=2))
-    if failures or len(confirmed)!=sum(len(x['entries']) for x in tasks) or read_invalid or (args.readers and not read_lat):raise SystemExit(1)
+    if failures or len(confirmed)!=sum(len(x['entries']) for x in tasks) or read_invalid or (args.readers and not read_lat) or visibility['missing'] or visibility['incorrect_or_duplicate'] or visibility.get('error') or (args.require_fresh and not fresh_ok):
+        raise SystemExit(1)
 
 
 def verify(args,fixtures):
@@ -270,7 +410,9 @@ def main():
     p.add_argument('--fixtures',type=Path,required=True);p.add_argument('--journal',type=Path,required=True)
     p.add_argument('--base',default=os.getenv('BASE_URL',''));p.add_argument('--date',type=date.fromisoformat,default=date.today()+timedelta(days=1))
     p.add_argument('--days',type=int,default=1);p.add_argument('--shifts',nargs='+',choices=['morning','evening'],default=['morning'])
-    p.add_argument('--batch',type=int,default=15);p.add_argument('--spacing',type=float,default=.5)
+    p.add_argument('--batch',type=int,default=15);p.add_argument('--spacing',type=float,default=1.5)
+    p.add_argument('--start-jitter',type=float,default=0);p.add_argument('--require-fresh',action='store_true',help='Fail benchmark unless all journal entries are newly inserted')
+    p.add_argument('--evidence',type=Path,help='New JSONL request evidence path (default: unique sibling of journal)')
     p.add_argument('--readers',action='store_true',help='One read-only owner loop per dairy (up to ten concurrently)')
     p.add_argument('--read-seconds',type=int,default=60);p.add_argument('--read-interval',type=float,default=5)
     p.add_argument('--retries',type=int,default=12);p.add_argument('--duplicate',action='store_true');p.add_argument('--reports',action='store_true')
@@ -278,6 +420,7 @@ def main():
     if not 1<=args.days<=30 or not 1<=args.batch<=20 or not 1<=args.retries<=30 or (args.action=="prepare" and args.date<date.today()):
         p.error('Use 1–30 days, 1–20 batch, 1–30 retries and a new non-finalized date')
     if not 1<=args.read_interval<=30 or not 1<=args.read_seconds<=1800:p.error('Read interval 1–30 s and duration 1–1800 s')
+    if not 0<=args.spacing<=30 or not 0<=args.start_jitter<=30:p.error("Spacing and start jitter must be 0–30 seconds")
     fixtures=load_fixture(args.fixtures)
     {'prepare':prepare,'run':run_load,'verify':verify}[args.action](args,fixtures)
 

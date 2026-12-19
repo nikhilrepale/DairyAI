@@ -171,6 +171,7 @@ function scheduleOwnerFlush(delay=0){
  ownerRetryTimer=setTimeout(()=>{ownerRetryTimer=null;void ownerFlushQueue()},Math.max(0,due-Date.now()));
 }
 function ownerRetryDelay(e,n){
+ if(window.DairyAISyncPolicy?.retryDelay)return window.DairyAISyncPolicy.retryDelay(e.retryAfter,n);
  const seconds=Number(e.retryAfter),retry=e.retryAfter?(Number.isFinite(seconds)?seconds*1000:Date.parse(e.retryAfter)-Date.now()):0;
  return Math.max(Number.isFinite(retry)?retry:0,Math.min(300000,2000*2**Math.min(8,n-1))*(.75+Math.random()*.5));
 }
@@ -224,7 +225,7 @@ async function flushOwnerQueueOnce(){
     }
     break;
    }
-   await new Promise(resolve=>setTimeout(resolve,350+Math.random()*350));
+   await new Promise(resolve=>setTimeout(resolve,window.DairyAISyncPolicy?.batchDelay?.()??1500));
   }
  };
  try{if(navigator.locks)await navigator.locks.request('dairyai-owner-outbox:'+scope,{ifAvailable:true},lock=>lock?flush():scheduleOwnerFlush(3000));else if(!await store.withSyncLock(scope,flush))scheduleOwnerFlush(3000);}
@@ -254,10 +255,10 @@ async function ownerDurablePost(path,body,draftKey=null){
   return {queued:!!pending,error:pending?.error||null};
  }finally{ownerSubmitting.delete(key);}
 }
-window.addEventListener('online',()=>{void ownerFlushQueue();void ownerQueueStatus();if($('#compactTermSave'))termUpdateFooter();schedulePendingRefresh();if(state.session&&state.page==='home')void homePage(true).catch(()=>{})});
+window.addEventListener('online',()=>{scheduleOwnerFlush(window.DairyAISyncPolicy?.reconnectDelay?.()??1500);void ownerQueueStatus();if($('#compactTermSave'))termUpdateFooter();schedulePendingRefresh();if(state.session&&state.page==='home')void homePage(true).catch(()=>{})});
 window.addEventListener('offline',()=>{void ownerQueueStatus();if($('#compactTermSave'))termUpdateFooter()});
 
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){void ownerFlushQueue();if(state.session&&['milk','check'].includes(state.page))schedulePendingRefresh();else if(state.session&&state.page==='home')void homePage().catch(()=>{});}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){scheduleOwnerFlush(window.DairyAISyncPolicy?.reconnectDelay?.()??1500);if(state.session&&['milk','check'].includes(state.page))schedulePendingRefresh();else if(state.session&&state.page==='home')void homePage().catch(()=>{});}});
 const post=(p,b)=>api(p,'POST',b),put=(p,b)=>api(p,'PUT',b);
 const run=async fn=>{try{return await fn()}catch(e){alertError(e);return null}};
 const loading=()=>'<div class="loading">'+t('माहिती येत आहे…','Loading…')+'</div>';
@@ -371,7 +372,7 @@ async function init(){
      identifier,dairy_code:dairy.dairy_code,dairy_name:dairy.name,display_name:user.name
    });
  }
- $('#auth').hidden=true;$('#shell').hidden=false;void ownerFlushQueue();void ownerQueueStatus();
+ $('#auth').hidden=true;$('#shell').hidden=false;scheduleOwnerFlush(window.DairyAISyncPolicy?.reconnectDelay?.()??1500);void ownerQueueStatus();
  if(navigator.onLine!==false)void warmOwnerOperations();
  try{await go('home');}catch(e){
    // A failed dashboard load must never log out a successfully authenticated owner.

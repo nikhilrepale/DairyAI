@@ -4,7 +4,7 @@ from sqlalchemy.pool import QueuePool
 from .request_metrics import current_sql
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import sessionmaker, DeclarativeBase
+from sqlalchemy.orm import sessionmaker, DeclarativeBase, Session
 
 class MeasuredQueuePool(QueuePool):
     """Measure checkout acquisition including wait, new connect and pre-ping."""
@@ -49,7 +49,28 @@ if url.startswith("sqlite"):
         cursor = connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+class MeasuredSession(Session):
+    """Session timings include ORM/transaction work; they may overlap SQL/hold."""
+    def _measure(self, method, metric):
+        started = perf_counter()
+        try:
+            return method()
+        finally:
+            stats = current_sql.get()
+            if stats is not None:
+                setattr(stats, metric, getattr(stats, metric)+(perf_counter()-started)*1000)
+
+    def commit(self):
+        return self._measure(super().commit, 'commit_ms')
+
+    def rollback(self):
+        return self._measure(super().rollback, 'rollback_ms')
+
+    def close(self):
+        return self._measure(super().close, 'session_close_ms')
+
+
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, class_=MeasuredSession)
 
 class Base(DeclarativeBase):
     pass

@@ -760,9 +760,17 @@
    window.addEventListener('pageshow',()=>{if(state.token&&navigator.onLine)void syncAllQueues();});
    window.addEventListener('focus',()=>{if(state.token&&navigator.onLine)void syncAllQueues();});
  }
+ let reconnectPromise=null;
  async function syncAllQueues(){
-   await syncQueue();
-   await syncFeedQueue();
+   if(reconnectPromise)return reconnectPromise;
+   const scope=state.scope,token=state.token;
+   reconnectPromise=(async()=>{
+     await new Promise(resolve=>setTimeout(resolve,window.DairyAISyncPolicy?.reconnectDelay?.()??1500));
+     if(scope!==state.scope||token!==state.token||!navigator.onLine)return;
+     await syncQueue();
+     if(scope===state.scope&&token===state.token)await syncFeedQueue();
+   })().finally(()=>{reconnectPromise=null});
+   return reconnectPromise;
  }
  async function syncFeedQueue(){
    if(state.feedSyncing||demo||!state.scope||!state.token||state.authRequired||!navigator.onLine||!state.cacheAvailable)return;
@@ -783,6 +791,7 @@
          if(result?.state==='confirmed')await store.removeFeed(pending.key);
          else await store.enqueueFeed({...pending,status:'REVIEW',last_error:result?.error||'विक्रीची पुष्टी मिळाली नाही'});
        }
+       if(offset+15<queue.length)await new Promise(resolve=>setTimeout(resolve,window.DairyAISyncPolicy?.batchDelay?.()??1500));
      }
      state.feedQueue=await store.feedPending(state.scope);
      if(state.feedQueue.some(x=>x.status==='REVIEW'))notification('एक पशुखाद्य नोंद मालकाकडून तपासणे आवश्यक आहे.',true);
@@ -843,6 +852,7 @@
    milkTimer=setTimeout(()=>{milkTimer=null;void syncQueue()},Math.max(0,due-Date.now()));
  }
  function retryDelay(error, attempts) {
+   if(window.DairyAISyncPolicy?.retryDelay)return window.DairyAISyncPolicy.retryDelay(error?.retryAfter,attempts);
    const header=error?.retryAfter, seconds=Number(header);
    const retryAfter=header?(Number.isFinite(seconds)?seconds*1000:Math.max(0,Date.parse(header)-Date.now())):0;
    return Math.max(Number.isFinite(retryAfter)?retryAfter:0,
@@ -912,7 +922,7 @@
            }
            throw error;
          }
-         await new Promise(resolve=>setTimeout(resolve,350+Math.random()*350));
+         await new Promise(resolve=>setTimeout(resolve,window.DairyAISyncPolicy?.batchDelay?.()??1500));
        }
        return true;
      });

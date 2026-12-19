@@ -796,7 +796,8 @@ class ManualBatchIn(BaseModel):
 
 
 @router.post('/manual/batch')
-def manual_batch(body: ManualBatchIn, ctx: Manager, db: Session = Depends(get_db)):
+def manual_batch(body: ManualBatchIn, ctx: Manager, db: Session = Depends(get_db),
+                 include_dispositions: bool = False):
     """Owner offline outbox: existing financial/checking semantics, one commit."""
     from ..services.sync_receipts import digest, begin_sqlite_transaction
     from ..services.admission import sync_rate_limit
@@ -840,13 +841,13 @@ def manual_batch(body: ManualBatchIn, ctx: Manager, db: Session = Depends(get_db
             if key in correction_keys:raise HTTPException(409,'Request ID already used for a correction')
             with db.begin_nested():
                 value=_manual_to_check(item,ctx,db,commit=False,existing=existing.get(key),replay_checked=True,prepared=prepared)
-            result.update(state='confirmed',record=value)
+            result.update(state='confirmed',record=value,disposition='inserted' if value['created'] else 'replayed')
         except IntegrityError:
             winner=db.query(V3MilkCollection).filter_by(dairy_id=dairy,client_request_id=key).first()
             try:
                 if not winner or winner.collector_id!=user or winner.client_payload_sha256!=digest(item):
                     raise HTTPException(409,'Milk record already exists')
-                result.update(state='confirmed',record=_manual_receipt(winner, False))
+                result.update(state='confirmed',record=_manual_receipt(winner, False),disposition='replayed')
             except HTTPException as exc:
                 result.update(state='conflict',error=str(exc.detail),status_code=exc.status_code)
         except HTTPException as exc:
@@ -856,5 +857,12 @@ def manual_batch(body: ManualBatchIn, ctx: Manager, db: Session = Depends(get_db
     db.commit()
     count=sum(r['state']=='confirmed' for r in results)
     from ..telemetry import telemetry
-    telemetry.record_sync(len(results),count,body.queue_metrics)
-    return {'results':results,'confirmed':count,'needs_review':len(results)-count}
+    dispositions = {name: sum(r.get('disposition') == name for r in results) for name in ('inserted','replayed')}
+    telemetry.record_sync(len(results),count,body.queue_metrics,dispositions)
+    response = {'results':results,'confirmed':count,'needs_review':len(results)-count}
+    if include_dispositions:
+        response['dispositions'] = dispositions
+    else:
+        for item in results:
+            item.pop('disposition', None)
+    return response
