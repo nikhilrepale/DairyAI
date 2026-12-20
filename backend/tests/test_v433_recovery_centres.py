@@ -85,11 +85,11 @@ def test_public_referral_offer_and_assets(pilot, monkeypatch):
     assert page.status_code == 200, page.text
     assert 'data-ref-panel="owner"' in page.text
     assert 'data-ref-panel="farmer" aria-labelledby="ref-farmer-tab" hidden' in page.text
-    assert 'data-owner-fee="361.50"' in page.text
-    assert '₹0.80' in page.text
+    assert 'data-owner-fee' not in page.text
+    assert '₹0.80' not in page.text and '₹120.50' not in page.text
     assert page.headers['cache-control']=='no-store'
-    for url in ['/ref-assets/benefits-v433.js','/ref-assets/benefits-v433.css','/farmer/activation.js']:
+    for url in ['/ref-assets/benefits-v440.js','/ref-assets/benefits-v440.css','/ref-assets/benefits-v433.js','/farmer/activation.js']:
         asset = client.get(url)
         assert asset.status_code == 200, asset.text[:100]
     monkeypatch.setenv('DAIRYAI_PUBLIC_OWNER_TERM_FEE','NaN')
-    assert 'data-owner-fee="300.00"' in client.get('/ref/'+code_for(ids['dairy'])).text
+    assert 'data-owner-fee' not in client.get('/ref/'+code_for(ids['dairy'])).text

@@ -16,13 +16,14 @@ test('owner and collector get server-assigned rolls without manual code fields',
   assert.doesNotMatch(collector,/name="code" maxlength="30"/);
 });
 
-test('bank suggestions include bank name and branch; IFSC is filled only on selection',()=>{
+test('bank lookup checks both fields and autofills only a unique saved branch',()=>{
   const owner=read('frontend/app.js');
-  assert.match(owner,/params\.set\('bank_name',name\)/);
-  assert.match(owner,/params\.set\('branch',village\)/);
-  assert.match(owner,/ifsc\.value=item\.ifsc/);
-  assert.match(owner,/bank\.addEventListener\('input',refresh\)/);
-  assert.match(owner,/branch\.addEventListener\('input',refresh\)/);
+  assert.match(owner,/BANK_DIRECTORY_PATH='\/api\/v3\/banks\/directory'/);
+  assert.match(owner,/uniqueBankBranch\(directory,name,village\)/);
+  assert.match(owner,/matches.length===1/);
+  assert.match(owner,/ifsc.value=item.ifsc/);
+  assert.match(owner,/bank.addEventListener\('blur'/);
+  assert.match(owner,/branch.addEventListener\('blur'/);
 });
 
 test('Azure typing uses authenticated backend and never ships the API key to browsers',()=>{

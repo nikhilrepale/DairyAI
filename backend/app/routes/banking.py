@@ -8,9 +8,10 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from ..database import get_db
-from ..models import Customer, CustomerBill, BillingPeriod, BankPaymentExport, CashBillPayment, DairyBankBranch, PlatformFeeAllocation, PlatformConfiguration
+from ..models import Customer, CustomerBill, BillingPeriod, BankPaymentExport, CashBillPayment, PlatformFeeAllocation, PlatformConfiguration
 from ..security import OwnerManagerDep, OwnerDep
 from ..services.audit import record_audit
+from ..services.bank_branches import remember_branch
 from ..services.banking import (BankConfigurationError,build_payment_xlsx,
     encrypt_details,decrypt_details,masked_details,validate_details)
 
@@ -41,6 +42,7 @@ def dairy_account(context:OwnerDep):
 @router.put('/dairy')
 def set_dairy_account(body:AccountIn,context:OwnerDep,db:Session=Depends(get_db)):
     context.dairy.bank_details_encrypted=_store(body)
+    remember_branch(db, context.dairy.id, validate_details(body.model_dump()))
     record_audit(db,context.dairy.id,context.user.id,'dairy_bank_updated','dairy',context.dairy.id,{'has_bank_account':True})
     db.commit()
     return masked_details(_decode(context.dairy.bank_details_encrypted))
@@ -56,14 +58,7 @@ def set_customer_bank(customer_id:int,body:AccountIn,context:OwnerManagerDep,db:
     farmer=db.query(Customer).filter_by(id=customer_id,dairy_id=context.dairy.id,active=True).first()
     if farmer is None:raise HTTPException(404,'Farmer not found')
     farmer.bank_details_encrypted=_store(body)
-    # Remember previously verified bank+branch+IFSC, never the farmer's account.
-    if body.bank_name.strip():
-        saved=db.query(DairyBankBranch).filter_by(dairy_id=context.dairy.id,ifsc=body.ifsc.upper()).first()
-        if saved is None:
-            saved=DairyBankBranch(dairy_id=context.dairy.id,ifsc=body.ifsc.upper())
-            db.add(saved)
-        saved.bank_name=body.bank_name.strip()
-        saved.branch_name=body.branch_name.strip()
+    remember_branch(db, context.dairy.id, validate_details(body.model_dump()))
     record_audit(db,context.dairy.id,context.user.id,'farmer_bank_updated','customer',customer_id,{'has_bank_account':True})
     db.commit()
     return masked_details(_decode(farmer.bank_details_encrypted))

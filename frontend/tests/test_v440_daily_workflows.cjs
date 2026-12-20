@@ -1,0 +1,68 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+const css=fs.readFileSync(path.join(__dirname,'../owner-adaptive.css'),'utf8');
+const benefits=fs.readFileSync(path.join(__dirname,'../ecosystem/benefits.js'),'utf8');
+const extract=(a,b)=>app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a)+1));
+const t=(_mr,en)=>en,clean=x=>String(x??''),money=x=>'₹'+x;
+const directory={complete:true,branches:[{bank_name:'ICICI Bank',branch_name:'Satral',ifsc:'ICIC0123456'}]};
+function field(value=''){return {value,isConnected:true,listeners:{},addEventListener(k,f){this.listeners[k]=f},setAttribute(){}}}
+const tick=()=>new Promise(r=>setImmediate(r));
+
+test('stock opens with one compact valuation and a four-column register',()=>{
+ const c=vm.createContext({state:{lang:'en'},t,clean,money,num:x=>x,btn:(s,a)=>'<button data-action="'+a+'">'+s+'</button>',table:(cols,rows)=>'<table>'+cols.join('|')+rows+'</table>'});
+ vm.runInContext(extract('function feedQuantity','function feedLedgerMarkup')+extract('function feedStockMarkup','async function feedPage'),c);
+ const html=c.feedStockMarkup({total_inventory_value:72000,low_stock_alerts:[],products:[{product_name:'Kandi',product_code:'INTERNAL-CODE',available_quantity:36,unit:'BAG',purchase_price:1200,selling_price:1220}]});
+ assert.match(html,/Stock value/);assert.match(html,/₹72000/);assert.match(html,/Kandi/);
+ assert.doesNotMatch(html,/INTERNAL-CODE|Average cost|class="stats"|Low stock/);
+ assert.match(html,/Product\|Available\|Buy ₹\|Sell ₹/);
+});
+
+test('sale register shows names rather than rolls and visibly separates dates',()=>{
+ const c=vm.createContext({state:{lang:'en',session:{role:'OWNER'}},t,clean,money});
+ vm.runInContext(extract('function feedQuantity','let feedLedgerSeq'),c);
+ const row={item_id:1,date:'2026-12-15',name:'Dilip Repale',code:'ROLL-42',product:'Feed',unit:'BAG',quantity:'1.000',line_total:'1220',editable:true};
+ const html=c.feedLedgerMarkup([row,{...row,item_id:2,date:'2026-12-14'},{...row,item_id:3,date:'2026-12-14'}]);
+ assert.equal((html.match(/class="feed-date-group"/g)||[]).length,2);
+ assert.equal((html.match(/<td>/g)||[]).length,6);
+ assert.doesNotMatch(html,/ROLL-42|1\.000|2026-12-15/);
+ assert.match(html,/15-12-2026/);
+ assert.match(css,/tr\.feed-date-group th\{display:table-cell;position:static;background:#dcece1/);
+});
+
+test('bank directory requires both matching fields and a complete unambiguous directory',()=>{
+ const c=vm.createContext({});vm.runInContext(extract('const BANK_DIRECTORY_PATH','async function bankDirectory'),c);
+ assert.equal(c.uniqueBankBranch(directory,'icici',' SATral ').ifsc,'ICIC0123456');
+ assert.equal(c.uniqueBankBranch(directory,'icici',''),null);
+ assert.equal(c.uniqueBankBranch(directory,'icici','Sat'),null);
+ assert.equal(c.uniqueBankBranch({...directory,complete:false},'ICICI','Satral'),null);
+ assert.equal(c.uniqueBankBranch({complete:true,branches:[...directory.branches,{...directory.branches[0],ifsc:'ICIC0654321'}]},'ICICI','Satral'),null);
+});
+
+test('bank autofill uses the scoped cached directory and does not overwrite user edits or stale lookups',async()=>{
+ const bank=field(''),branch=field(''),ifsc=field('OLDX0123456');let scope='owner-A',fetches=0,cacheReads=0;
+ const fields={'#xBank':bank,'#xBranch':branch,'#xIfsc':ifsc};
+ const c=vm.createContext({state:{token:'token'},navigator:{onLine:true},$:key=>fields[key],ownerOfflineScope:()=>scope,
+ ownerSnapshot:async(s,p)=>{assert.equal(s,scope);assert.equal(p,'/api/v3/banks/directory');cacheReads++;return {value:directory,savedAt:Date.now()}},
+ ownerSnapshotFresh:()=>true,api:async()=>{fetches++;return directory}});
+ vm.runInContext(extract('const BANK_DIRECTORY_PATH','function farmerCenterDialog'),c);
+ c.attachLegacyBankSuggestions('x');bank.value='ICICI';bank.listeners.input();branch.value='Satral';branch.listeners.input();branch.listeners.blur();await tick();
+ assert.equal(ifsc.value,'ICIC0123456');assert.equal(fetches,0);assert.equal(cacheReads,1);
+ branch.value='Satral East';branch.listeners.input();assert.equal(ifsc.value,'');
+ branch.listeners.blur();await tick();assert.equal(ifsc.value,'');
+ branch.value='Satral';branch.listeners.input();branch.listeners.blur();
+ ifsc.value='MANU0123456';ifsc.listeners.input();await tick();assert.equal(ifsc.value,'MANU0123456');
+ ifsc.value='';ifsc.listeners.input();branch.listeners.blur();scope='owner-B';await tick();assert.equal(ifsc.value,'');
+});
+
+test('new forms omit employee number, job title and centre code; Anamat and referral hide legacy copy',()=>{
+ const worker=extract('function workerDialog','function workerBankDialog');
+ assert.doesNotMatch(worker,/input\('workerCode'|input\('workerRole'/);
+ assert.match(worker,/data-marathi-suggestions="off"/);
+ assert.doesNotMatch(extract('function ownerNewCenter','async function ownerCollectorDialog'),/ownerCenterCode/);
+ const credit=extract('async function settlementCreditsPage','async function anamatDialog');
+ assert.doesNotMatch(credit,/oldPartial|earlier partial draft/);assert.match(credit,/Credit the full selected balance/);
+ assert.doesNotMatch(benefits,/DairyAI मालक शुल्क|शुल्क वजा करून/);
+});

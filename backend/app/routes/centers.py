@@ -23,6 +23,8 @@ from ..models import (Customer, User, DairyMembership, DairyCenter, CenterCollec
                       Advance, AnamatEntry, LedgerEntry, FarmerMilkDifference)
 from ..security import EcosystemDep, TenantContext, hash_password, require_v3_roles, validate_regular_password
 from ..services.audit import record_audit
+from ..services.master_codes import center_code
+from ..services.bank_branches import remember_branch
 from ..services.banking import BankConfigurationError, encrypt_details, decrypt_details, masked_details, validate_details
 from ..services.roll_numbers import allocate_roll, lock_center, used_rolls, next_free_roll
 
@@ -56,6 +58,11 @@ def require_farmer_access(db: Session, ctx: TenantContext, farmer_id: int):
 
 class CenterIn(BaseModel):
     code: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=2, max_length=120)
+
+
+class CenterCreateIn(BaseModel):
+    code: str | None = Field(default=None, max_length=32)
     name: str = Field(min_length=2, max_length=120)
 
 
@@ -110,9 +117,13 @@ def update_center(center_id: int, body: CenterIn, ctx: Manage, db: Session = Dep
 
 
 @router.post('/centers', status_code=201)
-def create_center(body: CenterIn, ctx: Manage, db: Session = Depends(get_db)):
-    row = DairyCenter(dairy_id=ctx.dairy.id, code=body.code.strip(),name=body.name.strip())
+def create_center(body: CenterCreateIn, ctx: Manage, db: Session = Depends(get_db)):
+    name = body.name.strip()
+    if len(name) < 2:
+        raise HTTPException(422, 'Enter a centre name')
     try:
+        code = center_code(db, ctx.dairy.id, body.code)
+        row = DairyCenter(dairy_id=ctx.dairy.id, code=code, name=name)
         db.add(row); db.flush()
         record_audit(db,ctx.dairy.id,ctx.user.id,'center_created','dairy_center',row.id,{'code':row.code})
         db.commit(); db.refresh(row)
@@ -430,12 +441,8 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
             aadhaar_last4=body.aadhaar_number[-4:] if aadhaar_encrypted else body.aadhaar_last4))
         for cow_id in body.cow_ids:
             db.add(FarmerCowId(dairy_id=ctx.dairy.id,farmer_id=farmer.id,cow_id=cow_id))
-        if body.bank_details and body.bank_details.get('bank_name'):
-            normalized=validate_details(body.bank_details)
-            preset=db.query(DairyBankBranch).filter_by(dairy_id=ctx.dairy.id,ifsc=normalized['ifsc']).first()
-            if not preset:
-                preset=DairyBankBranch(dairy_id=ctx.dairy.id,ifsc=normalized['ifsc']);db.add(preset)
-            preset.bank_name=normalized['bank_name'];preset.branch_name=normalized.get('branch_name','')
+        if body.bank_details:
+            remember_branch(db, ctx.dairy.id, validate_details(body.bank_details))
         record_audit(db,ctx.dairy.id,ctx.user.id,'owner_farmer_created','customer',farmer.id,
                      {'center_id':body.center_id,'milk_category':body.milk_category,
                       'cow_id_count':len(body.cow_ids),'bank_configured':bool(bank_encrypted),
@@ -674,13 +681,7 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
         profile.pan_encrypted = encrypted_pan
     if bank_encrypted:
         farmer.bank_details_encrypted = bank_encrypted
-        if normalized_bank['bank_name']:
-            preset = db.query(DairyBankBranch).filter_by(dairy_id=did, ifsc=normalized_bank['ifsc']).first()
-            if not preset:
-                preset = DairyBankBranch(dairy_id=did, ifsc=normalized_bank['ifsc'])
-                db.add(preset)
-            preset.bank_name = normalized_bank['bank_name']
-            preset.branch_name = normalized_bank['branch_name']
+        remember_branch(db, did, normalized_bank)
     db.query(FarmerCowId).filter_by(dairy_id=did, farmer_id=farmer_id).delete(synchronize_session=False)
     db.flush()
     db.add_all(FarmerCowId(dairy_id=did, farmer_id=farmer_id, cow_id=cow_id)
@@ -759,6 +760,16 @@ def update_farmer_profile(farmer_id:int,body:FarmerProfileUpdate,ctx:Manage,db:S
                  {'category':body.milk_category,'verified':body.verified,'cow_id_count':len(body.cow_ids)})
     db.commit()
     return farmer_profile(farmer_id,ctx,db)
+
+
+@router.get('/banks/directory')
+def bank_directory(ctx: Manage, db: Session = Depends(get_db)):
+    # A complete bounded directory is required for unambiguous offline matching.
+    rows = db.query(DairyBankBranch).filter_by(dairy_id=ctx.dairy.id).order_by(
+        DairyBankBranch.ifsc).limit(1001).all()
+    return {'complete': len(rows) <= 1000, 'branches': [
+        {'bank_name': row.bank_name, 'branch_name': row.branch_name, 'ifsc': row.ifsc}
+        for row in rows[:1000]]}
 
 
 @router.get('/banks/suggest')

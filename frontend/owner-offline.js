@@ -69,7 +69,7 @@
       store.put({key: keyFor(scope, path), kind: 'read', scope, path, value, bytes, savedAt: Date.now(), dirty:false});
       const request = store.getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
       request.onsuccess = () => {
-        const essential = r => ['/api/customers','/api/v3/centers','/api/feed/products'].includes(r.path);
+        const essential = r => ['/api/customers','/api/v3/centers','/api/feed/products','/api/v3/banks/directory'].includes(r.path);
         const records = request.result.sort((a, b) => Number(essential(b))-Number(essential(a)) || b.savedAt - a.savedAt);
         let used = 0;
         records.forEach((record, index) => {
@@ -88,6 +88,7 @@
   // deleting it. Master lists are unaffected by routine milk writes.
   function affectsRead(write, read) {
     if(write.includes('/preview')||write.startsWith('/api/auth/'))return false;
+    if(read==='/api/v3/banks/directory'&&/^\/api\/(?:v3\/owner\/(?:workflow|term-ledger)|v3\/collector\/collections|feed\/(?:sales|purchases))(?:\/|$)/.test(write))return false;
     const master=['/api/customers','/api/v3/centers','/api/feed/products'].includes(read);
     // Manual creation stages a milk record for review and does not post a
     // ledger entry. /api/customers DOES include balances, so other milk

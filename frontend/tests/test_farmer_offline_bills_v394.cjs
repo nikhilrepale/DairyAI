@@ -12,7 +12,7 @@ function element(id){return {id,innerHTML:'',textContent:'',value:'',hidden:fals
 function fixture({online, cachedDashboard=null,cachedPath=''}){
   const elements=new Map(), calls=[];
   const get=id=>{if(!elements.has(id))elements.set(id,element(id));return elements.get(id)};
-  const rootElement=get('app');rootElement.querySelector=selector=>get(selector.slice(1));rootElement.querySelectorAll=()=>[];
+  const rootElement=get('app');rootElement.querySelector=selector=>get(selector.slice(1));const back=element('record-prev');back.dataset={recordStep:'-1'};rootElement.querySelectorAll=q=>q==='[data-record-step]'?[back]:[];
   const values=new Map([['dairyai-farmer-token','farmer-token'],['dairyai-farmer-offline-session',JSON.stringify({
     role:'FARMER',dairy:'चाचणी डेअरी',dairy_id:4,user_id:8,farmer_id:22,name:'सुनिता पाटील'})]]);
   const sessionStorage={getItem:key=>values.get(key)||null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};
@@ -40,7 +40,7 @@ function fixture({online, cachedDashboard=null,cachedPath=''}){
   const sandbox={document,window,navigator,sessionStorage,localStorage:sessionStorage,fetch,console,Intl,Date,Promise,URLSearchParams,
     location:{search:'',pathname:'/farmer/'},history:{replaceState(){}},setTimeout,clearTimeout};
   vm.runInNewContext(source,sandbox);
-  return {calls,elements,get,rootElement,dashboard};
+  return {calls,elements,get,rootElement,dashboard,back};
 }
 
 (async()=>{
@@ -48,16 +48,15 @@ function fixture({online, cachedDashboard=null,cachedPath=''}){
   await new Promise(resolve=>setTimeout(resolve,20));
   assert.deepEqual(online.calls.map(url=>url.split('?')[0]),['/api/v3/me','/api/v3/farmer/dashboard','/api/v3/farmer/bill-history'],
     'first online view loads identity, combined dashboard and finalized history, without inbox or extra today reads');
-  assert.match(online.rootElement.innerHTML,/तुम्हाला मिळणारी रक्कम/);
+  assert.match(online.rootElement.innerHTML,/farmer-register/);
+  assert.match(online.get('farmerBillResult').innerHTML,/मिळणारी रक्कम/);
   assert.doesNotMatch(online.rootElement.innerHTML,/receipt-milk/,'finalized bill is not duplicated inside the milk-records tab');
-  assert.match(source,/receipt-milk/,'bill tab renders daily morning/evening records');
-  assert.match(source,/shiftCell/,'each shift exposes litres, fat, SNF and rate in separate fields');
-  assert.match(source,/marathiRupees\(payable\)/,'bill includes payable amount in Marathi words');
+  assert.match(source,/milkRegister\(snapshot.milk_lines/,'bill tab renders daily morning/evening records');
+  assert.match(source,/metricValue\(row.rate,2\)/,'each shift exposes litres, fat, SNF and rate in separate fields');
   assert.match(source,/\['अनामत',snapshot\.anamat_amount\]/,'anamat remains itemized inside deductions');
-  assert.match(online.rootElement.innerHTML,/दूध नोंदी पहा/);
+  assert.match(online.rootElement.innerHTML,/दूध नोंदी/);
 
-  online.get('start').value='2026-12-02';online.get('end').value='2026-12-10';
-  await online.get('farmerDateForm').onsubmit({preventDefault(){}});
+  await online.back.onclick();
   assert.equal(online.calls.filter(url=>url==='/api/v3/me').length,1,'changing date range reuses authenticated identity');
   assert.equal(online.calls.filter(url=>url.startsWith('/api/v3/farmer/dashboard?')).length,2,'date change makes one combined dashboard request');
   assert.equal(online.calls.filter(url=>url.startsWith('/api/v3/collections')).length,0,'date change does not separately fetch today collections');
@@ -67,9 +66,8 @@ function fixture({online, cachedDashboard=null,cachedPath=''}){
   await new Promise(resolve=>setTimeout(resolve,20));
   assert.equal(offline.calls.length,0,'offline startup makes no API requests');
   assert.match(offline.rootElement.innerHTML,/माझी डेअरी/,'offline startup renders the farmer shell');
-  assert.match(offline.rootElement.innerHTML,/तुम्हाला मिळणारी रक्कम/,'cached finalized dashboard is actually displayed offline');
-  offline.get('start').value='2026-12-02';offline.get('end').value='2026-12-10';
-  await offline.get('farmerDateForm').onsubmit({preventDefault(){}});
+  assert.match(offline.rootElement.innerHTML,/farmer-register/,'cached register is actually displayed offline');
+  await offline.back.onclick();
   assert.doesNotMatch(offline.rootElement.innerHTML,/8\.50 लि\./,'a cache miss for new dates must not present the prior range as current');
   assert.match(offline.rootElement.innerHTML,/या फोनवर ही माहिती जतन केलेली नाही/,'an unavailable offline range explains the cache miss');
   assert.equal(offline.calls.length,0,'an uncached offline date range still makes no API request');

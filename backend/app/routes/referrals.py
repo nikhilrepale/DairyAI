@@ -14,7 +14,6 @@ from ..services.referrals import code_for, decode_code, next_month
 from ..services.platform_remittance import india_today
 from ..services.audit import record_audit
 from html import escape
-from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 
 router = APIRouter()
@@ -63,24 +62,16 @@ def complete(body: Completion, admin: PlatformDep, db: Session = Depends(get_db)
     db.commit()
     return {'completed':True,'discount_from':referrer.referral_discount_from}
 
-def public_term_fee(env: str, default: str) -> str:
-    try:
-        value = Decimal(os.getenv(env, default))
-        if not value.is_finite() or value < 0 or value > 100000:
-            raise InvalidOperation()
-        return format(value.quantize(Decimal('.01')), 'f')
-    except (InvalidOperation, ValueError):
-        return default
-
-
 # Public links are network-only. A v432 worker must not replace these assets
 # with its cached calculator (which cannot switch the new role panels).
+@router.get('/ref-assets/benefits-v440.js', include_in_schema=False)
 @router.get('/ref-assets/benefits-v433.js', include_in_schema=False)
 def referral_script():
     return FileResponse(Path(__file__).resolve().parents[3] / 'frontend' / 'ecosystem' / 'benefits.js',
                         media_type='application/javascript', headers={'Cache-Control':'no-cache'})
 
 
+@router.get('/ref-assets/benefits-v440.css', include_in_schema=False)
 @router.get('/ref-assets/benefits-v433.css', include_in_schema=False)
 def referral_style():
     return FileResponse(Path(__file__).resolve().parents[3] / 'frontend' / 'ecosystem' / 'benefits.css',
@@ -97,18 +88,16 @@ def landing(code: str, db: Session = Depends(get_db)):
     name = escape(dairy.name)
     message = quote('नमस्कार, मला DairyAI चा डेमो पाहायचा आहे. '+dairy.name+' यांच्या शिफारसीने संपर्क करत आहे.')
     contact = f'<a class="primary" href="https://wa.me/{phone}?text={message}">WhatsApp वर डेमो मागवा</a><a class="secondary" href="tel:+{phone}">फोन करा</a>' if re.fullmatch(r'[1-9][0-9]{9,14}',phone) else '<p>डेमोसाठी शिफारस करणाऱ्या डेअरी मालकाशी संपर्क साधा.</p>'
-    owner_fee = public_term_fee('DAIRYAI_PUBLIC_OWNER_TERM_FEE', '100.00')
-    farmer_fee = public_term_fee('DAIRYAI_PUBLIC_FARMER_TERM_FEE', '0.67')
     farmer_message = quote('नमस्कार, माझ्या डेअरीसाठी DairyAI ची माहिती हवी आहे: '+dairy.name)
     farmer_contact = f'<a class="ref-primary" href="https://wa.me/{phone}?text={farmer_message}">डेअरीसाठी माहिती मागवा</a>' if re.fullmatch(r'[1-9][0-9]{9,14}',phone) else '<p>आपल्या डेअरी मालकाला DairyAI सुचवा.</p>'
-    return HTMLResponse(f'''<!doctype html><html lang="mr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>DairyAI · स्मार्ट डेअरी</title><link rel="stylesheet" href="/ref-assets/benefits-v433.css"><script defer src="/ref-assets/benefits-v433.js"></script></head>
+    return HTMLResponse(f'''<!doctype html><html lang="mr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>DairyAI · स्मार्ट डेअरी</title><link rel="stylesheet" href="/ref-assets/benefits-v440.css"><script defer src="/ref-assets/benefits-v440.js"></script></head>
     <body class="ref-public"><main class="ref-main"><header>DairyAI</header><h1>कमी खर्च, सोपा दूध हिशोब</h1>
     <nav class="ref-tabs" aria-label="फायदे"><button type="button" id="ref-owner-tab" data-ref-tab="owner" aria-pressed="true">डेअरी मालक</button><button type="button" id="ref-farmer-tab" data-ref-tab="farmer" aria-pressed="false">शेतकरी</button></nav>
-    <section data-ref-panel="owner" aria-labelledby="ref-owner-tab"><p class="ref-price">डेअरी शुल्क ₹{owner_fee} / बिलाचा टर्म <small>अंदाजे ₹{Decimal(owner_fee)*3:,.2f} / महिना · उदाहरण शुल्क</small></p>
-    <div class="benefit-calculator" data-owner-benefits data-owner-fee="{Decimal(owner_fee)*3}"></div>
+    <section data-ref-panel="owner" aria-labelledby="ref-owner-tab">
+    <div class="benefit-calculator" data-owner-benefits></div>
     <ul class="ref-benefits"><li>एकदाच दूध नोंद, १० दिवसांचा हिशोब आपोआप</li><li>मोबाईलवर बिले, पशुखाद्य व अॅडव्हान्स</li><li>सिंक झालेला हिशोब दुसऱ्या उपकरणावरही उपलब्ध</li></ul>
     <div class="ref-contact">{contact}</div></section>
-    <section data-ref-panel="farmer" aria-labelledby="ref-farmer-tab" hidden><p class="ref-price">डिजिटल सेवा शुल्क ₹{farmer_fee} / बिलाचा टर्म <small>उदाहरण शुल्क</small></p>
+    <section data-ref-panel="farmer" aria-labelledby="ref-farmer-tab" hidden>
     <ul class="ref-benefits"><li>दूध, फॅट, SNF व दर मोबाईलवर</li><li>नोंद बदलल्यास तपासा</li><li>कपात व जुनी बिले स्पष्ट पहा</li></ul>
     <div class="benefit-calculator" data-public-farmer-benefits></div>{farmer_contact}</section>
-    <footer>प्रत्यक्ष शुल्क डेअरीच्या मान्य दरानुसार. {name} यांच्या शिफारसीने</footer></main></body></html>''',headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+    <footer>{name} यांच्या शिफारसीने</footer></main></body></html>''',headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})

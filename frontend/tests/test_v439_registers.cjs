@@ -12,7 +12,7 @@ const row=(over={})=>({item_id:1,farmer_id:20,code:'7',name:'A <Farmer>',date:'2
 
 test('feed dates are grouped once, including across pages, and read-only sales cannot invoke edit',()=>{
  const c=vm.createContext({state:{session:{role:'OWNER'}},t,clean,money,pill:x=>x});
- vm.runInContext(extract('function feedLedgerMarkup','let feedLedgerSeq'),c);
+ vm.runInContext(extract('function feedQuantity','let feedLedgerSeq'),c);
  const html=c.feedLedgerMarkup([row(),row({item_id:2}),row({item_id:3,date:'2026-12-14',editable:false}),row({item_id:4,date:'2026-12-14',voided:true})]);
  assert.equal((html.match(/class="feed-date-group"/g)||[]).length,2);
  assert.equal((html.match(/data-action="editTermFeed"/g)||[]).length,2);
@@ -27,7 +27,7 @@ test('feed dates are grouped once, including across pages, and read-only sales c
 test('stale feed filter responses cannot overwrite the current date/search',async()=>{
  const pending=[],host={isConnected:true,innerHTML:''},counter={textContent:''},more={hidden:false};
  const c=vm.createContext({state:{page:'feed',feedTab:'sales',feedStart:'2026-12-11',feedEnd:'2026-12-20',feedQ:'',feedSort:'desc',session:{role:'OWNER'}},t,clean,money,pill:x=>x,qs:x=>new URLSearchParams(x),api:()=>new Promise(resolve=>pending.push(resolve)),empty:x=>x,$:sel=>sel==='#feedLedgerRows'?host:sel==='#feedLedgerCount'?counter:more});
- vm.runInContext(extract('function feedLedgerMarkup','function feedLedgerFilters'),c);
+ vm.runInContext(extract('function feedQuantity','function feedLedgerFilters'),c);
  const first=c.feedLedgerLoad();c.state.feedQ='current';
  const second=c.feedLedgerLoad();
  pending[1]({rows:[row({name:'Current'})],next_offset:null});await second;
@@ -48,7 +48,7 @@ test('billing renders register immediately, queries full preview once, and keeps
  vm.runInContext(app.split('\n').find(line=>line.startsWith('function termFor(iso)')),c);
  vm.runInContext(extract('let settlementLoad=0','function renderSettlementRegister'),c);
  await c.billingPage();
- assert.match(c.compactTermLabel({start:'2026-12-01',end:'2026-12-10'}),/1–Dec 10, 2026|1–10 Dec 2026/);
+ assert.match(c.compactTermLabel({start:'2026-12-01',end:'2026-12-10'}),/01-12-2026 — 10-12-2026/);
  assert.equal(paths.filter(p=>p.includes('/billing/preview')).length,1);
  assert.doesNotMatch(paths[0],/summary=true/);
  assert.equal(rendered[0].payable,80);assert.match(nodes['#view'].innerHTML,/records need review/);

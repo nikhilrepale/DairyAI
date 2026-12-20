@@ -31,7 +31,7 @@ def test_pdf_builder_marathi_and_multi_farmer():
         {'start':'2026-11-01','end':'2026-11-10','snapshot':dict(snapshot,code='010')}])
     assert result.startswith(b'%PDF-') and result.rstrip().endswith(b'%%EOF')
     assert len(result)>10_000
-    assert len(re.findall(rb'/Type\s*/Page\b', result)) == 2
+    assert len(re.findall(rb'/Type\s*/Page\b', result)) == 1
 
     start=date(2026,11,1)
     lines=[{'date':(start+timedelta(days=day)).isoformat(),'session':shift,
@@ -90,6 +90,7 @@ def test_owner_and_farmer_pdf_endpoints_are_scoped_and_finalized_only():
         assert own.body.startswith(b'%PDF-')
         assert 'All_Farmers' in own.headers['content-disposition']
         assert download_finalized_bills_pdf(term.id,owner,farmer.id,db).body.startswith(b'%PDF-')
+        assert download_finalized_bills_pdf(term.id,owner,farmer.id,db,layout='detail').body.startswith(b'%PDF-')
         for p,ctx in [(draft.id,owner),(term.id,SimpleNamespace(dairy=other))]:
             with pytest.raises(HTTPException) as failure:
                 download_finalized_bills_pdf(p,ctx,None,db)

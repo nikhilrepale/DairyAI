@@ -59,3 +59,18 @@ test('replayed acknowledgement identifies actual server milk type and does not d
  assert.equal(result.ack.quantity_litres,undefined);
  assert.equal(result.ack.version,4);
 });
+
+test('bank routing directory persists by account, survives milk writes, and refreshes on bank/master change',async()=>{
+ const database=new IDBFactory(),scope='d1:u2:rOWNER:device:x',other='d2:u3:rOWNER:device:z';
+ const path='/api/v3/banks/directory',directory={complete:true,branches:[{bank_name:'ICICI Bank',branch_name:'Satral',ifsc:'ICIC0123456'}]};
+ const first=setup(database);
+ await first.put(scope,path,directory);
+ await first.invalidateWrite(scope,'/api/v3/owner/workflow/manual/batch');
+ const second=setup(database);
+ assert.equal((await second.getSnapshot(scope,path)).dirty,false);
+ assert.equal((await second.get(scope,path)).branches[0].ifsc,'ICIC0123456');
+ assert.equal(await second.get(other,path),undefined);
+ await second.invalidateWrite(scope,'/api/v2/payroll/workers');
+ assert.equal((await second.getSnapshot(scope,path)).dirty,true);
+ await second.clearScope(scope);assert.equal(await second.get(scope,path),undefined);
+});

@@ -20,10 +20,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import (Customer, DairyBankBranch, DairyWorker, SalaryLine, SalaryRun,
+from ..models import (Customer, DairyWorker, SalaryLine, SalaryRun,
                       BillingPeriod, DairyMembership, User, DairyCenter, CenterCollector)
 from ..security import OwnerDep, OwnerManagerDep, hash_password, validate_regular_password
 from ..services.audit import record_audit
+from ..services.master_codes import worker_code
+from ..services.bank_branches import remember_branch
 from ..services.banking import (BankConfigurationError, build_payment_xlsx,
                                 encrypt_details, decrypt_details, masked_details,
                                 validate_details)
@@ -94,7 +96,7 @@ def _line(line, pending_bank=None):
 
 
 class WorkerIn(BaseModel):
-    employee_code:str=Field(min_length=1,max_length=30)
+    employee_code:str|None=Field(default=None,max_length=30)
     full_name:str=Field(min_length=2,max_length=120)
     role:str=Field(default='WORKER',min_length=2,max_length=80)
     phone:str|None=Field(default=None,max_length=20)
@@ -138,9 +140,13 @@ def _validate_link(db,ctx,body):
 @router.post('/workers',status_code=201)
 def create_worker(body:WorkerIn,ctx:OwnerDep,db:Session=Depends(get_db)):
     _validate_link(db,ctx,body)
-    worker=DairyWorker(dairy_id=ctx.dairy.id,**body.model_dump(exclude={'bank_details'}),
-                       bank_details_encrypted=_worker_bank_payload(body))
+    bank = _worker_bank_payload(body)
     try:
+        fields = body.model_dump(exclude={'bank_details', 'employee_code'})
+        worker=DairyWorker(dairy_id=ctx.dairy.id, **fields,
+                           employee_code=worker_code(db, ctx.dairy.id, body.employee_code),
+                           bank_details_encrypted=bank)
+        if bank is not None: remember_branch(db, ctx.dairy.id, validate_details(body.bank_details.model_dump()))
         db.add(worker);db.flush()
         record_audit(db,ctx.dairy.id,ctx.user.id,'payroll_worker_created','dairy_worker',worker.id,
             {'code':worker.employee_code,'farmer_id':worker.farmer_id,'salary':str(worker.monthly_salary)})
@@ -215,10 +221,12 @@ def create_collector_worker(body: CollectorWorkerIn, ctx: OwnerDep,
     _validate_link(db, ctx, body.model_copy(update={'collector_user_id': None}))
     bank = _worker_bank_payload(body)
     try:
+        code = worker_code(db, ctx.dairy.id, body.employee_code)
         user, center = _bind_payroll_collector(db, ctx, body)
-        fields = body.model_dump(exclude={'center_id', 'collector_user_id', 'role', 'password', 'bank_details'})
-        worker = DairyWorker(dairy_id=ctx.dairy.id, **fields,
+        fields = body.model_dump(exclude={'center_id', 'collector_user_id', 'role', 'password', 'bank_details', 'employee_code'})
+        worker = DairyWorker(dairy_id=ctx.dairy.id, **fields, employee_code=code,
                              collector_user_id=user.id, role='MILK_COLLECTOR', bank_details_encrypted=bank)
+        if bank is not None: remember_branch(db, ctx.dairy.id, validate_details(body.bank_details.model_dump()))
         # `role` is set explicitly, never accepted twice from the client.
         db.add(worker)
         db.flush()
@@ -248,10 +256,13 @@ def update_collector_worker(worker_id: int, body: CollectorWorkerIn,
     try:
         user, center = _bind_payroll_collector(db, ctx, body, existing_worker_id=worker.id)
         for key, val in body.model_dump(exclude={'center_id','collector_user_id','role','password','bank_details'}).items():
-            setattr(worker, key, val)
+            if key != 'employee_code' or (val and val.strip()):
+                setattr(worker, key, val)
         worker.role='MILK_COLLECTOR'
         worker.collector_user_id=user.id
-        if bank is not None: worker.bank_details_encrypted=bank
+        if bank is not None:
+            worker.bank_details_encrypted=bank
+            remember_branch(db, ctx.dairy.id, validate_details(body.bank_details.model_dump()))
         record_audit(db, ctx.dairy.id, ctx.user.id, 'collector_payroll_updated',
                      'dairy_worker', worker.id,
                      {'collector_user_id':user.id,'center_id':center.id,
@@ -269,8 +280,12 @@ def update_worker(worker_id:int,body:WorkerIn,ctx:OwnerDep,db:Session=Depends(ge
     worker=_worker(db,ctx,worker_id,True)
     before={'farmer_id':worker.farmer_id,'salary':str(worker.monthly_salary)}
     bank = _worker_bank_payload(body)
-    for key,value in body.model_dump(exclude={'bank_details'}).items():setattr(worker,key,value)
-    if bank is not None: worker.bank_details_encrypted=bank
+    for key,value in body.model_dump(exclude={'bank_details'}).items():
+        if key != 'employee_code' or (value and value.strip()):
+            setattr(worker,key,value)
+    if bank is not None:
+        worker.bank_details_encrypted=bank
+        remember_branch(db, ctx.dairy.id, validate_details(body.bank_details.model_dump()))
     record_audit(db,ctx.dairy.id,ctx.user.id,'payroll_worker_updated','dairy_worker',worker.id,
         {'before':before,'after':{'farmer_id':worker.farmer_id,'salary':str(worker.monthly_salary)}})
     try:db.commit()
@@ -284,6 +299,7 @@ def set_worker_bank(worker_id:int,body:AccountIn,ctx:OwnerDep,db:Session=Depends
     worker=_worker(db,ctx,worker_id,True)
     try:details=validate_details(body.model_dump());worker.bank_details_encrypted=encrypt_details(details)
     except BankConfigurationError as exc:raise HTTPException(422,str(exc)) from exc
+    remember_branch(db, ctx.dairy.id, details)
     record_audit(db,ctx.dairy.id,ctx.user.id,'payroll_bank_updated','dairy_worker',worker.id,
         {'configured':True})
     db.commit();return _bank_mask(details)

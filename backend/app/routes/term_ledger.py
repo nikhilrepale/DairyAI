@@ -216,7 +216,8 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
                   (quality or row.collector_fat is not None) else None,
            'snf': str(quality.snf if quality else row.collector_snf) if
                   (quality or row.collector_snf is not None) else None,
-           'amount': str(valuation.amount) if valuation else None}
+           'amount': str(valuation.amount) if valuation else None,
+           'rate': str(valuation.rate_per_litre) if valuation else None}
     quantity_changed = row.quantity_litres != body.litres
     changed = quantity_changed or (
         quality.fat if quality else row.collector_fat) != body.fat or (
@@ -266,7 +267,8 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
                  {'before': old, 'after': {'litres':str(row.quantity_litres),
                   'fat':str(body.fat) if body.fat is not None else None,
                   'snf':str(body.snf) if body.snf is not None else None,
-                  'amount':str(valuation.amount) if valuation else None},
+                  'amount':str(valuation.amount) if valuation else None,
+                  'rate':str(valuation.rate_per_litre) if valuation else None},
                   'reason':body.reason.strip(), 'farmer_notified':should_notify,
                   'version':row.version, 'review':body.review, 'previous_delivery_state':before_delivery})
     db.commit()

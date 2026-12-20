@@ -316,7 +316,7 @@
   let focused=null;
   let remoteTimer=0,remotePending='';
   function isTextCandidate(el){
-    if(!el || !el.matches?.('input,textarea') || el.disabled || el.readOnly)return false;
+    if(!el || !el.matches?.('input,textarea') || el.disabled || el.readOnly || el.dataset.marathiSuggestions==='off')return false;
     const type=(el.getAttribute('type')||'text').toLowerCase();
     if(el.tagName!=='TEXTAREA' && !['text','search'].includes(type))return false;
     if(excluded.test(el.id||'')||excluded.test(el.name||'')||

@@ -51,12 +51,12 @@ test('12-digit Aadhaar requires consent and never accepts a partial number', () 
   assert.throws(() => vm.runInContext("readAadhaar('feAadhaar')", partial.ctx), /12 digits/);
 });
 
-test('owner has one save button; bank names transliterate, not IFSC or account number', () => {
+test('owner has one save button; bank routing fields preserve typed spelling, not phonetic conversion', () => {
   assert.match(source, /const bank_details=value\('fePayout'\)==='BANK'&&account\?validateProfileBank\('editBank',true\):null/);
   assert.match(source, /verified:check\('feVerified'\),bank_details/);
   assert.doesNotMatch(source, /btn\(t\('बँक तपशील स्वतंत्र जतन','Save bank details separately'/);
-  assert.match(source, /prefix\+'Bank'.*data-marathi-phonetic="on"/);
-  assert.match(source, /prefix\+'Branch'.*data-marathi-phonetic="on"/);
+  assert.match(source, /prefix\+'Bank'.*data-marathi-phonetic="off"/);
+  assert.match(source, /prefix\+'Branch'.*data-marathi-phonetic="off"/);
   assert.match(source, /prefix\+'Ifsc'.*data-marathi-phonetic="off"/);
   assert.match(source, /prefix\+'Number'.*data-marathi-phonetic="off"/);
 });

@@ -44,6 +44,10 @@ def main():
                 elif path.endswith('/centers'): data={'centers':[{'id':1,'name':'Centre'}]}
                 elif path.endswith('/centers-summary'): data={'centers':[{'id':1,'name':'Centre','check':0,'ready':0}]}
                 elif path.endswith('/daily-summary'): data={'total':'12','morning':'5','evening':'7','check':0}
+                elif path == '/api/v3/banks/directory':
+                    data={'complete':True,'branches':[{'bank_name':'ICICI Bank','branch_name':'Satral','ifsc':'ICIC0123456'}]}
+                elif path == '/api/feed/dashboard':
+                    data={'total_inventory_value':21600,'low_stock_alerts':[],'products':[{'product_name':'Feed A','product_code':'HIDDEN-123','unit':'BAG','available_quantity':18,'purchase_price':1200,'selling_price':1220}]}
                 elif path == '/api/feed/products':
                     data=[{'id':1,'product_name':'Feed A','unit':'BAG','selling_price':1220,'available_quantity':18}]
                 elif path.endswith('/term-ledger/feed'):
@@ -210,7 +214,18 @@ def main():
         page.locator('.worker-profile [data-profile-tab="1"]').click()
         assert page.locator('#workerBankNumber').is_visible()
         assert '7890' in page.locator('#workerSection1').inner_text()
+        assert page.locator('#workerCode,#workerRole').count()==0
+        page.locator('#workerBankBank').fill('ICICI')
+        page.locator('#workerBankBranch').fill('Satral')
+        page.locator('#workerBankIfsc').focus()
+        page.wait_for_function("document.querySelector('#workerBankIfsc').value==='ICIC0123456'")
+        assert page.locator('#workerBankNumber').input_value()==''
         width_check()
+        # v440: centre creation has one name field, with no editable internal code.
+        page.locator('#dialog [data-action=close]').click()
+        page.evaluate("ownerNewCenter()")
+        assert page.locator('#ownerCenterName').is_visible()
+        assert page.locator('#ownerCenterCode').count()==0
         # v439: compact registers, controls on demand and actual focused inputs.
         page.locator('#dialog [data-action=close]').click()
         page.evaluate("go('rates')")
@@ -233,6 +248,7 @@ def main():
         page.evaluate("go('feed')")
         page.locator('#feedLedgerRows [data-feed-id]').first.wait_for()
         assert page.locator('#feedLedgerRows .feed-date-group').count()==1
+        assert page.locator('#feedLedgerRows [data-feed-id]').first.locator('td').first.inner_text()=='Farmer 1'
         assert page.locator('#feedLedgerRows [data-feed-id]').first.evaluate('(e)=>getComputedStyle(e).display')=='table-row'
         assert not page.locator('#feedFrom').is_visible()
         width_check()
@@ -246,6 +262,12 @@ def main():
         page.locator('#saleQty').fill('2')
         assert '2,440' in page.locator('#saleTotal').inner_text()
         page.locator('#dialog [data-action=close]').click()
+        page.locator('[data-action="feedTab"][data-value="stock"]').click()
+        page.locator('.feed-stock-register table').wait_for()
+        assert page.locator('.feed-stock-register .stats').count()==0
+        assert 'HIDDEN-123' not in page.locator('.feed-stock-register').inner_text()
+        assert page.locator('.feed-stock-register table').bounding_box()['y']<300
+        width_check()
         page.evaluate("go('billing')")
         page.locator('.settlement-register tbody tr').first.wait_for()
         assert page.locator('#settlementMonth').count()==0
@@ -277,7 +299,7 @@ def main():
         assert page.locator('#compactTermSearch').is_visible()
         assert not errors, errors
         browser.close()
-        print('v439 Chromium checks passed: one-shift term register, local drafts, queue and acknowledgement, compact farmer and employee profiles, Anamat and rebate')
+        print('v440 Chromium checks passed: one-shift term register, local drafts, queue and acknowledgement, compact farmer and employee profiles, Anamat and rebate')
 
 
 if __name__=='__main__':
