@@ -1,0 +1,78 @@
+name: DairyAI guarded release
+on:
+  workflow_dispatch:
+    inputs:
+      collection_date:
+        description: Unused synthetic staging collection date (YYYY-MM-DD)
+        required: true
+        type: string
+      promote:
+        description: Deploy to production only after all gates succeed
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: dairyai-guarded-release
+  cancel-in-progress: false
+jobs:
+  ci:
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/dairyai-ci.yml
+  staging:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: staging
+    env:
+      STAGING_URL: ${{ vars.STAGING_URL }}
+      PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+      STAGING_SERVICE_ID: ${{ vars.STAGING_SERVICE_ID }}
+      PRODUCTION_SERVICE_ID: ${{ vars.PRODUCTION_SERVICE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt
+      - name: Deploy exact tested commit to staging
+        run: python scripts/ci/render-deploy.py staging
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      - name: Practical mixed load and database correctness gate
+        run: python scripts/ci/run-staging.py
+        env:
+          COLLECTION_DATE: ${{ inputs.collection_date }}
+          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_FIXTURES_JSON: ${{ secrets.STAGING_FIXTURES_JSON }}
+          LOAD_TEST_PASSWORD: ${{ secrets.LOAD_TEST_PASSWORD }}
+          PRODUCTION_DATABASE_HOST: ${{ vars.PRODUCTION_DATABASE_HOST }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staging-performance-summary
+          path: |
+            ci-results/requests.summary.json
+            ci-results/database-verification.json
+  production:
+    if: inputs.promote == true && needs.staging.result == 'success'
+    needs: [ci, staging]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: production
+    env:
+      STAGING_URL: ${{ vars.STAGING_URL }}
+      PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+      STAGING_SERVICE_ID: ${{ vars.STAGING_SERVICE_ID }}
+      PRODUCTION_SERVICE_ID: ${{ vars.PRODUCTION_SERVICE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify staging still serves approved commit
+        run: python scripts/ci/render-deploy.py staging --verify-only
+      - name: Deploy exact approved commit to production
+        run: python scripts/ci/render-deploy.py production
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}

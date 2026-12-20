@@ -1,0 +1,104 @@
+name: DairyAI quality gates
+on:
+  push:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '20 20 * * *'
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      - run: python scripts/ci/run-regression.py backend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-test-results
+          path: ci-results/*.xml
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix scripts/ci --ignore-scripts
+      - run: |
+          mkdir -p ci-results
+          set -o pipefail
+          python3 scripts/ci/run-js.py | tee ci-results/frontend.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-test-results
+          path: ci-results/frontend.log
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: dairyai_ci
+          POSTGRES_USER: dairyai_ci
+          POSTGRES_PASSWORD: ci_disposable
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dairyai_ci -d dairyai_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt
+      - run: python scripts/ci/run-postgres.py
+        env:
+          DAIRYAI_CI_POSTGRES: '1'
+          DAIRYAI_CI_POSTGRES_URL: postgresql+psycopg://dairyai_ci:ci_disposable@127.0.0.1:5432/dairyai_ci
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postgres-test-results
+          path: ci-results/postgres.xml
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /tmp/dairyai-chromium
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r backend/requirements.txt 'playwright==1.62.0'
+      - run: python -m playwright install --with-deps chromium
+      - run: python scripts/ci/run-regression.py browser
+  quality-gate:
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [backend, frontend, postgres, browser]
+    steps:
+      - name: All jobs must pass
+        env:
+          BACKEND: ${{ needs.backend.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+          POSTGRES: ${{ needs.postgres.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          for status in "$BACKEND" "$FRONTEND" "$POSTGRES" "$BROWSER"; do
+            test "$status" = success || exit 1
+          done

@@ -36,7 +36,8 @@ class TenantContext:
 
 def _jwt_secret() -> str:
     env_file = Path(__file__).resolve().parents[1] / ".env"
-    load_dotenv(dotenv_path=env_file, override=False)
+    if os.getenv("DAIRYAI_CI_ISOLATED") != "1":
+        load_dotenv(dotenv_path=env_file, override=False)
     secret = os.getenv("JWT_SECRET_KEY", "")
     if len(secret) < 32 or secret.startswith('REPLACE_WITH_') or secret.lower() in {'change-me', 'your-secret'}:
         raise HTTPException(

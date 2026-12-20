@@ -9,7 +9,16 @@ from cryptography.fernet import Fernet
 
 @pytest.fixture
 def env(tmp_path,monkeypatch):
-    monkeypatch.setenv('DATABASE_URL',f'sqlite:///{tmp_path/"production429.db"}')
+    pg = __import__('os').environ.get('DAIRYAI_CI_POSTGRES_URL')
+    if pg:
+        from urllib.parse import urlsplit
+        parsed = urlsplit(pg)
+        if (parsed.scheme != 'postgresql+psycopg' or parsed.hostname != '127.0.0.1'
+                or parsed.path != '/dairyai_ci' or parsed.username != 'dairyai_ci' or parsed.query or parsed.fragment
+                or __import__('os').environ.get('DAIRYAI_CI_ISOLATED') != '1'
+                or __import__('os').environ.get('DAIRYAI_CI_POSTGRES') != '1'):
+            pytest.fail('Refusing to reset any database other than isolated loopback dairyai_ci')
+    monkeypatch.setenv('DATABASE_URL',pg or f'sqlite:///{tmp_path/"production429.db"}')
     monkeypatch.setenv('JWT_SECRET_KEY','test429-'+'x'*64)
     monkeypatch.setenv('REPORT_OUTPUT_KEY',Fernet.generate_key().decode())
     monkeypatch.setenv('BANK_DATA_KEY',Fernet.generate_key().decode())
@@ -24,7 +33,18 @@ def env(tmp_path,monkeypatch):
     from app.main import app
     from fastapi.testclient import TestClient
     from decimal import Decimal
-    Base.metadata.create_all(engine)
+    if pg:
+        from sqlalchemy import inspect, text
+        with engine.begin() as conn:
+            assert conn.execute(text('SELECT current_database()')).scalar_one() == 'dairyai_ci'
+            assert conn.execute(text('SELECT current_user')).scalar_one() == 'dairyai_ci'
+            assert conn.execute(text('SELECT count(*) FROM alembic_version')).scalar_one() == 1
+            tables = [t for t in inspect(conn).get_table_names() if t != 'alembic_version']
+            assert 'v3_milk_collections' in tables
+            quoted = ','.join(conn.dialect.identifier_preparer.quote(t) for t in tables)
+            conn.execute(text('TRUNCATE TABLE ' + quoted + ' RESTART IDENTITY CASCADE'))
+    else:
+        Base.metadata.create_all(engine)
     with SessionLocal() as db:
         d1=Dairy(name='Synthetic',dairy_code='T429');d2=Dairy(name='Other',dairy_code='X429')
         db.add_all([d1,d2]);db.flush()

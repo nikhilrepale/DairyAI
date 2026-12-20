@@ -216,6 +216,7 @@ def deployment_version(response: Response):
         file = root / relative
         return hashlib.sha256(file.read_bytes()).hexdigest()[:12] if file.is_file() else 'MISSING'
     return {'release': RELEASE, 'pwa_release': RELEASE,
+            'commit': os.getenv('RENDER_GIT_COMMIT', ''),
             'assets': {name: digest(path) for name, path in assets.items()}}
 
 

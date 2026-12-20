@@ -446,7 +446,10 @@ def verify(args,fixtures):
             for off in range(0,len(task['entries']),200):
                 expected={e['client_request_id']:e for e in task['entries'][off:off+200]}
                 rows=conn.execute(text("""SELECT m.client_request_id,m.farmer_id,m.collection_date,m.shift,
-                    m.quantity_litres,m.milk_type,count(n.id) AS notices
+                    m.quantity_litres,m.milk_type,count(n.id) AS notices,
+                    (SELECT count(*) FROM v3_milk_collections k WHERE k.dairy_id=m.dairy_id
+                     AND k.farmer_id=m.farmer_id AND k.collection_date=m.collection_date
+                     AND k.shift=m.shift AND k.milk_type=m.milk_type) AS natural_count
                     FROM v3_milk_collections m JOIN dairies d ON d.id=m.dairy_id
                     LEFT JOIN v3_notifications n ON n.collection_id=m.id AND n.kind='MILK_COLLECTED'
                     WHERE d.dairy_code=:code AND m.client_request_id=ANY(:keys)
@@ -454,7 +457,7 @@ def verify(args,fixtures):
                 seen=set()
                 for r in rows:
                     e=expected[r['client_request_id']]
-                    if r['client_request_id'] in seen or r['farmer_id']!=e['farmer_id'] or str(r['collection_date'])!=e['collection_date'] or r['shift']!=e['shift'] or r['milk_type']!=e['milk_type'] or r['quantity_litres']!=Decimal(e['quantity_litres']) or r['notices']!=1:bad+=1
+                    if r['client_request_id'] in seen or r['farmer_id']!=e['farmer_id'] or str(r['collection_date'])!=e['collection_date'] or r['shift']!=e['shift'] or r['milk_type']!=e['milk_type'] or r['quantity_litres']!=Decimal(e['quantity_litres']) or r['notices']!=1 or r['natural_count']!=1:bad+=1
                     seen.add(r['client_request_id'])
                 count+=len(seen);missing+=len(expected)-len(seen)
         size=conn.execute(text('SELECT pg_database_size(current_database())')).scalar_one()

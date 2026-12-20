@@ -21,7 +21,8 @@ def test_milk_commit_boundary_503_then_same_id(env, monkeypatch, after_commit):
     # rollback before COMMIT exercises the same boundary as PostgreSQL.
     def begin(conn):
         conn.exec_driver_sql('BEGIN')
-    event.listen(engine,'begin',begin)
+    if engine.dialect.name == 'sqlite':
+        event.listen(engine,'begin',begin)
     payload={'entries':[item(ids[0]),item(ids[1])]}
     original=MeasuredSession.commit
     failed=False
@@ -55,7 +56,8 @@ def test_milk_commit_boundary_503_then_same_id(env, monkeypatch, after_commit):
             assert db.query(V3Notification).filter_by(kind='MILK_COLLECTED').count()==2
             assert db.query(V3OutboxEvent).count()==2
     finally:
-        event.remove(engine,'begin',begin)
+        if engine.dialect.name == 'sqlite':
+            event.remove(engine,'begin',begin)
 
 
 def test_feed_partial_commit_replay_preserves_stock_ledger_outbox(env,monkeypatch):
