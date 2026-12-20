@@ -44,7 +44,20 @@ def main():
                 elif path.endswith('/centers'): data={'centers':[{'id':1,'name':'Centre'}]}
                 elif path.endswith('/centers-summary'): data={'centers':[{'id':1,'name':'Centre','check':0,'ready':0}]}
                 elif path.endswith('/daily-summary'): data={'total':'12','morning':'5','evening':'7','check':0}
-                elif path == '/api/feed/products': data=[]
+                elif path == '/api/feed/products':
+                    data=[{'id':1,'product_name':'Feed A','unit':'BAG','selling_price':1220,'available_quantity':18}]
+                elif path.endswith('/term-ledger/feed'):
+                    day=query.get('end',['2026-12-20'])[0]
+                    data={'rows':[{'item_id':i,'sale_id':i,'farmer_id':1,'code':'1','name':'Farmer 1','date':day,'product':'Feed A','product_id':1,'unit':'BAG','quantity':'1','price':'1220','line_total':'1220','editable':i!=2,'voided':False} for i in range(1,13)],'next_offset':None}
+                elif path == '/api/rate-charts/current':
+                    data={'chart':{'id':1,'name':'Fixture chart','status':'ACTIVE','milk_type':query.get('milk_type',['cow'])[0],
+                        'effective_from':'2026-12-04','match_policy':'EXACT_MATCH','chart_type':'FAT_SNF_MATRIX','version':1,
+                        'entries':[{'fat_value':f/10,'snf_value':sn/10,'rate':round(28+(f-20)*.5+(sn-70)*.3,2)} for f in range(20,51) for sn in range(70,91)]}}
+                elif path=='/api/v2/billing/history': data=[]
+                elif path=='/api/v2/finance/platform-fees/pending': data={'dairy_pricing':[],'farmer_overrides':[]}
+                elif path=='/api/v2/billing/preview':
+                    data={'status':'DRAFT','unreconciled_v3_count':2,'totals':{'total_earnings':1000,'total_deductions':100,'payable':900},
+                          'bills':[{'customer_id':f['id'],'code':f['code'],'name':f['name'],'center_name':'Centre','total_earnings':250,'total_deductions':25,'payable':225} for f in FARMERS]}
                 elif path.endswith('/term-ledger/locked'): data={'periods':[]}
                 elif path.endswith('/term-ledger/milk'):
                     rows=list(acknowledged.values())
@@ -198,9 +211,73 @@ def main():
         assert page.locator('#workerBankNumber').is_visible()
         assert '7890' in page.locator('#workerSection1').inner_text()
         width_check()
+        # v439: compact registers, controls on demand and actual focused inputs.
+        page.locator('#dialog [data-action=close]').click()
+        page.evaluate("go('rates')")
+        page.locator('#studioScroll').wait_for()
+        assert not page.locator('#studioName').is_visible()
+        assert page.locator('#studioScroll').bounding_box()['y'] < 300
+        assert page.locator('#studioScroll [data-studio-rate]').count()==651
+        width_check()
+        page.locator('.studio-settings summary').click()
+        assert page.locator('#studioName').is_visible()
+        page.locator('.studio-settings summary').click()
+        cell=page.locator('[data-studio-rate][data-row="10"][data-col="10"]')
+        cell.focus()
+        page.set_viewport_size({'width':360,'height':430})
+        page.wait_for_function("document.querySelector('#shell').classList.contains('owner-keyboard-edit')")
+        page.wait_for_function("document.activeElement.getBoundingClientRect().bottom <= document.querySelector('.studio-savebar').getBoundingClientRect().top+1")
+        assert cell.evaluate('(e)=>e===document.activeElement')
+        page.set_viewport_size({'width':360,'height':800})
+        cell.blur()
+        page.evaluate("go('feed')")
+        page.locator('#feedLedgerRows [data-feed-id]').first.wait_for()
+        assert page.locator('#feedLedgerRows .feed-date-group').count()==1
+        assert page.locator('#feedLedgerRows [data-feed-id]').first.evaluate('(e)=>getComputedStyle(e).display')=='table-row'
+        assert not page.locator('#feedFrom').is_visible()
+        width_check()
+        page.locator('[data-action=feedSaleDetails]').first.click()
+        assert 'Recorded price' in page.locator('#dialog').inner_text()
+        page.locator('#dialog [data-action=close]').click()
+        page.locator('[data-action=manualSale]').click()
+        page.locator('#saleFarmerSearch').fill('Farmer 1')
+        page.locator('#saleMatches .sale-match').first.click()
+        page.locator('#saleProduct').select_option('1')
+        page.locator('#saleQty').fill('2')
+        assert '2,440' in page.locator('#saleTotal').inner_text()
+        page.locator('#dialog [data-action=close]').click()
+        page.evaluate("go('billing')")
+        page.locator('.settlement-register tbody tr').first.wait_for()
+        assert page.locator('#settlementMonth').count()==0
+        assert page.locator('[data-action=finalizeBills]').is_disabled()
+        assert page.locator('#settlementColumns').is_hidden()
+        page.locator('.settlement-options summary').click()
+        page.locator('#settlementColumns').click()
+        assert page.locator('.settlement-register').get_attribute('data-columns')=='all'
+        page.locator('#settlementExpand').click()
+        assert page.locator('#settlementRows').evaluate("(e)=>e.classList.contains('settlement-expanded')")
+        page.locator('#settlementExpand').click()
+        width_check()
+        term()
+        page.evaluate("""() => {
+            state.customers.push(...Array.from({length:16},(_,i)=>({id:100+i,code:String(100+i),name:'Tall register '+i,center_id:1,milk_category:'COW1'})));
+            termUI.mode='day';termUI.day=state.ledgerStart;termUI.shift='morning';termPaintRows();
+        }""")
+        cell=page.locator('#compactTermRows input[data-term-field=fat]').last
+        cell.focus()
+        page.set_viewport_size({'width':360,'height':430})
+        page.wait_for_function("document.querySelector('#shell').classList.contains('owner-keyboard-edit')")
+        page.wait_for_function("document.activeElement.getBoundingClientRect().bottom <= document.querySelector('.compact-term-footer').getBoundingClientRect().top+1")
+        assert cell.evaluate('(e)=>e===document.activeElement')
+        assert page.locator('#termEditContext').is_visible()
+        assert not page.locator('#compactTermSearch').is_visible()
+        cell.blur()
+        page.set_viewport_size({'width':360,'height':800})
+        page.wait_for_function("!document.querySelector('#shell').classList.contains('owner-keyboard-edit')")
+        assert page.locator('#compactTermSearch').is_visible()
         assert not errors, errors
         browser.close()
-        print('v431 Chromium checks passed: one-shift term register, local drafts, queue and acknowledgement, compact farmer and employee profiles, Anamat and rebate')
+        print('v439 Chromium checks passed: one-shift term register, local drafts, queue and acknowledgement, compact farmer and employee profiles, Anamat and rebate')
 
 
 if __name__=='__main__':

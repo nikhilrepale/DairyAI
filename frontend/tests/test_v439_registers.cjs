@@ -1,0 +1,87 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+const css=fs.readFileSync(path.join(__dirname,'../owner-adaptive.css'),'utf8');
+const extract=(a,b)=>{const start=app.indexOf(a),end=app.indexOf(b,start+1);assert(start>=0&&end>start);return app.slice(start,end)};
+const t=(_mr,en)=>en;
+const clean=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=x=>'₹'+x;
+const row=(over={})=>({item_id:1,farmer_id:20,code:'7',name:'A <Farmer>',date:'2026-12-15',product:'Feed',unit:'BAG',quantity:'1',price:'1220',line_total:'1220',editable:true,voided:false,...over});
+
+test('feed dates are grouped once, including across pages, and read-only sales cannot invoke edit',()=>{
+ const c=vm.createContext({state:{session:{role:'OWNER'}},t,clean,money,pill:x=>x});
+ vm.runInContext(extract('function feedLedgerMarkup','let feedLedgerSeq'),c);
+ const html=c.feedLedgerMarkup([row(),row({item_id:2}),row({item_id:3,date:'2026-12-14',editable:false}),row({item_id:4,date:'2026-12-14',voided:true})]);
+ assert.equal((html.match(/class="feed-date-group"/g)||[]).length,2);
+ assert.equal((html.match(/data-action="editTermFeed"/g)||[]).length,2);
+ assert.equal((html.match(/data-action="feedSaleDetails"/g)||[]).length,2);
+ assert.match(html,/A &lt;Farmer&gt;/);assert.match(html,/Locked/);assert.match(html,/Voided/);
+ assert.doesNotMatch(c.feedLedgerMarkup([row()], '2026-12-15'),/feed-date-group/);
+ c.state.session.role='MANAGER';assert.match(c.feedLedgerMarkup([row()]),/data-action="feedSaleDetails"/);
+ assert.match(css,/\.owner-feed-ledger tr\{display:table-row/);
+ assert.match(css,/\.owner-feed-ledger td\[data-owner-label\]::before\{display:none;content:none\}/);
+});
+
+test('stale feed filter responses cannot overwrite the current date/search',async()=>{
+ const pending=[],host={isConnected:true,innerHTML:''},counter={textContent:''},more={hidden:false};
+ const c=vm.createContext({state:{page:'feed',feedTab:'sales',feedStart:'2026-12-11',feedEnd:'2026-12-20',feedQ:'',feedSort:'desc',session:{role:'OWNER'}},t,clean,money,pill:x=>x,qs:x=>new URLSearchParams(x),api:()=>new Promise(resolve=>pending.push(resolve)),empty:x=>x,$:sel=>sel==='#feedLedgerRows'?host:sel==='#feedLedgerCount'?counter:more});
+ vm.runInContext(extract('function feedLedgerMarkup','function feedLedgerFilters'),c);
+ const first=c.feedLedgerLoad();c.state.feedQ='current';
+ const second=c.feedLedgerLoad();
+ pending[1]({rows:[row({name:'Current'})],next_offset:null});await second;
+ pending[0]({rows:[row({name:'Stale'})],next_offset:null});await first;
+ assert.match(host.innerHTML,/Current/);assert.doesNotMatch(host.innerHTML,/Stale/);
+ assert.equal(c.state.feedRows[0].name,'Current');
+});
+
+test('billing renders register immediately, queries full preview once, and keeps review blocking',async()=>{
+ const nodes=Object.fromEntries(['#view','#settlementOlder','#settlementNewer','#settlementTerm','#settlementDetails','#settlementRows'].map(k=>[k,{isConnected:true,innerHTML:'',insertAdjacentHTML(){}}]));
+ let paths=[],rendered=[],navigation=[];
+ const preview={status:'DRAFT',bills:[{customer_id:1,code:'1',name:'Farmer',payable:80}],unreconciled_v3_count:2,totals:{total_earnings:100,total_deductions:20,payable:80}};
+ const c=vm.createContext({state:{page:'billing',lang:'en',start:'2026-12-01',end:'2026-12-10',session:{role:'OWNER'}},t,clean,money,num:x=>x,
+ window:{DairyAIOwnerOffline:null},navigator:{onLine:true},ownerOfflineScope:()=> 'tenant',today:()=> '2026-12-20',
+ $:x=>nodes[x],btn:(label,action,css,extra='')=>'<button data-action="'+action+'" '+extra+'>'+label+'</button>',stat:(k,v)=>k+v,panel:()=>'',go:x=>navigation.push(x),
+ api:async p=>{paths.push(p);if(p.includes('/billing/preview'))return preview;if(p.includes('/billing/history'))return [];if(p.includes('platform-fees'))return {dairy_pricing:[],farmer_overrides:[]};throw Error(p);},
+ renderSettlementRegister:(_root,rows)=>rendered=rows,alertError:e=>{throw e;}});
+ vm.runInContext(app.split('\n').find(line=>line.startsWith('function termFor(iso)')),c);
+ vm.runInContext(extract('let settlementLoad=0','function renderSettlementRegister'),c);
+ await c.billingPage();
+ assert.match(c.compactTermLabel({start:'2026-12-01',end:'2026-12-10'}),/1–Dec 10, 2026|1–10 Dec 2026/);
+ assert.equal(paths.filter(p=>p.includes('/billing/preview')).length,1);
+ assert.doesNotMatch(paths[0],/summary=true/);
+ assert.equal(rendered[0].payable,80);assert.match(nodes['#view'].innerHTML,/records need review/);
+ assert.match(nodes['#view'].innerHTML,/data-action="finalizeBills" disabled/);
+ assert.doesNotMatch(nodes['#view'].innerHTML,/settlementMonth|settlementSummaryMode/);
+ nodes['#settlementOlder'].onclick();
+ assert.equal(c.state.start,'2026-11-21');assert.equal(c.state.end,'2026-11-30');assert.deepEqual(navigation,['billing']);
+});
+
+test('keyboard-resized full term focuses the original row, exposes context, and restores chrome on blur',()=>{
+ let visible=false,frame,scrolled=false,property;
+ const context={hidden:true,textContent:''},nav={hidden:true};
+ const scroll={scrollTop:0,querySelector:()=>({getBoundingClientRect:()=>({height:30})}),getBoundingClientRect:()=>({top:30,bottom:310})};
+ const tr={dataset:{termKey:'test'},getBoundingClientRect:()=>({top:420,bottom:460})};
+ const input={isConnected:true,matches:q=>q.includes('compactTermRows'),closest:q=>q==='tr'?tr:scroll,getBoundingClientRect:()=>({top:420,bottom:460}),scrollIntoView:()=>{scrolled=true}};
+ const doc={activeElement:input},shell={classList:{toggle:(_k,v)=>{visible=v}},style:{setProperty:(_k,v)=>property=v}};
+ const c=vm.createContext({document:doc,window:{matchMedia:()=>({matches:true}),visualViewport:{height:390,offsetTop:0},innerHeight:800},
+ $:q=>({'#shell':shell,'.term-keyboard-nav':nav,'#termEditContext':context,'.compact-term-footer':{getBoundingClientRect:()=>({top:320})}}[q]),
+ termUI:{shift:'morning',mode:'day',visible:new Map([['test',{day:'2026-12-20',f:{code:'7',name:'Farmer'}}]])},t,
+ requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame:()=>{}});
+ vm.runInContext(extract('let compactEditFrame=0',"document.addEventListener('focusin',ownerKeepFocusedVisible)"),c);
+ c.ownerKeepFocusedVisible();frame();
+ assert.equal(visible,true);assert.equal(property,'390px');assert.equal(nav.hidden,false);
+ assert.equal(context.textContent,'2026-12-20 · Morning');assert.equal(scroll.scrollTop,150);assert.equal(scrolled,true);
+ doc.activeElement={matches:()=>false};c.ownerKeepFocusedVisible();assert.equal(visible,false);assert.equal(nav.hidden,true);
+});
+
+test('rate chart opens with actual editable grid, hidden configuration and existing save/activation safeguards',()=>{
+ const source=extract('function studioRender()','function studioShowSelected');
+ assert.match(source,/<details class="studio-settings compact-disclosure">/);
+ assert.match(source,/studioGridHtml\(\)/);assert.match(source,/studioMobileRateHtml\(m\)/);
+ assert.match(source,/studioJumpAxis/);assert.match(source,/studioSampleReviewed/);
+ assert.match(extract('async function studioSave()','function studioChangeVersion'),/expected_active_id/);
+ assert.match(css,/--rate-width:42px;--rate-height:32px/);
+ assert.match(css,/owner-keyboard-edit.*\.mobile-nav/);
+});

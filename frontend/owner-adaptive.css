@@ -803,3 +803,145 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 }
 
 #shell .settlement-totals.has-negative-net .statcard:last-child .statvalue{color:#a33528}
+
+/* v439 — chart/register first, occasional controls on demand. */
+#shell .compact-tools{position:relative;flex:0 0 auto}
+#shell .compact-tools>summary{list-style:none;display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--line);border-radius:6px;background:#fff;color:#175b3a;cursor:pointer;font-size:24px;font-weight:700}
+#shell .compact-tools>summary::-webkit-details-marker{display:none}
+#shell .compact-menu-items{position:absolute;right:0;top:100%;z-index:30;min-width:200px;max-width:calc(100vw - 22px);padding:4px;background:#fff;border:1px solid var(--line);border-radius:7px;box-shadow:0 4px 18px #173a2533;display:grid;gap:1px}
+#shell .compact-menu-items .btn{width:100%;min-height:40px;border:0;box-shadow:none;text-align:start;justify-content:start;white-space:normal;padding:6px 9px;font-size:13px}
+#shell .compact-menu-items [role=status]{padding:4px 9px;font-size:12px;color:var(--muted)}
+#shell .compact-disclosure>summary{cursor:pointer;color:#275e42;font-size:13px;font-weight:650;padding:5px 7px;min-height:32px}
+#shell .compact-disclosure[open]>summary{background:#e9f3ec;border-radius:5px}
+#shell .studio-topline{display:flex;align-items:center;gap:5px}
+#shell .studio-topline .tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));flex:1;margin:0;padding:2px;gap:3px}
+#shell .studio-topline .tab{min-height:38px;padding:4px}
+#shell .studio-meta-line{display:flex;justify-content:space-between;gap:6px;font-size:13px;color:#285f40;align-items:center}
+#shell .studio-meta-line #studioCounts{color:#91601c;font-size:12px;text-align:right}
+#shell .studio-settings .studio-config{margin:0}
+#shell .studio-grid-header{display:flex;align-items:center;justify-content:space-between;padding:3px 6px;font-weight:650;gap:5px}
+#shell .studio-find{position:relative;text-align:end}
+#shell .studio-find[open]{flex:1;text-align:start}
+#shell .studio-find .owner-rate-quick{display:grid;padding:5px;gap:5px;text-align:start}
+#shell .studio-find .owner-rate-quick h3{display:none}
+#shell .studio-find .owner-rate-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+#shell .studio-find .owner-rate-fields label:last-child{grid-column:auto}
+#shell .studio-find .owner-rate-fields :is(input,select){min-height:40px;padding:4px}
+#shell .studio-find .studio-jump-tools .btn{min-height:38px;padding:4px 10px}
+#shell .studio-page{gap:6px}
+#shell .studio-savebar{padding:6px;margin:0}
+#shell .studio-savebar .actions{margin:0}
+#shell .studio-footer{padding:4px 6px}
+#shell .studio-footer:has(#studioWarning[hidden]) .studio-warning{display:none}
+#shell .feed-period{display:grid;grid-template-columns:40px 1fr 40px;align-items:center;text-align:center;gap:4px;background:#e9f3ec;border-radius:5px}
+#shell .feed-period button,#shell .term-keyboard-nav button{height:40px;width:40px;min-width:0;background:#fff;border:1px solid var(--line);color:#175b3a;border-radius:5px;font-size:21px}
+#shell .feed-period button:disabled{opacity:.45}
+#shell .feed-period strong{font-size:13px}
+#shell .feed-register-tools{display:grid;grid-template-columns:minmax(0,1fr) auto 40px;gap:4px;align-items:center;margin:6px 0}
+#shell .feed-register-tools input{width:100%;min-width:0;height:40px;padding:5px 7px;border:1px solid var(--line);border-radius:5px;font:inherit}
+#shell .feed-register-tools .btn{min-height:40px;padding:5px 8px}
+#shell .feed-date-group{display:none}
+#shell .feed-correction-info{margin-top:4px}
+#shell .settlement-picker>#settlementTerm{width:100%;min-width:0;min-height:42px;padding:4px 6px;border:0;background:#e8f3eb;color:#224f36;text-align:center;font:inherit;font-weight:700;border-radius:5px}
+#shell .settlement-status{font-size:12px;color:#4b6a54;text-align:center}
+#shell .settlement-register-tools{display:grid;grid-template-columns:minmax(0,1fr) 40px 40px;gap:4px}
+#shell .settlement-register-tools #settlementSearch{width:100%!important;min-width:0;border:1px solid var(--line);border-radius:6px;padding:6px}
+#shell .settlement-register-tools #settlementExpand{width:40px;min-width:0;font-size:22px;padding:0}
+#shell .term-keyboard-nav{display:flex;align-items:center;gap:3px}
+#shell .term-keyboard-nav[hidden]{display:none}
+#dialog .compact-sale-form .sale-price-summary{display:grid;align-content:center;gap:2px;min-width:0;padding:4px 7px;background:#e9f3ec;border-radius:6px}
+#dialog .compact-sale-form .sale-price-summary strong{font-size:19px;overflow-wrap:anywhere}
+#dialog .compact-sale-form .sale-price-summary small{color:#476956;font-size:12px}
+#dialog .compact-sale-form #saleChosenFarmer{display:none}
+
+@media(max-width:720px){
+ #shell .mobile-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:3px;padding:3px 4px calc(3px + env(safe-area-inset-bottom))}
+ #shell .mobile-nav>button{width:100%;min-width:0;min-height:48px;display:grid;grid-template-rows:22px auto;place-items:center;gap:2px;line-height:1.25;margin:0;border-radius:5px;padding:3px 1px}
+ #shell .studio-page{display:grid;gap:4px}
+ #shell .studio-settings>summary{min-height:34px}
+ #shell .studio-main{min-width:0;border-radius:6px}
+ #shell .studio-scroll{--rate-width:42px;--rate-height:32px;--rate-font:12px}
+ #shell .studio-scroll[data-zoom="75"]{--rate-width:34px;--rate-height:30px;--rate-font:11px}
+ #shell .studio-scroll[data-zoom="125"]{--rate-width:54px;--rate-height:40px;--rate-font:14px}
+ #shell .studio-scroll[data-zoom="150"]{--rate-width:66px;--rate-height:46px;--rate-font:15px}
+ #shell .studio-main .studio-scroll{max-height:calc(100dvh - 255px);min-height:150px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:auto}
+ #shell .studio-scroll .studio-grid th:not(.studio-axis-add-head),#shell .studio-scroll .studio-grid td.studio-cell{box-sizing:border-box;padding:0;min-width:var(--rate-width);max-width:var(--rate-width);height:var(--rate-height)}
+ #shell .studio-scroll .studio-grid input[data-studio-rate]{box-sizing:border-box;width:var(--rate-width);min-width:0;height:var(--rate-height);min-height:0;padding:0 1px;border-radius:0;font-weight:600}
+ #shell .studio-scroll .studio-grid .studio-axis{min-width:58px;max-width:58px;padding:0 3px}
+ #shell .studio-scroll .studio-grid .studio-corner{white-space:normal;font-size:10px;line-height:1.1}
+ #shell .studio-scroll .studio-grid .studio-axis-add-head{min-width:116px}
+ #shell .studio-scroll .studio-grid .studio-axis-add-row .studio-axis{min-width:116px}
+ #shell .studio-scroll .studio-grid .studio-axis-add-note{font-size:11px}
+ #shell .studio-grid td:not(.studio-unfilled):not(.studio-active){background:white}
+ #shell .studio-grid tbody tr:nth-child(even) td:not(.studio-unfilled):not(.studio-active){background:#eff5f0}
+ #shell .studio-desktop-detail,#shell .studio-save-description,#shell .studio-help{display:none}
+ #shell .studio-footer:has(#studioWarning[hidden]){display:none}
+ #shell .studio-savebar{position:sticky;bottom:calc(54px + env(safe-area-inset-bottom));z-index:6;background:white;box-shadow:none}
+ #shell .studio-savebar .actions,#shell .studio-savebar .btn{width:100%;min-height:42px;margin:0;padding:5px}
+ #shell .studio-page .studio-review{padding:4px;font-size:12px}
+ #shell .studio-page .notice{padding:5px 7px;margin:0}
+ #shell .feed-sales-register{padding:6px;overflow:visible}
+ #shell #view[data-owner-page="feed"]>.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:2px;margin-bottom:5px;gap:2px}
+ #shell #view[data-owner-page="feed"]>.tabs .tab{min-height:37px;padding:4px}
+ #shell .feed-sales-register .feed-filter .ledger-filter{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:4px 0}
+ #shell .feed-sales-register .ledger-filter :is(input:not([type=checkbox]),select){max-width:100%;min-width:0;min-height:40px;padding:4px;font-size:13px}
+ #shell .feed-sales-register .owner-feed-ledger{overflow:visible;max-height:none}
+ #shell .feed-sales-register .owner-feed-ledger table{display:table;width:100%;min-width:0;table-layout:fixed;border-collapse:collapse}
+ #shell .feed-sales-register .owner-feed-ledger thead{display:table-header-group;position:static;width:auto;height:auto;clip-path:none;overflow:visible}
+ #shell .feed-sales-register .owner-feed-ledger tbody{display:table-row-group}
+ #shell .feed-sales-register .owner-feed-ledger tr{display:table-row;min-width:0;padding:0;border:0;border-radius:0}
+ #shell .feed-sales-register .owner-feed-ledger :is(th,td){display:table-cell;padding:5px 3px;min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:left;font-size:12px;line-height:1.25;vertical-align:middle;border-bottom:1px solid #dbe6dc}
+ #shell .feed-sales-register .owner-feed-ledger td[data-owner-label]::before{display:none;content:none}
+ #shell .feed-sales-register .owner-feed-ledger :is(th,td):is(:nth-child(1),:nth-child(5)){display:none}
+ #shell .feed-sales-register .owner-feed-ledger :is(th,td):nth-child(2){width:38%;font-weight:650}
+ #shell .feed-sales-register .owner-feed-ledger :is(th,td):nth-child(3){width:23%}
+ #shell .feed-sales-register .owner-feed-ledger :is(th,td):nth-child(4){width:13%;text-align:right}
+ #shell .feed-sales-register .owner-feed-ledger :is(th,td):nth-child(6){width:26%;text-align:right}
+ #shell .feed-sales-register .owner-feed-ledger :is(th,td):nth-child(7){display:none}
+ #shell .feed-sales-register .owner-feed-ledger .feed-date-group th,#shell .feed-sales-register .owner-feed-ledger td[colspan]{display:table-cell;width:auto;background:#e3efe5;color:#355d44;font-weight:650}
+ #shell .feed-sales-register .owner-feed-ledger tr[data-feed-id]{height:40px}
+ #shell .feed-sales-register .owner-feed-ledger td small{font-size:10px;display:inline}
+ #shell .feed-sales-register .owner-feed-ledger .feed-voided-label{display:block;color:#a23f29}
+ #shell .feed-sales-register .owner-feed-ledger .feed-row-status{display:block;color:#66766c;font-size:10px}
+ #shell .feed-sales-register .ledger-footer{margin-top:3px;font-size:12px;padding:4px 0}
+ #shell .settlement-workspace{gap:4px;padding:5px;overflow:visible}
+ #shell .settlement-picker{max-width:none}
+ #shell .settlement-picker>#settlementTerm{font-size:13px;height:40px}
+ #shell #settlementDetails{padding:0;border-top:0}
+ #shell .settlement-register-tools{margin:2px 0 4px}
+ #shell .settlement-register-scroll{max-height:none;overflow-x:auto;overflow-y:auto}
+ #shell .settlement-expanded .settlement-register-scroll{max-height:none}
+ #shell .settlement-register[data-columns="main"] tbody td{height:34px}
+ #shell .settlement-actions{position:sticky;bottom:calc(54px + env(safe-area-inset-bottom));background:#fff;z-index:5;padding:4px 0;box-shadow:0 -3px 8px #fff}
+ #shell .settlement-actions .btn{min-height:42px}
+ #shell .compact-term-scroll{min-width:0}
+ #shell .compact-term-table{white-space:normal}
+ #dialog:has(.compact-sale-form){width:100%;max-width:100%;max-height:100dvh;border-radius:8px}
+ #dialog:has(.compact-sale-form) .dialog-inner{padding:8px 10px}
+ #dialog .compact-sale-form{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #dialog .compact-sale-form .field{gap:3px;margin:0}
+ #dialog .compact-sale-form .field :is(input,select){min-height:42px;padding:5px;font-size:16px}
+ #dialog:has(.compact-sale-form) .dialog-foot{bottom:0;margin-top:6px;display:grid;grid-template-columns:1fr 1.35fr;gap:5px;padding:4px 0}
+ #dialog:has(.compact-sale-form) .dialog-foot .btn{font-size:12px;min-height:42px;white-space:normal;padding:5px}
+ #dialog .compact-sale-form #saleMatches{max-height:125px;overflow:auto}
+}
+@media(max-width:720px){
+ #shell.owner-keyboard-edit .mobile-nav,#shell.owner-keyboard-edit .topbar,#shell.owner-keyboard-edit .milk-work-tabs,#shell.owner-keyboard-edit .compact-term-panel>.term-filter,#shell.owner-keyboard-edit .compact-term-modes,#shell.owner-keyboard-edit .term-search-line,#shell.owner-keyboard-edit .term-navigation,#shell.owner-keyboard-edit .term-shifts,#shell.owner-keyboard-edit .studio-topline,#shell.owner-keyboard-edit .studio-settings,#shell.owner-keyboard-edit .studio-meta-line,#shell.owner-keyboard-edit .studio-grid-header{display:none}
+ #shell.owner-keyboard-edit .workspace{padding:4px 5px 5px}
+ #shell.owner-keyboard-edit .compact-term-panel{padding:3px}
+ #shell.owner-keyboard-edit .compact-term-panel .compact-term-scroll,#shell.owner-keyboard-edit .studio-main .studio-scroll{max-height:calc(var(--owner-visible-height,100dvh) - 106px);min-height:75px;overflow:auto;overscroll-behavior:contain}
+ #shell.owner-keyboard-edit .compact-term-footer,#shell.owner-keyboard-edit .studio-savebar{position:sticky;bottom:0;padding:4px;box-shadow:none}
+ #shell.owner-keyboard-edit .compact-term-footer #compactTermStatus{font-size:10px;flex:1}
+ #shell.owner-keyboard-edit .compact-term-footer .btn{min-width:75px}
+ #shell #termEditContext{font-size:12px;color:#355d44;text-align:center;background:#e9f3ec;padding:4px;line-height:1.3}
+}
+@media(max-width:720px) and (max-height:560px){#dialog:has(.compact-sale-form){margin:0;max-height:100dvh}}
+
+@media(min-width:721px){#shell .feed-row-status{display:none}}
+@media(max-width:720px){
+ #shell .studio-scroll .studio-grid .studio-axis-add-row .studio-axis{min-width:58px;max-width:58px;padding:3px 1px;white-space:normal;font-size:10px;line-height:1.2}
+ #shell .studio-grid .studio-axis-add-row .studio-axis-inline{display:grid;justify-items:center;gap:3px}
+ #shell .studio-grid .studio-axis-add-row .studio-axis-inline input{width:50px;padding:2px}
+ #shell .studio-grid .studio-axis-add-row .studio-axis-inline button{width:36px;height:36px}
+ #shell .studio-page{padding-bottom:0}
+}
