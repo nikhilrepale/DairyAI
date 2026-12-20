@@ -83,7 +83,7 @@ def main():
         page.locator('.home-action[data-action=openCheck]').click()
         row = page.locator('[data-workflow-row]')
         row.wait_for()
-        assert row.evaluate('(e)=>getComputedStyle(e).display') == 'grid'
+        assert row.evaluate('(e)=>getComputedStyle(e).display') == 'table-row'
         assert row.locator('[data-cell=litres]').input_value() == '25'
         row.locator('[data-cell=fat]').fill('4.5')
         page.set_viewport_size({'width': 1366, 'height': 844})

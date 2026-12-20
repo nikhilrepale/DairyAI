@@ -551,3 +551,255 @@
  #shell .unified-workspace-nav:has([data-page="anamat"]) .workspace-tab{min-height:36px;padding:5px;font-size:12px}
  #shell .unified-workspace-nav:has([data-page="anamat"]) .workspace-tab small{display:none}
 }
+
+/* v438: compact daily mobile registers. Presentation only; preserve controls,
+   transaction validation, draft state, and all spreadsheet/export columns. */
+#shell .review-person,#shell .advance-person{display:block;text-align:left;border:0;background:none;color:inherit;font:inherit;padding:0;max-width:100%;overflow-wrap:anywhere;cursor:pointer}
+#shell .review-person:focus-visible,#shell .advance-person:focus-visible{outline:2px solid #176746;outline-offset:1px}
+#shell .review-meta{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:3px 8px}
+#shell .review-meta p{margin:0}
+#shell .directory-compact-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+#shell .directory-compact-head .directory-count{margin:0}
+#shell .directory-compact-head .btn{margin:0}
+#shell .quick-milk-form .quick-identity>.field:has(#quickName){grid-column:1/-1;grid-row:auto}
+#shell .quick-recent{border-top:1px solid var(--line);padding-top:5px}
+#shell .quick-recent h3{font-size:13px;margin:3px 0 5px}
+#shell .quick-recent table{width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#shell .quick-recent th,#shell .quick-recent td{padding:5px 3px;white-space:normal;overflow-wrap:anywhere;font-size:12px;text-align:right}
+#shell .quick-recent tr>*:first-child{width:31%;text-align:left}
+#shell .quick-recent tr>*:last-child{width:24%;font-size:10px}
+#shell .recent-sync-confirmed{color:#176746;font-weight:650}
+#shell .recent-sync-review,#shell .recent-sync-unknown{color:#8a4d13}
+#shell .recent-sync-local{color:#57685c}
+#shell .advance-person small{display:block;font-size:11px;color:#52685d}
+#shell .advance-register .sectionline h2{margin:0}
+#shell .advance-register tr[hidden],#shell .quick-recent[hidden],#dialog .collector-assign-form [hidden]{display:none!important}
+#shell .settlement-register[data-columns="main"] [data-column-key]:not([data-column-key="code"],[data-column-key="name"],[data-column-key="total_earnings"],[data-column-key="total_deductions"],[data-column-key="payable"]){display:none}
+#shell .settlement-register[data-columns="main"]{width:100%;min-width:0;table-layout:fixed}
+#shell .settlement-register[data-columns="main"] tr>*{position:static;white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:none}
+#shell .settlement-register[data-columns="main"] th{position:sticky;top:0}
+#shell .settlement-register[data-columns="main"] tfoot td{position:sticky;bottom:0}
+#shell .settlement-register[data-columns="main"] tr>*:nth-child(1){width:11%}
+#shell .settlement-register[data-columns="main"] tr>*:nth-child(2){width:29%}
+#shell .settlement-register[data-columns="main"] th button{white-space:normal;padding:0}
+#shell .settlement-register[data-columns="main"] [data-column-key="payable"]{font-weight:700}
+#shell #settlementRows.settlement-expanded{position:fixed;inset:0;z-index:1000;background:white;padding:10px 10px calc(10px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;overflow:auto;max-width:100%;width:auto}
+#shell #settlementRows.settlement-expanded .settlement-register-scroll{flex:1;min-height:120px;max-height:none;overflow:auto;touch-action:pan-x pan-y}
+body:has(#settlementRows.settlement-expanded){overflow:hidden}
+#dialog #bankExcelTable[data-columns="main"] .bank-preview-grid :is(th,td):not(:nth-child(4),:nth-child(5),:nth-child(6),:nth-child(7)){display:none}
+#dialog #bankExcelTable[data-columns="main"] .bank-preview-grid{width:100%;min-width:0;table-layout:fixed}
+#dialog #bankExcelTable[data-columns="main"] .bank-preview-grid :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:6px 4px}
+#dialog #bankExcelTable[data-columns="main"] .bank-preview-grid :is(th,td):nth-child(4){width:31%}
+#dialog #bankExcelTable[data-columns="main"] .bank-preview-grid :is(th,td):nth-child(7){width:25%;text-align:right}
+#dialog .bank-view-tools{display:flex;justify-content:flex-end}
+#dialog .bank-preview-scroll{overflow:auto;max-height:55dvh;touch-action:pan-x pan-y}
+#dialog .v438-detail>p{margin:4px 0 8px}
+#dialog .v438-detail .moneyline{gap:6px;align-items:start;overflow-wrap:anywhere}
+@media(max-width:720px){
+ /* Keep frequently used actions thumb-friendly (40–44px); remove empty
+    padding, redundant copy and oversized outer cards, not editable data. */
+ #shell .workspace{padding:6px 8px calc(66px + env(safe-area-inset-bottom))}
+ #shell .topbar{padding:4px 8px;min-height:48px;margin:0 0 6px;border-radius:9px;gap:4px}
+ #shell .topbar h1{font-size:18px;line-height:1.3;margin:0}
+ #shell .topbar .eyebrow{font-size:10px;letter-spacing:.35px;line-height:1.3;margin:0}
+ #shell .topbar .header-actions{gap:4px}
+ #shell .topbar .iconbutton{width:40px;min-width:40px;height:40px;border-radius:7px;font-size:14px}
+ #shell .view{gap:5px}
+ #shell .panel{border-radius:9px;padding:8px}
+ #shell .mobile-nav{padding:3px 4px calc(3px + env(safe-area-inset-bottom));gap:3px}
+ #shell .mobile-nav button{min-height:48px;padding:3px 2px;gap:2px;font-size:11px}
+ #shell .mobile-nav button.active{border-radius:6px}
+ #shell .mobile-nav button .symbol,#shell .mobile-nav .management-icon{font-size:19px}
+ #shell .milk-work-tabs-three{padding:2px;margin:0 0 3px;gap:2px}
+ #shell .milk-work-tabs-three .tab{min-height:40px;font-size:12px;margin:0;padding:4px 2px;border-radius:5px}
+ #shell .milk-pending-count{padding:1px 4px;font-size:11px}
+ #shell #ownerSyncStatus{margin:0 0 4px;padding:5px 6px;font-size:12px;line-height:1.35}
+ #shell #ownerSyncStatus details{margin:2px 0 0}
+ #shell .manual-milk-panel{padding:7px;margin:0 0 4px}
+ #shell .quick-milk-form{gap:5px;margin:0 0 5px}
+ #shell .quick-milk-form .quick-identity{grid-template-columns:minmax(50px,.7fr) minmax(0,1.1fr) minmax(0,1.2fr);gap:4px;align-items:end}
+ #shell .quick-milk-form .quick-identity>.field:has(#quickName){grid-column:auto;grid-row:auto}
+ #shell .quick-milk-form label,#shell .quick-milk-form .field span{font-size:12px;line-height:1.3;margin-bottom:2px}
+ #shell .quick-milk-form .field input,#shell .quick-milk-form .field select,#shell .quick-milk-form .entry-date-label input{height:42px;min-height:42px;padding:4px 5px;border-radius:5px;font-size:16px}
+ #shell .quick-milk-form .quick-farmer-name{padding:5px;min-height:42px;font-size:13px;line-height:1.3;display:flex;align-items:center}
+ #shell .quick-milk-form .entry-shifts{grid-template-columns:minmax(0,1fr) auto auto;gap:4px}
+ #shell .quick-milk-form .entry-shifts .chip{min-height:40px;padding:4px 6px;font-size:12px;margin:0;border-radius:6px}
+ #shell .quick-milk-form>button{min-height:44px;min-width:0;padding:5px 8px;font-size:14px;border-radius:6px}
+ #shell .mobile-scan-details,#shell .milk-centre-summary{margin:4px 0;padding:5px 8px;border-radius:7px}
+ #shell .mobile-scan-details>summary,#shell .milk-centre-summary>summary{padding:4px 0;font-size:12px;min-height:32px}
+ /* Checking: one genuine table header, editable numeric cells, one send
+    button. Context remains visible per row whenever it differs. */
+ #shell .review-register{padding:5px}
+ #shell .review-register .review-toolbar{flex-wrap:nowrap;gap:4px;margin:0 0 4px}
+ #shell .review-register .review-toolbar input{flex:1 1 0;min-height:42px;padding:5px 6px;max-width:none;font-size:14px}
+ #shell .review-register .review-toolbar .btn{width:auto;max-width:46%;min-height:42px;padding:5px 7px;font-size:12px;border-radius:6px}
+ #shell .review-register .review-meta{font-size:11px;line-height:1.3;margin-bottom:4px}
+ #shell .review-register.review-shared-context .review-context-row{display:none}
+ #shell .review-register .scrolltable{overflow:visible;max-height:none}
+ #shell .review-register .workflow-table{display:table;table-layout:fixed;width:100%;min-width:0;border-collapse:collapse;font-variant-numeric:tabular-nums}
+ #shell .review-register .workflow-table thead{display:table-header-group;position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal}
+ #shell .review-register .workflow-table tbody{display:table-row-group}
+ #shell .review-register .workflow-table tr{display:table-row;padding:0;border:0;border-bottom:1px solid #dbe5dc}
+ #shell .review-register .workflow-table :is(th,td){display:table-cell;padding:2px 1px;font-size:11px;line-height:1.2;vertical-align:middle;text-align:center;white-space:normal;overflow-wrap:anywhere;min-width:0;border:0}
+ #shell .review-register .workflow-table th{background:#e4f1e8;color:#315744;font-size:11px;padding-block:6px}
+ #shell .review-register .workflow-table :is(th,td):nth-child(1){width:7%;text-align:center}
+ #shell .review-register .workflow-table :is(th,td):nth-child(2){width:22%;text-align:left;font-size:12px}
+ #shell .review-register .workflow-table :is(th,td):nth-child(3){width:15%;text-align:center}
+ #shell .review-register .workflow-table :is(th,td):nth-child(4),#shell .review-register .workflow-table :is(th,td):nth-child(5){width:13%;text-align:center}
+ #shell .review-register .workflow-table :is(th,td):nth-child(6){display:none}
+ #shell .review-register .workflow-table :is(th,td):nth-child(7){width:17%;font-size:11px;text-align:right}
+ #shell .review-register .workflow-table :is(th,td):nth-child(8){width:13%}
+ #shell .review-register .workflow-table td[data-review-label]::before{display:none;content:none}
+ #shell .review-register .workflow-table input[data-cell]{width:100%;min-width:0;min-height:40px;height:40px;padding:2px 0;border-radius:4px;font-size:12px;text-align:center;appearance:textfield}
+ #shell .review-register .workflow-table input::-webkit-inner-spin-button,#shell .review-register .workflow-table input::-webkit-outer-spin-button{appearance:none;margin:0}
+ #shell .review-register .workflow-table .review-person{min-height:40px;width:100%;font-weight:650;font-size:12px;line-height:1.25}
+ #shell .review-register .workflow-table .namecell .review-context-row{font-size:10px;line-height:1.25;color:#52685d}
+ #shell .review-register .workflow-table .workflow-volume-hint{font-size:10px;line-height:1.3;white-space:normal}
+ #shell .review-register .workflow-table td:last-child .btn{min-height:40px;width:100%;padding:0;min-width:0;border-radius:5px;font-size:17px}
+ #shell .review-register .review-send-label{display:none}
+ #shell .review-register .workflow-table tr.workflow-row-vague{background:#fff3d8}
+ /* Full term: native inputs retain their editing affordance. Controls are
+    grouped, with no repeated heading or oversized single-click buttons. */
+ #shell .compact-term-panel{padding:5px}
+ #shell .compact-term-panel>.term-filter{margin:0 0 3px}
+ #shell .compact-term-panel .term-filter>summary{font-size:13px;padding:6px;min-height:34px}
+ #shell .compact-term-modes{margin:0 0 3px;padding:2px;gap:2px}
+ #shell .compact-term-modes button{min-height:36px;font-size:12px;padding:3px}
+ #shell .term-navigation{grid-template-columns:36px minmax(0,1fr) 36px;gap:3px;margin-bottom:3px}
+ #shell .term-navigation>button,#shell .term-navigation input,#shell .term-navigation select{min-height:40px;height:40px;padding:3px 4px;font-size:14px}
+ #shell .term-shifts{padding:2px;margin-bottom:3px;gap:3px}
+ #shell .term-shifts button{min-height:35px;font-size:12px;padding:3px}
+ #shell .term-search-line{margin:0 0 3px;gap:4px;flex-wrap:wrap}
+ #shell .term-search-line #compactTermSearch{margin:0;min-height:40px;font-size:14px;flex:1 1 90px;padding:5px}
+ #shell .term-search-line .term-options>summary{min-height:40px;padding:9px 5px;font-size:11px}
+ #shell .compact-term-panel .compact-term-table :is(th,td){padding:2px 1px}
+ #shell .compact-term-panel .compact-term-table input{min-height:40px;height:40px;font-size:14px;padding:1px}
+ #shell .compact-term-panel .compact-term-table .compact-term-person{font-size:12px;line-height:1.25}
+ #shell .compact-term-footer{padding:4px 0;bottom:calc(54px + env(safe-area-inset-bottom));gap:4px}
+ #shell .compact-term-footer .btn{min-height:44px;min-width:90px;padding:5px 8px;font-size:13px;border-radius:6px}
+ /* Administration directory and forms */
+ #shell .directory-compact-head .btn{min-height:40px;padding:5px 12px;font-size:13px;border-radius:6px}
+ #view[data-owner-page="customers"] .farmer-register-toolbar.compact-directory-tools{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:4px;margin:0 0 4px}
+ #shell .compact-directory-tools .directory-centre{grid-column:auto;max-width:none}
+ #shell .compact-directory-tools :is(input,select){font-size:13px;min-height:42px;height:42px;padding:4px 6px;border-radius:5px}
+ #shell .owner-directory-cards .farmer-compact-row{min-height:44px;gap:4px;padding:4px 5px;grid-template-columns:24px minmax(0,1fr) 13px}
+ #shell .owner-directory-cards .farmer-compact-name b{font-size:13px;line-height:1.25}
+ #shell .owner-directory-cards .farmer-compact-name small{font-size:11px;text-align:right;max-width:35%;overflow-wrap:anywhere}
+ #shell .worker-directory-tools{grid-template-columns:minmax(0,1fr) auto;gap:4px}
+ #shell .worker-directory-tools .btn{grid-row:auto;min-height:42px;padding:5px;font-size:12px}
+ #shell .worker-directory-row{min-height:44px;padding:4px 5px}
+ #dialog.farmer-profile-dialog,#dialog:has(#ownerCenterCode),#dialog:has(.collector-assign-form),#dialog:has(#aAmount){max-height:96dvh;width:100%;max-width:100%;border-radius:10px}
+ #dialog.farmer-profile-dialog .dialog-inner,#dialog:has(#ownerCenterCode) .dialog-inner,#dialog:has(.collector-assign-form) .dialog-inner,#dialog:has(#aAmount) .dialog-inner{padding:8px 10px calc(6px + env(safe-area-inset-bottom))}
+ #dialog .dialog-title{margin-bottom:6px;gap:4px}
+ #dialog .dialog-title h2{font-size:17px;margin:0}
+ #dialog .dialog-title .iconbutton{min-width:40px;width:40px;height:40px}
+ #dialog .farmer-profile .formgrid,#dialog .collector-assign-form,#dialog:has(#ownerCenterCode) .formgrid,#dialog:has(#aAmount) .formgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #dialog .farmer-profile .field,#dialog .collector-assign-form .field,#dialog:has(#ownerCenterCode) .field,#dialog:has(#aAmount) .field{margin:0;min-width:0;gap:3px;font-size:12px}
+ #dialog .farmer-profile .field :is(input,select),#dialog .collector-assign-form .field :is(input,select),#dialog:has(#ownerCenterCode) .field input,#dialog:has(#aAmount) .field :is(input,select){min-height:44px;padding:6px;font-size:16px;border-radius:6px;width:100%;min-width:0}
+ #dialog .farmer-profile-tabs{margin:0 0 4px;padding:2px;gap:2px}
+ #dialog .farmer-profile-tabs button{min-height:37px;font-size:12px;padding:3px}
+ #dialog .farmer-profile .profile-section{padding:3px 0}
+ #dialog .farmer-profile #cRollPreview{margin:0;min-height:44px;padding:6px;font-size:12px}
+ #dialog .profile-more{padding:5px;margin-top:5px}
+ #dialog .profile-more summary{font-size:13px;padding:5px 0}
+ #dialog .profile-same-phone{font-size:12px;min-height:32px}
+ #dialog .farmer-profile-dialog .dialog-foot,#dialog.farmer-profile-dialog .dialog-foot{padding:5px 0}
+ #dialog .dialog-foot .btn{min-height:44px;padding:6px 10px;border-radius:6px}
+ #dialog .collector-assign-form .field:has(#ownerExistingCollector),#dialog .collector-assign-form .field:has(#ownerCollectorCenter),#dialog:has(#ownerCenterCode) .field:has(#ownerCenterName){grid-column:1/-1}
+ /* Advance: primary amount and date, with remaining columns in detail. */
+ #shell .advance-register .sectionline{gap:5px;flex-wrap:nowrap;margin:0 0 4px;font-size:13px}
+ #shell .advance-register .sectionline b{overflow-wrap:anywhere}
+ #shell .advance-register .sectionline .btn{min-height:42px;max-width:45%;font-size:12px;white-space:normal;padding:5px 6px;border-radius:6px}
+ #shell .advance-register .search{width:100%;min-width:0;min-height:42px;border:1px solid var(--line);border-radius:6px;padding:5px 7px;margin:0 0 5px;font-size:14px}
+ #shell .advance-register .scrolltable{overflow:visible}
+ #shell .advance-register table{width:100%;min-width:0;table-layout:fixed}
+ #shell .advance-register :is(th,td){padding:5px 3px;font-size:12px;overflow-wrap:anywhere;white-space:normal}
+ #shell .advance-register :is(th,td):nth-child(3),#shell .advance-register :is(th,td):nth-child(4),#shell .advance-register :is(th,td):nth-child(5){display:none}
+ #shell .advance-register :is(th,td):nth-child(1){width:42%}
+ #shell .advance-register :is(th,td):nth-child(2){width:26%}
+ #shell .advance-register :is(th,td):nth-child(6){width:32%;text-align:right}
+ #shell .advance-register .advance-person{min-height:40px;font-weight:650;width:100%}
+ /* Hishob: a compact period, three financial totals, visible guards and
+    an explicit register open action; no extra expensive reads on mobile. */
+ #shell .unified-workspace-nav{padding:2px;margin:0 0 3px}
+ #shell .unified-workspace-nav .workspace-tabbar{gap:2px;padding:2px}
+ #shell .unified-workspace-nav .workspace-tabbar .workspace-tab{min-height:36px;padding:3px 4px;font-size:12px}
+ #shell .settlement-workspace{padding:7px;gap:5px}
+ #shell .settlement-workspace .panelhead{gap:4px;align-items:center}
+ #shell .settlement-workspace .panelhead h2{font-size:15px;margin:0}
+ #shell .settlement-picker{gap:3px;grid-template-columns:36px minmax(0,1fr) 36px}
+ #shell .settlement-picker .btn{min-height:40px;height:40px;min-width:0;padding:3px;font-size:17px}
+ #shell .settlement-period>strong{display:none}
+ #shell .settlement-selectors{gap:3px}
+ #shell .settlement-selectors :is(input,select){min-height:40px;height:40px;width:100%;min-width:0;padding:3px 4px;font-size:13px;border-radius:5px}
+ #shell .settlement-workspace .notice{margin:0;padding:5px 7px;font-size:12px;line-height:1.35}
+ #shell .settlement-workspace .notice .btn{min-height:40px;padding:4px 7px;font-size:12px;border-radius:5px}
+ #shell .settlement-totals{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+ #shell .settlement-totals .statcard{padding:7px 4px;min-height:0;border-radius:6px;min-width:0;gap:2px}
+ #shell .settlement-totals .statcard:last-child{grid-column:auto}
+ #shell .settlement-totals .statvalue{font-size:14px;line-height:1.3;margin:2px 0;overflow-wrap:anywhere}
+ #shell .settlement-totals .statlabel{font-size:11px;line-height:1.35}
+ #shell .settlement-actions,#shell .settlement-grid-toolbar{margin:0;gap:4px}
+ #shell .settlement-actions .btn,#shell .settlement-grid-toolbar .btn,#shell .settlement-register-tools .btn{min-height:40px;padding:4px 7px;font-size:12px;border-radius:6px;white-space:normal}
+ #shell .settlement-actions small{font-size:11px;line-height:1.35}
+ #shell .settlement-register-tools{gap:4px;margin-bottom:4px}
+ #shell .settlement-register-tools input{flex:1 1 120px;min-height:40px;font-size:14px}
+ #shell .settlement-register[data-columns="main"] :is(th,td){font-size:11px;line-height:1.35;padding:5px 2px}
+ #shell .settlement-register[data-columns="main"] [data-column-key="name"]{font-size:12px}
+ #shell .settlement-register-scroll{max-height:52dvh}
+ #dialog:has(#bankExcelTable){width:100%;max-width:100%;height:100dvh;max-height:100dvh;margin:0;border-radius:0;overflow:auto}
+ #dialog:has(#bankExcelTable) .dialog-inner{padding:8px 9px calc(8px + env(safe-area-inset-bottom))}
+ #dialog:has(#bankExcelTable) .stack{gap:6px}
+ #dialog:has(#bankExcelTable) .notice{padding:6px;font-size:12px;line-height:1.4;margin:0}
+ #dialog:has(#bankExcelTable) .statcard{min-height:0;padding:7px}
+ #dialog:has(#bankExcelTable) .statvalue{font-size:16px;margin:2px 0}
+ #dialog:has(#bankExcelTable) .stat-icon,#dialog:has(#bankExcelTable) .statnote{display:none}
+ #dialog:has(#bankExcelTable) .bank-preview-scroll{max-height:65dvh}
+ #dialog:has(#bankExcelTable) .dialog-foot{position:sticky;bottom:0;background:white;z-index:5;padding:5px 0}
+ #dialog .bank-view-tools .btn{min-height:40px;font-size:12px;padding:4px 8px}
+ /* PIN: top-aligned with one native masked input and recovery on demand.
+    Both the four-digit PIN and existing six-digit PIN are accepted. */
+ #auth.auth-shell:has(.pin-compact){display:flex;align-items:flex-start;justify-content:center;padding:clamp(8px,5dvh,38px) 12px 12px;min-height:100dvh}
+ #auth .pin-compact{width:min(100%,380px);padding:16px 14px;margin:0;border-radius:12px;gap:6px}
+ #auth .pin-compact .auth-head{gap:9px;margin:0 0 8px}
+ #auth .pin-compact .brandmark{width:36px;height:36px;font-size:19px;border-radius:8px}
+ #auth .pin-compact .auth-head b{font-size:19px!important}
+ #auth .pin-compact .auth-head small,#auth .pin-compact>h1+p{display:none!important}
+ #auth .pin-compact #authForm label[for="password"]{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ #auth .pin-compact h1{font-size:22px;line-height:1.3;margin:0 0 4px;text-align:center}
+ #auth .pin-compact .login-remembered{padding:5px 8px;margin:0 0 5px;border-radius:7px;text-align:center;font-size:13px}
+ #auth .pin-compact .login-remembered strong{font-size:14px}
+ #auth .pin-compact .login-remembered small{font-size:11px}
+ #auth .pin-compact #authForm{gap:6px;margin:0}
+ #auth .pin-compact #authForm .field{margin:0}
+ #auth .pin-compact #password{font-size:26px;letter-spacing:.45em;padding:7px 8px;min-height:50px;height:50px;text-align:center;border-radius:8px}
+ #auth .pin-compact #authForm button{min-height:44px;padding:6px 8px;font-size:14px}
+ #auth .pin-compact .login-switch,#auth .pin-compact .auth-switch{font-size:12px;padding:4px;min-height:36px;margin:0}
+ #auth .pin-compact .pin-recovery{font-size:12px;color:#355b43;text-align:center;margin:0}
+ #auth .pin-compact .pin-recovery summary{cursor:pointer;min-height:32px;padding:6px}
+ #auth .pin-compact .pin-recovery p{font-size:12px;line-height:1.4;margin:2px 0}
+ #auth .pin-compact .auth-login-error{padding:5px;font-size:12px;line-height:1.4;margin:0}
+}
+/* Android keyboard-resized layout. Only non-editing chrome is hidden, never
+   inputs, save, logout recovery, or queue/error information. */
+@media(max-width:720px) and (max-height:510px){
+ #shell:has(#quickMilkForm :is(input,select):focus) .mobile-nav{display:none}
+ #shell:has(#quickMilkForm :is(input,select):focus) .workspace{padding-bottom:6px}
+ #shell:has(#quickMilkForm :is(input,select):focus) .topbar{min-height:40px;margin-bottom:2px;padding:2px 6px}
+ #shell:has(#quickMilkForm :is(input,select):focus) .topbar .eyebrow{display:none}
+ #shell:has(#quickMilkForm :is(input,select):focus) .quick-recent{display:none}
+ #auth.auth-shell:has(.pin-compact){padding-top:4px}
+ #auth .pin-compact{padding:8px 12px}
+ #auth .pin-compact .auth-head{margin:0 0 3px}
+}
+
+#shell #settlementRows:has(.settlement-register[data-columns="main"]) .settlement-bank-note,#shell #settlementRows:has(.settlement-register[data-columns="main"]) .settlement-register-scroll + p{display:none}
+@media(max-width:720px){
+ #shell .settlement-actions .btn{flex:1 1 100px}
+ #shell #settlementDetails{padding-top:4px}
+ #shell #settlementSearch{margin:0}
+ #auth .pin-compact .login-remembered small{margin-top:2px}
+ #dialog .farmer-profile .formgrid>.field:has(#cPhone){grid-column:auto}
+}
+
+#shell .settlement-totals.has-negative-net .statcard:last-child .statvalue{color:#a33528}

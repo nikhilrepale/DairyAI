@@ -84,6 +84,32 @@ def main():
         page.locator('#quickRoll').wait_for()
         width_check()
         assert page.locator('#quickRoll').bounding_box()['y'] < 350
+        # v438: keyboard-height entry retains all inputs and the Save control.
+        page.set_viewport_size({'width':360,'height':430})
+        page.locator('#quickRoll').fill('1')
+        page.locator('#quickRoll').press('Enter')
+        assert page.locator('#quickLitres').evaluate('(e)=>e === document.activeElement')
+        assert page.locator('#quickMilkForm [type=submit]').bounding_box()['y'] + page.locator('#quickMilkForm [type=submit]').bounding_box()['height'] < 430
+        page.set_viewport_size({'width':360,'height':800})
+        # Render actual register with synthetic rows, including a mixed shift.
+        page.evaluate("""() => {
+            const day=state.entryDay;
+            const rows=Array.from({length:12},(_,i)=>({id:100+i,farmer_id:i+1,code:String(i+1),name:'Farmer '+(i+1),center_id:1,center_name:'Centre',date:day,shift:'morning',litres:10,fat:4,snf:8.5,rate:40,amount:400,version:1,editable:true,stage:'CHECK'}));
+            state.page='check'; state.workflowStage='CHECK'; renderChecking({rows,total_pending:12,next_cursor:null},false);
+        }""")
+        assert page.locator('.review-register .workflow-table thead').is_visible()
+        assert page.locator('[data-workflow-row]').first.evaluate('(e)=>getComputedStyle(e).display') == 'table-row'
+        assert page.locator('[data-review-label]').first.evaluate("(e)=>getComputedStyle(e,'::before').content") == 'none'
+        assert page.locator('#reviewContext').is_visible()
+        assert not page.locator('.review-context-row').first.is_visible()
+        assert page.locator('[data-workflow-row]').nth(7).bounding_box()['y'] < 800
+        page.locator('[data-action=reviewDetails]').first.click()
+        assert 'Rate / litre' in page.locator('#dialog').inner_text()
+        page.locator('#dialog [data-action=close]').click()
+        page.evaluate("state.workflowRows[1].shift='evening';renderChecking({rows:state.workflowRows,total_pending:12,next_cursor:null},false)")
+        assert not page.locator('#reviewContext').is_visible()
+        assert page.locator('.review-context-row').nth(1).is_visible()
+        width_check()
         term(); width_check()
         key=page.locator('#compactTermRows [data-term-key]').first.get_attribute('data-term-key')
         row=page.locator(f'[data-term-key="{key}"]')
