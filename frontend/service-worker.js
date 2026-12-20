@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v441-farmer-bills";
+const CACHE_NAME = "dairyai-shell-v440-daily-workflows";
 const SHELL_ASSETS = [
   "/",
   "/owner/",

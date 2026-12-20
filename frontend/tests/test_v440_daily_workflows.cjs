@@ -28,7 +28,7 @@ test('sale register shows names rather than rolls and visibly separates dates',(
  assert.equal((html.match(/class="feed-date-group"/g)||[]).length,2);
  assert.equal((html.match(/<td>/g)||[]).length,6);
  assert.doesNotMatch(html,/ROLL-42|1\.000|2026-12-15/);
- assert.match(html,/15-12-2026/);
+ assert.match(html,/15 Dec|Dec 15/);
  assert.match(css,/tr\.feed-date-group th\{display:table-cell;position:static;background:#dcece1/);
 });
 
