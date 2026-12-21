@@ -13,10 +13,10 @@ const rows=[
 ];
 const sample={batch_id:25,register_type:'MILK_REGISTER',rows:rows};
 const state={scan:sample,scanSelectedIds:new Set([11,12,13]),scanTransferDate:date,scanTransferShift:'morning',
-  scanTransferReport:[],entryDay:date,entryShift:'morning',workflowRows:[]};
+  scanTransferReport:[],entryDay:date,entryShift:'morning',workflowRows:[],customers:rows.filter(r=>r.customer_id).map(r=>({id:r.customer_id,milk_category:'COW1'}))};
 let posts=[],notices=[],destination=null;
 const ctx=vm.createContext({state,Number,Set,Array,Math,Date,Error,String,console,
- t:(mr,en)=>en,clean:String,value:(id)=>forms[id],forms:{},
+ t:(mr,en)=>en,clean:String,value:(id)=>forms[id],forms:{},ownerOfflineScope:()=> 'scope',defaultMilkType:()=> 'cow',window:{DairyAIOwnerOffline:{findMilk:async()=>null}},
  $:(sel)=>sel==='#scanCheckDate'?{value:date}:sel==='#scanCheckShift'?{value:'morning'}:sel==='#scanTransferProgress'?{textContent:''}:null,
  $$:()=>[],confirm:()=>true,toast:(msg)=>notices.push(msg),
  post:async(url,body)=>{posts.push(body);if(body.row_ids.includes(12)){const err=Error('Conflicting record');err.status=409;throw err;}return {queued:body.row_ids.length}},

@@ -407,3 +407,46 @@ body[data-view="farmer"] .farmer-common-notices{margin-top:16px}
  body[data-view="farmer"] .farmer-tab-panel[data-farmer-panel="bills"]{margin-inline:-6px}
  body[data-view="farmer"] .farmer-bills-page{padding-inline:4px}
 }
+
+/* One full-width finance register, same sequence as farmer portrait PDF. */
+body[data-view="farmer"] .v447-receipt .receipt-finance-grid{grid-template-columns:minmax(0,1fr);gap:0}
+body[data-view="farmer"] .v447-receipt .receipt-finance-panel+.receipt-finance-panel{border-left:0;border-top:1px solid #b5c9bb}
+body[data-view="farmer"] .v447-receipt .receipt-finance-panel .farmer-bill-amount-row{font-size:14px;padding:6px 9px}
+body[data-view="farmer"] .v447-receipt-heading{padding:0 0 5px}
+body[data-view="farmer"] .v447-receipt .receipt-finance-panel h3{padding:6px 9px}
+
+/* v447: one date row, paired shifts, and a complete receipt with no sideways scroll. */
+body[data-view="farmer"] .v447-receipt .farmer-register{overflow:visible;max-width:100%;touch-action:pan-y}
+body[data-view="farmer"] .v447-receipt .farmer-register table{font-size:clamp(10px,2.8vw,15px);line-height:1.3}
+body[data-view="farmer"] .v447-receipt .farmer-register td,body[data-view="farmer"] .v447-receipt .farmer-register th{padding:5px 1px;min-width:0;overflow-wrap:anywhere}
+body[data-view="farmer"] .v447-receipt .farmer-register thead th{font-size:clamp(9px,2.6vw,14px)}
+body[data-view="farmer"] .v447-receipt .farmer-register th[colspan]{font-size:14px;padding:5px 1px}
+body[data-view="farmer"] .v447-receipt .farmer-register .shift-divider{border-left:1px solid #8aab96}
+body[data-view="farmer"] .v447-receipt .farmer-register td small{display:block;font-size:9px;color:#526d5a}
+body[data-view="farmer"] .v447-receipt .milk-total{margin:3px 0 8px}
+body[data-view="farmer"] .receipt-finance-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;border:1px solid #dce6de;border-radius:5px;overflow:hidden;margin-bottom:9px}
+body[data-view="farmer"] .receipt-finance-panel{min-width:0;display:flex;flex-direction:column}
+body[data-view="farmer"] .receipt-finance-panel+ .receipt-finance-panel{border-left:1px solid #b5c9bb}
+body[data-view="farmer"] .receipt-finance-panel h3{background:#e6f0e7;color:#174b30;font-size:13px;padding:5px 5px;margin:0}
+body[data-view="farmer"] .v447-receipt .receipt-finance-panel .farmer-bill-amount-row{font-size:clamp(10px,3vw,14px);padding:5px 4px;gap:3px;align-items:start}
+body[data-view="farmer"] .v447-receipt .receipt-finance-panel .farmer-bill-amount-row span{min-width:0;overflow-wrap:anywhere}
+body[data-view="farmer"] .v447-receipt .receipt-finance-panel .farmer-bill-amount-row b{font-size:inherit;flex:0 0 auto;max-width:53%;overflow-wrap:anywhere}
+body[data-view="farmer"] .v447-receipt .receipt-finance-panel .receipt-total{margin-top:auto;border-top:1px solid #dce6de}
+body[data-view="farmer"] .receipt-feed-table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px;margin:0 0 8px;line-height:1.3;font-variant-numeric:tabular-nums}
+body[data-view="farmer"] .receipt-feed-table th,body[data-view="farmer"] .receipt-feed-table td{padding:5px 4px;text-align:left;white-space:normal;overflow-wrap:anywhere;border-bottom:1px solid #dce6de}
+body[data-view="farmer"] .receipt-feed-table th{background:#e6f0e7;color:#174b30}
+body[data-view="farmer"] .receipt-feed-table th:first-child{width:12%}
+body[data-view="farmer"] .receipt-feed-table th:nth-child(2){width:40%}
+body[data-view="farmer"] .receipt-feed-table th:nth-child(3){width:22%}
+body[data-view="farmer"] .receipt-feed-table th:last-child,body[data-view="farmer"] .receipt-feed-table td:last-child{text-align:right}
+body[data-view="farmer"] .v447-receipt .receipt-payable,body[data-view="farmer"] .v447-receipt .receipt-owed{margin-top:6px;padding:10px 6px;border-radius:5px}
+body[data-view="farmer"] .farmer-message-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#edf3ee;padding:3px;border-radius:8px;margin-bottom:8px}
+body[data-view="farmer"] .farmer-message-tabs button{min-height:44px;padding:5px;border:0;border-radius:6px;background:transparent;color:#496554;font-size:14px;font-weight:700}
+body[data-view="farmer"] .farmer-message-tabs button.active{background:#176b43;color:white}
+body[data-view="farmer"] .farmer-message-tabs [data-section-unread]:not([hidden]){display:inline-block;background:#fff;color:#176b43;border:1px solid #c4d9c9;border-radius:12px;font-size:11px;margin-left:5px;padding:1px 6px}
+body[data-view="farmer"] .farmer-message-category .farmer-message-card{min-height:52px}
+body[data-view="farmer"] .farmer-common-notices{margin-top:16px}
+@media(max-width:420px){
+ body[data-view="farmer"] .farmer-tab-panel[data-farmer-panel="bills"]{margin-inline:-6px}
+ body[data-view="farmer"] .farmer-bills-page{padding-inline:4px}
+}

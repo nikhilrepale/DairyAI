@@ -184,7 +184,7 @@ def _retry_pdf(builder):
     return wrapped
 
 
-def _bill_slip(dairy, entry, s, width, compact):
+def _bill_slip(dairy, entry, s, width, compact, dense=False):
     from .bill_presentation import bill_breakdown, calendar_days, display_date, dec, period_label, short_number
     from reportlab.lib.styles import ParagraphStyle
     b = entry['snapshot']
@@ -192,15 +192,15 @@ def _bill_slip(dairy, entry, s, width, compact):
     styles = {k: ParagraphStyle('Print'+k, parent=v, textColor=colors.black)
               for k, v in s.items()}
     cell, head = styles['milk_cell'], styles['milk_head']
-    cell.fontSize = 8 if compact else 10
-    cell.leading = 10 if compact else 13
-    head.fontSize = 8 if compact else 10
+    cell.fontSize = 8 if compact else 10 if dense else 11
+    cell.leading = 10 if compact else 12 if dense else 14
+    head.fontSize = 8 if compact else 10 if dense else 11
     head.leading = cell.leading
     cell.alignment = TA_RIGHT
     heading = styles['compact_bold']
     heading.fontSize, heading.leading = (10, 12) if compact else (13, 17)
     body = styles['compact']
-    body.fontSize, body.leading = (8, 10) if compact else (10, 14)
+    body.fontSize, body.leading = (8, 10) if compact else (11, 14) if dense else (12, 16)
     def val(value, places=3):
         if value is None or value == '':
             return '—'
@@ -209,7 +209,7 @@ def _bill_slip(dairy, entry, s, width, compact):
     def line_table(rows, widths, extra=None):
         return _table(rows, widths, extra=[
             ('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
-            ('TOPPADDING',(0,0),(-1,-1),1),('BOTTOMPADDING',(0,0),(-1,-1),1),
+            ('TOPPADDING',(0,0),(-1,-1),1 if compact else 2 if dense else 4),('BOTTOMPADDING',(0,0),(-1,-1),1 if compact else 2 if dense else 4),
             ('LINEBELOW',(0,-1),(-1,-1),.35,colors.grey), *(extra or [])])
     if compact:
         story = [line_table([[_label(dairy, heading), _label('दूध बिल', heading)]],
@@ -265,26 +265,30 @@ def _bill_slip(dairy, entry, s, width, compact):
         ('VALIGN',(0,0),(-1,-1),'MIDDLE'),
         ('LINEAFTER',(5,0),(5,-1),.65,colors.grey),
         ('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
-        ('TOPPADDING',(0,0),(-1,-1),.8 if compact else 2),('BOTTOMPADDING',(0,0),(-1,-1),.8 if compact else 2)]))
+        ('TOPPADDING',(0,0),(-1,-1),.8 if compact else 2 if dense else 4),('BOTTOMPADDING',(0,0),(-1,-1),.8 if compact else 2 if dense else 4)]))
     story.extend([Spacer(1,3),table,Spacer(1,3),
                   _label(f"एकूण दूध: {val(b.get('litres'))} लि.",heading)])
     breakdown=bill_breakdown(b)
     credits, deductions=breakdown['credits'],breakdown['deductions']
-    # Display all nonzero line items. Keep unexplained legacy gaps explicit.
-    for items,key,label in [(credits,'credit_detail_difference','जमा तपशीलातील फरक'),
-                            (deductions,'deduction_detail_difference','कपात तपशीलातील फरक')]:
-        if dec(breakdown[key]):
-            items.append([label,breakdown[key]])
-    data=[[_label('जमा',heading),_label('रक्कम (रु.)',head),
-           _label('कपात',heading),_label('रक्कम (रु.)',head)]]
-    for i in range(max(len(credits),len(deductions))):
-        row=[]
-        for items in (credits,deductions):
-            row+=([_label(items[i][0],body),_label(_number(items[i][1]),cell)] if i<len(items) else ['',''])
-        data.append(row)
-    data.append([_label('एकूण जमा',heading),_label(_number(breakdown['total_earnings']),cell),
-                 _label('एकूण कपात',heading),_label(_number(breakdown['total_deductions']),cell)])
-    story.append(line_table(data,[width*.30,width*.20,width*.30,width*.20],[('BACKGROUND',(0,0),(-1,0),_PALE),('LINEAFTER',(1,0),(1,-1),.45,colors.grey),('BACKGROUND',(0,-1),(-1,-1),_PALE)]))
+    if compact:
+        data=[[_label('जमा',heading),_label('रक्कम (रु.)',head),
+               _label('कपात',heading),_label('रक्कम (रु.)',head)]]
+        for i in range(max(len(credits),len(deductions))):
+            row=[]
+            for items in (credits,deductions):
+                row+=([_label(items[i][0],body),_label(_number(items[i][1]),cell)] if i<len(items) else ['',''])
+            data.append(row)
+        data.append([_label('एकूण जमा',heading),_label(_number(breakdown['total_earnings']),cell),
+                     _label('एकूण कपात',heading),_label(_number(breakdown['total_deductions']),cell)])
+        story.append(line_table(data,[width*.30,width*.20,width*.30,width*.20],[('BACKGROUND',(0,0),(-1,0),_PALE),('LINEAFTER',(1,0),(1,-1),.45,colors.grey),('BACKGROUND',(0,-1),(-1,-1),_PALE)]))
+    else:
+        for title, items, total in [('जमा', credits, 'total_earnings'),
+                                     ('कपात', deductions, 'total_deductions')]:
+            data = [[_label(title, heading), _label('रक्कम ₹', head)]]
+            data += [[_label(label, body), _label(_money(value), cell)] for label, value in items]
+            data.append([_label('एकूण '+title, heading), _label(_money(breakdown[total]), cell)])
+            story.extend([Spacer(1,4), line_table(data,[width*.68,width*.32],
+                [('BACKGROUND',(0,0),(-1,0),_PALE),('BACKGROUND',(0,-1),(-1,-1),_PALE)])])
     feed = breakdown['feed_register']
     if feed:
         feed_data = [[_label(v,head) for v in ('दि.','पशुखाद्य','प्रमाण','कपात ₹')]]
@@ -297,13 +301,11 @@ def _bill_slip(dairy, entry, s, width, compact):
         feed_table = Table(feed_data,colWidths=[width*.11,width*.45,width*.20,width*.24],repeatRows=1,hAlign='LEFT')
         feed_table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),_PALE),
             ('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
-            ('TOPPADDING',(0,0),(-1,-1),1),('BOTTOMPADDING',(0,0),(-1,-1),1),
+            ('TOPPADDING',(0,0),(-1,-1),1 if compact else 2 if dense else 4),('BOTTOMPADDING',(0,0),(-1,-1),1 if compact else 2 if dense else 4),
             ('LINEBELOW',(0,0),(-1,0),.4,colors.grey)]))
         story.extend([Spacer(1,3),feed_table])
-    if any(dec(breakdown[k]) for k in ('credit_detail_difference','deduction_detail_difference','net_difference')):
-        story.append(_label('बिलातील रकमेचा तपशील जुळत नाही; डेअरीकडे पडताळा.',body))
-    if dec(breakdown['net_difference']):
-        story.append(_label('निव्वळ रकमेतील फरक: '+_money(breakdown['net_difference']),body))
+    if breakdown['legacy_unknown_deduction'] or any(dec(breakdown[k]) for k in ('credit_detail_difference','deduction_detail_difference','net_difference')):
+        story.append(_label('जुन्या बिलाचा संपूर्ण तपशील उपलब्ध नाही. मूळ अंतिम रक्कम कायम आहे; डेअरीकडे पडताळा.',body))
     outstanding=dec(b.get('advance_outstanding_after',b.get('advance_outstanding')))
     if outstanding:
         story.append(_label('उचल बाकी: '+_money(outstanding),body))
@@ -341,6 +343,11 @@ def build_farmer_bills_pdf(dairy, bills, *, compact=True, shaping=True):
     for entry in bills:
         slip=_bill_slip(dairy,entry,styles,width,compact)
         used=extent(slip)
+        # Long ordinary single-term statements use a denser but still legible
+        # portrait layout instead of spilling a single final amount onto page 2.
+        if not compact and used > height-10:
+            slip=_bill_slip(dairy,entry,styles,width,False,dense=True)
+            used=extent(slip)
         if not compact or used > half-gap:
             if pending:
                 page(pending[0])

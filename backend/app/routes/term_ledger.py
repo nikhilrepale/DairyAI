@@ -184,6 +184,8 @@ def add_missing_term_milk(body: MilkTermCreate, ctx: OwnerManagerDep,
         ScanRow.milk_type==body.milk_type,ScanRow.approved.is_(True),
         ScanBatch.kind.in_(['milk','MILK_REGISTER'])).first()
     if legacy:raise HTTPException(409, 'Approved milk already exists for this shift in the legacy register')
+    if body.fat is None or body.snf is None:
+        raise HTTPException(422, 'Owner milk entry requires both FAT and SNF')
     row=V3MilkCollection(dairy_id=ctx.dairy.id,center_id=farmer.center_id,
         farmer_id=farmer.id,collector_id=ctx.user.id,collection_date=body.collection_date,
         shift=body.shift,milk_type=body.milk_type,quantity_litres=body.litres,
@@ -236,8 +238,8 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
         raise HTTPException(409, 'Incomplete pricing record; contact administrator')
     if row.state not in ('PRICED', 'RECEIVED'):
         raise HTTPException(409, 'This entry cannot be edited from the term ledger')
-    if quality is not None and (body.fat is None or body.snf is None):
-        raise HTTPException(422, 'Priced milk requires both FAT and SNF')
+    if body.fat is None or body.snf is None:
+        raise HTTPException(422, 'Owner milk correction requires both FAT and SNF')
     # Unapproved provisional quality remains unapproved after correction.
     old = {'litres': str(row.quantity_litres),
            'fat': str(quality.fat if quality else row.collector_fat) if

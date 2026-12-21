@@ -66,3 +66,21 @@ def test_day_grid_includes_missing_days_and_multiple_milk_types():
         {'date':'2026-12-01','session':'morning','milk_type':'buffalo'}])
     assert len(days)==10 and len(days['2026-12-01']['morning'])==2
     assert days['2026-12-10']=={'morning':[],'evening':[]}
+
+
+def test_v448_distinct_deductions_and_no_synthetic_gap_rows():
+    sample={'milk_amount':'4000','difference_amount':'-40','anamat_amount':'80',
+            'advance_principal':'500','advance_interest':'25','platform_fee_collected':'2',
+            'feed_amount':'1220','opening_carry_forward':'100','other_deductions':'150',
+            'ghasara_litres':'1','ghasara_amount':'40','total_earnings':'4000',
+            'total_deductions':'2017','final_payable':'1983'}
+    b=bill_breakdown(sample)
+    deductions=dict(b['deductions'])
+    assert Decimal(deductions['मागील बाकी'])==100
+    assert Decimal(deductions['दर फरक कपात'])==40
+    assert Decimal(deductions['इतर कपात'])==10
+    assert Decimal(deductions['ॲप शुल्क'])==2
+    assert Decimal(b['deduction_detail_difference'])==0
+    old=bill_breakdown(dict(sample,total_earnings='4113',total_deductions='2017',final_payable='2096'))
+    assert Decimal(old['credit_detail_difference'])==113
+    assert all('तपशीलातील फरक' not in line['label'] for line in old['receipt_rows'])

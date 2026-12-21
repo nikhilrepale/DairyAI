@@ -1149,3 +1149,16 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #shell.owner-term-edit #termEditContext{font-size:13px;padding:4px 5px;line-height:1.35}
  #shell.owner-term-edit .compact-term-footer{position:static}
 }
+
+/* Same visible exit and three tabs, even with the keyboard open. */
+.quick-duplicate{grid-column:1/-1;background:#fff5df;border:1px solid #e4cca1;border-radius:7px;padding:8px;color:#684610}
+.quick-duplicate small{display:block;margin:3px 0;font-variant-numeric:tabular-nums}
+.quick-duplicate[hidden]{display:none}
+@media(max-width:720px){
+ #shell.owner-milk-workspace :is(.topbar,.mobile-nav){display:none!important}
+ #shell.owner-milk-workspace .workspace{padding:4px 5px 5px;min-height:0}
+ #shell.owner-milk-workspace .milk-work-tabs.milk-work-tabs-three{display:grid!important;grid-template-columns:minmax(44px,.65fr) repeat(3,minmax(0,1fr));position:sticky;top:0;z-index:20;background:#edf4ed;margin:0 0 4px}
+ #shell.owner-milk-workspace .milk-work-tabs .milk-work-back{color:#205e45}
+ #shell.owner-milk-workspace.owner-keyboard-edit .compact-term-scroll{max-height:calc(var(--owner-visible-height,100dvh) - 155px)}
+}
+#quickMilkForm:has(#quickDuplicate:not([hidden])) :is(#quickPrevious,#quickPrice,label:has(#quickLitres),label:has(#quickFat),label:has(#quickSnf),button[type=submit]){display:none!important}

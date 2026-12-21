@@ -319,6 +319,31 @@ def farmer_previous_entry(farmer_id: int, ctx: Staff, before: date,
     return {'entry': _row(*record) if record else None}
 
 
+@router.get('/farmers/{farmer_id}/entry')
+def farmer_existing_entry(farmer_id: int, ctx: Manager, collection_date: date,
+                          shift: Literal['morning','evening'], milk_type: Literal['cow','buffalo'],
+                          db: Session = Depends(get_db)):
+    record = (db.query(V3MilkCollection, Customer, V3MilkQualityTest, V3MilkValuation)
+        .join(Customer, and_(Customer.id == V3MilkCollection.farmer_id, Customer.dairy_id == ctx.dairy.id))
+        .outerjoin(V3MilkQualityTest, and_(V3MilkQualityTest.collection_id == V3MilkCollection.id,
+                                          V3MilkQualityTest.dairy_id == ctx.dairy.id))
+        .outerjoin(V3MilkValuation, and_(V3MilkValuation.collection_id == V3MilkCollection.id,
+                                        V3MilkValuation.dairy_id == ctx.dairy.id))
+        .filter(V3MilkCollection.dairy_id == ctx.dairy.id, V3MilkCollection.farmer_id == farmer_id,
+                V3MilkCollection.collection_date == collection_date, V3MilkCollection.shift == shift,
+                V3MilkCollection.milk_type == milk_type).first())
+    if record:
+        return {'entry': _row(*record)}
+    legacy = db.query(ScanRow).join(ScanBatch, ScanBatch.id == ScanRow.batch_id).filter(
+        ScanRow.dairy_id == ctx.dairy.id, ScanRow.customer_id == farmer_id,
+        ScanRow.collection_date == collection_date, ScanRow.session == shift,
+        ScanRow.milk_type == milk_type, ScanRow.approved.is_(True),
+        ScanBatch.kind.in_(['milk', 'MILK_REGISTER'])).first()
+    return {'entry': {'farmer_id':farmer_id,'date':collection_date.isoformat(),'shift':shift,
+        'milk_type':milk_type,'litres':legacy.quantity,'fat':legacy.fat,'snf':legacy.snf,
+        'stage':'CONFIRMED'} if legacy else None}
+
+
 class PrepareIn(BaseModel):
     expected_version: int = Field(ge=1)
     quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
@@ -692,11 +717,14 @@ def scan_to_check(batch_id:int,body:ScanToCheckIn,ctx:Manager,db:Session=Depends
                 dairy_id=ctx.dairy.id,client_request_id=req_key).first()
             if existing:
                 converted.append(existing.id);continue
+            if not (0 < Decimal(str(scan.fat or 0)) <= 15 and 0 < Decimal(str(scan.snf or 0)) <= 20):
+                raise HTTPException(422,f'Scan row {scan.id} requires valid FAT and SNF')
             record=V3MilkCollection(
                 dairy_id=ctx.dairy.id,center_id=assigned[scan.customer_id],
                 farmer_id=scan.customer_id,collector_id=ctx.user.id,
                 collection_date=body.collection_date,shift=body.shift,
                 milk_type=milk_type,quantity_litres=Decimal(str(scan.quantity)),
+                collector_fat=Decimal(str(scan.fat)),collector_snf=Decimal(str(scan.snf)),
                 client_request_id=req_key,state='RECEIVED',delivery_state='CHECK')
             db.add(record);db.flush()
             scan.approval_status='queued_to_check'
@@ -791,6 +819,8 @@ def _manual_to_check(body, ctx, db, *, commit=True, existing=None, replay_checke
             c.id,body.collection_date,body.shift,milk_type,body.quantity_litres,body.fat,body.snf):
             raise HTTPException(409,'Request ID used for different data')
         return _manual_receipt(prior, False)
+    if body.fat is None or body.snf is None:
+        raise HTTPException(422,'Owner milk entry requires both FAT and SNF')
     row=V3MilkCollection(dairy_id=ctx.dairy.id,center_id=loc.center_id,
          farmer_id=c.id,collector_id=ctx.user.id,collection_date=body.collection_date,
          shift=body.shift,milk_type=milk_type,quantity_litres=body.quantity_litres,

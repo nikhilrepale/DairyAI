@@ -50,12 +50,21 @@ def feed_register(b):
                          'amount':str(dec(item.get('amount')))})
         gap = dec(line.get('amount')) - sum((dec(i.get('amount')) for i in items), ZERO)
         if not items or gap:
-            rows.append({'date':line.get('date'), 'product':'तपशील उपलब्ध नाही' if not items else 'तपशीलातील फरक',
+            rows.append({'date':line.get('date'), 'product':'तपशील उपलब्ध नाही',
                          'amount':str(gap)})
     gap = dec(b.get('feed_amount')) - sum((dec(r['amount']) for r in rows), ZERO)
     if gap:
         rows.append({'date':None,'product':'तपशील उपलब्ध नाही','amount':str(gap)})
     return rows
+
+
+def deduction_parts(b):
+    """Split the historical aggregate without assuming unrecorded prior debt."""
+    difference = max(ZERO, -dec(b.get('difference_amount')))
+    carry = dec(b.get('opening_carry_forward'))
+    combined = dec(b.get('other_deductions', carry + difference))
+    residual = combined - carry - difference
+    return carry, residual, b.get('opening_carry_forward') is None and bool(residual)
 
 
 def bill_breakdown(b):
@@ -67,16 +76,18 @@ def bill_breakdown(b):
     year_end = b.get('year_end_bonus')
     if year_end is None:
         year_end = dec(b.get('annual_rebate', b.get('rebate_amount'))) - special
-    other = dec(b.get('other_deductions', dec(b.get('opening_carry_forward')) + max(ZERO, -diff)))
+    carry, other, unknown = deduction_parts(b)
     credits = [('दूध जमा', b.get('milk_amount')), ('दर फरक जमा', max(ZERO, diff)),
                ('वार्षिक परतावा', year_end), ('बक्षीस', special),
                ('अनामत वितरण', b.get('anamat_distribution')), ('इतर जमा', b.get('other_earnings'))]
-    debits = [('अनामत', b.get('anamat_amount')),
-              ('डिजिटल सेवा शुल्क', b.get('platform_fee_collected', b.get('application_charges'))),
+    debits = [('लिटर घट ('+short_number(b.get('ghasara_litres'))+' लि.)', b.get('ghasara_amount')),
+              ('अनामत', b.get('anamat_amount')), ('उचल हप्ता', b.get('advance_principal')),
+              ('उचलीचे व्याज', b.get('advance_interest')),
+              ('ॲप शुल्क', b.get('platform_fee_collected', b.get('application_charges'))),
+              ('पशुखाद्य', b.get('feed_amount')), ('मागील बाकी', carry),
+              ('दर फरक कपात', max(ZERO, -diff)),
               ('व्यवस्थापन / इंधन खर्च', b.get('management_deduction')),
-              ('पशुखाद्य', b.get('feed_amount')), ('लिटर घट ('+short_number(b.get('ghasara_litres'))+' लि.)', b.get('ghasara_amount')), ('उचल हप्ता', b.get('advance_principal')),
-              ('उचलीचे व्याज', b.get('advance_interest')), ('दर फरक कपात', max(ZERO, -diff)),
-              ('मागील बाकी व इतर कपात', other-max(ZERO, -diff))]
+              ('जुनी कपात (तपशील उपलब्ध नाही)' if unknown else 'इतर कपात', other)]
     credits = [(label, dec(value)) for label, value in credits if dec(value)]
     debits = [(label, dec(value)) for label, value in debits if dec(value)]
     computed_credit = sum((value for _, value in credits), ZERO)
@@ -85,6 +96,7 @@ def bill_breakdown(b):
     debit_total = dec(b['total_deductions']) if b.get('total_deductions') is not None else computed_debit
     payable = dec(b.get('final_payable', b.get('payable')))
     breakdown = {
+        'version': 448, 'legacy_unknown_deduction': unknown,
         'credits': [[label, str(value)] for label, value in credits],
         'deductions': [[label, str(value)] for label, value in debits],
         'total_earnings': str(credit_total), 'total_deductions': str(debit_total),
@@ -111,8 +123,6 @@ def receipt_summary(b):
             elif kind == 'credit' and not label.endswith('जमा'):
                 label += ' जमा'
             rows.append({'label':label,'value':value,'kind':kind})
-        if dec(b[gap]):
-            rows.append({'label':gap_title,'value':b[gap],'kind':'warning'})
         if len(items) != 1 or dec(b[gap]):
             rows.append({'label':title,'value':b[total],'kind':'total'})
     payable = dec(b['payable'])

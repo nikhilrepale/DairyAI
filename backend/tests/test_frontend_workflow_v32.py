@@ -14,7 +14,7 @@ def test_owner_grid_is_center_date_shift_scoped_and_renders_actual_amount(env):
         db.commit();second=c.id
     saved=collect(env,actors['COLLECTOR'],fid,'morning')
     assert saved.status_code == 201
-    assert collect(env,owner,other,'morning').status_code == 201
+    assert collect(env,owner,other,'morning',quality={'collector_fat':'4.2','collector_snf':'8.5'}).status_code == 201
     first=env.get('/api/v3/owner/quality-grid?collection_date=2026-11-08&shift=morning&q=101',headers=owner)
     assert first.status_code==200,first.text
     assert len(first.json()['rows'])==1 and first.json()['rows'][0]['code']=='101'

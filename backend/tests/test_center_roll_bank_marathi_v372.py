@@ -59,7 +59,7 @@ def test_owner_manual_roll_requires_center_when_roll_is_reused(env):
         'code': '101', 'name': 'Other One', 'phone': '9876500912',
         'milk_category': 'COW1', 'bachat_per_litre': '0', 'center_id': new_center}).status_code == 201
     body = {'roll': '101', 'quantity_litres': '5', 'collection_date': '2026-11-08',
-            'shift': 'morning', 'client_request_id': str(uuid4())}
+            'shift': 'morning', 'client_request_id': str(uuid4()), 'fat':'3.5','snf':'8.5'}
     ambiguous = env.post('/api/v3/owner/workflow/manual', headers=owner, json=body)
     assert ambiguous.status_code == 409
     assigned = env.post('/api/v3/owner/workflow/manual', headers=owner,

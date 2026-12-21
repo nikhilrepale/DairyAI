@@ -404,6 +404,12 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
         raise HTTPException(409, {'message': 'Review and send the remaining V3 milk records before finalizing',
             **reconciliation.details()})
     preview=service.term_preview(body.start,body.end)
+    from ..services.bill_presentation import bill_breakdown
+    for item in preview['bills']:
+        detail = bill_breakdown(item)
+        if detail['legacy_unknown_deduction'] or any(dec(detail[k]) for k in
+                ('credit_detail_difference','deduction_detail_difference','net_difference')):
+            raise HTTPException(409, 'Bill details do not reconcile; review settlement before finalizing')
     from ..models import PlatformFeeAllocation,PlatformSubscriptionInvoice,PlatformConfiguration
     from ..services.finance_v39 import beneficiary_ready
     if (dec(preview['totals']['platform_fee_collected'])>0 or dec(preview.get('owner_subscription_due',0))>0) and not beneficiary_ready(db):

@@ -156,22 +156,26 @@
       const items=sale.items||[];
       for(const item of items)rows.push({date:sale.date,product:item.product||'पशुखाद्य',quantity:item.quantity,unit:item.unit,amount:item.amount});
       const diff=cents(sale.amount)-items.reduce((sum,item)=>sum+cents(item.amount),0);
-      if(!items.length||diff)rows.push({date:sale.date,product:items.length?'तपशीलातील फरक':'तपशील उपलब्ध नाही',amount:diff/100});
+      if(!items.length||diff)rows.push({date:sale.date,product:items.length?'तपशील उपलब्ध नाही':'तपशील उपलब्ध नाही',amount:diff/100});
     }
     const diff=cents(snapshot.feed_amount)-rows.reduce((sum,item)=>sum+cents(item.amount),0);
     if(diff)rows.push({product:'तपशील उपलब्ध नाही',amount:diff/100});
     return rows;
   }
   function receiptBreakdown(snapshot){
-    if(snapshot.bill_breakdown?.credits&&snapshot.bill_breakdown?.deductions)return snapshot.bill_breakdown;
+    if(snapshot.bill_breakdown?.version===448)return snapshot.bill_breakdown;
     const diff=Number(snapshot.difference_amount||0), special=Number(snapshot.special_bonus||0);
     const credit=[['दूध जमा',snapshot.milk_amount],['दर फरक जमा',Math.max(0,diff)],
       ['वार्षिक परतावा',snapshot.year_end_bonus??(Number(snapshot.annual_rebate??snapshot.rebate_amount??0)-special)],
       ['बक्षीस',special],['अनामत वितरण',snapshot.anamat_distribution],['इतर जमा',snapshot.other_earnings]];
     const other=Number(snapshot.other_deductions??(Number(snapshot.opening_carry_forward||0)+Math.max(0,-diff)));
-    const debit=[['अनामत',snapshot.anamat_amount],['डिजिटल सेवा शुल्क',snapshot.platform_fee_collected??snapshot.application_charges],
-      ['व्यवस्थापन / इंधन खर्च',snapshot.management_deduction],['पशुखाद्य',snapshot.feed_amount],['लिटर घट ('+compactMetric(snapshot.ghasara_litres)+' लि.)',snapshot.ghasara_amount],['उचल हप्ता',snapshot.advance_principal],
-      ['उचलीचे व्याज',snapshot.advance_interest],['दर फरक कपात',Math.max(0,-diff)],['मागील बाकी व इतर कपात',other-Math.max(0,-diff)]];
+    const carry=Number(snapshot.opening_carry_forward||0),residual=other-carry-Math.max(0,-diff);
+    const unknown=snapshot.opening_carry_forward==null&&Math.round(residual*100)!==0;
+    const debit=[['लिटर घट ('+compactMetric(snapshot.ghasara_litres)+' लि.)',snapshot.ghasara_amount],['अनामत',snapshot.anamat_amount],
+      ['उचल हप्ता',snapshot.advance_principal],['उचलीचे व्याज',snapshot.advance_interest],
+      ['ॲप शुल्क',snapshot.platform_fee_collected??snapshot.application_charges],['पशुखाद्य',snapshot.feed_amount],
+      ['मागील बाकी',carry],['दर फरक कपात',Math.max(0,-diff)],['व्यवस्थापन / इंधन खर्च',snapshot.management_deduction],
+      [unknown?'जुनी कपात (तपशील उपलब्ध नाही)':'इतर कपात',residual]];
     const cents=v=>Math.round(Number(v||0)*100),sum=items=>items.reduce((n,[,v])=>n+cents(v),0);
     const totals=[cents(snapshot.total_earnings??sum(credit)/100),cents(snapshot.total_deductions??sum(debit)/100)];
     const payable=cents(snapshot.final_payable??snapshot.payable);
@@ -179,18 +183,17 @@
     [credit,debit].forEach((items,i)=>{
       const nonzero=items.filter(([,v])=>cents(v)!==0),gap=totals[i]-sum(items),suffix=i?'कपात':'जमा';
       for(const [label,value] of nonzero)receipt_rows.push({label:label.endsWith(suffix)?label:label+' '+suffix,value,kind:i?'deduction':'credit'});
-      if(gap)receipt_rows.push({label:i?'कपात तपशीलातील फरक':'जमा तपशीलातील फरक',value:gap/100,kind:'warning'});
       if(nonzero.length!==1||gap)receipt_rows.push({label:'एकूण '+suffix,value:totals[i]/100,kind:'total'});
     });
     receipt_rows.push({label:payable<0?'डेअरीला द्यायची रक्कम':payable>0?'तुम्हाला मिळणारी रक्कम':'हिशोब शून्य',value:Math.abs(payable)/100,kind:payable<0?'owed':'payable'});
-    return {credits:credit.filter(([,v])=>cents(v)),deductions:debit.filter(([,v])=>cents(v)),total_earnings:totals[0]/100,total_deductions:totals[1]/100,payable:payable/100,receipt_rows,credit_detail_difference:(totals[0]-sum(credit))/100,deduction_detail_difference:(totals[1]-sum(debit))/100,net_difference:(payable-totals[0]+totals[1])/100};
+    return {version:448,legacy_unknown_deduction:unknown,credits:credit.filter(([,v])=>cents(v)),deductions:debit.filter(([,v])=>cents(v)),total_earnings:totals[0]/100,total_deductions:totals[1]/100,payable:payable/100,receipt_rows,credit_detail_difference:(totals[0]-sum(credit))/100,deduction_detail_difference:(totals[1]-sum(debit))/100,net_difference:(payable-totals[0]+totals[1])/100};
   }
   function farmerBillMarkup(snapshot, start, end, previous=false, showPeriod=true){
     if(!snapshot)return '';
     const b=receiptBreakdown(snapshot),gap=v=>Math.round(Number(v||0)*100)!==0;
     const outstanding=snapshot.advance_outstanding_after??snapshot.advance_outstanding;
     const row=(label,amount,cls='')=>`<div class="farmer-bill-amount-row ${cls}"><span>${esc(label)}</span><b>${esc(Number(amount)<0?'−'+currency(Math.abs(Number(amount))):currency(amount))}</b></div>`;
-    const panel=(title,entries,total,difference)=>`<div class="receipt-finance-panel"><h3>${title}</h3>${entries.map(([label,value])=>row(label,value)).join('')}${gap(difference)?row('तपशीलातील फरक',difference,'receipt-warning'):''}${row('एकूण '+title,total,'receipt-total')}</div>`;
+    const panel=(title,entries,total,difference)=>`<div class="receipt-finance-panel"><h3>${title}</h3>${entries.map(([label,value])=>row(label,value)).join('')}${row('एकूण '+title,total,'receipt-total')}</div>`;
     const feed=feedRegister(snapshot),payable=Number(b.payable||0);
     const feedDate=d=>!d?'—':String(d).slice(0,7)===String(start).slice(0,7)&&String(start).slice(0,7)===String(end).slice(0,7)?String(d).slice(-2):displayDate(d).slice(0,5);
     return `<section class="farmer-final-bill v446-receipt v447-receipt">
@@ -199,7 +202,7 @@
       <div class="farmer-bill-amount-row milk-total"><span>एकूण दूध</span><b>${esc(compactMetric(snapshot.litres,true))} लि.</b></div>
       <div class="receipt-finance-grid">${panel('जमा',b.credits,b.total_earnings,b.credit_detail_difference)}${panel('कपात',b.deductions,b.total_deductions,b.deduction_detail_difference)}</div>
       ${feed.length?`<table class="receipt-feed-table" aria-label="पशुखाद्य तपशील"><thead><tr><th>दि.</th><th>पशुखाद्य</th><th>प्रमाण</th><th>कपात ₹</th></tr></thead><tbody>${feed.map(item=>`<tr><td>${esc(feedDate(item.date))}</td><td>${esc(item.product)}</td><td>${item.quantity==null?'—':esc(compactMetric(item.quantity)+' '+marathiNotice(item.unit||''))}</td><td>${esc(compactMetric(item.amount))}</td></tr>`).join('')}</tbody></table>`:''}
-      ${[b.credit_detail_difference,b.deduction_detail_difference,b.net_difference].some(gap)?`<p class="farmer-notice error">बिलातील रकमेचा तपशील जुळत नाही; डेअरीकडे पडताळा.${gap(b.net_difference)?' निव्वळ फरक: '+esc(currency(b.net_difference)):''}</p>`:''}
+      ${(b.legacy_unknown_deduction||[b.credit_detail_difference,b.deduction_detail_difference,b.net_difference].some(gap))?`<p class="farmer-notice">जुन्या बिलाचा संपूर्ण तपशील उपलब्ध नाही. मूळ अंतिम रक्कम कायम आहे; डेअरीकडे पडताळा.</p>`:''}
       ${gap(outstanding)?row('उचल बाकी',outstanding):''}
       ${row(payable<0?'डेअरीला द्यायची रक्कम':payable>0?'तुम्हाला मिळणारी रक्कम':'हिशोब शून्य',Math.abs(payable),payable<0?'receipt-owed':'receipt-payable')}
       </section>`;

@@ -66,10 +66,10 @@ def setup(env, code='D01'):
     return token, users, farmer_id, second
 
 
-def collect(client, auth, farmer, shift, uid=None, qty='8.5', day='2026-11-08'):
+def collect(client, auth, farmer, shift, uid=None, qty='8.5', day='2026-11-08', quality=None):
     return client.post('/api/v3/collections',headers=auth,json={
         'farmer_id':farmer,'shift':shift,'milk_type':'cow','quantity_litres':qty,
-        'collection_date':day,'client_request_id':uid or str(uuid4()),
+        'collection_date':day,'client_request_id':uid or str(uuid4()), **(quality or {}),
     })
 
 

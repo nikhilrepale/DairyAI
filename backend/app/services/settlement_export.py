@@ -64,6 +64,9 @@ def build_settlement_xlsx(bills: list[dict], start: str, end: str) -> bytes:
                 period_date_index += 1
             elif field=='payout' and 'payout' not in bill:
                 values.append(max(Decimal('0'),Decimal(str(bill.get('payable') or '0'))))
+            elif field=='other_deductions':
+                from .bill_presentation import deduction_parts
+                values.append(deduction_parts(bill)[1])
             else: values.append(bill.get(field) or '0')
         rows.append(f'<row r="{row_index}">'+''.join(
             _cell(i,row_index,val,numeric=(i>=6),litres=FIELDS[i-1] in ('litres','ghasara_litres')) for i,val in enumerate(values,1))+'</row>')

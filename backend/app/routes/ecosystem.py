@@ -207,6 +207,8 @@ def record_collection(body: CollectionIn, context: CollectRole, db: Session = De
     from ..models import MilkSyncReceipt
     if db.get(MilkSyncReceipt,(context.dairy.id,request_id)):
         raise HTTPException(409,'Request ID already used for a correction')
+    if context.membership.role in ('OWNER','MANAGER') and (body.collector_fat is None or body.collector_snf is None):
+        raise HTTPException(422,'Owner milk entry requires both FAT and SNF')
     record = V3MilkCollection(
         dairy_id=context.dairy.id, center_id=farmer_center(db,context.dairy.id,body.farmer_id),
         farmer_id=body.farmer_id, collector_id=context.user.id,
@@ -262,6 +264,8 @@ def correct_unpriced_collection(collection_id:int, body:CollectionCorrectionIn,
         raise HTTPException(409,'Entry changed elsewhere. Refresh before editing')
     change_fat = 'collector_fat' in body.model_fields_set
     change_snf = 'collector_snf' in body.model_fields_set
+    if context.membership.role in ('OWNER','MANAGER') and ((body.collector_fat if change_fat else record.collector_fat) is None or (body.collector_snf if change_snf else record.collector_snf) is None):
+        raise HTTPException(422,'Owner milk correction requires both FAT and SNF')
     if (record.quantity_litres == body.quantity_litres
         and (not change_fat or record.collector_fat == body.collector_fat)
         and (not change_snf or record.collector_snf == body.collector_snf)):

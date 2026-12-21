@@ -53,9 +53,14 @@ def test_manual_entry_center_roles_and_duplicate(env):
     owner, users, farmer, second = setup(env, 'FLOWB')
     root='/api/v3/owner/workflow'
     body={'roll':'101','quantity_litres':'9.100','collection_date':'2026-11-12',
-          'shift':'evening','client_request_id':str(uuid4())}
+          'shift':'evening','client_request_id':str(uuid4()),'fat':'3.5','snf':'8.5'}
+    assert env.post(root+'/manual',headers=owner,json={**body,'fat':None}).status_code==422
     created=env.post(root+'/manual',headers=owner,json=body)
     assert created.status_code==201 and created.json()['stage']=='CHECK',created.text
+    lookup=root+f'/farmers/{farmer}/entry?collection_date=2026-11-12&shift=evening&milk_type=cow'
+    existing=env.get(lookup,headers=owner)
+    assert existing.status_code==200 and existing.json()['entry']['id']==created.json()['id']
+    assert env.get(lookup,headers=users['FARMER']).status_code==403
     repeated=env.post(root+'/manual',headers=owner,json=body)
     assert repeated.status_code==201 and repeated.json()['created'] is False
     assert env.post(root+'/manual',headers=users['COLLECTOR'],json=body).status_code==403

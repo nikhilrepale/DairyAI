@@ -125,10 +125,16 @@
   async function enqueue(record) {
     const db = await open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(['pending', 'drafts'], 'readwrite');
-      const queue = tx.objectStore('pending'), req = queue.get(record.key);
+      const tx = db.transaction(['pending', 'drafts', 'snapshots'], 'readwrite');
+      const queue = tx.objectStore('pending'), req = queue.get(record.key), known=tx.objectStore('snapshots').get(record.key);
       let failure;
-      req.onsuccess = () => {
+      let waiting=2;
+      const verify = () => {
+        if(--waiting)return;
+        if((req.result&&req.result.client_request_id!==record.client_request_id)||
+           (known.result?.collection_id&&record.operation==='CREATE')){
+          failure=Error('या दिवशी व पाळीत नोंद आधीच आहे');tx.abort();return;
+        }
         if (req.result?.sync_attempted || req.result?.status === 'REVIEW') {
           failure = Error('ही नोंद सर्व्हरवरून पुष्टी होईपर्यंत बदलता येणार नाही');
           tx.abort(); return;
@@ -136,6 +142,7 @@
         queue.put({...record, created_at:req.result?.created_at || record.created_at || record.updated_at});
         tx.objectStore('drafts').delete(record.key);
       };
+      req.onsuccess=known.onsuccess=verify;
       tx.oncomplete = resolve;
       tx.onerror = tx.onabort = () => reject(failure || tx.error || Error('फोनवर सुरक्षित जतन झाले नाही'));
     });

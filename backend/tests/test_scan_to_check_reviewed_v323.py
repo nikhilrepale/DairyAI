@@ -18,7 +18,7 @@ def _batch(farmer_ids, *, confidences=None, quantities=None, duplicate=None):
         rows = []
         for i, fid in enumerate(farmer_ids):
             scan = ScanRow(dairy_id=dairy_id, batch_id=batch.id, customer_id=fid,
-                           extracted_code=str(101+i), quantity=quantities[i], fat=99.0,
+                           extracted_code=str(101+i), quantity=quantities[i], fat=4.2,
                            snf=8.5, confidence=confidences[i], duplicate_warning=duplicate if i == 0 else None,
                            collection_date=date(2026, 11, 14), session='morning', approval_status='pending')
             db.add(scan)
@@ -36,6 +36,18 @@ def test_explicit_manual_review_queues_low_confidence_without_posting_earnings(e
     denied = env.post(url, headers=owner, json=body)
     assert denied.status_code == 422 and 'Low-confidence' in denied.text
     assert env.post(url, headers=actors['FARMER'], json={**body, 'reviewed_row_ids':[first]}).status_code == 403
+    from app.database import SessionLocal
+    from app.models import ScanRow
+    with SessionLocal() as db:
+        db.get(ScanRow,first).fat=99
+        db.commit()
+    # A review checkbox cannot waive owner quality validation.
+    incomplete=env.post(url, headers=owner, json={**body, 'reviewed_row_ids': [first]})
+    assert incomplete.status_code==422 and 'FAT and SNF' in incomplete.text
+    with SessionLocal() as db:
+        assert db.get(ScanRow,first).fat==99
+        db.get(ScanRow,first).fat=4.2
+        db.commit()
     valid = env.post(url, headers=owner, json={**body, 'reviewed_row_ids': [first]})
     assert valid.status_code == 200, valid.text
     assert valid.json()['queued'] == 2
@@ -50,7 +62,7 @@ def test_explicit_manual_review_queues_low_confidence_without_posting_earnings(e
         assert first in log.details['manually_reviewed_row_ids']
     fetched = env.get(f'/api/scans/{batch}', headers=owner)
     assert fetched.status_code == 200
-    assert fetched.json()['rows'][0]['fat'] == 99.0  # AI OCR value preserved, not silently clamped
+    assert fetched.json()['rows'][0]['fat'] == 4.2  # explicitly corrected quality, no silent clamping
 
 
 def test_unmatched_and_outlier_litres_remain_blocked_even_after_manual_review(env):

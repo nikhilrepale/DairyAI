@@ -67,6 +67,11 @@
       if(expectedRevision!==undefined&&(check.result?.revision||0)!==expectedRevision)return;
       saved=true;
       store.put({key: keyFor(scope, path), kind: 'read', scope, path, value, bytes, savedAt: Date.now(), dirty:false});
+      if(path.startsWith('/api/v3/owner/workflow/')||path.startsWith('/api/v3/owner/term-ledger/')){
+        for(const entry of [...(Array.isArray(value?.rows)?value.rows:[]),...(value?.entry?[value.entry]:[])]){
+          if(entry.id&&entry.milk_type&&milkIdentity(entry))store.put({key:'milk-known|'+scope+'|'+milkIdentity(entry),entry,savedAt:Date.now()});
+        }
+      }
       const request = store.getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
       request.onsuccess = () => {
         const essential = r => ['/api/customers','/api/v3/centers','/api/feed/products','/api/v3/banks/directory'].includes(r.path);
@@ -167,6 +172,8 @@
       request.onsuccess = () => request.result.forEach(key => store.delete(key));
       const ackPrefix='ack|'+scope+'|',acks=store.getAllKeys(IDBKeyRange.bound(ackPrefix,ackPrefix+'\uffff'));
       acks.onsuccess=()=>acks.result.forEach(key=>store.delete(key));
+      const knownPrefix='milk-known|'+scope+'|',known=store.getAllKeys(IDBKeyRange.bound(knownPrefix,knownPrefix+'\uffff'));
+      known.onsuccess=()=>known.result.forEach(key=>store.delete(key));
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error || new Error('IndexedDB clear failed'));
     });
@@ -194,6 +201,85 @@
       store.put({...operation,key:`outbox|${scope}|${operation.id}`,scope});
       if(draftKey)store.delete(`draft|${scope}|${draftKey}`);
       tx.oncomplete=()=>resolve();tx.onabort=tx.onerror=()=>reject(tx.error||new Error('Outbox write failed'));
+    });
+  }
+  // Atomic natural-key guard for new entries across tabs.
+  const milkIdentity = b => b && (b.expected_farmer_id??b.farmer_id) && (b.collection_date??b.date) && b.shift ?
+    [Number(b.expected_farmer_id??b.farmer_id), b.collection_date??b.date, b.shift, b.milk_type||''].join('|') : null;
+  const sameMilk = (a,b) => {
+    const x=milkIdentity(a),y=milkIdentity(b);
+    return !!(x&&y&&(x===y||(!a.milk_type||!b.milk_type)&&x.split('|').slice(0,3).join('|')===y.split('|').slice(0,3).join('|')));
+  };
+  function existingMilk(store,scope,body,done){
+    const prefix=kind=>kind+'|'+scope+'|';
+    const queue=store.getAll(IDBKeyRange.bound(prefix('outbox'),prefix('outbox')+'\uffff'));
+    const known=store.get(prefix('milk-known')+milkIdentity(body));
+    let pending=2;
+    const finish=()=>{
+      if(--pending)return;
+      const queued=queue.result.find(r=>r.path?.endsWith('/manual')&&sameMilk(r.body,body));
+      done(queued?{...queued.body,local:true,error:queued.error||null}:known.result?.entry||null);
+    };
+    [queue,known].forEach(r=>r.onsuccess=finish);
+  }
+  const warmedMilkScopes=new Map();
+  function warmMilkIndex(scope){
+    if(!warmedMilkScopes.has(scope)){
+      const work=db().then(database=>new Promise((resolve,reject)=>{
+        const tx=database.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);
+        const prefix='read|'+scope+'|',req=store.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+        const ackPrefix='ack|'+scope+'|',acks=store.getAll(IDBKeyRange.bound(ackPrefix,ackPrefix+'\uffff'));
+        acks.onsuccess=()=>{for(const ack of acks.result){const entry={...ack.operation?.body,...ack.record};if(entry.milk_type&&milkIdentity(entry)){const key='milk-known|'+scope+'|'+milkIdentity(entry),existing=store.get(key);existing.onsuccess=()=>{if(!existing.result)store.put({key,entry,savedAt:ack.savedAt});};}}};
+        req.onsuccess=()=>{
+          for(const snapshot of req.result.sort((a,b)=>a.savedAt-b.savedAt)){
+            if(!/^\/api\/v3\/owner\/(workflow|term-ledger)\//.test(snapshot.path))continue;
+            const value=snapshot.value;
+            for(const entry of [...(Array.isArray(value?.rows)?value.rows:[]),...(value?.entry?[value.entry]:[])]){
+              if(entry.id&&entry.milk_type&&milkIdentity(entry)){
+                const key='milk-known|'+scope+'|'+milkIdentity(entry),existing=store.get(key);
+                existing.onsuccess=()=>{if(!existing.result)store.put({key,entry,savedAt:snapshot.savedAt});};
+              }
+            }
+          }
+        };
+        tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||Error('Milk cache migration failed'));
+      })).catch(error=>{warmedMilkScopes.delete(scope);throw error;});
+      warmedMilkScopes.set(scope,work);
+    }
+    return warmedMilkScopes.get(scope);
+  }
+  async function findMilk(scope,body){
+    await warmMilkIndex(scope);
+    const database=await db();
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readonly');let found;
+      existingMilk(tx.objectStore(STORE),scope,body,entry=>found=entry);
+      tx.oncomplete=()=>resolve(found);tx.onerror=tx.onabort=()=>reject(tx.error||Error('Milk lookup failed'));
+    });
+  }
+  async function rememberMilk(scope,body,entry){
+    if(!entry||!milkIdentity(body))return;
+    const database=await db();
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readwrite');
+      tx.objectStore(STORE).put({key:'milk-known|'+scope+'|'+milkIdentity(body),entry,savedAt:Date.now()});
+      tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||Error('Milk cache failed'));
+    });
+  }
+  async function enqueueMilk(scope,operation,draftKey){
+    if(!scope||!operation.id||!milkIdentity(operation.body)||!operation.body.milk_type)throw Error('Missing milk identity');
+    await warmMilkIndex(scope);
+    const database=await db();
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);
+      let duplicate;
+      existingMilk(store,scope,operation.body,entry=>{
+        if(entry){duplicate=entry;return;}
+        store.put({...operation,key:'outbox|'+scope+'|'+operation.id,scope});
+        if(draftKey)store.delete('draft|'+scope+'|'+draftKey);
+      });
+      tx.oncomplete=()=>resolve(duplicate||null);
+      tx.onerror=tx.onabort=()=>reject(tx.error||Error('Milk save failed'));
     });
   }
   // Drafts use their own prefix so read cache eviction never discards them.
@@ -237,6 +323,7 @@
       for(const {operation,record} of acknowledgements){
         // Do not retain retry metadata or unnecessary payload fields.
         store.put({key:prefix+operation.id,operation:{id:operation.id,body:operation.body},record,savedAt:Date.now()});
+        if(record?.id&&milkIdentity({...operation.body,...record}))store.put({key:'milk-known|'+scope+'|'+milkIdentity({...operation.body,...record}),entry:{...operation.body,...record},savedAt:Date.now()});
         store.delete('outbox|'+scope+'|'+operation.id);
       }
       const req=store.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));
@@ -280,5 +367,5 @@
     const timer=setInterval(()=>{void update().catch(()=>{})},15000);
     try{await run();return true;}finally{clearInterval(timer);await update(true).catch(()=>{});}
   }
-  window.DairyAIOwnerOffline = Object.freeze({get, getSnapshot, revision, put, affectsRead, invalidateWrite, invalidateFinancial, queueAcknowledgeMany, queueAndAcks, ackRetire, getSession, putSession, clearScope, clearSession, queueWrite, queueList, queueRemove, draftWrite, draftList, withSyncLock});
+  window.DairyAIOwnerOffline = Object.freeze({get, getSnapshot, revision, put, affectsRead, invalidateWrite, invalidateFinancial, queueAcknowledgeMany, queueAndAcks, ackRetire, getSession, putSession, clearScope, clearSession, queueWrite, enqueueMilk, findMilk, rememberMilk, queueList, queueRemove, draftWrite, draftList, withSyncLock});
 })();

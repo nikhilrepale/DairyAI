@@ -423,7 +423,7 @@ def _safe_ai_check_row(row, dairy_id: int, day: date, shift: str) -> bool:
         return False
     if row.quantity is None or not 0 < Decimal(str(row.quantity)) <= 200:
         return False
-    return True
+    return 0 < Decimal(str(row.fat or 0)) <= 15 and 0 < Decimal(str(row.snf or 0)) <= 20
 
 
 @app.post("/api/scans")
