@@ -1,7 +1,8 @@
 """Dairy-scoped daily operational totals, not a second billing ledger."""
 from datetime import date
-from sqlalchemy import and_, func
-from ..models import (Advance, BillingPeriod, CustomerBill, MilkDispatch, ScanRow,
+from sqlalchemy import and_, func, or_
+from ..models import (Advance, BillingPeriod, CustomerBill, MilkDispatch, FeedProduct, FeedSale,
+                      FeedSaleItem, ScanRow,
                       ScanBatch, V3MilkCollection, V3MilkValuation)
 from .settlements import ZERO, dec, cash
 
@@ -50,7 +51,32 @@ def daily_owner_summary(db, dairy_id: int, day: date) -> dict:
                 .filter(CustomerBill.dairy_id == dairy_id, CustomerBill.status == 'FINALIZED',
                         BillingPeriod.status == 'FINALIZED',
                         BillingPeriod.end_date.between(day.replace(day=1), day)).scalar())
+    # Sum each receipt once; quantities are grouped by their actual units.
+    # Cancelled receipts must contribute neither amount nor physical quantity.
+    live_sales = (FeedSale.dairy_id == dairy_id, FeedSale.sale_date == day,
+                  FeedSale.voided_at.is_(None))
+    feed_amount = db.query(func.sum(FeedSale.total_amount)).filter(*live_sales).scalar()
+    feed_quantities = (db.query(FeedProduct.unit, func.sum(FeedSaleItem.quantity))
+                       .select_from(FeedSale)
+                       .join(FeedSaleItem, and_(FeedSaleItem.sale_id == FeedSale.id,
+                                               FeedSaleItem.dairy_id == dairy_id))
+                       .join(FeedProduct, and_(FeedProduct.id == FeedSaleItem.product_id,
+                                              FeedProduct.dairy_id == dairy_id))
+                       .filter(*live_sales)
+                       .group_by(FeedProduct.unit).order_by(FeedProduct.unit).all())
+    low_stock = db.query(func.count(FeedProduct.id)).filter(
+        FeedProduct.dairy_id == dairy_id, FeedProduct.active.is_(True),
+        FeedProduct.stock_quantity <= FeedProduct.low_stock_threshold).scalar()
+    # Mirrors the unfiltered checking register, including older unsent entries.
+    c = V3MilkCollection
+    pending_review = db.query(func.count(c.id)).filter(
+        c.dairy_id == dairy_id, or_(c.state == 'RECEIVED',
+        and_(c.state == 'PRICED', c.delivery_state.in_(['READY', 'CHECK'])))).scalar()
     return {'date': day.isoformat(), 'incoming_litres': str(incoming_litres),
             'incoming_amount': str(cash(incoming_amount)), 'pending_prices': pending,
             'outgoing_litres': str(dec(outgoing_litres)), 'outgoing_amount': str(cash(outgoing_amount)),
-            'advance_outstanding': str(cash(outstanding)), 'month_billed_interest': str(cash(interest))}
+            'advance_outstanding': str(cash(outstanding)), 'month_billed_interest': str(cash(interest)),
+            'feed_sales_amount': str(cash(feed_amount)),
+            'feed_sales_quantities': [{'unit': unit, 'quantity': str(dec(qty))}
+                                     for unit, qty in feed_quantities],
+            'low_stock_count': low_stock, 'pending_review_count': pending_review}

@@ -17,7 +17,7 @@ function context(extra={}){
    ownerSnapshotFresh:()=>false,loading:()=> 'Loading',setTimeout,clearTimeout,confirm:()=>true,value:id=>$('#'+id).value,...extra});
  return c;
 }
-test('actual owner home resolver uses the new two-card summary and no late override',async()=>{
+test('actual owner home resolver uses the four-card summary and no late override',async()=>{
  const calls=[];
  const c=context({api:async p=>{calls.push(p);return {incoming_litres:'63.5',incoming_amount:2540,outgoing_litres:30,outgoing_amount:1305,advance_outstanding:10000,month_billed_interest:125};},milkSaleQuantity:x=>String(x),roleDailyHomePage:()=>{calls.push('collector');}});
  vm.runInContext(extract('let ownerHomeSeq=0','function renderOwnerHome'),c);

@@ -1164,22 +1164,7 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #quickMilkForm:has(#quickDuplicate:not([hidden])) :is(#quickPrevious,#quickPrice,label:has(#quickLitres),label:has(#quickFat),label:has(#quickSnf),button[type=submit]){display:none!important}
 
 /* v449: compact owner overview, milk sales and rate generator. */
-#shell .v449-home{display:grid;gap:10px}
 #shell .v449-day{font-size:13px;color:#536b5b;display:flex;align-items:center;justify-content:space-between}
-#shell .v449-milk-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-#shell .v449-milk-box{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;border:1px solid #d4e3d8;background:#fff;border-radius:12px;padding:12px;min-width:0;color:#173c2f}
-#shell .v449-milk-box.outgoing{background:#f1f7f5}
-#shell .v449-milk-box strong{font-size:clamp(19px,5vw,29px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;max-width:100%}
-#shell .v449-milk-box b{font-size:clamp(14px,4vw,20px);color:#176747;overflow-wrap:anywhere;max-width:100%}
-#shell .v449-milk-box small{font-size:11px;color:#8b6220}
-#shell .v449-advance-box{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));text-align:left;gap:8px;padding:10px;background:#e8f1e9;border:1px solid #d4e3d8;border-radius:10px;color:#174b30}
-#shell .v449-advance-box span{display:flex;flex-direction:column;gap:4px;min-width:0}
-#shell .v449-advance-box span+span{border-left:1px solid #c7d8cc;padding-left:8px}
-#shell .v449-advance-box strong{font-size:clamp(15px,4.5vw,22px);overflow-wrap:anywhere}
-#shell .v449-advance-box small{font-size:11px;line-height:1.4}
-#shell .v449-home-links{display:grid;gap:6px}
-#shell .v449-home-links button{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #d4e3d8;border-radius:8px;background:white;text-align:left;color:#173c2f}
-#shell .v449-home-links button b{flex:1}
 #shell .v449-sale-context,#shell .v449-sale-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0 0 6px}
 #shell .v449-sale-metrics,.studio-generator .v449-sale-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 #shell .v449-sales label,.studio-generator label{display:grid;gap:3px;min-width:0;font-size:12px}
@@ -1207,13 +1192,6 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell .v449-sale-price{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
 
 /* v450: direct daily navigation, register-first sales and readable rate rules. */
-#shell .v449-home{gap:12px}
-#shell .v449-milk-box{gap:5px;padding:12px 10px;align-items:stretch}
-#shell .v449-milk-box>span:first-child{font-weight:650;font-size:14px}
-#shell .v450-home-route{display:block;border-top:1px solid #dae7df;padding-top:9px;margin-top:auto;color:#176747;font-size:13px;font-weight:700}
-#shell .v449-milk-box>strong{line-height:1.25}
-#shell .v449-advance-box{padding:12px 10px}
-#shell .v449-advance-box small{font-size:12px}
 #shell .v450-back{min-height:36px;padding:5px 10px;width:fit-content;font-size:13px}
 #shell .v450-sale-register,#shell .v450-rules{display:grid;gap:10px;min-width:0;max-width:900px;margin:auto}
 #shell .v450-sale-day{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:5px;align-items:stretch}
@@ -1289,3 +1267,22 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #shell.owner-keyboard-edit .studio-main .studio-scroll{max-height:calc(var(--owner-visible-height,100dvh) - 106px);min-height:75px}
  #shell.owner-keyboard-edit .studio-purpose,#shell.owner-keyboard-edit .studio-page>[data-action="studioGenerate"],#shell.owner-keyboard-edit .v450-studio-save{display:none}
 }
+
+/* v451: four actionable home cards, conditional review/stock alerts. */
+#shell .v451-home{display:grid;gap:12px;width:100%;max-width:900px;margin-inline:auto;min-width:0;box-sizing:border-box}
+#shell .v451-home-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:stretch}
+#shell .v451-home-card{display:flex;flex-direction:column;align-items:stretch;gap:5px;min-width:0;min-height:158px;padding:12px;text-align:left;border:1px solid #d4e3d8;border-radius:12px;background:#fff;color:#173c2f;box-sizing:border-box;white-space:normal}
+#shell .v451-home-card.outgoing{background:#f0f6f3}
+#shell .v451-home-card.v451-feed-card{background:#e8f3e9}
+#shell .v451-home-card.v449-advance-box{background:#fff}
+#shell .v451-card-title{display:flex;align-items:center;gap:6px;font-weight:750;font-size:14px;line-height:1.35}
+#shell .v451-card-icon{flex:none;display:grid;place-items:center;width:20px;height:20px;color:#25734e;font-size:21px;line-height:1;font-weight:700}
+#shell .v451-home-card strong{font-size:clamp(19px,5vw,27px);line-height:1.28;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#shell .v451-home-card b{font-size:clamp(15px,4vw,20px);color:#176747;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#shell .v451-home-card small,#shell .v451-feed-qty{font-size:12px;line-height:1.4;color:#536b5b;overflow-wrap:anywhere}
+#shell .v451-home-card .v451-pending-rate{color:#865b16}
+#shell .v451-home-card .v450-home-route{display:block;border-top:1px solid #d4e3d8;padding-top:9px;margin-top:auto;color:#176747;font-size:13px;font-weight:700;line-height:1.4}
+#shell .v451-home-alerts{display:grid;gap:6px}
+#shell .v451-home-alert{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 12px;border:1px solid #ead9ac;background:#fff6e2;border-radius:9px;color:#78551b;text-align:left;font-size:13px}
+#shell .v451-home-alert b{flex:none;font-variant-numeric:tabular-nums}
+@media(max-width:360px){#shell .v451-home-grid{gap:7px}#shell .v451-home-card{padding:9px;min-height:150px}#shell .v451-card-title{font-size:13px;gap:4px}#shell .v451-card-icon{width:17px;height:17px;font-size:18px}}

@@ -40,7 +40,14 @@ def main():
                     data = {'incoming_litres':'63.5', 'incoming_amount':'2540',
                             'outgoing_litres':sum(float(x['litres']) for x in rows),
                             'outgoing_amount':sum(float(x['amount']) for x in rows),
-                            'advance_outstanding':'10000', 'month_billed_interest':'125'}
+                            'advance_outstanding':'10000', 'month_billed_interest':'125',
+                            'feed_sales_amount':'2820', 'feed_sales_quantities':[
+                                {'unit':'BAG', 'quantity':'2'}, {'unit':'KG','quantity':'5.5'}],
+                            'pending_review_count':1, 'low_stock_count':1}
+                elif p == '/api/feed/dashboard':
+                    data = {'total_inventory_value':'100', 'products':[], 'low_stock_alerts':[{}]}
+                elif p.endswith('/term-ledger/feed'):
+                    data = {'rows':[], 'next_offset':None}
                 elif p == '/api/v2/milk-sales' and method == 'GET':
                     data = {'rows':[x for x in sales if x['dispatch_date'] == q['day'][0]]}
                 elif p == '/api/v2/milk-sales/preview':
@@ -94,7 +101,17 @@ def main():
                 page.set_viewport_size({'width':width,'height':800})
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'), width
             page.set_viewport_size({'width':360,'height':800})
+        assert page.locator('.v451-home-card').count() == 4
+        assert '2,820' in page.locator('.v451-feed-card').inner_text()
+        assert '2 bags · 5.5 kg' in page.locator('.v451-feed-card').inner_text()
+        assert page.locator('.v451-home-alert').count() == 2
         width_check()
+        page.locator('.v451-feed-card').click()
+        page.locator('[data-action=feedTab][data-value=sales][aria-selected=true]').wait_for()
+        page.locator('#mobileNav [data-page=home]').click()
+        page.locator('[data-action=homeFeedStock]').click()
+        page.locator('[data-action=feedTab][data-value=stock][aria-selected=true]').wait_for()
+        page.locator('#mobileNav [data-page=home]').click()
         page.locator('.incoming').click()
         page.locator('#quickRoll').wait_for()
         assert page.locator('.milk-work-tabs [role=tab]').count()==3
