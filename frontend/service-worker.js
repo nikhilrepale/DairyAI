@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v442-compact-entry-validation";
+const CACHE_NAME = "dairyai-shell-v443-farmer-register-centre-defaults";
 const SHELL_ASSETS = [
   "/",
   "/owner/",

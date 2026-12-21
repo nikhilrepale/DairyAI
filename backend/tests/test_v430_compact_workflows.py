@@ -24,7 +24,7 @@ def test_compact_register_is_paginated_scoped_and_bounded(env):
         small_count = len(selects)
         assert r.json()['total'] == 20
         assert r.json()['next_offset'] == 2
-        assert set(r.json()['rows'][0]) == {'id','code','name','phone','whatsapp_phone','village','payout_method','center_id','center_name'}
+        assert set(r.json()['rows'][0]) == {'id','code','name','phone','whatsapp_phone','village','payout_method','center_id','center_name','bachat_per_litre','difference_per_litre','term_interest_rate'}
         selects.clear()
         r = client.get(path + '?compact=true&limit=20', headers=tokens['OWNER'])
         assert {row['id'] for row in r.json()['rows']} == set(ids)

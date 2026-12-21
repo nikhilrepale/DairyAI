@@ -90,7 +90,7 @@ def read_workbook(payload, filename):
             if key in aliases:
                 if field in headers:raise HTTPException(422,'Duplicate workbook column')
                 headers[field]=j
-    if not {'center','roll','name'}<=headers.keys():raise HTTPException(422,'Workbook must contain centre, roll/code and name columns')
+    if not {'roll','name'}<=headers.keys():raise HTTPException(422,'Workbook must contain roll/code and name columns')
     rows=[]
     for i,line in enumerate(raw[1:],2):
         if not any(v for v,_ in line):continue
@@ -171,8 +171,8 @@ def inspect_import(db,dairy_id,rows,mapping,overrides,skip_blank,digest,row_cent
                 issues.append('name');errors.append('Farmer name is missing; review identifying details')
             elif not row['name_ok'] or not 2<=len(row['name'])<=120:
                 issues.append('name');errors.append('Review converted farmer name')
-            if not row['roll'] or len(row['roll'])>30 or not row['center']:
-                issues.append('roll');errors.append('Centre and original roll are required')
+            if not row['roll'] or len(row['roll'])>30:
+                issues.append('roll');errors.append('Original roll is required')
             if center is None:
                 issues.append('unmapped')
             if rolls[key]>1:

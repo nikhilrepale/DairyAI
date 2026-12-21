@@ -2571,10 +2571,19 @@ function farmerRegisterCells(f){
 
  </tr>`;
 }
+// The owner directory is a four-column register on desktop and mobile.
+function farmerRegisterRow(f,selectedCentre){
+ const decimal=v=>{if(v==null)return '—';const raw=String(v);return raw.startsWith('-')?'-'+milkDecimal(raw.slice(1)):milkDecimal(raw);};
+ const difference=f.difference_per_litre==null?'—':(Number(f.difference_per_litre)>0?'+':'')+decimal(f.difference_per_litre);
+ const interest=f.term_interest_rate===undefined?'—':f.term_interest_rate===null?t('डेअरी दर','Dairy rate'):decimal(f.term_interest_rate)+'%';
+ return `<tr class="farmer-register-row clickable" tabindex="0" data-action="customerDetail" data-id="${Number(f.id)}">
+ <td class="farmer-directory-name"><b>${clean(f.name)}</b>${selectedCentre?'':`<small>${clean(f.center_name||'—')}</small>`}</td>
+ <td class="numeric">${clean(decimal(f.bachat_per_litre))}</td><td class="numeric">${clean(difference)}</td><td class="numeric">${clean(interest)}</td>
+ </tr>`;
+}
 function renderFarmerRegisterRows(){
  const tbody=$('#farmerRegisterBody');if(!tbody)return;
- tbody.innerHTML=farmerRegister.rows.map(f=>`<tr class="farmer-register-row clickable" tabindex="0" data-action="customerDetail" data-id="${Number(f.id)}"><td><b>${clean(f.code)}</b></td><td>${clean(f.name)}</td><td>${clean(f.center_name||'—')}</td><td>${clean(f.phone||'—')}</td><td>›</td></tr>`).join('')||`<tr><td colspan="5">${empty()}</td></tr>`;
- const cards=$('#ownerFarmerCards');if(cards)cards.innerHTML=farmerRegister.rows.map(f=>`<button type="button" class="owner-directory-card farmer-compact-row" data-action="customerDetail" data-id="${Number(f.id)}"><b class="farmer-roll">${clean(f.code)}</b><span class="farmer-compact-name"><b>${clean(f.name)}</b>${farmerRegister.center?'':`<small>${clean(f.center_name||'—')}</small>`}</span><span aria-hidden="true">›</span></button>`).join('')||empty();
+ tbody.innerHTML=farmerRegister.rows.map(f=>farmerRegisterRow(f,farmerRegister.center)).join('')||`<tr><td colspan="4">${empty()}</td></tr>`;
  const count=$('#farmerRegisterCount');if(count)count.textContent=farmerRegister.total===farmerRegister.rows.length?t(`${farmerRegister.total} शेतकरी`,`${farmerRegister.total} farmers`):t(`${farmerRegister.total} शेतकरी · ${farmerRegister.rows.length} दाखवले`,`${farmerRegister.rows.length} of ${farmerRegister.total} farmers`);
  const more=$('#farmerRegisterMore');if(more)more.hidden=farmerRegister.next===null;
 }
@@ -2607,11 +2616,10 @@ async function customersPage(){
 
  <section class="panel farmer-register-panel"><div class="directory-compact-head"><div class="directory-count small-muted" id="farmerRegisterCount"></div>${btn('＋ '+t('जोडा','Add'),'newCustomer','primary')}</div>
  <div class="farmer-register-toolbar compact-directory-tools"><label class="directory-search"><input id="customerSearch" type="search" placeholder="${t('रोल / नाव / केंद्र शोधा','Roll / name / centre')}" value="${clean(farmerRegister.q)}" autocomplete="off"></label><label class="directory-centre"><select id="farmerRegisterCenter" aria-label="${t('केंद्र','Centre')}"><option value="">${t('सर्व केंद्रे','All centers')}</option>${state.centers.map(c=>`<option value="${c.id}" ${String(c.id)===farmerRegister.center?'selected':''}>${clean(c.name)}</option>`).join('')}</select></label></div>
- <p class="small-muted farmer-register-hint">${t('← → आडवे स्क्रोल · ↑ ↓ शेतकरी बदला · Enter तपशील · F शोध · N नवीन','Horizontal scroll · Up/Down change farmer · Enter details · F search · N new')}</p>
  <div id="farmerRegisterStatus" role="status" class="small-muted"></div>
- <div class="farmer-register-scroll" tabindex="0" aria-label="${t('पूर्ण शेतकरी नोंदवही','Full farmer register')}">
- <table class="farmer-register-table compact-directory-table"><thead><tr>${[t('रोल','Roll'),t('शेतकरी','Farmer'),t('केंद्र','Centre'),t('मोबाईल','Mobile'),''].map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody id="farmerRegisterBody"></tbody></table></div>
- <div id="ownerFarmerCards" class="owner-directory-cards"></div>
+ <div class="farmer-register-scroll farmer-financial-register" tabindex="0" aria-label="${t('शेतकरी नोंदवही','Farmer register')}">
+ <table class="farmer-register-table compact-directory-table"><colgroup><col class="farmer-name-col"><col><col><col></colgroup><thead><tr>
+ <th scope="col">${t('शेतकरी','Farmer')}</th><th scope="col" class="numeric">${t('अनामत','Savings')}<small>${t('₹/लि.','₹/L')}</small></th><th scope="col" class="numeric">${t('फरक','Difference')}<small>${t('₹/लि.','₹/L')}</small></th><th scope="col" class="numeric">${t('व्याज','Interest')}<small>${t('% / टर्म','% / term')}</small></th></tr></thead><tbody id="farmerRegisterBody"></tbody></table></div>
  <div class="farmer-register-footer"><button id="farmerRegisterMore" class="btn outline" hidden>${t('पुढील 250 शेतकरी','Next 250 farmers')} ↓</button></div></section></div>`;
  let timer;$('#customerSearch').addEventListener('input',e=>{clearTimeout(timer);farmerRegister.q=e.target.value.trim();timer=setTimeout(()=>loadFarmerRegister(),150)});
  $('#farmerRegisterCenter').onchange=e=>{farmerRegister.center=e.target.value;loadFarmerRegister()};

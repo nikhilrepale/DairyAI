@@ -145,6 +145,19 @@
 
   // Workbook migration remains platform-admin only. Keep edits in this form's
   // memory (not localStorage), validate the exact selections, then commit.
+  function workbookCentreName(destination,centres){
+    return destination?.id?centres.find(c=>Number(c.id)===Number(destination.id))?.name||'':destination?.name||'';
+  }
+  function updateWorkbookInheritedCentres(host,source,name){
+    for(const row of host.querySelectorAll('[data-import-row]')){
+      if(row.dataset.sourceCenter!==source)continue;
+      const select=row.querySelector('[data-import-row-center]');
+      // Keep value="default" (not a copied ID): subsequent group changes are inherited.
+      const inherited=[...select.options].find(o=>o.value==='default');
+      if(inherited)inherited.textContent=name||'वर केंद्र निवडा';
+      if(select.value==='default'){const status=row.querySelector('[data-import-row-status]');if(status&&row.dataset.importStatus!=='skip_blank')status.textContent='पुन्हा तपासा';}
+    }
+  }
   function workbookCanCommit(preview,reviewed,busy,completed){
     const c=preview?.counts||{};
     return !busy&&!completed&&!!preview&&!preview.already_imported&&!c.blocked&&!c.unmapped&&c.ready>0&&reviewed;
@@ -169,7 +182,7 @@
       });
       host.querySelectorAll('[data-import-line]').forEach(input=>{
         const key=input.dataset.importLine;
-        if(input.value.trim()!==input.dataset.original)edits[key]=input.value.trim();
+        if(input.value.trim()!==input.dataset.original||Object.hasOwn(edits,key))edits[key]=input.value.trim();
       });
     }
     function invalidate(){
@@ -185,23 +198,22 @@
     function showPreview(result){
       const c=result.counts||{},conf=result.conflicts||{},opts=centers.map(center=>`<option value="${Number(center.id)}">${esc(center.name)}</option>`).join('');
       const centreSelect=(attr,key,defaultLabel)=>`<div class="import-choice"><select ${attr}="${esc(key)}"><option value="${defaultLabel?'default':''}">${esc(defaultLabel||'केंद्र निवडा')}</option>${opts}<option value="new">＋ नवीन केंद्र</option></select><input type="text" maxlength="120" placeholder="नवीन केंद्राचे नाव" hidden></div>`;
-      const cells=result.centers.map(source=>`<tr><td>${esc(source.code||'—')}</td><td>${source.count}</td><td>${centreSelect('data-import-center',source.code,'')}</td></tr>`).join('');
+      const cells=result.centers.map(source=>`<tr><td>${esc(source.code||'केंद्र नसलेल्या नोंदी')}</td><td>${source.count}</td><td>${centreSelect('data-import-center',source.code,'')}</td></tr>`).join('');
       const hasIssue=(r,issue)=>Array.isArray(r.issues)&&r.issues.includes(issue);
       const conflicts=result.rows.filter(r=>hasIssue(r,'roll_conflict')||hasIssue(r,'existing_roll_conflict'));
       const names=result.rows.filter(r=>hasIssue(r,'name'));
       const issues=result.rows.filter(r=>r.status==='blocked'||r.status==='unmapped');
       if(tab!=='all'&&!issues.length)tab='all';
-      const translations={'Duplicate roll within destination centre':'एकाच केंद्रात रोल जुळतो','Existing roll belongs to a different farmer':'हा रोल दुसऱ्या शेतकऱ्याचा आहे','Review converted farmer name':'नाव दुरुस्त करा','Farmer name is missing; review identifying details':'नाव भरा','Centre and original roll are required':'मूळ केंद्र / रोल तपासा'};
+      const translations={'Duplicate roll within destination centre':'एकाच केंद्रात रोल जुळतो','Existing roll belongs to a different farmer':'हा रोल दुसऱ्या शेतकऱ्याचा आहे','Review converted farmer name':'नाव दुरुस्त करा','Farmer name is missing; review identifying details':'नाव भरा','Centre and original roll are required':'मूळ केंद्र / रोल तपासा','Original roll is required':'मूळ रोल तपासा'};
       const rows=result.rows.map(r=>{
         const isConflict=hasIssue(r,'roll_conflict')||hasIssue(r,'existing_roll_conflict'),isName=hasIssue(r,'name'),isIssue=r.status==='blocked'||r.status==='unmapped';
-        const targetLabel=typeof r.target==='number'?(centers.find(x=>Number(x.id)===r.target)?.name||'केंद्र'):r.target||'केंद्र निवडा';
-        // Default option always means the source mapping, not the last override.
-        const defaultMap=mapping[r.center],defaultName=defaultMap?.id?centers.find(x=>Number(x.id)===defaultMap.id)?.name:defaultMap?.name;
-        return `<tr data-import-row data-issue="${isIssue?1:0}" data-conflict="${isConflict?1:0}" data-name-issue="${isName?1:0}">
-          <td>${esc(r.center)} / ${esc(r.roll)}<small>ओळ ${r.line}</small></td>
+        // Inherited destination is displayed directly in the row selector.
+        const defaultName=workbookCentreName(mapping[r.center],centers);
+        return `<tr data-import-row data-source-center="${esc(r.center)}" data-import-status="${esc(r.status)}" data-issue="${isIssue?1:0}" data-conflict="${isConflict?1:0}" data-name-issue="${isName?1:0}">
+          <td>${esc(r.center||'—')} / ${esc(r.roll)}<small>ओळ ${r.line}</small></td>
           <td><input data-import-line="${r.line}" data-original="${esc(r.name)}" value="${esc(r.name)}" maxlength="120" aria-label="शेतकरी नाव ओळ ${r.line}"></td>
-          <td>${centreSelect('data-import-row-center',r.line,'मूळ केंद्र: '+(defaultName||'निवडा'))}<small>${esc(targetLabel)}</small></td>
-          <td class="${isIssue?'import-row-error':''}">${esc(({ready:'तयार',existing:'आधीच आहे',blocked:'तपासा',unmapped:'केंद्र निवडा',skip_blank:'रिकामे वगळले'})[r.status]||r.status)}
+          <td>${centreSelect('data-import-row-center',r.line,defaultName||'वर केंद्र निवडा')}</td>
+          <td class="${isIssue?'import-row-error':''}"><span data-import-row-status>${esc(({ready:'तयार',existing:'आधीच आहे',blocked:'तपासा',unmapped:'केंद्र निवडा',skip_blank:'रिकामे वगळले'})[r.status]||r.status)}</span>
           ${r.errors?.length?'<small>'+esc(r.errors.map(e=>translations[e]||e).join(' · '))+'</small>':''}
           ${r.warnings?.length?'<small>'+esc(r.warnings.filter(w=>w!=='Legacy Marathi; verify spelling').join(' · '))+'</small>':''}</td></tr>`;
       }).join('');
@@ -225,16 +237,24 @@
         host.querySelectorAll('[data-import-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.importTab===tab)));
       };
       host.querySelectorAll('[data-import-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.importTab;paintTab();});
-      const bindChoice=(select,m)=>{
+      const bindChoice=(select,m,onEdit)=>{
         const input=select.parentElement.querySelector('input');
         if(m?.id)select.value=String(m.id);
         if(m?.name){select.value='new';input.value=m.name;}
         input.hidden=select.value!=='new';
-        select.onchange=()=>{input.hidden=select.value!=='new';invalidate();};
-        input.oninput=invalidate;
+        select.onchange=()=>{input.hidden=select.value!=='new';onEdit();invalidate();};
+        input.oninput=()=>{onEdit();invalidate();};
       };
-      host.querySelectorAll('[data-import-center]').forEach(select=>bindChoice(select,mapping[select.dataset.importCenter]));
-      host.querySelectorAll('[data-import-row-center]').forEach(select=>bindChoice(select,rowCenters[select.dataset.importRowCenter]));
+      host.querySelectorAll('[data-import-center]').forEach(select=>{
+        const source=select.dataset.importCenter;
+        bindChoice(select,mapping[source],()=>{
+          const dest=mapValue(select,select.parentElement.querySelector('input'));
+          if(dest)mapping[source]=dest;else delete mapping[source];
+          // Update only rows in this source group; preserve deliberate per-row overrides.
+          updateWorkbookInheritedCentres(host,source,workbookCentreName(dest,centers));
+        });
+      });
+      host.querySelectorAll('[data-import-row-center]').forEach(select=>bindChoice(select,rowCenters[select.dataset.importRowCenter],()=>{}));
       host.querySelectorAll('[data-import-line]').forEach(input=>input.oninput=invalidate);
       paintTab();
       field('confirm_review').checked=false;
@@ -322,7 +342,7 @@
        <input name="village" maxlength="100" placeholder="गाव" aria-label="गाव">
        <select name="center_id" id="setupCenters"><option value="">केंद्र (पर्यायी)</option></select>
        <button type="submit">＋ शेतकरी जोडा</button></form>
-      <details class="onboard-action"><summary>Excel मधून शेतकरी आयात</summary>
+      <details class="onboard-action"><summary>Excel / CSV मधून शेतकरी आयात</summary>
       <form id="setupWorkbook" class="workbook-import">
        <label>Excel / CSV <input name="file" type="file" accept=".xls,.xlsx,.csv" required></label>
        <label>दुधाचा प्रकार <select name="milk_category" required><option value="" selected disabled>--</option><option value="COW1">गाय</option><option value="COW2">गाय २</option><option value="BUFFALO">म्हैस</option></select></label>

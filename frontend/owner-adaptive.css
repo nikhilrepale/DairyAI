@@ -1038,3 +1038,28 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #shell.owner-quick-edit #quickMilkForm .field :is(input,select),#shell.owner-quick-edit #quickMilkForm #quickDate,#shell.owner-quick-edit #quickMilkForm>.entry-shifts .chip{min-height:38px;height:38px}
  #shell.owner-quick-edit .manual-milk-panel{padding:4px}
 }
+
+/* v443: financial farmer directory, same four columns on narrow and wide screens. */
+#shell .farmer-financial-register{display:block;min-width:0;width:100%;max-width:100%;border-radius:7px;overflow-x:hidden}
+#shell .farmer-financial-register .compact-directory-table{width:100%;min-width:0;max-width:100%;table-layout:fixed;white-space:normal;border-spacing:0}
+#shell .farmer-financial-register .farmer-name-col{width:43%}
+#shell .farmer-financial-register :is(th,td){padding:5px 7px;min-width:0;overflow-wrap:anywhere;white-space:normal;vertical-align:middle}
+#shell .farmer-financial-register .numeric{text-align:right;font-variant-numeric:tabular-nums;font-weight:400}
+#shell .farmer-financial-register th{font-weight:650;text-align:left}
+#shell .farmer-financial-register th.numeric{font-weight:650;text-align:right}
+#shell .farmer-financial-register th small,#shell .farmer-financial-register .farmer-directory-name small{display:block;color:var(--muted);font-size:.87em;font-weight:400;line-height:1.2}
+#shell .farmer-financial-register .farmer-directory-name b{font-weight:600;overflow-wrap:anywhere}
+#shell .farmer-financial-register tbody td{height:44px}
+#shell .farmer-register-panel #farmerRegisterStatus:empty{display:none}
+#shell .farmer-register-panel .compact-directory-tools{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:5px}
+#shell .farmer-register-panel .compact-directory-tools :is(.directory-search,.directory-centre){grid-column:auto;max-width:none;min-width:0}
+@media(max-width:790px),(pointer:coarse){
+ #shell .farmer-financial-register{display:block;overflow:visible;max-height:none}
+ #shell .farmer-financial-register .compact-directory-table{font-size:13px}
+ #shell .farmer-financial-register :is(th,td){padding:4px 4px;line-height:1.25}
+ #shell .farmer-financial-register tbody td{height:44px}
+ #shell .farmer-financial-register th small{font-size:10px}
+ #shell .farmer-financial-register .farmer-directory-name small{font-size:11px}
+ #shell .farmer-register-panel .compact-directory-tools :is(input,select){width:100%;min-width:0;min-height:40px;height:40px;font-size:13px;padding:4px 6px}
+ #shell .farmer-register-panel .directory-compact-head{margin-bottom:5px}
+}

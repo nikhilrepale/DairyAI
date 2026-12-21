@@ -456,6 +456,26 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
 
 
 
+def _register_differences(db: Session, did: int, ids: list[int]):
+    """Latest effective rate difference for this page, in one scoped query."""
+    if not ids:
+        return {}
+    latest_difference = (db.query(FarmerMilkDifference.customer_id.label('customer_id'),
+                                  func.max(FarmerMilkDifference.effective_from).label('effective_from'))
+                         .filter(FarmerMilkDifference.dairy_id == did,
+                                 FarmerMilkDifference.customer_id.in_(ids),
+                                 FarmerMilkDifference.effective_from <= date.today())
+                         .group_by(FarmerMilkDifference.customer_id).subquery())
+    difference_rows = (db.query(FarmerMilkDifference.customer_id,
+                                FarmerMilkDifference.per_litre,
+                                FarmerMilkDifference.effective_from)
+                       .join(latest_difference, and_(
+                           FarmerMilkDifference.customer_id == latest_difference.c.customer_id,
+                           FarmerMilkDifference.effective_from == latest_difference.c.effective_from))
+                       .filter(FarmerMilkDifference.dairy_id == did).all())
+    return {fid: (amount, effective_from) for fid, amount, effective_from in difference_rows}
+
+
 # Dense owner register: one page query plus four grouped queries, not one API/SQL
 # request per farmer. Sensitive fields stay masked and OWNER/MANAGER-only.
 @router.get('/owner/farmer-register')
@@ -490,11 +510,21 @@ def owner_farmer_register(
     if compact:
         rows = query.with_entities(Customer.id, Customer.code, Customer.name, Customer.phone,
             Customer.whatsapp_phone, Customer.village, Customer.payout_method,
-            CenterFarmer.center_id, DairyCenter.name.label('center_name')).order_by(
+            CenterFarmer.center_id, DairyCenter.name.label('center_name'),
+            FarmerMasterProfile.bachat_per_litre, FarmerMasterProfile.term_interest_rate).order_by(
                 Customer.code, Customer.id).offset(offset).limit(limit).all()
-        return {'rows': [dict(r._mapping) for r in rows], 'total': total,
+        differences = _register_differences(db, did, [r.id for r in rows])
+        result = []
+        for row in rows:
+            item = dict(row._mapping)
+            # Keep exact decimal semantics and distinguish an inherited rate from zero.
+            item['bachat_per_litre'] = str(row.bachat_per_litre or 0)
+            item['term_interest_rate'] = str(row.term_interest_rate) if row.term_interest_rate is not None else None
+            item['difference_per_litre'] = str(differences[row.id][0]) if row.id in differences else '0'
+            result.append(item)
+        return {'rows': result, 'total': total,
                 'offset': offset, 'limit': limit,
-                'next_offset': offset + limit if offset + limit < total else None}
+                'next_offset': offset + len(result) if offset + len(result) < total else None}
     joined = query.order_by(Customer.code, Customer.id).offset(offset).limit(limit).all()
     ids = [farmer.id for farmer, _, _, _ in joined]
     if not ids:
@@ -524,20 +554,7 @@ def owner_farmer_register(
     # One bounded query for the whole visible page, not one query per farmer.
     # An effective-dated difference can affect a finalized bill, so this is
     # display-only; changes still use the audited versioned finance endpoint.
-    latest_difference = (db.query(FarmerMilkDifference.customer_id.label('customer_id'),
-                                  func.max(FarmerMilkDifference.effective_from).label('effective_from'))
-                         .filter(FarmerMilkDifference.dairy_id == did,
-                                 FarmerMilkDifference.customer_id.in_(ids),
-                                 FarmerMilkDifference.effective_from <= date.today())
-                         .group_by(FarmerMilkDifference.customer_id).subquery())
-    difference_rows = (db.query(FarmerMilkDifference.customer_id,
-                                FarmerMilkDifference.per_litre,
-                                FarmerMilkDifference.effective_from)
-                       .join(latest_difference, and_(
-                           FarmerMilkDifference.customer_id == latest_difference.c.customer_id,
-                           FarmerMilkDifference.effective_from == latest_difference.c.effective_from))
-                       .filter(FarmerMilkDifference.dairy_id == did).all())
-    differences = {fid: (amount, effective_from) for fid, amount, effective_from in difference_rows}
+    differences = _register_differences(db, did, ids)
 
     result = []
     for farmer, profile, assignment, center in joined:
