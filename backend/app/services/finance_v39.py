@@ -7,7 +7,7 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
-from ..models import (AnnualMilkRebate, MilkBonusAward, FarmerMilkDifference, PlatformDairyPricing,
+from ..models import (AnnualMilkRebate, MilkBonusAward, FarmerMilkDifference, FarmerLitreGhasara, PlatformDairyPricing,
                       PlatformFarmerFee, PlatformConfiguration, Dairy)
 from .settlements import cash, dec, ZERO
 
@@ -42,6 +42,12 @@ class TermAdjustments:
             FarmerMilkDifference.effective_from <= end
         ).order_by(FarmerMilkDifference.effective_from).all():
             self.differences[rule.customer_id].append(rule)
+        self.ghasara_rules = defaultdict(list)
+        for rule in db.query(FarmerLitreGhasara).filter(
+            FarmerLitreGhasara.dairy_id == dairy_id,
+            FarmerLitreGhasara.effective_from <= end
+        ).order_by(FarmerLitreGhasara.effective_from).all():
+            self.ghasara_rules[rule.customer_id].append(rule)
         self.rebates = {r.customer_id: r for r in db.query(AnnualMilkRebate).filter(
             AnnualMilkRebate.dairy_id == dairy_id,
             AnnualMilkRebate.status == 'APPROVED',
@@ -73,6 +79,22 @@ class TermAdjustments:
             details.append({'date': row['date'], 'scan_row_id': row['scan_row_id'],
                             'per_litre': str(per_litre), 'difference': str(difference)})
         return cash(amount), details
+
+    def ghasara(self, farmer_id, milk_rows):
+        """Use each approved delivery's actual rate/value; cash rounding once per bill."""
+        from decimal import ROUND_HALF_UP
+        litres, amount = ZERO, ZERO
+        used = {}
+        for line in milk_rows:
+            rule = selected_at(self.ghasara_rules[farmer_id], date.fromisoformat(line['date']))
+            if not rule or not rule.deduction_litres:
+                continue
+            ratio = dec(rule.deduction_litres) / dec(rule.base_litres)
+            litres += dec(line['litres']) * ratio
+            amount += dec(line['amount']) * ratio
+            used[rule.effective_from] = {'effective_from': str(rule.effective_from),
+                'base_litres': str(rule.base_litres), 'deduction_litres': str(rule.deduction_litres)}
+        return litres.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP), cash(amount), list(used.values())
 
     def for_farmer(self, farmer_id, milk_rows, base_payable, litres):
         difference, details = self.difference(farmer_id, milk_rows)

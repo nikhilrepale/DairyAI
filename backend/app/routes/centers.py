@@ -3,7 +3,8 @@
 Cow IDs here mean an official cattle identifier, not the COW1/COW2 milk
 saving categories. IFSC autocomplete is scoped to the dairy and branch.
 """
-from datetime import date
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 import secrets
 from threading import BoundedSemaphore
 from decimal import Decimal
@@ -20,7 +21,7 @@ from ..database import get_db
 from ..schemas import FeedSaleIn
 from ..models import (Customer, User, DairyMembership, DairyCenter, CenterCollector,
                       CenterFarmer, FarmerMasterProfile, FarmerCowId, DairyBankBranch,
-                      Advance, AnamatEntry, LedgerEntry, FarmerMilkDifference)
+                      Advance, AnamatEntry, LedgerEntry, FarmerMilkDifference, FarmerLitreGhasara, Dairy, BillingPeriod)
 from ..security import EcosystemDep, TenantContext, hash_password, require_v3_roles, validate_regular_password
 from ..services.audit import record_audit
 from ..services.master_codes import center_code
@@ -304,6 +305,19 @@ def _masked_pan(profile):
     return 'Saved (encrypted)' if profile and profile.pan_encrypted else ''
 
 
+def latest_ghasara(db, dairy_id, farmer_id):
+    return db.query(FarmerLitreGhasara).filter_by(
+        dairy_id=dairy_id, customer_id=farmer_id).order_by(
+        FarmerLitreGhasara.effective_from.desc()).first()
+
+
+def ghasara_info(row):
+    return {'enabled': bool(row and row.deduction_litres),
+            'base_litres': str(row.base_litres) if row else '100',
+            'deduction_litres': str(row.deduction_litres) if row else '0',
+            'effective_from': str(row.effective_from) if row else None}
+
+
 @router.get('/farmer-profiles/{farmer_id}')
 def farmer_profile(farmer_id:int,ctx:Manage,db:Session=Depends(get_db)):
     farmer=require_farmer_access(db,ctx,farmer_id)
@@ -321,7 +335,8 @@ def farmer_profile(farmer_id:int,ctx:Manage,db:Session=Depends(get_db)):
             'version': profile.version if profile else 1,
             'aadhaar_last4':profile.aadhaar_last4 if profile else None,
             'pan_status':_masked_pan(profile), 'verified':bool(profile.verified) if profile else False,
-            'cow_ids':[c[0] for c in cows]}
+            'cow_ids':[c[0] for c in cows],
+            'ghasara':ghasara_info(latest_ghasara(db,ctx.dairy.id,farmer_id))}
 
 
 class FarmerProfileUpdate(BaseModel):
@@ -607,6 +622,35 @@ def owner_farmer_register(
             'next_offset': offset + len(result) if offset + len(result) < total else None}
 
 
+class GhasaraUpdate(BaseModel):
+    enabled: bool
+    base_litres: Decimal = Field(default=Decimal('100'), gt=0, max_digits=10, decimal_places=3)
+    deduction_litres: Decimal = Field(default=Decimal('0'), ge=0, max_digits=10, decimal_places=3)
+
+
+def save_ghasara(db, ctx, farmer_id, body):
+    if ctx.membership.role != 'OWNER':
+        raise HTTPException(403, 'Only the owner can change litre ghasara')
+    base, deduction = body.base_litres, body.deduction_litres if body.enabled else Decimal('0')
+    if (body.enabled and deduction <= 0) or deduction >= base:
+        raise HTTPException(422, 'Deduction must be positive and smaller than base litres')
+    did = ctx.dairy.id
+    current = latest_ghasara(db, did, farmer_id)
+    if (not current and not deduction) or (current and current.base_litres == base and current.deduction_litres == deduction):
+        return
+    # Only future/current milk dates, never dates covered by a frozen bill.
+    day = datetime.now(ZoneInfo('Asia/Kolkata')).date()
+    frozen = db.query(func.max(BillingPeriod.end_date)).filter_by(dairy_id=did,status='FINALIZED').scalar()
+    effective = max(day, frozen+timedelta(days=1)) if frozen else day
+    if current and current.effective_from >= effective:
+        current.base_litres, current.deduction_litres, current.created_by = base, deduction, ctx.user.id
+    else:
+        db.add(FarmerLitreGhasara(dairy_id=did, customer_id=farmer_id,
+            effective_from=effective, base_litres=base, deduction_litres=deduction, created_by=ctx.user.id))
+    record_audit(db,did,ctx.user.id,'farmer_ghasara_updated','customer',farmer_id,
+                 {'effective_from':str(effective),'base_litres':str(base),'deduction_litres':str(deduction)})
+
+
 class OwnerFarmerCompleteEdit(FarmerProfileUpdate):
     """One atomic save for farmer details and optional encrypted banking details."""
     name: str = Field(min_length=2, max_length=120)
@@ -617,6 +661,7 @@ class OwnerFarmerCompleteEdit(FarmerProfileUpdate):
     expected_version: int = Field(ge=1)
     bank_details: dict | None = None
     payout_method: Literal['BANK', 'CASH'] | None = None
+    ghasara: GhasaraUpdate | None = None
 
 
 @router.put('/owner/farmers/{farmer_id}/complete')
@@ -628,6 +673,8 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
     If bank data is supplied, validation happens before any farmer mutation.
     """
     did = ctx.dairy.id
+    if body.ghasara is not None:
+        db.query(Dairy).filter_by(id=did).with_for_update().one()
     farmer = (db.query(Customer).filter_by(dairy_id=did, id=farmer_id, active=True)
               .with_for_update().first())
     if farmer is None:
@@ -656,6 +703,8 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
             encrypted_pan = encrypt_details({'pan': body.pan})
         except BankConfigurationError as exc:
             raise HTTPException(503, str(exc)) from exc
+    if body.ghasara is not None:
+        save_ghasara(db,ctx,farmer_id,body.ghasara)
     old = {'center_id': farmer_center(db, did, farmer_id),
            'name': farmer.name, 'milk_category': profile.milk_category if profile else 'COW1',
            'version': version}

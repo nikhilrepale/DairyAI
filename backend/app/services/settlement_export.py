@@ -14,13 +14,13 @@ HEADERS = (
     'Roll No','Farmer Name','Centre','Term Start','Term End','Litres','Milk Amount',
     'Anamat Savings','Anamat Rate / L','Difference Profit','Rebate / Bonus',
     'Cattle Feed','Advance Installment','Advance Interest','Application Charges','Management Deduction','Other Deductions',
-    'Total Earnings','Total Deductions','Final Payable','Amount to Pay','Carry Forward','Remaining Advance','Previous Balance'
+    'Total Earnings','Total Deductions','Final Payable','Amount to Pay','Carry Forward','Remaining Advance','Previous Balance','Ghasara Litres','Ghasara Deduction'
 )
 FIELDS = (
     'code','name','center_name',None,None,'litres','milk_amount','anamat_amount','anamat_rate',
     'difference_amount','rebate_amount','feed_amount','advance_principal','advance_interest',
     'application_charges','management_deduction','other_deductions','total_earnings','total_deductions','payable','payout',
-    'carry_forward','advance_outstanding_after','opening_carry_forward'
+    'carry_forward','advance_outstanding_after','opening_carry_forward','ghasara_litres','ghasara_amount'
 )
 
 
@@ -32,7 +32,7 @@ def _column(index: int) -> str:
     return result
 
 
-def _cell(col: int, row: int, value, *, numeric=False, header=False) -> str:
+def _cell(col: int, row: int, value, *, numeric=False, header=False, litres=False) -> str:
     ref=f'{_column(col)}{row}'
     if numeric:
         try:
@@ -41,7 +41,7 @@ def _cell(col: int, row: int, value, *, numeric=False, header=False) -> str:
             raise ValueError(f'Invalid amount in finalized snapshot at {ref}') from exc
         if not dec.is_finite():
             raise ValueError(f'Non-finite amount in finalized snapshot at {ref}')
-        return f'<c r="{ref}" s="2"><v>{dec}</v></c>'
+        return f'<c r="{ref}" s="{3 if litres else 2}"><v>{dec}</v></c>'
     # Prevent spreadsheet formula injection by always writing text as inlineStr.
     safe=''.join(ch for ch in str(value if value is not None else '')
                  if ch in '\t\n\r' or ord(ch)>=32)
@@ -66,15 +66,15 @@ def build_settlement_xlsx(bills: list[dict], start: str, end: str) -> bytes:
                 values.append(max(Decimal('0'),Decimal(str(bill.get('payable') or '0'))))
             else: values.append(bill.get(field) or '0')
         rows.append(f'<row r="{row_index}">'+''.join(
-            _cell(i,row_index,val,numeric=(i>=6)) for i,val in enumerate(values,1))+'</row>')
-    widths=[15,32,22,16,16,12,18,18,16,18,17,16,18,17,18,20,18,18,18,18,18,18,18,18]
+            _cell(i,row_index,val,numeric=(i>=6),litres=FIELDS[i-1] in ('litres','ghasara_litres')) for i,val in enumerate(values,1))+'</row>')
+    widths=[15,32,22,16,16,12,18,18,16,18,17,16,18,17,18,20,18,18,18,18,18,18,18,18,16,20]
     cols=''.join(f'<col min="{i}" max="{i}" width="{w}" customWidth="1"/>'
                  for i,w in enumerate(widths,1))
     worksheet=('<?xml version="1.0" encoding="UTF-8"?>'
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
       '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
       '<cols>'+cols+'</cols><sheetData>'+''.join(rows)+'</sheetData>'
-      f'<autoFilter ref="A1:X{len(bills)+1}"/></worksheet>')
+      f'<autoFilter ref="A1:Z{len(bills)+1}"/></worksheet>')
     types=('<?xml version="1.0" encoding="UTF-8"?>'
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
@@ -95,15 +95,15 @@ def build_settlement_xlsx(bills: list[dict], start: str, end: str) -> bytes:
       '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')
     styles=('<?xml version="1.0" encoding="UTF-8"?>'
       '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-      '<numFmts count="1"><numFmt numFmtId="165" formatCode="#,##0.00;[Red](#,##0.00)"/></numFmts>'
+      '<numFmts count="2"><numFmt numFmtId="165" formatCode="#,##0.00;[Red](#,##0.00)"/><numFmt numFmtId="166" formatCode="#,##0.0##"/></numFmts>'
       '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts>'
       '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
       '<fill><patternFill patternType="solid"><fgColor rgb="FF176D48"/><bgColor indexed="64"/></patternFill></fill></fills>'
       '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-      '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+      '<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
       '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
-      '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>')
+      '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>')
     contents={'[Content_Types].xml':types,'_rels/.rels':rels,'xl/workbook.xml':book,
       'xl/_rels/workbook.xml.rels':bookrels,'xl/styles.xml':styles,'xl/worksheets/sheet1.xml':worksheet}
     blob=BytesIO()

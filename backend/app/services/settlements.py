@@ -176,8 +176,9 @@ class SettlementService:
             self._term_adjustments[key]=TermAdjustments(self.db,self.dairy_id,start,end)
         from .settlement_credits import credit_values
         distribution, scheduled_rebate = credit_values(self.db,self.dairy_id,customer.id,start,end,anamat, rows=self._batch["credits"].get(customer.id, []) if self._batch is not None else None, available_balance=self._batch["credit_balances"].get(customer.id,ZERO) if self._batch is not None else None)
+        ghasara_litres, ghasara_amount, ghasara_rules = self._term_adjustments[key].ghasara(customer.id,milk_lines)
         additional=self._term_adjustments[key].for_farmer(
-            customer.id, milk_lines, payable+distribution+scheduled_rebate, litres)
+            customer.id, milk_lines, payable-ghasara_amount+distribution+scheduled_rebate, litres)
         additional['annual_rebate']=str(cash(dec(additional['annual_rebate'])+scheduled_rebate))
         additional['year_end_bonus']=str(cash(dec(additional['year_end_bonus'])+scheduled_rebate))
         difference_amount = dec(additional['difference_amount'])
@@ -190,7 +191,7 @@ class SettlementService:
         other_deductions = cash(difference_deduction + opening_carry)
         total_earnings = cash(milk + positive_difference + rebate_amount + distribution)
         total_deductions = cash(feed + principal_total + interest_total + anamat + application_charges
-                                + management_deduction + other_deductions)
+                                + management_deduction + other_deductions + ghasara_amount)
         
         accumulated = self._batch["balances"].get(customer.id, ZERO) if self._batch is not None else self.db.query(func.coalesce(func.sum(AnamatEntry.amount),0)).filter(
             AnamatEntry.dairy_id == self.dairy_id, AnamatEntry.customer_id == customer.id).scalar()
@@ -209,6 +210,7 @@ class SettlementService:
             'litres':str(litres),'eligible_milk_litres':str(litres),'milk_amount':str(cash(milk)), 'milk_lines':milk_lines,
             'anamat_rate':str(anamat_rate),'anamat_amount':str(anamat),'anamat_rate_details':anamat_rate_details,
             'management_deduction':str(management_deduction),
+            'ghasara_litres':str(ghasara_litres),'ghasara_amount':str(ghasara_amount),'ghasara_rules':ghasara_rules,
             'difference_rate':str(difference_rate),
             'difference_amount':str(difference_amount),'rebate_amount':str(rebate_amount),
             'anamat_distribution':str(distribution),'scheduled_rebate':str(scheduled_rebate),'other_earnings':str(ZERO),'feed_amount':str(cash(feed)),'feed_lines':feed_lines,
@@ -290,7 +292,7 @@ class SettlementService:
             'totals':{key:str(sum((dec(b[key]) for b in bills),ZERO)) for key in
               ('litres','milk_amount','feed_amount','advance_principal','advance_interest','anamat_amount',
                'difference_amount','annual_rebate','year_end_bonus','special_bonus','platform_fee_due','platform_fee_collected',
-               'management_deduction',
+               'management_deduction','ghasara_amount','ghasara_litres',
                'platform_fee_uncollected','payable')},
             'bill_count':len(bills),
             'owner_subscription_due':str(self._term_adjustments[(start,end)].owner_subscription)}

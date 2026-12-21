@@ -871,6 +871,23 @@ class FarmerMilkDifference(Base):
     __table_args__ = (UniqueConstraint('dairy_id','customer_id','effective_from',name='uq_farmer_difference_date'),)
 
 
+class FarmerLitreGhasara(Base):
+    """Effective-dated, opt-in milk shrinkage deduction; zero disables it."""
+    __tablename__ = 'farmer_litre_ghasara'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    customer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    effective_from = Column(Date, nullable=False)
+    base_litres = Column(Numeric(10, 3), nullable=False)
+    deduction_litres = Column(Numeric(10, 3), nullable=False)
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    __table_args__ = (
+        UniqueConstraint('dairy_id','customer_id','effective_from',name='uq_farmer_ghasara_date'),
+        CheckConstraint('base_litres > 0 AND deduction_litres >= 0 AND deduction_litres < base_litres',
+                        name='ck_farmer_ghasara_ratio'),
+    )
+
+
 class AnnualMilkRebate(Base):
     __tablename__ = 'annual_milk_rebates'
     id = Column(Integer, primary_key=True)

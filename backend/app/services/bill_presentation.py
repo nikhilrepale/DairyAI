@@ -34,6 +34,30 @@ def calendar_days(start, end, lines):
     return days
 
 
+def short_number(value):
+    text = format(dec(value), 'f')
+    return text.rstrip('0').rstrip('.') if '.' in text else text
+
+
+def feed_register(b):
+    """Immutable sale itemization, including incomplete historical snapshots."""
+    rows = []
+    for line in sorted(b.get('feed_lines') or [], key=lambda r: str(r.get('date') or '')):
+        items = line.get('items') or []
+        for item in items:
+            rows.append({'date':line.get('date'), 'product':item.get('product') or 'पशुखाद्य',
+                         'quantity':item.get('quantity'), 'unit':item.get('unit') or '',
+                         'amount':str(dec(item.get('amount')))})
+        gap = dec(line.get('amount')) - sum((dec(i.get('amount')) for i in items), ZERO)
+        if not items or gap:
+            rows.append({'date':line.get('date'), 'product':'तपशील उपलब्ध नाही' if not items else 'तपशीलातील फरक',
+                         'amount':str(gap)})
+    gap = dec(b.get('feed_amount')) - sum((dec(r['amount']) for r in rows), ZERO)
+    if gap:
+        rows.append({'date':None,'product':'तपशील उपलब्ध नाही','amount':str(gap)})
+    return rows
+
+
 def bill_breakdown(b):
     """Keep recorded totals authoritative; expose unexplained itemization gaps.
     Historical snapshots are not rewritten or recomputed as new settlements.
@@ -50,7 +74,7 @@ def bill_breakdown(b):
     debits = [('अनामत', b.get('anamat_amount')),
               ('डिजिटल सेवा शुल्क', b.get('platform_fee_collected', b.get('application_charges'))),
               ('व्यवस्थापन / इंधन खर्च', b.get('management_deduction')),
-              ('पशुखाद्य', b.get('feed_amount')), ('उचल हप्ता', b.get('advance_principal')),
+              ('पशुखाद्य', b.get('feed_amount')), ('लिटर घट ('+short_number(b.get('ghasara_litres'))+' लि.)', b.get('ghasara_amount')), ('उचल हप्ता', b.get('advance_principal')),
               ('उचलीचे व्याज', b.get('advance_interest')), ('दर फरक कपात', max(ZERO, -diff)),
               ('मागील बाकी व इतर कपात', other-max(ZERO, -diff))]
     credits = [(label, dec(value)) for label, value in credits if dec(value)]
@@ -66,6 +90,7 @@ def bill_breakdown(b):
         'total_earnings': str(credit_total), 'total_deductions': str(debit_total),
         'credit_detail_difference': str(credit_total-computed_credit),
         'deduction_detail_difference': str(debit_total-computed_debit),
+        'feed_register': feed_register(b),
         'payable': str(payable), 'net_difference': str(payable-(credit_total-debit_total)),
     }
 

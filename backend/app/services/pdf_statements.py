@@ -185,31 +185,27 @@ def _retry_pdf(builder):
 
 
 def _bill_slip(dairy, entry, s, width, compact):
-    from .bill_presentation import bill_breakdown, calendar_days, display_date, dec, period_label
+    from .bill_presentation import bill_breakdown, calendar_days, display_date, dec, period_label, short_number
     from reportlab.lib.styles import ParagraphStyle
     b = entry['snapshot']
     # Monochrome, even in color printers. Preserve thousandths when meaningful.
     styles = {k: ParagraphStyle('Print'+k, parent=v, textColor=colors.black)
               for k, v in s.items()}
     cell, head = styles['milk_cell'], styles['milk_head']
-    cell.fontSize = 9 if compact else 10
-    cell.leading = 11.5 if compact else 13
-    head.fontSize = 9 if compact else 10
+    cell.fontSize = 8 if compact else 10
+    cell.leading = 10 if compact else 13
+    head.fontSize = 8 if compact else 10
     head.leading = cell.leading
     cell.alignment = TA_RIGHT
     heading = styles['compact_bold']
-    heading.fontSize, heading.leading = (11, 14) if compact else (13, 17)
+    heading.fontSize, heading.leading = (10, 12) if compact else (13, 17)
     body = styles['compact']
-    body.fontSize, body.leading = (9, 12) if compact else (10, 14)
+    body.fontSize, body.leading = (8, 10) if compact else (10, 14)
     def val(value, places=3):
         if value is None or value == '':
             return '—'
-        n = dec(value)
-        if places == 2:
-            return _number(n, 2)
-        # Trailing zeros are presentation only; never round a historic measurement.
-        out=f'{n:.3f}'.rstrip('0').rstrip('.')
-        return out if '.' in out else out+'.0'
+        out = short_number(value)
+        return out if places == 2 or '.' in out else out+'.0'
     def line_table(rows, widths, extra=None):
         return _table(rows, widths, extra=[
             ('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
@@ -218,9 +214,10 @@ def _bill_slip(dairy, entry, s, width, compact):
     if compact:
         story = [line_table([[_label(dairy, heading), _label('दूध बिल', heading)]],
                             [width*.79, width*.21]),
-                 _label(f"{b.get('name','')} / रोल {b.get('code','')}" +
+                 line_table([[_label(f"{b.get('name','')} / रोल {b.get('code','')}" +
                         (f" / केंद्र: {b['center_name']}" if b.get('center_name') else ''), body),
-                 _label(period_label(entry['start'],entry['end']), body)]
+                    _label(period_label(entry['start'],entry['end']),body)]],
+                    [width*.69,width*.31])]
     else:
         center = ParagraphStyle('ReceiptTitle',parent=styles['title'],alignment=TA_CENTER)
         center_body = ParagraphStyle('ReceiptIdentity',parent=body,alignment=TA_CENTER)
@@ -242,84 +239,36 @@ def _bill_slip(dairy, entry, s, width, compact):
         if item and indicate and type_label(item):
             result[0] = _label(type_label(item)+' '+val(item.get('litres')),cell)
         return result
-    commands = []
-    if compact:
-        rows = [[_label('दि.',head),_label('सकाळ',head),'','','','',
-                 _label('संध्याकाळ',head),'','','',''],
-                ['']+[_label(v,head) for v in metrics*2]]
-        commands += [('SPAN',(0,0),(0,1)),('SPAN',(1,0),(5,0)),('SPAN',(6,0),(10,0))]
-        for day, shifts in days.items():
-            morning, evening = shifts['morning'], shifts['evening']
-            for i in range(max(1,len(morning),len(evening))):
-                m = morning[i] if i<len(morning) else None
-                e = evening[i] if i<len(evening) else None
-                if i==0: commands.append(('LINEABOVE',(0,len(rows)),(-1,len(rows)),.35,colors.HexColor('#cfdcd2')))
-                rows.append([_label(day_label(day) if i==0 else '',head)]+
-                    typed_cells(m,len(morning)>1 or bool(m and m.get('milk_type')=='buffalo'))+
-                    typed_cells(e,len(evening)>1 or bool(e and e.get('milk_type')=='buffalo')))
-        day_width = 35 if multiline else 27
-        weights = [1.15,.82,.82,.88,1.40]*2
-        widths = [day_width]+[(width-day_width)*w/sum(weights) for w in weights]
-        repeat = 2
-    else:
-        rows = [[_label(v,head) for v in ('दिवस','वेळ',*metrics)]]
-        for index,(day, shifts) in enumerate(days.items()):
-            first = True
-            start_row = len(rows)
-            for shift, label in [('morning','सकाळ'),('evening','संध्या.')]:
-                for item in shifts[shift] or [None]:
-                    indicate = item and (len(shifts[shift])>1 or item.get('milk_type')=='buffalo')
-                    rows.append([_label(day_label(day) if first else '',head),
-                                 _label(label+(' / '+type_label(item) if indicate and type_label(item) else ''),head)]+cells(item))
-                    first = False
-            commands.append(('LINEABOVE',(0,start_row),(-1,start_row),.4,colors.HexColor('#cfdcd2')))
-            if index%2: commands.append(('BACKGROUND',(0,start_row),(-1,len(rows)-1),colors.HexColor('#f5f8f5')))
-        widths = [width*w for w in (.10,.23,.12,.11,.11,.13,.20)]
-        repeat=1
+    commands = [('SPAN',(0,0),(0,1)),('SPAN',(1,0),(5,0)),('SPAN',(6,0),(10,0))]
+    rows = [[_label('दि.',head),_label('सकाळ',head),'','','','',
+             _label('संध्याकाळ',head),'','','',''],
+            ['']+[_label(v,head) for v in metrics*2]]
+    for index,(day, shifts) in enumerate(days.items()):
+        morning, evening = shifts['morning'], shifts['evening']
+        first_row = len(rows)
+        for i in range(max(1,len(morning),len(evening))):
+            m = morning[i] if i<len(morning) else None
+            e = evening[i] if i<len(evening) else None
+            rows.append([_label(day_label(day) if i==0 else '',head)]+
+                typed_cells(m,len(morning)>1 or bool(m and m.get('milk_type')=='buffalo'))+
+                typed_cells(e,len(evening)>1 or bool(e and e.get('milk_type')=='buffalo')))
+        commands.append(('LINEABOVE',(0,first_row),(-1,first_row),.35,colors.HexColor('#cfdcd2')))
+        if index%2: commands.append(('BACKGROUND',(0,first_row),(-1,len(rows)-1),colors.HexColor('#f5f8f5')))
+    day_width = 35 if multiline else 27
+    weights = [1.15,.82,.82,.88,1.40]*2
+    widths = [day_width]+[(width-day_width)*w/sum(weights) for w in weights]
+    repeat = 2
     table=Table(rows,colWidths=widths,repeatRows=repeat,hAlign='LEFT')
     table.setStyle(TableStyle(commands+[
         ('BACKGROUND',(0,0),(-1,repeat-1),_PALE),
         ('LINEBELOW',(0,repeat-1),(-1,repeat-1),.65,_GREEN),
         ('VALIGN',(0,0),(-1,-1),'MIDDLE'),
-        *([('LINEAFTER',(5,0),(5,-1),.45,colors.grey)] if compact else []),
+        ('LINEAFTER',(5,0),(5,-1),.65,colors.grey),
         ('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
-        ('TOPPADDING',(0,0),(-1,-1),1.5),('BOTTOMPADDING',(0,0),(-1,-1),1.5)]))
-    if compact:
-        story.extend([Spacer(1,3),table,Spacer(1,3),
-                      _label(f"एकूण दूध: {val(b.get('litres'))} लि.",heading)])
+        ('TOPPADDING',(0,0),(-1,-1),.8 if compact else 2),('BOTTOMPADDING',(0,0),(-1,-1),.8 if compact else 2)]))
+    story.extend([Spacer(1,3),table,Spacer(1,3),
+                  _label(f"एकूण दूध: {val(b.get('litres'))} लि.",heading)])
     breakdown=bill_breakdown(b)
-    if not compact:
-        def receipt_money(value):
-            # Same Indian grouping and decimal convention as the farmer view.
-            n=dec(value)
-            whole, fraction=f'{abs(n):.2f}'.split('.')
-            tail=whole[-3:]
-            lead=whole[:-3]
-            groups=[]
-            while lead:
-                groups.insert(0,lead[-2:])
-                lead=lead[:-2]
-            return ('−' if n<0 else '')+'₹'+','.join(groups+[tail])+'.'+fraction
-        data=[[_label('एकूण दूध',heading),_label(val(b.get('litres'))+' लि.',cell)]]
-        commands=[('BACKGROUND',(0,0),(-1,0),_PALE)]
-        for row in breakdown['receipt_rows']:
-            important=row['kind'] in ('payable','owed','total')
-            data.append([_label(row['label'],heading if important else body),
-                         _label(receipt_money(row['value']),cell)])
-            i=len(data)-1
-            if row['kind'] in ('payable','owed'):
-                commands.append(('BACKGROUND',(0,i),(-1,i),
-                                 colors.HexColor('#fcf0de') if row['kind']=='owed' else _PALE))
-        story.append(line_table(data,[width*.68,width*.32],commands))
-        if any(dec(breakdown[k]) for k in ('credit_detail_difference','deduction_detail_difference','net_difference')):
-            story.append(_label('बिलातील रकमेचा तपशील जुळत नाही; डेअरीकडे पडताळा.',body))
-        if dec(breakdown['net_difference']):
-            story.append(_label('निव्वळ फरक: '+receipt_money(breakdown['net_difference']),body))
-        outstanding=dec(b.get('advance_outstanding_after',b.get('advance_outstanding')))
-        if outstanding:
-            story.append(_label('उचल बाकी: '+receipt_money(outstanding),body))
-        story.extend([Spacer(1,5),_label('दैनंदिन दूध तपशील',heading),Spacer(1,2),table])
-        return story
     credits, deductions=breakdown['credits'],breakdown['deductions']
     # Display all nonzero line items. Keep unexplained legacy gaps explicit.
     for items,key,label in [(credits,'credit_detail_difference','जमा तपशीलातील फरक'),
@@ -335,11 +284,22 @@ def _bill_slip(dairy, entry, s, width, compact):
         data.append(row)
     data.append([_label('एकूण जमा',heading),_label(_number(breakdown['total_earnings']),cell),
                  _label('एकूण कपात',heading),_label(_number(breakdown['total_deductions']),cell)])
-    story.append(line_table(data,[width*.31,width*.19,width*.31,width*.19]))
-    payable=dec(breakdown['payable'])
-    final_label='डेअरीला द्यायची रक्कम' if payable<0 else 'शेतकऱ्याला मिळणारी रक्कम' if payable>0 else 'हिशोब शून्य'
-    story.append(line_table([[_label(final_label,heading),_label(_money(abs(payable)),heading)]],
-                            [width*.68,width*.32]))
+    story.append(line_table(data,[width*.30,width*.20,width*.30,width*.20],[('BACKGROUND',(0,0),(-1,0),_PALE),('LINEAFTER',(1,0),(1,-1),.45,colors.grey),('BACKGROUND',(0,-1),(-1,-1),_PALE)]))
+    feed = breakdown['feed_register']
+    if feed:
+        feed_data = [[_label(v,head) for v in ('दि.','पशुखाद्य','प्रमाण','कपात ₹')]]
+        for item in feed:
+            day = item.get('date')
+            day = (display_date(day)[:5] if multiline or str(day)[:7]!=str(entry['start'])[:7] else str(day)[-2:]) if day else '—'
+            quantity = item.get('quantity')
+            qty = '—' if quantity is None else val(quantity)+' '+({'BAG':'पोते','KG':'किलो'}.get(item.get('unit'),item.get('unit','')))
+            feed_data.append([_label(day,head),_label(item['product'],body),_label(qty,body),_label(_number(item['amount']),cell)])
+        feed_table = Table(feed_data,colWidths=[width*.11,width*.45,width*.20,width*.24],repeatRows=1,hAlign='LEFT')
+        feed_table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),_PALE),
+            ('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
+            ('TOPPADDING',(0,0),(-1,-1),1),('BOTTOMPADDING',(0,0),(-1,-1),1),
+            ('LINEBELOW',(0,0),(-1,0),.4,colors.grey)]))
+        story.extend([Spacer(1,3),feed_table])
     if any(dec(breakdown[k]) for k in ('credit_detail_difference','deduction_detail_difference','net_difference')):
         story.append(_label('बिलातील रकमेचा तपशील जुळत नाही; डेअरीकडे पडताळा.',body))
     if dec(breakdown['net_difference']):
@@ -347,7 +307,13 @@ def _bill_slip(dairy, entry, s, width, compact):
     outstanding=dec(b.get('advance_outstanding_after',b.get('advance_outstanding')))
     if outstanding:
         story.append(_label('उचल बाकी: '+_money(outstanding),body))
-    story.append(_label('शेतकरी सही: __________________',body))
+    payable=dec(breakdown['payable'])
+    final_label='डेअरीला द्यायची रक्कम' if payable<0 else 'तुम्हाला मिळणारी रक्कम' if payable>0 else 'हिशोब शून्य'
+    final_amount_style = ParagraphStyle('FinalAmount',parent=heading,alignment=TA_RIGHT)
+    story.append(line_table([[_label(final_label,heading),_label(_money(abs(payable)),final_amount_style)]],
+                            [width*.68,width*.32],[('BACKGROUND',(0,0),(-1,-1),_PALE)]))
+    if compact:
+        story.append(_label('शेतकरी सही: __________________',body))
     return story
 
 
@@ -363,7 +329,7 @@ def build_farmer_bills_pdf(dairy, bills, *, compact=True, shaping=True):
     width=A4[0]-2*margin-12
     height=A4[1]-2*margin-12
     half=height/2
-    gap=12
+    gap=6
     story=[]
     pending=None
     def extent(items):

@@ -348,7 +348,7 @@ def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(..
         snapshots=[_snapshot_with_payable_words(bill.snapshot) for bill in bills]
         total_keys=('litres','milk_amount','feed_amount','advance_principal','advance_interest',
                     'anamat_amount','difference_amount','annual_rebate','platform_fee_due',
-                    'platform_fee_collected','platform_fee_uncollected','management_deduction','payable','total_deductions','total_earnings')
+                    'platform_fee_collected','platform_fee_uncollected','management_deduction','ghasara_litres','ghasara_amount','payable','total_deductions','total_earnings')
         return {'start':str(start),'end':str(end),'bills':[] if summary else snapshots,
             'totals':{key:str(sum((dec(b.get(key,0)) for b in snapshots),ZERO)) for key in total_keys},
             'bill_count':len(snapshots),'status':'FINALIZED','period_id':existing.id,
@@ -455,6 +455,10 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
             queue_post(item['customer_id'],'dairy_management_deduction',
                 -dec(item['management_deduction']),f'Dairy management expense withheld in bill #{bill.id}',
                 f'bill-{bill.id}-management-deduction',body.end)
+        if dec(item.get('ghasara_amount',0)):
+            queue_post(item['customer_id'],'milk_ghasara_deduction',
+                -dec(item['ghasara_amount']),f'Milk shrinkage withheld in bill #{bill.id}',
+                f'bill-{bill.id}-ghasara',body.end)
         if dec(item['difference_amount']):
             queue_post(item['customer_id'],'milk_difference_adjustment',
                 dec(item['difference_amount']),f'Per-litre adjustment for bill #{bill.id}',
