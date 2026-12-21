@@ -147,11 +147,6 @@ async function ownerQueueStatus(){
  const scope=ownerOfflineScope(), box=$('#ownerSyncStatus');if(!box||!scope)return;
  try{const rows=await window.DairyAIOwnerOffline.queueList(scope);if(scope!==ownerOfflineScope())return;
  const blocked=rows.filter(r=>r.error&&!r.retry_exhausted).length;
- const queuedById=new Map(rows.map(r=>[r.id,r]));
- for(const r of quickRecentEntries.filter(r=>r.scope===scope&&r.status!=='confirmed')){
-  const pending=queuedById.get(r.id);r.status=pending?(pending.error&&!pending.retry_exhausted?'review':'local'):'unknown';
- }
- try{renderQuickRecent();}catch(e){/* recent-entry presentation is optional */}
  box.hidden=!rows.length&&!ownerSyncRunning;
  box.textContent=ownerSyncPaused()?'नोंदी सुरक्षित आहेत · पाठवण्यासाठी पुन्हा लॉगिन करा किंवा परवानगी तपासा.':ownerSyncRunning?'नोंदी पाठवत आहे…':`${rows.length} नोंदी फोनमध्ये जतन${blocked?' · '+blocked+' तपासणे आवश्यक':rows.length?' · पाठवणे बाकी':''}`;
  if(rows.length&&ownerSyncPaused()&&navigator.onLine!==false){
@@ -216,7 +211,7 @@ async function flushOwnerQueueOnce(){
      }
      if(acks.length){
       await store.queueAcknowledgeMany(scope,acks);
-      for(const {operation,record} of acks){acknowledged++;if(same()){if(typeof markQuickRecent==='function')markQuickRecent(scope,operation.id,'confirmed',record);if(typeof termQueueAcknowledged==='function')termQueueAcknowledged(scope,operation,record);}}
+      for(const {operation,record} of acks){acknowledged++;if(same()){if(typeof termQueueAcknowledged==='function')termQueueAcknowledged(scope,operation,record);}}
       if(same()&&$('#milkLocalReceipt'))$('#milkLocalReceipt').hidden=true;
      }
      if(missing)throw Error('Server acknowledgement missing record ID');
@@ -402,7 +397,7 @@ window.addEventListener('online',refreshOwnerPageAfterResume);
 window.addEventListener('pageshow',refreshOwnerPageAfterResume);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOwnerPageAfterResume()});
 let registering=false, ownerUseFullLogin=false, ownerDeviceHintChecked=false, ownerDeviceHintPending=false;
-function authPage(){quickRecentEntries.length=0;state.customers=[];state.products=[];state.centers=[];ownerMasterReads.clear();state.session=null;$('#shell').hidden=true;$('#auth').hidden=false;
+function authPage(){state.customers=[];state.products=[];state.centers=[];ownerMasterReads.clear();state.session=null;$('#shell').hidden=true;$('#auth').hidden=false;
  window.DairyAIRememberedLogin?.consumeHandoff('owner');
  const remembered=window.DairyAIRememberedLogin?.get('owner');
  if(!remembered&&!registering&&!ownerUseFullLogin&&!ownerDeviceHintChecked&&!ownerDeviceHintPending){
@@ -636,7 +631,6 @@ async function refreshMilkCenterSummary(force=false){
  if(navigator.onLine===false||(!force&&ownerSnapshotFresh(snapshot,OWNER_CHECK_TTL)))return;
  try{const summary=await api(path,'GET',null,{fresh:true});paint(summary.centers,false);}catch(e){if(!ownerTemporaryReadError(e))paint(state.centers,true);}
 }
-const quickRecentEntries=[];
 // Keep exact stored precision while removing redundant trailing zeroes.
 function milkDecimal(value){
  const raw=String(value??'');
@@ -673,26 +667,39 @@ function bindMilkQualityFields(host,selector,attribute){
 const milkPreviewText=(rate,amount,estimated=false)=>rate==null||amount==null?'—':
   '<strong>'+clean(money(amount))+'</strong><small>'+clean(money(rate))+'/लि.'+(estimated?' · ~':'')+'</small>';
 function quickFarmer(){return state.customers.find(c=>Number(c.center_id)===Number(value('quickCenter'))&&String(c.code).toLowerCase()===String(value('quickRoll')).trim().toLowerCase());}
-let quickAverageSeq=0,quickPriceSeq=0,quickPriceTimer=null,quickPriceResult=null;
-function quickAverage(){
- const farmer=quickFarmer(),host=$('#quickAverage'),seq=++quickAverageSeq,day=state.entryDay,shift=state.entryShift,scope=ownerOfflineScope();
+let quickPreviousSeq=0,quickPreviousTimer=null,quickPreviousKey='',quickPriceSeq=0,quickPriceTimer=null;
+function quickPreviousText(row,day){
+ const date=row.date.split('-').reverse().join('-');
+ const yesterday=new Date(day+'T00:00:00Z');yesterday.setUTCDate(yesterday.getUTCDate()-1);
+ const when=row.date===yesterday.toISOString().slice(0,10)?t('काल','Yesterday')+' '+date:date;
+ const shift=row.shift==='morning'?t('सकाळ','Morning'):t('संध्याकाळ','Evening');
+ return when+' · '+shift+' · '+milkDecimal(row.litres)+' L · FAT '+milkDecimal(row.fat??'—')+' · SNF '+milkDecimal(row.snf??'—');
+}
+function quickPrevious(immediate=false){
+ const farmer=quickFarmer(),host=$('#quickPrevious'),day=state.entryDay,shift=state.entryShift,scope=ownerOfflineScope();
  if(!host)return;
+ const key=farmer&&navigator.onLine!==false?JSON.stringify([scope,farmer.id,day,shift,defaultMilkType(farmer)]):'';
+ // A roll change supersedes any previous request; focus and debounce share one read.
+ if(key&&key===quickPreviousKey&&!quickPreviousTimer)return;
+ clearTimeout(quickPreviousTimer);quickPreviousTimer=null;
+ const seq=++quickPreviousSeq;quickPreviousKey=key;
  host.hidden=true;host.textContent='';
- if(!farmer||navigator.onLine===false)return;
- ownerTenDay(farmer.id).then(data=>{
-  if(seq!==quickAverageSeq||scope!==ownerOfflineScope()||day!==state.entryDay||shift!==state.entryShift||quickFarmer()?.id!==farmer.id||!host.isConnected)return;
-  const before=new Date(day+'T00:00:00Z');before.setUTCDate(before.getUTCDate()-3);
-  const start=before.toISOString().slice(0,10);
-  const rows=(data.last_ten_days||[]).filter(r=>['RECEIVED','PRICED'].includes(r.state)&&r.date>=start&&r.date<day&&r.shift===shift&&r.milk_type===defaultMilkType(farmer));
-  if(rows.length!==3||new Set(rows.map(r=>r.date)).size!==3)return;
-  const average=rows.reduce((acc,r)=>acc+Number(r.litres),0)/3;
-  if(!Number.isFinite(average))return;
-  host.textContent=t('मागील ३ दिवसांची सरासरी','Last 3 days average')+' · '+milkDecimal(average.toFixed(1))+' L';host.hidden=false;
- }).catch(()=>{});
+ if(!key)return;
+ const current=()=>seq===quickPreviousSeq&&scope===ownerOfflineScope()&&day===state.entryDay&&shift===state.entryShift&&quickFarmer()?.id===farmer.id&&host.isConnected;
+ const read=async()=>{
+  quickPreviousTimer=null;
+  try{
+   const result=await api('/api/v3/owner/workflow/farmers/'+Number(farmer.id)+'/previous?'+qs({before:day,shift,milk_type:defaultMilkType(farmer)}),'GET',null,{persist:false});
+   if(!current())return;
+   host.textContent=result.entry?quickPreviousText(result.entry,day):t('मागील नोंद नाही','No previous entry');
+   host.hidden=false;
+  }catch(e){if(current())quickPreviousKey='';}
+ };
+ if(immediate)void read();else quickPreviousTimer=setTimeout(read,240);
 }
 function quickPrice(){
  const host=$('#quickPrice'),farmer=quickFarmer(),seq=++quickPriceSeq,scope=ownerOfflineScope(),day=state.entryDay;
- clearTimeout(quickPriceTimer);quickPriceResult=null;
+ clearTimeout(quickPriceTimer);
  if(!host)return;
  host.hidden=true;host.textContent='';
  const quantity=value('quickLitres'),fat=value('quickFat'),snf=value('quickSnf');
@@ -701,29 +708,9 @@ function quickPrice(){
   try{
    const result=await post('/api/rate-charts/preview',{milk_type:defaultMilkType(farmer),collection_date:day,quantity,fat,snf});
    if(seq!==quickPriceSeq||scope!==ownerOfflineScope()||day!==state.entryDay||!host.isConnected)return;
-   quickPriceResult={rate:result.rate_per_litre,amount:result.amount};
-   host.innerHTML='<span>'+clean(money(result.rate_per_litre))+'/लि. × '+clean(milkDecimal(quantity))+'</span><strong>'+clean(money(result.amount))+'</strong><small>'+t('अंदाज','Estimate')+'</small>';host.hidden=false;
+   host.innerHTML='<span>'+clean(money(result.rate_per_litre))+'/लि.</span><strong>'+clean(money(result.amount))+' <small>'+t('अंदाज','Estimate')+'</small></strong>';host.hidden=false;
   }catch(e){if(seq===quickPriceSeq&&host.isConnected){host.textContent=t('दर उपलब्ध नाही','Rate unavailable');host.hidden=false;}}
  },240);
-}
-function renderQuickRecent(){
- const host=$('#quickRecent');if(!host)return;
- const scope=ownerOfflineScope(),center=Number(value('quickCenter'));
- const rows=quickRecentEntries.filter(r=>r.scope===scope&&r.center_id===center&&r.date===state.entryDay&&r.shift===state.entryShift);
- host.hidden=!rows.length;
- host.querySelector('tbody').innerHTML=rows.map(r=>`<tr><td>${clean(r.roll)} · ${clean(r.name)}</td><td>${clean(milkDecimal(r.litres??'—'))}</td><td>${clean(milkDecimal(r.fat||'—'))}</td><td>${clean(milkDecimal(r.snf||'—'))}</td><td class="milk-money-cell">${milkPreviewText(r.rate,r.amount,true)}</td><td><span class="recent-sync-${r.status}">${r.status==='confirmed'?t('✓ सर्व्हर','✓ Server'):r.status==='review'?t('तपासा','Review'):r.status==='unknown'?t('स्थिती तपासा','Check status'):t('फोनमध्ये','On device')}</span></td></tr>`).join('');
-}
-function markQuickRecent(scope,id,status,record){
- const row=quickRecentEntries.find(r=>r.scope===scope&&r.id===id);
- if(row){
-  row.status=status;
-  // The receipt intentionally contains identity/state, not mutable quantities.
-  // A replay after correction must not display the old submitted values as current.
-  if(record&&record.created!==true&&!(Number(record.version)===1&&record.stage==='CHECK')){
-   row.litres=null;row.fat=null;row.snf=null;row.rate=null;row.amount=null;
-  }
-  try{renderQuickRecent();}catch(e){/* presentation must never interrupt queue acknowledgement */}
- }
 }
 async function milkPage(){
  state.scanType='milk';
@@ -734,18 +721,18 @@ async function milkPage(){
  state.customers=customers.value||[];state.centers=centers.value.centers||[];
  $('#view').innerHTML=`${milkTabs('milk')}
  ${!masterAvailable||!state.centers.length?'<p class="notice">शेतकरी किंवा केंद्रांची यादी उपलब्ध नाही. नोंद करण्यापूर्वी इंटरनेट जोडून यादी मिळवा.</p>':(centers.cached||customers.cached)?`<p class="small-muted">${t('जतन केलेली शेतकरी यादी','Cached farmer directory')}</p>`:''}
- <div class="entry-shifts"><label class="entry-date-label"><input id="quickDate" type="date" aria-label="${t('तारीख','Date')}" value="${clean(state.entryDay)}" max="${dairyDay()}"></label>
- <button type="button" class="chip ${state.entryShift==='morning'?'active':''}" data-action="entryShift" data-value="morning">☀ सकाळ</button>
- <button type="button" class="chip ${state.entryShift==='evening'?'active':''}" data-action="entryShift" data-value="evening">☾ संध्याकाळ</button></div>
  <p id="milkLocalReceipt" class="notice ok" role="status" aria-live="polite" hidden></p>
  <div class="entry-workflow"><section class="panel manual-milk-panel">
- <form id="quickMilkForm" class="quick-milk-form"><label class="field"><span>${t('केंद्र','Centre')}</span><select id="quickCenter" required><option value="">${t('केंद्र निवडा','Select centre')}</option>${state.centers.map(c=>`<option value="${Number(c.id)}" ${state.centers.length===1?'selected':''}>${clean(c.name)}</option>`).join('')}</select></label><label class="field"><span>${t('रोल','Roll')}</span><input aria-label="${t('शेतकरी रोल नं.','Farmer roll')}" id="quickRoll" enterkeyhint="next" data-marathi-phonetic="off" required autocomplete="off" inputmode="numeric" placeholder="101"></label>
- <div class="field"><label>${t('शेतकरी','Farmer')}</label><div id="quickName" class="quick-farmer-name">—</div></div>
- <label class="field"><span>${t('दूध (लिटर)','Milk litres')}</span><input id="quickLitres" enterkeyhint="next" type="number" min="0.001" max="200" step="0.001" inputmode="decimal" required placeholder="0.0"></label>
- <label class="field"><span>FAT %</span><input id="quickFat" enterkeyhint="next" type="text" inputmode="decimal" data-marathi-phonetic="off" autocomplete="off" pattern="[0-9]{1,2}(?:[.][0-9])?" placeholder="3.5"></label>
- <label class="field"><span>SNF %</span><input id="quickSnf" enterkeyhint="done" type="text" inputmode="decimal" data-marathi-phonetic="off" autocomplete="off" pattern="[0-9]{1,2}(?:[.][0-9])?" placeholder="8.5"></label>
- <div id="quickPrice" class="quick-price" hidden></div><button type="submit" class="btn primary">${t('जतन करा व पुढील नोंद','Save and next entry')}</button></form>
- <section id="quickRecent" class="quick-recent" hidden><h3>${t('या सत्रातील नोंदी','Entries this session')}</h3><table><thead><tr><th>${t('शेतकरी','Farmer')}</th><th>${t('लिटर','L')}</th><th>FAT</th><th>SNF</th><th>₹</th><th>${t('स्थिती','Status')}</th></tr></thead><tbody></tbody></table></section></section>
+ <form id="quickMilkForm" class="quick-milk-form"> <div class="entry-shifts"><label class="entry-date-label"><input id="quickDate" type="date" aria-label="${t('तारीख','Date')}" value="${clean(state.entryDay)}" max="${dairyDay()}"></label>
+ <button type="button" class="chip ${state.entryShift==='morning'?'active':''}" data-action="entryShift" data-value="morning">सकाळ</button>
+ <button type="button" class="chip ${state.entryShift==='evening'?'active':''}" data-action="entryShift" data-value="evening">संध्याकाळ</button></div>
+ <div class="quick-identity"><label class="field"><span>${t('रोल','Roll')}</span><input aria-label="${t('शेतकरी रोल नं.','Farmer roll')}" id="quickRoll" enterkeyhint="next" data-marathi-phonetic="off" required autocomplete="off" inputmode="numeric" placeholder="101"></label><label class="field"><span>${t('केंद्र','Centre')}</span><select id="quickCenter" required><option value="">${t('केंद्र निवडा','Select centre')}</option>${state.centers.map(c=>`<option value="${Number(c.id)}" ${state.centers.length===1?'selected':''}>${clean(c.name)}</option>`).join('')}</select></label></div>
+ <div id="quickName" class="quick-farmer-name" aria-live="polite">—</div>
+ <div id="quickPrevious" class="quick-previous" role="status" hidden></div>
+ <label class="field"><span>${t('लिटर','Litres')}</span><input id="quickLitres" enterkeyhint="next" type="number" min="0.001" max="200" step="0.001" inputmode="decimal" required placeholder="0.0"></label>
+ <label class="field"><span>FAT</span><input id="quickFat" enterkeyhint="next" type="text" inputmode="decimal" data-marathi-phonetic="off" autocomplete="off" pattern="[0-9]{1,2}(?:[.][0-9])?" placeholder="3.5"></label>
+ <label class="field"><span>SNF</span><input id="quickSnf" enterkeyhint="done" type="text" inputmode="decimal" data-marathi-phonetic="off" autocomplete="off" pattern="[0-9]{1,2}(?:[.][0-9])?" placeholder="8.5"></label>
+ <div id="quickPrice" class="quick-price" hidden></div><button type="submit" class="btn primary">${t('जतन करा व पुढील नोंद','Save and next entry')}</button></form></section>
  <section class="panel milk-scan-panel"><div class="panelhead"><h2>▤ ${t('फोटो स्कॅन करा','Scan and fill')}</h2>${pill(t('तपासून जतन','Review first'),'gray')}</div>
  <div class="filezone"><span class="symbol">📷</span><b>${t('फोटो घ्या किंवा अपलोड करा','Take or upload a photo')}</b>
  <input id="scanCamera" type="file" accept="image/jpeg,image/png" capture="environment" class="visually-hidden-input" aria-label="Take register photo">
@@ -760,15 +747,17 @@ async function milkPage(){
  <div class="center-summary">${milkCenterSummaryMarkup(state.centers)}</div></details>`;
  $('.milk-centre-summary').ontoggle=()=>void refreshMilkCenterSummary();
  const scanPanel=$('.milk-scan-panel');if(scanPanel){const details=document.createElement('details');details.className='mobile-scan-details';details.innerHTML=`<summary>${t('फोटो स्कॅन करा','Scan photo')}</summary>`;scanPanel.before(details);details.append(scanPanel);if(state.scan)details.open=true;}
- const form=$('#quickMilkForm'),roll=$('#quickRoll').closest('.field'),center=$('#quickCenter').closest('.field'),name=$('#quickName').closest('.field'),shifts=$('.entry-shifts');
- const identity=document.createElement('div');identity.className='quick-identity';form.prepend(identity);identity.append(roll,center);identity.append(name);identity.after(shifts);shifts.insertAdjacentHTML('afterend','<div id="quickAverage" class="quick-average" hidden></div>');
- $('#quickDate').onchange=e=>{if(!e.target.value||e.target.value>dairyDay()){e.target.value=state.entryDay;return;}state.entryDay=e.target.value;renderQuickRecent();quickAverage();quickPrice();void refreshMilkCenterSummary();};
+ const form=$('#quickMilkForm');quickPreviousKey='';++quickPreviousSeq;clearTimeout(quickPreviousTimer);quickPreviousTimer=null;
+ $('#quickDate').onchange=e=>{if(!e.target.value||e.target.value>dairyDay()){e.target.value=state.entryDay;return;}state.entryDay=e.target.value;quickPrevious(true);quickPrice();void refreshMilkCenterSummary();};
  const onfile=e=>selectScanImage(e.target.files?.[0]);$('#scanCamera').onchange=onfile;$('#scanFile').onchange=onfile;
  const identifyRoll=()=>{const center=Number(value('quickCenter'));const r=state.customers.find(c=>Number(c.center_id)===center&&String(c.code).toLowerCase()===$('#quickRoll').value.trim().toLowerCase());$('#quickName').textContent=r?.name||'—'};
- const savedCentre=storageRead(localStorage,'milk-centre:'+ownerOfflineScope());if([...$('#quickCenter').options].some(o=>o.value===savedCentre)&&savedCentre)$('#quickCenter').value=savedCentre;$('#quickRoll').oninput=()=>{identifyRoll();++quickAverageSeq;$('#quickAverage').hidden=true;quickPrice();};$('#quickCenter').onchange=()=>{storageWrite(localStorage,'milk-centre:'+ownerOfflineScope(),value('quickCenter'));identifyRoll();quickAverage();quickPrice();renderQuickRecent();};renderQuickRecent();$('#quickRoll').focus({preventScroll:true});
+ const savedCentre=storageRead(localStorage,'milk-centre:'+ownerOfflineScope());if([...$('#quickCenter').options].some(o=>o.value===savedCentre)&&savedCentre)$('#quickCenter').value=savedCentre;
+ $('#quickRoll').oninput=()=>{identifyRoll();quickPrevious();quickPrice();};
+ $('#quickCenter').onchange=()=>{storageWrite(localStorage,'milk-centre:'+ownerOfflineScope(),value('quickCenter'));identifyRoll();quickPrevious(true);quickPrice();};
+ $('#quickRoll').focus({preventScroll:true});
  bindQualityInput($('#quickFat'),15,()=>$('#quickSnf')?.focus({preventScroll:true}));bindQualityInput($('#quickSnf'),20);
  for(const id of ['quickLitres','quickFat','quickSnf'])$('#'+id).addEventListener('input',quickPrice);
- $('#quickLitres').addEventListener('focus',()=>{quickAverage();ownerKeepFocusedVisible();});
+ $('#quickLitres').addEventListener('focus',()=>{quickPrevious(true);ownerKeepFocusedVisible();});
  const nextField={quickRoll:'quickLitres',quickLitres:'quickFat',quickFat:'quickSnf'};
  form.addEventListener('keydown',e=>{
   const target=e.target;if(e.key!=='Enter'||e.isComposing||e.shiftKey||!nextField[target.id])return;
@@ -787,21 +776,16 @@ async function saveQuickMilk(){
  for(const [id,max] of [['quickFat',15],['quickSnf',20]]){const v=value(id);if(v&&(!/^\d{1,2}\.\d$/.test(v)||Number(v)<=0||Number(v)>max))throw Error('FAT / SNF तपासा');}
  const center_id=Number(value('quickCenter'));if(!center_id)throw Error(t('प्रथम संकलन केंद्र निवडा','Select collection centre first'));
  const key=state.manualKey||(state.manualKey=milkRequestId());
- const recent={scope:ownerOfflineScope(),id:key,center_id,roll,name:$('#quickName').textContent,date:state.entryDay,shift:state.entryShift,litres:quantity,fat:value('quickFat'),snf:value('quickSnf'),rate:quickPriceResult?.rate,amount:quickPriceResult?.amount};
+ const scope=ownerOfflineScope(),form=$('#quickMilkForm');
  const saved=await ownerDurablePost('/api/v3/owner/workflow/manual',{roll,center_id,quantity_litres:quantity,
   collection_date:state.entryDay,shift:state.entryShift,client_request_id:key,
   fat:value('quickFat')||null,snf:value('quickSnf')||null});
- if(recent.scope!==ownerOfflineScope())return;
+ if(scope!==ownerOfflineScope())return;
  if(saved.error){toast(saved.error,true);return;}
  state.manualKey=null;
- if(!saved.error){
-  const index=quickRecentEntries.findIndex(r=>r.scope===recent.scope&&r.id===recent.id);
-  if(index>=0)quickRecentEntries.splice(index,1);
-  quickRecentEntries.unshift({...recent,status:saved.queued?'local':'confirmed'});
-  quickRecentEntries.splice(30);renderQuickRecent();
- }
+ if(!form?.isConnected||$('#quickMilkForm')!==form)return;
  const receipt=$('#milkLocalReceipt');if(receipt){receipt.hidden=!!saved.queued;receipt.textContent=saved.queued?t('फोनमध्ये जतन झाले · पाठवणे बाकी','Saved locally · awaiting sync'):t('सर्व्हरवर जतन झाले','Saved on server');}toast(saved.error?saved.error:saved.queued?t('फोनमध्ये जतन झाले · पाठवणे बाकी','Saved locally · awaiting sync'):t('सर्व्हरवर जतन झाले','Saved on server'),!!saved.error);
- const inputRoll=$('#quickRoll'),inputLitres=$('#quickLitres');if(inputRoll&&inputLitres){inputRoll.value='';inputLitres.value='';$('#quickFat').value='';$('#quickSnf').value='';$('#quickName').textContent='—';$('#quickFat').dataset.previousValue='';$('#quickSnf').dataset.previousValue='';quickAverage();quickPrice();inputRoll.focus({preventScroll:true});ownerKeepFocusedVisible()}
+ const inputRoll=$('#quickRoll'),inputLitres=$('#quickLitres');if(inputRoll&&inputLitres){inputRoll.value='';inputLitres.value='';$('#quickFat').value='';$('#quickSnf').value='';$('#quickName').textContent='—';$('#quickFat').dataset.previousValue='';$('#quickSnf').dataset.previousValue='';quickPrevious();quickPrice();inputRoll.focus({preventScroll:true});ownerKeepFocusedVisible()}
  // The server-acknowledged count is updated in-place. Don't reset the form or
  // re-fetch the dashboard for a second time after the save.
 }
@@ -3721,7 +3705,7 @@ const handlers={
    workflowRefresh:()=>go('check'),workflowSend:sendReady,workflowSendEligible:sendEligibleReview,workflowMore,ownerTenDays:el=>showOwnerTenDay(Number(el.dataset.id)),
  openCheck:openPendingCheck,
  openCenterCheck:el=>{state.workflowCenter=el.dataset.id;state.workflowStage='CHECK';return go('check')},
- entryShift:el=>{state.entryShift=el.dataset.value;$$('.entry-shifts [data-action="entryShift"]').forEach(b=>b.classList.toggle('active',b.dataset.value===state.entryShift));renderQuickRecent();quickAverage();quickPrice();void refreshMilkCenterSummary();},
+ entryShift:el=>{state.entryShift=el.dataset.value;$$('.entry-shifts [data-action="entryShift"]').forEach(b=>b.classList.toggle('active',b.dataset.value===state.entryShift));quickPrevious(true);quickPrice();void refreshMilkCenterSummary();},
  manualMilk:quickMilkDialog,saveMilk,saveMilkCorrection,milkDetail:el=>{state.editReturnPage='milk';milkDetails(el.dataset.id)},homeFarmer,editHomeMilk,toggleAllFarmers:()=>{state.showAllFarmers=!state.showAllFarmers;return go('home')},
  scanType:el=>{state.scanType=el.dataset.value;$$('#scanTypes .chip').forEach(x=>x.classList.toggle('active',x===el))},
  scanUpload,takeScanPhoto:()=>$('#scanCamera')?.click(),selectScanPhoto:()=>$('#scanFile')?.click(),openBatch:el=>openBatch(el.dataset.id),reviewRow:el=>scanRowDialog(el.dataset.id),saveScanRow,addScanRow:addScanRowDialog,saveNewRow,approveScan,
@@ -3791,7 +3775,6 @@ function ownerKeepFocusedVisible(){
  const quick=!!el?.matches('#quickMilkForm input,#quickMilkForm select');
  const editing=(term||rate||quick)&&height<=560;
  shell.classList.toggle('owner-quick-edit',quick&&editing);
- shell.classList.toggle('owner-quick-values',quick&&editing&&['quickLitres','quickFat','quickSnf'].includes(el.id));
  shell.classList.toggle('owner-keyboard-edit',editing);
  shell.style.setProperty('--owner-visible-height',height+'px');
  const nav=$('.term-keyboard-nav');if(nav)nav.hidden=!(term&&editing);
@@ -3804,7 +3787,9 @@ function ownerKeepFocusedVisible(){
  compactEditFrame=requestAnimationFrame(()=>{
   if(document.activeElement!==el||!el.isConnected)return;
   if(quick){const rect=el.getBoundingClientRect(),top=viewport?.offsetTop||0,bottom=top+height;
-   if(rect.top<top+6||rect.bottom>bottom-8)el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});return;}
+   const form=el.closest('#quickMilkForm'),area=form?.getBoundingClientRect();
+   if(area&&area.height<=height-14&&(area.top<top+6||area.bottom>bottom-8))form.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+   else if(rect.top<top+6||rect.bottom>bottom-8)el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});return;}
   const scroll=term?el.closest('.compact-term-scroll'):el.closest('.studio-scroll');
   if(!scroll)return;
   const target=term?el.closest('tr'):el.closest('td'),box=target.getBoundingClientRect(),area=scroll.getBoundingClientRect();

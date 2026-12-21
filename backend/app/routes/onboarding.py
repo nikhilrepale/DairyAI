@@ -860,7 +860,7 @@ async def platform_import_farmers(dairy_id:int,admin:PlatformDep,file:UploadFile
 # owner CSV and manual registration endpoints are unchanged.
 @platform_setup_router.post('/dairies/{dairy_id}/setup/farmers/workbook')
 async def platform_workbook_import(dairy_id:int,admin:PlatformDep,
-        file:UploadFile=File(...),mapping:str=Form('{}'),overrides:str=Form('{}'),
+        file:UploadFile=File(...),mapping:str=Form('{}'),overrides:str=Form('{}'),row_centers:str=Form('{}'),
         skip_blank:bool=Form(False),commit:bool=Form(False),expected_digest:str=Form(''),
         milk_category:str=Form('COW1'),include_bank:bool=Form(False),
         include_identity:bool=Form(False),db:Session=Depends(get_db)):
@@ -868,8 +868,8 @@ async def platform_workbook_import(dairy_id:int,admin:PlatformDep,
     from starlette.concurrency import run_in_threadpool
     ctx=platform_context(dairy_id,admin,db)
     try:
-        mapped=json.loads(mapping);edits=json.loads(overrides)
-        if not isinstance(mapped,dict) or not isinstance(edits,dict) or len(mapped)>1000 or len(edits)>1000:
+        mapped=json.loads(mapping);edits=json.loads(overrides);destinations=json.loads(row_centers)
+        if any(not isinstance(v,dict) or len(v)>1000 for v in (mapped,edits,destinations)):
             raise ValueError()
         if milk_category not in ('COW1','COW2','BUFFALO'):
             raise ValueError()
@@ -878,7 +878,7 @@ async def platform_workbook_import(dairy_id:int,admin:PlatformDep,
     payload=await file.read(MAX_BYTES+1)
     try:
         return await run_in_threadpool(run_import,db,ctx,payload,file.filename or '',mapped,edits,skip_blank,
-                          commit,expected_digest,milk_category,include_bank,include_identity)
+                          commit,expected_digest,milk_category,include_bank,include_identity,destinations)
     except Exception:
         db.rollback()
         raise

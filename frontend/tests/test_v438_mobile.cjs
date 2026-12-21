@@ -21,19 +21,10 @@ test('checking only removes duplicated context when every displayed register row
  assert.match(css,/review-shared-context \.review-context-row\{display:none\}/);
  assert.match(css,/\.workflow-table td\[data-review-label\]::before\{display:none;content:none\}/);
 });
-test('recent entries are scoped to owner, centre, selected day and shift, and only acknowledged IDs turn green',()=>{
- const tbody={innerHTML:''},host={hidden:true,querySelector:()=>tbody};
- const context=vm.createContext({$:()=>host,ownerOfflineScope:()=> 'scope-A',value:()=> '1',state:{entryDay:'2026-12-20',entryShift:'morning'},clean,t});
- vm.runInContext(extract('const quickRecentEntries=[]','async function milkPage'),context);
- vm.runInContext(`const base={scope:'scope-A',center_id:1,date:'2026-12-20',shift:'morning',roll:'1',name:'Visible <Farmer>',litres:10,fat:4,snf:8.5,status:'local'};
- quickRecentEntries.push({...base,id:'a'},{...base,scope:'scope-B',id:'b',name:'Other tenant'},{...base,center_id:2,id:'c',name:'Other centre'},{...base,shift:'evening',id:'d',name:'Other shift'},{...base,date:'2026-12-19',id:'e',name:'Other day'});
- renderQuickRecent();`,context);
- assert.equal(host.hidden,false);assert.match(tbody.innerHTML,/Visible &lt;Farmer&gt;/);assert.match(tbody.innerHTML,/On device/);
- assert.doesNotMatch(tbody.innerHTML,/Other (tenant|centre|shift|day)/);
- context.markQuickRecent('scope-B','a','confirmed');assert.match(tbody.innerHTML,/On device/);
- context.markQuickRecent('scope-A','a','confirmed',{created:true,version:1,stage:'CHECK'});assert.match(tbody.innerHTML,/Server/);
- context.markQuickRecent('scope-A','a','confirmed',{created:false,version:2,stage:'SENT'});assert.doesNotMatch(tbody.innerHTML,/<td>10<\/td>/);
- context.state.entryShift='evening';context.renderQuickRecent();assert.match(tbody.innerHTML,/Other shift/);assert.doesNotMatch(tbody.innerHTML,/Visible/);
+test('quick entry no longer lists other farmers; durable owner queue remains separate',()=>{
+ assert.doesNotMatch(app,/quickRecentEntries|renderQuickRecent|markQuickRecent|id="quickRecent"/);
+ assert.match(app,/id="quickPrevious"/);
+ assert.match(app,/ownerSyncStatus/);
 });
 test('four and six digit PIN preserved; no redundant visible recovery block',()=>{
  assert.match(app,/pin-compact/);assert.match(app,/pattern="\[0-9\]\{4\}\|\[0-9\]\{6\}"/);

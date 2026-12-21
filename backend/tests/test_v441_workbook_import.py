@@ -65,7 +65,7 @@ def test_admin_workbook_preview_commit_replay_and_conflicts(env):
     assert send(conflict).json()["counts"]["blocked"] == 1
     assert send(conflict, commit=True).status_code == 409
     duplicated = b"center,code,name\n1,30,Repeated Farmer\n1,030,Repeated Farmer\n"
-    assert send(duplicated).json()["counts"]["blocked"] == 1
+    assert send(duplicated).json()["counts"]["blocked"] == 2
     assert send(duplicated, commit=True).status_code == 409
     with session() as db:
         assert db.query(Customer).filter_by(dairy_id=did).count() == 22

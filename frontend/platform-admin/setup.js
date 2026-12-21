@@ -143,76 +143,157 @@
     }catch(err){notice(err.message,true)}
   }
 
-  // Workbook migration has no owner-facing UI or membership-token endpoint.
+  // Workbook migration remains platform-admin only. Keep edits in this form's
+  // memory (not localStorage), validate the exact selections, then commit.
+  function workbookCanCommit(preview,reviewed,busy,completed){
+    const c=preview?.counts||{};
+    return !busy&&!completed&&!!preview&&!preview.already_imported&&!c.blocked&&!c.unmapped&&c.ready>0&&reviewed;
+  }
   function bindWorkbookImport(){
-    const form=$('setupWorkbook'),host=$('workbookReview');
-    if(!form||!host)return;
-    const dairy=current;
-    let preview=null,busy=false,edits={},mapping={};
-    const field=name=>form.elements.namedItem(name);
-    const file=field('file');
-    const collect=()=>{
+    const form=$('setupWorkbook'),host=$('workbookReview'),status=$('workbookStatus');
+    if(!form||!host||!status)return;
+    const dairy=current,field=name=>form.elements.namedItem(name),file=field('file');
+    let preview=null,busy=false,edits=Object.create(null),mapping=Object.create(null),rowCenters=Object.create(null),tab='issues',completed=false;
+    const validateButton=$('workbookValidate'),commitButton=$('workbookCommit'),previewButton=$('workbookPreview');
+    const setStatus=(message,bad=false)=>{status.textContent=message;status.className=bad?'bad':'hint';};
+    const clear=()=>{preview=null;edits=Object.create(null);mapping=Object.create(null);rowCenters=Object.create(null);tab='issues';completed=false;host.replaceChildren();field('confirm_review').checked=false;};
+    const mapValue=(select,input)=>select.value==='new'?(input.value.trim()?{name:input.value.trim()}:null):select.value&&select.value!=='default'?{id:Number(select.value)}:null;
+    function collect(){
       host.querySelectorAll('[data-import-center]').forEach(select=>{
-        const code=select.dataset.importCenter;
-        const name=select.parentElement.querySelector('input')?.value.trim();
-        if(select.value==='new'&&name)mapping[code]={name};
-        else if(select.value&&select.value!=='new')mapping[code]={id:Number(select.value)};
-        else delete mapping[code];
+        const code=select.dataset.importCenter,v=mapValue(select,select.parentElement.querySelector('input'));
+        if(v)mapping[code]=v;else delete mapping[code];
+      });
+      host.querySelectorAll('[data-import-row-center]').forEach(select=>{
+        const code=select.dataset.importRowCenter,v=mapValue(select,select.parentElement.querySelector('input'));
+        if(v)rowCenters[code]=v;else delete rowCenters[code];
       });
       host.querySelectorAll('[data-import-line]').forEach(input=>{
-        if(input.value.trim()!==input.dataset.original)edits[input.dataset.importLine]=input.value.trim();
+        const key=input.dataset.importLine;
+        if(input.value.trim()!==input.dataset.original)edits[key]=input.value.trim();
       });
-    };
-    const invalidate=()=>{preview=null;field('confirm_review').checked=false;$('workbookCommit').disabled=true;};
-    file.onchange=()=>{mapping={};edits={};host.replaceChildren();invalidate();};
-    const send=async commit=>{
-      if(busy||current!==dairy||!file.files[0])return;
+    }
+    function invalidate(){
+      preview=null;completed=false;field('confirm_review').checked=false;updateCommit();
+      setStatus('बदल जतन झालेले नाहीत · पुन्हा तपासा',true);
+    }
+    function updateCommit(){
+      previewButton.disabled=busy;
+      validateButton.disabled=busy||!file.files[0]||completed;
+      commitButton.disabled=!workbookCanCommit(preview,field('confirm_review').checked,busy,completed);
+    }
+    file.onchange=()=>{clear();setStatus('पूर्वावलोकन करा');updateCommit();};
+    function showPreview(result){
+      const c=result.counts||{},conf=result.conflicts||{},opts=centers.map(center=>`<option value="${Number(center.id)}">${esc(center.name)}</option>`).join('');
+      const centreSelect=(attr,key,defaultLabel)=>`<div class="import-choice"><select ${attr}="${esc(key)}"><option value="${defaultLabel?'default':''}">${esc(defaultLabel||'केंद्र निवडा')}</option>${opts}<option value="new">＋ नवीन केंद्र</option></select><input type="text" maxlength="120" placeholder="नवीन केंद्राचे नाव" hidden></div>`;
+      const cells=result.centers.map(source=>`<tr><td>${esc(source.code||'—')}</td><td>${source.count}</td><td>${centreSelect('data-import-center',source.code,'')}</td></tr>`).join('');
+      const hasIssue=(r,issue)=>Array.isArray(r.issues)&&r.issues.includes(issue);
+      const conflicts=result.rows.filter(r=>hasIssue(r,'roll_conflict')||hasIssue(r,'existing_roll_conflict'));
+      const names=result.rows.filter(r=>hasIssue(r,'name'));
+      const issues=result.rows.filter(r=>r.status==='blocked'||r.status==='unmapped');
+      if(tab!=='all'&&!issues.length)tab='all';
+      const translations={'Duplicate roll within destination centre':'एकाच केंद्रात रोल जुळतो','Existing roll belongs to a different farmer':'हा रोल दुसऱ्या शेतकऱ्याचा आहे','Review converted farmer name':'नाव दुरुस्त करा','Farmer name is missing; review identifying details':'नाव भरा','Centre and original roll are required':'मूळ केंद्र / रोल तपासा'};
+      const rows=result.rows.map(r=>{
+        const isConflict=hasIssue(r,'roll_conflict')||hasIssue(r,'existing_roll_conflict'),isName=hasIssue(r,'name'),isIssue=r.status==='blocked'||r.status==='unmapped';
+        const targetLabel=typeof r.target==='number'?(centers.find(x=>Number(x.id)===r.target)?.name||'केंद्र'):r.target||'केंद्र निवडा';
+        // Default option always means the source mapping, not the last override.
+        const defaultMap=mapping[r.center],defaultName=defaultMap?.id?centers.find(x=>Number(x.id)===defaultMap.id)?.name:defaultMap?.name;
+        return `<tr data-import-row data-issue="${isIssue?1:0}" data-conflict="${isConflict?1:0}" data-name-issue="${isName?1:0}">
+          <td>${esc(r.center)} / ${esc(r.roll)}<small>ओळ ${r.line}</small></td>
+          <td><input data-import-line="${r.line}" data-original="${esc(r.name)}" value="${esc(r.name)}" maxlength="120" aria-label="शेतकरी नाव ओळ ${r.line}"></td>
+          <td>${centreSelect('data-import-row-center',r.line,'मूळ केंद्र: '+(defaultName||'निवडा'))}<small>${esc(targetLabel)}</small></td>
+          <td class="${isIssue?'import-row-error':''}">${esc(({ready:'तयार',existing:'आधीच आहे',blocked:'तपासा',unmapped:'केंद्र निवडा',skip_blank:'रिकामे वगळले'})[r.status]||r.status)}
+          ${r.errors?.length?'<small>'+esc(r.errors.map(e=>translations[e]||e).join(' · '))+'</small>':''}
+          ${r.warnings?.length?'<small>'+esc(r.warnings.filter(w=>w!=='Legacy Marathi; verify spelling').join(' · '))+'</small>':''}</td></tr>`;
+      }).join('');
+      host.innerHTML=`<p><b>${result.rows.length} नोंदी</b> · ${result.centers.length} Excel केंद्रे</p>
+        <div class="import-center-table"><table><thead><tr><th>Excel केंद्र</th><th>नोंदी</th><th>डेअरी केंद्र</th></tr></thead><tbody>${cells}</tbody></table></div>
+        ${conf.rows?'<p class="import-conflict-alert">⚠ '+Number(conf.groups)+' रोल क्रमांक जुळतात · '+Number(conf.rows)+' शेतकरी<br><small>केंद्र बदला; मूळ रोल बदलला जाणार नाही.</small></p>':''}
+        <p class="hint">${c.ready||0} तयार · ${c.existing||0} आधी आहेत · ${c.blocked||0} तपासा · ${c.unmapped||0} केंद्र बाकी · ${c.skip_blank||0} वगळले</p>
+        <div class="import-tabs" role="group" aria-label="नोंदी फिल्टर">
+          <button type="button" class="secondary" data-import-tab="issues">तपासा (${issues.length})</button>
+          <button type="button" class="secondary" data-import-tab="conflicts">रोल (${conflicts.length})</button>
+          <button type="button" class="secondary" data-import-tab="names">नावे (${names.length})</button>
+          <button type="button" class="secondary" data-import-tab="all">सर्व (${result.rows.length})</button></div>
+        <div class="import-scroll"><table><thead><tr><th>केंद्र / रोल</th><th>शेतकरी</th><th>डेअरी केंद्र</th><th>स्थिती</th></tr></thead><tbody>${rows}</tbody></table><p class="hint" data-import-empty hidden>तपासण्यासाठी नोंदी नाहीत.</p></div>`;
+      const paintTab=()=>{
+        let visible=0;
+        host.querySelectorAll('[data-import-row]').forEach(row=>{
+          const d=row.dataset;row.hidden=!(tab==='all'||(tab==='issues'&&d.issue==='1')||(tab==='conflicts'&&d.conflict==='1')||(tab==='names'&&d.nameIssue==='1'));
+          if(!row.hidden)visible++;
+        });
+        host.querySelector('[data-import-empty]').hidden=visible>0;
+        host.querySelectorAll('[data-import-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.importTab===tab)));
+      };
+      host.querySelectorAll('[data-import-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.importTab;paintTab();});
+      const bindChoice=(select,m)=>{
+        const input=select.parentElement.querySelector('input');
+        if(m?.id)select.value=String(m.id);
+        if(m?.name){select.value='new';input.value=m.name;}
+        input.hidden=select.value!=='new';
+        select.onchange=()=>{input.hidden=select.value!=='new';invalidate();};
+        input.oninput=invalidate;
+      };
+      host.querySelectorAll('[data-import-center]').forEach(select=>bindChoice(select,mapping[select.dataset.importCenter]));
+      host.querySelectorAll('[data-import-row-center]').forEach(select=>bindChoice(select,rowCenters[select.dataset.importRowCenter]));
+      host.querySelectorAll('[data-import-line]').forEach(input=>input.oninput=invalidate);
+      paintTab();
+      field('confirm_review').checked=false;
+    }
+    async function send(commit){
+      if(busy||completed||current!==dairy||!file.files[0])return;
+      if(!form.reportValidity())return;
       collect();
-      if(commit&&(!preview||!field('confirm_review').checked))return;
+      if(commit&&commitButton.disabled)return;
+      // Don't silently discard a partially entered new centre name.
+      if([...host.querySelectorAll('.import-choice select')].some(s=>s.value==='new'&&!s.parentElement.querySelector('input').value.trim())){
+        setStatus('नवीन केंद्राचे नाव भरा आणि पुन्हा तपासा',true);return;
+      }
       const body=new FormData();
-      body.append('file',file.files[0]);body.append('mapping',JSON.stringify(mapping));body.append('overrides',JSON.stringify(edits));
-      body.append('skip_blank',String(field('skip_blank').checked));
-      body.append('milk_category',field('milk_category').value);
-      body.append('include_bank',String(field('include_bank').checked));
-      body.append('include_identity',String(field('include_identity').checked));
+      body.append('file',file.files[0]);body.append('mapping',JSON.stringify(mapping));body.append('overrides',JSON.stringify(edits));body.append('row_centers',JSON.stringify(rowCenters));
+      body.append('skip_blank',String(field('skip_blank').checked));body.append('milk_category',field('milk_category').value);
+      body.append('include_bank',String(field('include_bank').checked));body.append('include_identity',String(field('include_identity').checked));
       body.append('commit',String(commit));body.append('expected_digest',commit?preview.digest:'');
-      busy=true;$('workbookPreview').disabled=true;$('workbookCommit').disabled=true;
+      busy=true;updateCommit();
+      const controls=[...form.querySelectorAll('input,select')].filter(c=>!c.disabled);
+      controls.forEach(c=>c.disabled=true);
+      setStatus(commit?'आयात करत आहे…':'पडताळणी करत आहे…');
       try{
         const result=await call('/farmers/workbook','POST',body,true);
         if(current!==dairy||!form.isConnected)return;
         if(commit){
-          notice(result.already_imported?'ही Excel फाइल आधीच आयात केली आहे. नवीन नोंदी नाहीत.':`${result.imported} शेतकरी जोडले · ${result.existing||0} आधीच आहेत · ${result.skipped_blank||0} रिकामे वगळले`);
-          form.reset();host.replaceChildren();mapping={};edits={};invalidate();await load();return;
+          completed=true;preview=null;field('confirm_review').checked=false;
+          const message=result.already_imported?'ही Excel फाइल आधीच आयात केली आहे. नवीन नोंदी नाहीत.':`${result.imported} शेतकरी जोडले · ${result.existing||0} आधीच आहेत · ${result.skipped_blank||0} रिकामे वगळले`;
+          host.replaceChildren();setStatus(message);notice(message);
+          // A successful commit is not a failure if the subsequent directory refresh fails.
+          try{
+            const response=await call('/centers');if(current!==dairy)return;
+            centers=response.centers;
+            for(const id of ['setupCenters','setupCollectorCenters']){
+              const select=$(id);if(!select)continue;
+              const selected=select.value;
+              for(const c of centers)if(![...select.options].some(o=>o.value===String(c.id))){const option=document.createElement('option');option.value=c.id;option.textContent=c.name;select.append(option);}
+              select.value=selected;
+            }
+            offset=0;await load();
+          }catch(err){if(current===dairy)notice(message+' · यादी पुन्हा उघडा');}
+          return;
         }
-        preview=result;
-        const c=result.counts||{},options=centers.map(center=>`<option value="${Number(center.id)}">${esc(center.name)}</option>`).join('');
-        const cells=result.centers.map(source=>`<label class="import-center"><span>${esc(source.code||'—')} · ${source.count} नोंदी</span><select data-import-center="${esc(source.code)}"><option value="">केंद्र निवडा</option>${options}<option value="new">＋ नवीन केंद्र</option></select><input type="text" maxlength="120" placeholder="नवीन केंद्राचे नाव" hidden></label>`).join('');
-        const rows=result.rows.map(r=>`<tr><td>${r.line}</td><td>${esc(r.center)} / ${esc(r.roll)}</td><td><input data-import-line="${r.line}" data-original="${esc(r.name)}" value="${esc(r.name)}" maxlength="120" aria-label="Farmer name row ${r.line}"></td><td>${esc(({ready:'तयार',existing:'आधीच आहे',blocked:'तपासा',unmapped:'केंद्र निवडा',skip_blank:'रिकामे वगळले'})[r.status]||r.status)}${r.errors.length?'<small>'+esc(r.errors.join('; '))+'</small>':''}${r.warnings.length?'<small>'+esc(r.warnings.join('; '))+'</small>':''}</td></tr>`).join('');
-        host.innerHTML=`<p><b>${result.rows.length} नोंदी</b> · ${result.centers.length} केंद्रे</p><div class="import-centers">${cells}</div>
-         <p class="hint">${c.ready||0} तयार · ${c.existing||0} आधी आहेत · ${c.blocked||0} तपासा · ${c.unmapped||0} केंद्र बाकी · ${c.skip_blank||0} वगळले</p>
-         ${result.already_imported?'<p class="good">फाइल आधीच आयात केली आहे.</p>':''}
-         <details ${c.blocked?'open':''}><summary>शेतकरी नाव व नोंदी तपासा</summary><div class="import-scroll"><table><thead><tr><th>ओळ</th><th>केंद्र / रोल</th><th>नाव</th><th>स्थिती</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
-        host.querySelectorAll('[data-import-center]').forEach(select=>{
-          const m=mapping[select.dataset.importCenter],input=select.parentElement.querySelector('input');
-          if(m?.id)select.value=String(m.id);
-          if(m?.name){select.value='new';input.value=m.name;input.hidden=false;}
-          select.onchange=()=>{input.hidden=select.value!=='new';invalidate();};
-          input.oninput=invalidate;
-        });
-        host.querySelectorAll('[data-import-line]').forEach(input=>input.oninput=invalidate);
-        field('confirm_review').checked=false;
-        notice('केंद्र व नावे तपासा; बदल केल्यावर पुन्हा पूर्वावलोकन करा.');
-      }catch(err){if(current===dairy)notice(err.message,true);}
-      finally{busy=false;if(form.isConnected){$('workbookPreview').disabled=false;updateCommit();}}
-    };
-    function updateCommit(){
-      const c=preview?.counts||{};
-      $('workbookCommit').disabled=busy||!preview||preview.already_imported||!!(c.blocked||c.unmapped)||!(c.ready>0)||!field('confirm_review').checked;
+        preview=result;showPreview(result);
+        const c=result.counts||{};
+        setStatus(result.already_imported?'फाइल आधीच आयात केली आहे.':c.blocked||c.unmapped?'दाखवलेल्या नोंदी तपासा आणि पुन्हा तपासा.':c.ready?'पडताळणी पूर्ण · पुष्टी करून आयात करा':'नवीन शेतकरी नाहीत.',!!(c.blocked||c.unmapped));
+      }catch(err){
+        // Keep edits visible; revalidation is always possible after errors.
+        if(current===dairy&&form.isConnected){preview=null;field('confirm_review').checked=false;setStatus(err.message,true);}
+      }finally{
+        busy=false;if(form.isConnected){controls.forEach(c=>c.disabled=false);updateCommit();}
+      }
     }
     for(const name of ['skip_blank','milk_category','include_bank','include_identity'])field(name).onchange=invalidate;
     field('confirm_review').onchange=updateCommit;
     form.onsubmit=e=>{e.preventDefault();void send(false);};
-    $('workbookCommit').onclick=()=>void send(true);
+    validateButton.onclick=()=>void send(false);
+    commitButton.onclick=()=>void send(true);
+    updateCommit();
   }
 
   async function render(dairyId) {
@@ -250,8 +331,11 @@
        <label><input type="checkbox" name="include_identity"> संमती घेतलेले आधार / PAN तपशील आयात करा</label>
        <button id="workbookPreview" type="submit" class="secondary">पूर्वावलोकन करा</button>
        <div id="workbookReview"></div>
-       <label><input type="checkbox" name="confirm_review"> केंद्र, रोल आणि नावे तपासली</label>
-       <button id="workbookCommit" type="button" disabled>शेतकरी आयात करा</button>
+       <div class="import-footer">
+        <p id="workbookStatus" class="hint" role="status" aria-live="polite">Excel निवडा आणि पूर्वावलोकन करा</p>
+        <label><input type="checkbox" name="confirm_review"> केंद्र, रोल आणि नावे तपासली</label>
+        <div class="import-footer-actions"><button id="workbookValidate" type="button" class="secondary">पुन्हा तपासा</button><button id="workbookCommit" type="button" disabled>शेतकरी आयात करा</button></div>
+       </div>
       </form></details>
       <form id="setupCsv" class="setupForm"><label>CSV आयात (name,phone,village,code,center_id)
        <input name="file" type="file" accept=".csv,text/csv" required></label><button type="submit" class="secondary">CSV आयात</button></form>

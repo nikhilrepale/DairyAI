@@ -109,66 +109,80 @@ def read_workbook(payload, filename):
     if not rows:raise HTTPException(422,'Workbook has no farmer rows')
     return rows
 
-def _mapping(db,dairy_id,rows,mapping):
+def _mapping(db,dairy_id,rows,mapping,row_centers):
+    """Resolve source defaults and explicit per-row destinations, tenant scoped."""
     centers=db.query(DairyCenter).filter_by(dairy_id=dairy_id,active=True).all()
     by_id={c.id:c for c in centers}
-    result={}
-    for source in sorted({r['center'] for r in rows}):
-        v=mapping.get(source)
-        if not v:continue
+    planned={}
+    def resolve(v):
         if not isinstance(v,dict):raise HTTPException(422,'Invalid collection centre mapping')
-        if v.get('id'):
+        if 'id' in v:
             if type(v['id']) is not int or v['id'] not in by_id:raise HTTPException(422,'Select a centre in the current dairy')
-            result[source]=by_id[v['id']].id
-        else:
-            name=str(v.get('name','')).strip()
-            if not 2<=len(name)<=120:raise HTTPException(422,'Enter a valid new centre name')
-            matches=[c for c in centers if c.name.strip().casefold()==name.casefold()]
-            if len(matches)>1:raise HTTPException(422,'Ambiguous centre name; select an existing centre')
-            result[source]=matches[0].id if matches else name
-    # Distinct source centres must not be accidentally collapsed into one centre.
-    targets=[('id',v) if isinstance(v,int) else ('name',v.casefold()) for v in result.values()]
-    if len(targets)!=len(set(targets)):raise HTTPException(422,'Map each source centre to a different collection centre')
-    return result
+            return v['id']
+        name=v.get('name','')
+        if not isinstance(name,str) or not 2<=len(name.strip())<=120:raise HTTPException(422,'Enter a valid new centre name')
+        name=name.strip()
+        matches=[c for c in centers if c.name.strip().casefold()==name.casefold()]
+        if len(matches)>1:raise HTTPException(422,'Ambiguous centre name; select an existing centre')
+        return matches[0].id if matches else planned.setdefault(name.casefold(),name)
+    source_codes={r['center'] for r in rows}
+    lines={str(r['line']) for r in rows}
+    if set(row_centers)-lines:
+        raise HTTPException(422,'Unknown workbook centre or row; review again')
+    targets={source:resolve(v) for source,v in mapping.items() if source in source_codes}
+    individual={line:resolve(v) for line,v in row_centers.items()}
+    return targets,individual
 
 def _already_imported(db,dairy_id,digest):
     return any((a.details or {}).get('digest')==digest for a in db.query(AuditLog).filter_by(
         dairy_id=dairy_id,action='platform_farmer_workbook_import').all())
 
-def inspect_import(db,dairy_id,rows,mapping,overrides,skip_blank,digest):
-    targets=_mapping(db,dairy_id,rows,mapping)
+def inspect_import(db,dairy_id,rows,mapping,overrides,skip_blank,digest,row_centers=None):
+    targets,individual=_mapping(db,dairy_id,rows,mapping,row_centers or {})
     existing=db.query(Customer).filter_by(dairy_id=dairy_id,active=True).all()
     known={(c.center_id,canonical_roll(c.code)):c for c in existing}
     occupied_phones={c.phone for c in existing if c.phone}
-    # Shared phone numbers are not reliable login identities.
     counts=Counter(r['phone'] for r in rows if PHONE.fullmatch(r['phone']))
-    seen=set()
-    result=[]
+    if set(overrides)-{str(r['line']) for r in rows} or any(not isinstance(v,str) or len(v)>120 for v in overrides.values()):
+        raise HTTPException(422,'Invalid name corrections; review again')
+    # Count ALL named rows in the destination, not merely the second duplicate.
+    # This also surfaces a roll conflict on a row with a separate name error.
+    prepared=[]
     for r in rows:
         row=dict(r)
-        if str(r['line']) in overrides:
-            row['name']=str(overrides[str(r['line'])]).strip();row['name_ok']=True
-        center=targets.get(row['center'])
+        line=str(row['line'])
+        if line in overrides:
+            row['name']=overrides[line].strip()
+            row['name_ok']=True
+        row['target']=individual.get(line,targets.get(row['center']))
+        prepared.append(row)
+    rolls=Counter((r['target'],canonical_roll(r['roll'])) for r in prepared
+                  if r['name'] and r['target'] is not None and r['roll'] and len(r['roll'])<=30)
+    result=[]
+    for row in prepared:
+        center=row['target']
         key=(center,canonical_roll(row['roll']))
-        errors=[];warnings=[]
-        if not row['name']:
-            empty_identity=not any(row[k] for k in ('english','phone','whatsapp','aadhaar','pan','account','ifsc'))
-            status='skip_blank' if skip_blank and empty_identity else 'blocked'
-            errors=[] if status=='skip_blank' else ['Farmer name is missing; review identifying details']
-        elif not row['name_ok'] or not 2<=len(row['name'])<=120:
-            status='blocked';errors=['Review converted farmer name']
-        elif not row['roll'] or len(row['roll'])>30 or not row['center']:
-            status='blocked';errors=['Centre and original roll are required']
-        elif center is None:
-            status='unmapped'
-        elif key in seen:
-            status='blocked';errors=['Duplicate roll within workbook']
+        errors=[];warnings=[];issues=[]
+        empty_identity=not any(row[k] for k in ('english','phone','whatsapp','aadhaar','pan','account','ifsc'))
+        if not row['name'] and skip_blank and empty_identity:
+            status='skip_blank'
         else:
-            seen.add(key)
+            if not row['name']:
+                issues.append('name');errors.append('Farmer name is missing; review identifying details')
+            elif not row['name_ok'] or not 2<=len(row['name'])<=120:
+                issues.append('name');errors.append('Review converted farmer name')
+            if not row['roll'] or len(row['roll'])>30 or not row['center']:
+                issues.append('roll');errors.append('Centre and original roll are required')
+            if center is None:
+                issues.append('unmapped')
+            if rolls[key]>1:
+                issues.append('roll_conflict');errors.append('Duplicate roll within destination centre')
             old=known.get(key)
-            if old:
-                status='existing' if old.name.strip().casefold()==row['name'].casefold() else 'blocked'
-                if status=='blocked':errors=['Existing roll belongs to a different farmer']
+            if old and old.name.strip().casefold()!=row['name'].casefold():
+                issues.append('existing_roll_conflict');errors.append('Existing roll belongs to a different farmer')
+            if errors:status='blocked'
+            elif center is None:status='unmapped'
+            elif old:status='existing'
             else:status='ready'
         if row['legacy']:warnings.append('Legacy Marathi; verify spelling')
         if not PHONE.fullmatch(row['phone']) or counts[row['phone']]>1 or row['phone'] in occupied_phones:
@@ -189,20 +203,23 @@ def inspect_import(db,dairy_id,rows,mapping,overrides,skip_blank,digest):
                     'ifsc':row['ifsc'],'bank_name':row['bank'],'beneficiary_name':row['english']})
             except BankConfigurationError:warnings.append('Bank details incomplete or invalid; omitted')
         elif row['account'] or row['ifsc']:warnings.append('Incomplete bank details; omitted')
-        row.update(status=status,errors=errors,warnings=warnings,bank_details=bank,target=center)
+        row.update(status=status,errors=errors,issues=issues,warnings=warnings,bank_details=bank,target=center)
         result.append(row)
     return result,targets,_already_imported(db,dairy_id,digest)
 
 def public_preview(rows,targets,already,digest):
     counts=Counter(r['status'] for r in rows)
+    conflicts=[r for r in rows if 'roll_conflict' in r['issues'] or 'existing_roll_conflict' in r['issues']]
     return {'digest':digest,'already_imported':already,'counts':dict(counts),
+            'conflicts':{'groups':len({(r['target'],canonical_roll(r['roll'])) for r in conflicts}),
+                         'rows':len(conflicts),'names':sum('name' in r['issues'] for r in rows)},
             'centers':[{'code':k,'count':n} for k,n in sorted(Counter(r['center'] for r in rows).items())],
             'rows':[{'line':r['line'],'center':r['center'],'roll':r['roll'],'name':r['name'],
-                    'status':r['status'],'errors':r['errors'],'warnings':r['warnings'],
+                    'status':r['status'],'issues':r['issues'],'target':r['target'],'errors':r['errors'],'warnings':r['warnings'],
                     'has_bank':bool(r['bank_details']),'has_phone':bool(r['phone'])} for r in rows]}
 
 def run_import(db,ctx,payload,filename,mapping,overrides,skip_blank,
-               commit=False,expected_digest='',milk_category='COW1',include_bank=False,include_identity=False):
+               commit=False,expected_digest='',milk_category='COW1',include_bank=False,include_identity=False,row_centers=None):
     digest=hashlib.sha256(payload).hexdigest()
     rows=read_workbook(payload,filename)
     dairy_id=ctx.dairy.id
@@ -212,7 +229,7 @@ def run_import(db,ctx,payload,filename,mapping,overrides,skip_blank,
         db.query(Dairy.id).filter_by(id=dairy_id).with_for_update().one()
         for c in db.query(DairyCenter.id).filter_by(dairy_id=dairy_id,active=True).order_by(DairyCenter.id):
             lock_center(db,dairy_id,c.id)
-    checked,targets,already=inspect_import(db,dairy_id,rows,mapping,overrides,skip_blank,digest)
+    checked,targets,already=inspect_import(db,dairy_id,rows,mapping,overrides,skip_blank,digest,row_centers)
     if not commit:return public_preview(checked,targets,already,digest)
     if already:return {'imported':0,'existing':len(rows),'already_imported':True}
     if any(r['status'] in ('blocked','unmapped') for r in checked):raise HTTPException(409,'Resolve blocked or unmapped rows and preview again')

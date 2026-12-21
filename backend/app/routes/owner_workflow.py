@@ -292,6 +292,33 @@ def farmer_recent_window(farmer_id: int, ctx: Staff,
             'last_ten_days': rows}
 
 
+@router.get('/farmers/{farmer_id}/previous')
+def farmer_previous_entry(farmer_id: int, ctx: Staff, before: date,
+                          shift: Literal['morning','evening'],
+                          milk_type: Literal['cow','buffalo'],
+                          db: Session = Depends(get_db)):
+    """Last earlier valid reading for this farmer, shift and milk type.
+    No arbitrary 10-day cutoff; one indexed, tenant-scoped read.
+    """
+    record = (db.query(V3MilkCollection, Customer, V3MilkQualityTest, V3MilkValuation)
+        .join(Customer, and_(Customer.id == V3MilkCollection.farmer_id,
+                             Customer.dairy_id == ctx.dairy.id))
+        .outerjoin(V3MilkQualityTest, and_(V3MilkQualityTest.collection_id == V3MilkCollection.id,
+                                          V3MilkQualityTest.dairy_id == ctx.dairy.id))
+        .outerjoin(V3MilkValuation, and_(V3MilkValuation.collection_id == V3MilkCollection.id,
+                                        V3MilkValuation.dairy_id == ctx.dairy.id))
+        .filter(V3MilkCollection.dairy_id == ctx.dairy.id,
+                V3MilkCollection.farmer_id == farmer_id,
+                Customer.active.is_(True),
+                V3MilkCollection.collection_date < before,
+                V3MilkCollection.shift == shift,
+                V3MilkCollection.milk_type == milk_type,
+                V3MilkCollection.state.in_(['RECEIVED','PRICED']))
+        .order_by(V3MilkCollection.collection_date.desc(), V3MilkCollection.id.desc())
+        .first())
+    return {'entry': _row(*record) if record else None}
+
+
 class PrepareIn(BaseModel):
     expected_version: int = Field(ge=1)
     quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)

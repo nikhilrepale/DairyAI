@@ -29,7 +29,7 @@ test('keyboard chain, visible milk inputs and save return to roll',()=>{
  assert.match(app,/nextField=\{quickRoll:'quickLitres',quickLitres:'quickFat',quickFat:'quickSnf'\}/);
  assert.match(app,/inputRoll\.focus\(\{preventScroll:true\}\);ownerKeepFocusedVisible/);
  assert.match(app,/visualViewport\?\.addEventListener\('resize',ownerKeepFocusedVisible\)/);
- assert.match(css,/owner-quick-values .quick-milk-form .entry-shifts\{display:none!important/);
+ assert.match(css,/#shell #quickMilkForm>\.entry-shifts\{[^}]*grid-template-columns:minmax/);
 });
 test('quick entry quality input advancing is event driven and extra digits are ignored',()=>{
  const handlers={};let advanced=0;
@@ -43,7 +43,25 @@ test('quick entry quality input advancing is event driven and extra digits are i
  field.value='3.55';handlers.input({inputType:'insertText'});
  assert.equal(field.value,'3.5');assert.equal(advanced,1);
 });
-test('previous three days includes priced records and excludes other shift/type',()=>{
- assert.match(app,/\['RECEIVED','PRICED'\]\.includes\(r.state\)/);
- assert.match(app,/r.date>=start&&r.date<day&&r.shift===shift&&r.milk_type===defaultMilkType\(farmer\)/);
+test('previous entry shows the true date, shift and values, not an average',()=>{
+ const c=vm.createContext({t:(_mr,en)=>en,milkDecimal:context.milkDecimal});
+ vm.runInContext(app.slice(app.indexOf('function quickPreviousText'),app.indexOf('function quickPrevious(immediate')),c);
+ const row={date:'2026-12-20',shift:'morning',litres:'23.500',fat:'3.500',snf:'8.500'};
+ assert.equal(c.quickPreviousText(row,'2026-12-21'),'Yesterday 20-12-2026 · Morning · 23.5 L · FAT 3.5 · SNF 8.5');
+ assert.match(c.quickPreviousText({...row,date:'2026-11-01',fat:null},'2026-12-21'),/^01-11-2026.*FAT —/);
+});
+test('previous lookups ignore superseded farmer responses and deduplicate focus',async()=>{
+ let farmer={id:1},requests=[];
+ const host={isConnected:true,hidden:true,textContent:''};
+ const c=vm.createContext({t:(_mr,en)=>en,milkDecimal:context.milkDecimal,quickFarmer:()=>farmer,$:()=>host,
+ state:{entryDay:'2026-12-21',entryShift:'morning'},ownerOfflineScope:()=> 'tenant',navigator:{onLine:true},
+ defaultMilkType:()=> 'cow',qs:obj=>new URLSearchParams(obj).toString(),setTimeout,clearTimeout,
+ api:url=>new Promise(resolve=>requests.push({url,resolve}))});
+ vm.runInContext(app.slice(app.indexOf('let quickPreviousSeq'),app.indexOf('function quickPrice()')),c);
+ c.quickPrevious(true);c.quickPrevious(true);assert.equal(requests.length,1);
+ farmer={id:2};c.quickPrevious(true);assert.equal(requests.length,2);
+ const entry={date:'2026-12-20',shift:'morning',litres:'5',fat:'3.5',snf:'8.5'};
+ requests[1].resolve({entry});await new Promise(resolve=>setImmediate(resolve));
+ requests[0].resolve({entry:{...entry,litres:'99'}});await new Promise(resolve=>setImmediate(resolve));
+ assert.match(host.textContent,/5 L/);assert.doesNotMatch(host.textContent,/99 L/);
 });
