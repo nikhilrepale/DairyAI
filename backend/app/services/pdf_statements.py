@@ -188,13 +188,14 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False):
     from .bill_presentation import bill_breakdown, calendar_days, display_date, dec, period_label, short_number
     from reportlab.lib.styles import ParagraphStyle
     b = entry['snapshot']
-    # Monochrome, even in color printers. Preserve thousandths when meaningful.
+    # Light green credits and muted red deductions; readable in monochrome too.
     styles = {k: ParagraphStyle('Print'+k, parent=v, textColor=colors.black)
               for k, v in s.items()}
     cell, head = styles['milk_cell'], styles['milk_head']
-    cell.fontSize = 8 if compact else 10 if dense else 11
+    cell.fontSize = 8 if compact else 9 if dense else 9.5
+    cell.splitLongWords = 1
     cell.leading = 10 if compact else 12 if dense else 14
-    head.fontSize = 8 if compact else 10 if dense else 11
+    head.fontSize = 8 if compact else 9 if dense else 9.5
     head.leading = cell.leading
     cell.alignment = TA_RIGHT
     heading = styles['compact_bold']
@@ -211,19 +212,12 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False):
             ('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
             ('TOPPADDING',(0,0),(-1,-1),1 if compact else 2 if dense else 4),('BOTTOMPADDING',(0,0),(-1,-1),1 if compact else 2 if dense else 4),
             ('LINEBELOW',(0,-1),(-1,-1),.35,colors.grey), *(extra or [])])
+    identity = b.get('name','')
     if compact:
-        story = [line_table([[_label(dairy, heading), _label('दूध बिल', heading)]],
-                            [width*.79, width*.21]),
-                 line_table([[_label(f"{b.get('name','')} / रोल {b.get('code','')}" +
-                        (f" / केंद्र: {b['center_name']}" if b.get('center_name') else ''), body),
-                    _label(period_label(entry['start'],entry['end']),body)]],
-                    [width*.69,width*.31])]
-    else:
-        center = ParagraphStyle('ReceiptTitle',parent=styles['title'],alignment=TA_CENTER)
-        center_body = ParagraphStyle('ReceiptIdentity',parent=body,alignment=TA_CENTER)
-        story = [_label(dairy,center_body), _label('दूध बिल',center),
-                 _label(b.get('name',''),center_body),
-                 _label(period_label(entry['start'],entry['end']),center_body),Spacer(1,4)]
+        identity += f" / रोल {b.get('code','')}" + (f" / केंद्र: {b['center_name']}" if b.get('center_name') else '')
+    story = [line_table([[_label(identity,heading), _label(dairy,body)],
+                         [_label(period_label(entry['start'],entry['end']),body), _label('दूध बिल',body)]],
+                        [width*.64,width*.36])]
     days = calendar_days(entry['start'],entry['end'],b.get('milk_lines'))
     multiline = str(entry['start'])[:7] != str(entry['end'])[:7]
     day_label = lambda day: display_date(day)[:5] if multiline else day[-2:]
@@ -255,8 +249,9 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False):
         commands.append(('LINEABOVE',(0,first_row),(-1,first_row),.35,colors.HexColor('#cfdcd2')))
         if index%2: commands.append(('BACKGROUND',(0,first_row),(-1,len(rows)-1),colors.HexColor('#f5f8f5')))
     day_width = 35 if multiline else 27
-    weights = [1.15,.82,.82,.88,1.40]*2
+    weights = [1.15,.75,.75,.92,1.55]*2
     widths = [day_width]+[(width-day_width)*w/sum(weights) for w in weights]
+    widths[-1] = width - sum(widths[:-1])
     repeat = 2
     table=Table(rows,colWidths=widths,repeatRows=repeat,hAlign='LEFT')
     table.setStyle(TableStyle(commands+[
@@ -270,25 +265,23 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False):
                   _label(f"एकूण दूध: {val(b.get('litres'))} लि.",heading)])
     breakdown=bill_breakdown(b)
     credits, deductions=breakdown['credits'],breakdown['deductions']
-    if compact:
-        data=[[_label('जमा',heading),_label('रक्कम (रु.)',head),
-               _label('कपात',heading),_label('रक्कम (रु.)',head)]]
-        for i in range(max(len(credits),len(deductions))):
-            row=[]
-            for items in (credits,deductions):
-                row+=([_label(items[i][0],body),_label(_number(items[i][1]),cell)] if i<len(items) else ['',''])
-            data.append(row)
-        data.append([_label('एकूण जमा',heading),_label(_number(breakdown['total_earnings']),cell),
-                     _label('एकूण कपात',heading),_label(_number(breakdown['total_deductions']),cell)])
-        story.append(line_table(data,[width*.30,width*.20,width*.30,width*.20],[('BACKGROUND',(0,0),(-1,0),_PALE),('LINEAFTER',(1,0),(1,-1),.45,colors.grey),('BACKGROUND',(0,-1),(-1,-1),_PALE)]))
-    else:
-        for title, items, total in [('जमा', credits, 'total_earnings'),
-                                     ('कपात', deductions, 'total_deductions')]:
-            data = [[_label(title, heading), _label('रक्कम ₹', head)]]
-            data += [[_label(label, body), _label(_money(value), cell)] for label, value in items]
-            data.append([_label('एकूण '+title, heading), _label(_money(breakdown[total]), cell)])
-            story.extend([Spacer(1,4), line_table(data,[width*.68,width*.32],
-                [('BACKGROUND',(0,0),(-1,0),_PALE),('BACKGROUND',(0,-1),(-1,-1),_PALE)])])
+    green_text = ParagraphStyle('CreditLabel', parent=heading, textColor=_GREEN)
+    red_text = ParagraphStyle('DebitLabel', parent=heading, textColor=colors.HexColor('#8e372e'))
+    red_cell = ParagraphStyle('DebitAmount',parent=cell,textColor=colors.HexColor('#8e372e'))
+    debit_bg = colors.HexColor('#f9e9e6')
+    data=[[_label('जमा',green_text),_label('रक्कम ₹',head),
+           _label('कपात',red_text),_label('रक्कम ₹',head)]]
+    for i in range(max(len(credits),len(deductions))):
+        row=[]
+        for items,amount_style in ((credits,cell),(deductions,red_cell)):
+            row+=([_label(items[i][0],body),_label(_number(items[i][1]),amount_style)] if i<len(items) else ['',''])
+        data.append(row)
+    data.append([_label('एकूण जमा',green_text),_label(_number(breakdown['total_earnings']),cell),
+                 _label('एकूण कपात',red_text),_label(_number(breakdown['total_deductions']),red_cell)])
+    story.extend([Spacer(1,3),line_table(data,[width*.29,width*.21,width*.29,width*.21],[
+        ('BACKGROUND',(0,0),(1,0),_PALE),('BACKGROUND',(2,0),(3,0),debit_bg),
+        ('LINEAFTER',(1,0),(1,-1),.45,colors.grey),
+        ('BACKGROUND',(0,-1),(1,-1),_PALE),('BACKGROUND',(2,-1),(3,-1),debit_bg)])])
     feed = breakdown['feed_register']
     if feed:
         feed_data = [[_label(v,head) for v in ('दि.','पशुखाद्य','प्रमाण','कपात ₹')]]

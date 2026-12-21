@@ -56,7 +56,7 @@ class MilkReconciliation:
                            V3MilkCollection.collection_date.between(start, end))
                    .order_by(V3MilkCollection.collection_date, V3MilkCollection.id).all())
         allowed_charts = {x[0] for x in db.query(MilkRateChart.id).filter(
-            MilkRateChart.dairy_id == dairy_id).all()}
+            MilkRateChart.dairy_id == dairy_id, MilkRateChart.purpose == 'PURCHASE').all()}
         for row, farmer, test, valuation in records:
             self.v3_count += 1
             issue = None

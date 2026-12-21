@@ -4,7 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..models import MilkRateChart
+from ..models import Dairy, MilkRateChart
 from ..schemas import (
     DairyFinancialPolicyIn, MilkEntryCalculationIn, MilkRateChartIn,
     MilkRatePreviewIn, SaveActiveRateChartIn,
@@ -33,6 +33,7 @@ def _chart_payload(chart: MilkRateChart) -> dict:
         "version": chart.version,
         "name": chart.name,
         "milk_type": chart.milk_type,
+        "purpose": chart.purpose,
         "chart_type": chart.chart_type,
         "status": chart.status,
         "effective_from": chart.effective_from.isoformat(),
@@ -78,11 +79,14 @@ def _policy_payload(policy) -> dict:
 def list_rate_charts(
     context: TenantDep,
     milk_type: str | None = Query(default=None, pattern="^(cow|buffalo)$"),
+    purpose: str = Query("PURCHASE", pattern="^(PURCHASE|SALE)$"),
     db: Session = Depends(get_db),
 ):
+    if purpose == "SALE" and context.membership.role not in {"OWNER", "MANAGER"}:
+        raise HTTPException(403, "Insufficient dairy membership role")
     query = db.query(MilkRateChart).options(
         joinedload(MilkRateChart.entries)
-    ).filter_by(dairy_id=context.dairy.id)
+    ).filter_by(dairy_id=context.dairy.id, purpose=purpose)
     if milk_type:
         query = query.filter_by(milk_type=milk_type)
     return [
@@ -96,13 +100,16 @@ def current_rate_chart(
     context: TenantDep,
     milk_type: str = Query(..., pattern="^(cow|buffalo)$"),
     on: date | None = None,
+    purpose: str = Query("PURCHASE", pattern="^(PURCHASE|SALE)$"),
     db: Session = Depends(get_db),
 ):
     # The UI sees ONE current chart per cattle type; revisions remain private
     # financial history because previously priced milk references chart IDs.
     from datetime import date as _date
+    if purpose == "SALE" and context.membership.role not in {"OWNER", "MANAGER"}:
+        raise HTTPException(403, "Insufficient dairy membership role")
     try:
-        chart = _service(db, context).get_active_chart(milk_type, on or _date.today())
+        chart = _service(db, context).get_active_chart(milk_type, on or _date.today(), purpose)
     except RateChartError:
         return {"chart": None}
     return {"chart": _chart_payload(chart)}
@@ -140,6 +147,7 @@ def create_rate_chart(
     db: Session = Depends(get_db),
 ):
     try:
+        db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
         chart = _service(db, context).create_draft(body.model_dump())
         record_audit(
             db, context.dairy.id, context.user.id, "milk_rate_chart_drafted",
@@ -165,6 +173,7 @@ def update_rate_chart(
     db: Session = Depends(get_db),
 ):
     try:
+        db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
         chart = _service(db, context).update_draft(chart_id, body.model_dump())
         record_audit(
             db, context.dairy.id, context.user.id, "milk_rate_chart_draft_updated",
@@ -191,6 +200,7 @@ def activate_rate_chart(
     db: Session = Depends(get_db),
 ):
     try:
+        db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
         chart = _service(db, context).activate(chart_id)
         record_audit(
             db, context.dairy.id, context.user.id, "milk_rate_chart_activated",

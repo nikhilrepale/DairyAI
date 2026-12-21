@@ -68,6 +68,8 @@ class RateChartService:
         chart = self._chart(chart_id)
         if chart.status != "DRAFT":
             raise RateChartError("An active or retired rate chart is immutable")
+        if values.get("purpose", "PURCHASE") != chart.purpose:
+            raise RateChartError("Create a separate draft to change chart purpose")
         if values["milk_type"] != chart.milk_type:
             raise RateChartError("Create a separate draft to change the milk type")
         for field in (
@@ -97,6 +99,7 @@ class RateChartService:
         current = self.db.query(MilkRateChart).filter(
             MilkRateChart.dairy_id == self.dairy_id,
             MilkRateChart.milk_type == values["milk_type"],
+            MilkRateChart.purpose == values.get("purpose", "PURCHASE"),
             MilkRateChart.status == "ACTIVE",
             MilkRateChart.effective_from <= day,
             (MilkRateChart.effective_to.is_(None) | (MilkRateChart.effective_to >= day)),
@@ -115,6 +118,7 @@ class RateChartService:
         other_charts = self.db.query(MilkRateChart).filter(
             MilkRateChart.dairy_id == self.dairy_id,
             MilkRateChart.milk_type == chart.milk_type,
+            MilkRateChart.purpose == chart.purpose,
             MilkRateChart.status == "ACTIVE",
             MilkRateChart.id != chart.id,
         ).all()
@@ -137,12 +141,13 @@ class RateChartService:
         self.db.flush()
         return chart
 
-    def get_active_chart(self, milk_type: str, collection_date: date) -> MilkRateChart:
+    def get_active_chart(self, milk_type: str, collection_date: date, purpose: str = "PURCHASE") -> MilkRateChart:
         chart = self.db.query(MilkRateChart).options(
             joinedload(MilkRateChart.entries)
         ).filter(
             MilkRateChart.dairy_id == self.dairy_id,
             MilkRateChart.milk_type == milk_type,
+            MilkRateChart.purpose == purpose,
             MilkRateChart.status == "ACTIVE",
             MilkRateChart.effective_from <= collection_date,
             (MilkRateChart.effective_to.is_(None)
@@ -437,7 +442,7 @@ class MilkRateCalculationService:
             chart = self._chart_cache[key]
             if chart_version_id is not None:
                 if (
-                    chart is None or chart.milk_type != milk_type
+                    chart is None or chart.milk_type != milk_type or chart.purpose != "PURCHASE"
                     or chart.status not in {"ACTIVE", "RETIRED"}
                     or chart.effective_from > collection_date
                     or (chart.effective_to and chart.effective_to < collection_date)

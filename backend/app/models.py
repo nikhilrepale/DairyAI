@@ -144,6 +144,7 @@ class MilkRateChart(Base):
     version = Column(Integer, nullable=False)
     name = Column(String(120), nullable=False)
     milk_type = Column(String(20), nullable=False)
+    purpose = Column(String(12), nullable=False, default="PURCHASE", server_default="PURCHASE")
     chart_type = Column(String(24), nullable=False)
     status = Column(String(12), nullable=False, default="DRAFT")
     effective_from = Column(Date, nullable=False)
@@ -160,6 +161,7 @@ class MilkRateChart(Base):
     )
     __table_args__ = (
         UniqueConstraint("dairy_id", "milk_type", "version", name="uq_milk_rate_chart_version"),
+        CheckConstraint("purpose IN ('PURCHASE', 'SALE')", name="ck_milk_rate_chart_purpose"),
         CheckConstraint("milk_type IN ('cow', 'buffalo')", name="ck_milk_rate_chart_type"),
         CheckConstraint(
             "chart_type IN ('FIXED_RATE', 'FAT_ONLY', 'FAT_SNF_MATRIX')",
@@ -574,7 +576,23 @@ class MilkDispatch(Base):
     litres = Column(Numeric(14, 3), nullable=False)
     amount = Column(Numeric(12, 2), nullable=False)
     buyer = Column(String(160), default='', nullable=False)
-    __table_args__ = (CheckConstraint('litres > 0 AND amount >= 0', name='ck_dispatch_values'),)
+    # Nullable quality metadata preserves historical manual dispatches.
+    shift = Column(String(8), nullable=True)
+    milk_type = Column(String(20), nullable=True)
+    fat = Column(Numeric(8, 4), nullable=True)
+    snf = Column(Numeric(8, 4), nullable=True)
+    rate_per_litre = Column(Numeric(12, 4), nullable=True)
+    rate_chart_id = Column(Integer, ForeignKey('milk_rate_charts.id'), nullable=True)
+    request_id = Column(String(64), nullable=True)
+    request_fingerprint = Column(String(64), nullable=True)
+    version = Column(Integer, nullable=False, default=1, server_default='1')
+    __table_args__ = (
+        CheckConstraint('litres > 0 AND amount >= 0', name='ck_dispatch_values'),
+        CheckConstraint("shift IS NULL OR shift IN ('morning','evening')", name='ck_dispatch_shift'),
+        CheckConstraint("milk_type IS NULL OR milk_type IN ('cow','buffalo')", name='ck_dispatch_milk_type'),
+        UniqueConstraint('dairy_id','request_id',name='uq_dispatch_request'),
+        Index('ix_dispatch_dairy_day','dairy_id','dispatch_date'),
+    )
 
 class OperatingExpense(Base):
     __tablename__ = 'operating_expenses'

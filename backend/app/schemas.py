@@ -61,6 +61,7 @@ class MilkRateChartEntryIn(BaseModel):
 
 
 class MilkRateChartIn(BaseModel):
+    purpose: Literal["PURCHASE", "SALE"] = "PURCHASE"
     name: str = Field(min_length=1, max_length=120)
     milk_type: Literal["cow", "buffalo"]
     chart_type: Literal["FIXED_RATE", "FAT_ONLY", "FAT_SNF_MATRIX"]

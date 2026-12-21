@@ -129,6 +129,7 @@ def milk_ledger(ctx: OwnerManagerDep, start: date, end: date,
                 if charts is None:
                     charts=db.query(MilkRateChart).options(selectinload(MilkRateChart.entries)).filter(
                         MilkRateChart.dairy_id==ctx.dairy.id,MilkRateChart.status=='ACTIVE',
+                        MilkRateChart.purpose=='PURCHASE',
                         MilkRateChart.effective_from<=end,
                         or_(MilkRateChart.effective_to.is_(None),MilkRateChart.effective_to>=start)
                     ).order_by(MilkRateChart.effective_from.desc(),MilkRateChart.id.desc()).all()
@@ -256,7 +257,7 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
         return {'changed': False, 'row': _milk_line(row, farmer, quality, valuation)}
     if quality is not None:
         chart = db.query(MilkRateChart).filter_by(
-            id=valuation.rate_chart_id, dairy_id=ctx.dairy.id).first()
+            id=valuation.rate_chart_id, dairy_id=ctx.dairy.id, purpose='PURCHASE').first()
         if not chart:
             raise HTTPException(409, 'Original rate chart missing; cannot recalculate')
         try:
@@ -341,7 +342,7 @@ def milk_amount_preview(collection_id: int, body: MilkAmountPreview, ctx: OwnerM
         return {'calculation_status': 'MISSING_QUALITY', 'amount': None,
                 'rate_per_litre': None, 'message': 'FAT and SNF are required for priced milk'}
     chart = db.query(MilkRateChart).filter_by(
-        id=valuation.rate_chart_id, dairy_id=ctx.dairy.id).first()
+        id=valuation.rate_chart_id, dairy_id=ctx.dairy.id, purpose='PURCHASE').first()
     if chart is None:
         raise HTTPException(409, 'Original rate chart missing; cannot preview')
     try:

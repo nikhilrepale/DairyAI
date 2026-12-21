@@ -408,12 +408,18 @@ body[data-view="farmer"] .farmer-common-notices{margin-top:16px}
  body[data-view="farmer"] .farmer-bills-page{padding-inline:4px}
 }
 
-/* One full-width finance register, same sequence as farmer portrait PDF. */
-body[data-view="farmer"] .v447-receipt .receipt-finance-grid{grid-template-columns:minmax(0,1fr);gap:0}
-body[data-view="farmer"] .v447-receipt .receipt-finance-panel+.receipt-finance-panel{border-left:0;border-top:1px solid #b5c9bb}
-body[data-view="farmer"] .v447-receipt .receipt-finance-panel .farmer-bill-amount-row{font-size:14px;padding:6px 9px}
-body[data-view="farmer"] .v447-receipt-heading{padding:0 0 5px}
-body[data-view="farmer"] .v447-receipt .receipt-finance-panel h3{padding:6px 9px}
+/* Compact, matching portrait receipt. */
+body[data-view="farmer"] .v449-bill-identity{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:0;min-width:0;text-align:left}
+body[data-view="farmer"] .v449-bill-identity strong{font-size:16px;overflow-wrap:anywhere;min-width:0}
+body[data-view="farmer"] .v449-receipt-head{padding:0;margin:0 0 6px}
+body[data-view="farmer"] .v449-receipt-head .v446-term-nav{margin:0}
+body[data-view="farmer"] .v447-receipt .farmer-register table{table-layout:fixed;width:100%;max-width:100%;min-width:0;font-size:clamp(9px,2.65vw,14px)}
+body[data-view="farmer"] .v447-receipt .farmer-register :is(td,th){padding:4px 1px;white-space:normal;overflow-wrap:anywhere;word-break:normal}
+body[data-view="farmer"] .v447-receipt .receipt-finance-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0}
+body[data-view="farmer"] .v447-receipt .receipt-finance-panel+.receipt-finance-panel{border-left:1px solid #d7b9b3;border-top:0}
+body[data-view="farmer"] .v447-receipt .receipt-finance-panel:nth-child(2) h3,body[data-view="farmer"] .v447-receipt .receipt-finance-panel:nth-child(2) .receipt-total{background:#f9e9e6;color:#8e372e}
+body[data-view="farmer"] .v447-receipt .receipt-finance-panel:nth-child(2) .farmer-bill-amount-row b{color:#8e372e}
+body[data-view="farmer"] .v447-receipt .receipt-finance-panel .farmer-bill-amount-row{font-size:clamp(10px,2.9vw,14px);padding:5px 4px}
 
 /* v447: one date row, paired shifts, and a complete receipt with no sideways scroll. */
 body[data-view="farmer"] .v447-receipt .farmer-register{overflow:visible;max-width:100%;touch-action:pan-y}

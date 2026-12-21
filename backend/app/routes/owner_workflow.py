@@ -405,7 +405,7 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
         if row.delivery_state == 'READY' and valuation is not None:
             # An additional edit during checking still uses the recorded chart.
             chart = db.query(MilkRateChart).filter_by(
-                id=valuation.rate_chart_id, dairy_id=ctx.dairy.id).first()
+                id=valuation.rate_chart_id, dairy_id=ctx.dairy.id, purpose='PURCHASE').first()
             if chart is None: raise HTTPException(409, 'Original rate chart missing')
         else:
             chart = prepared[4] if prepared else RateChartService(db, ctx.dairy.id, ctx.user.id).get_active_chart(

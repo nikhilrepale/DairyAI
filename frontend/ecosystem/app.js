@@ -197,7 +197,7 @@
     const feed=feedRegister(snapshot),payable=Number(b.payable||0);
     const feedDate=d=>!d?'—':String(d).slice(0,7)===String(start).slice(0,7)&&String(start).slice(0,7)===String(end).slice(0,7)?String(d).slice(-2):displayDate(d).slice(0,5);
     return `<section class="farmer-final-bill v446-receipt v447-receipt">
-      <div class="v446-receipt-heading"><small>${esc(state.session?.dairy||'')}</small><h2>दूध बिल</h2><p>${esc(snapshot.name||state.profile?.name||'')}</p>${showPeriod?`<p>${esc(periodLabel(start,end))}</p>`:'<div id="farmerBillHistory"></div>'}</div>
+      <div class="v446-receipt-heading v449-receipt-head">${showPeriod?`<div class="v449-bill-identity"><strong>${esc(snapshot.name||state.profile?.name||'')}</strong><span>${esc(periodLabel(start,end))}</span></div>`:'<div id="farmerBillHistory"></div>'}</div>
       ${milkRegister(snapshot.milk_lines,start,end)}
       <div class="farmer-bill-amount-row milk-total"><span>एकूण दूध</span><b>${esc(compactMetric(snapshot.litres,true))} लि.</b></div>
       <div class="receipt-finance-grid">${panel('जमा',b.credits,b.total_earnings,b.credit_detail_difference)}${panel('कपात',b.deductions,b.total_deductions,b.deduction_detail_difference)}</div>
@@ -251,6 +251,7 @@
     const bills=[...new Map(all.filter(b=>b?.snapshot&&b.snapshot.has_activity!==false).map(b=>[billKey(b),b])).values()].sort((a,b)=>b.end.localeCompare(a.end));
     const bill=bills.find(b=>billKey(b)===selectedBillKey)||bills[0];
     host.innerHTML=bill?farmerBillMarkup(bill.snapshot,bill.start,bill.end,!!bill.previous,false):'';
+    const identity=document.getElementById('farmerBillIdentity');if(identity)identity.textContent=bill?(bill.snapshot.name||state.profile?.name||'दूध बिल'):'';
     const list=document.getElementById('farmerBillHistory');
     if(list&&bill){
       const index=bills.indexOf(bill);
@@ -726,7 +727,7 @@
          ${values(rows)}</section>
        </section>
        <section class="farmer-tab-panel" data-farmer-panel="bills" hidden>
-         <section class="farmer-section farmer-bills-page" id="farmerBillSwipe"><div class="farmer-section-head"><h2>माझी बिले</h2><button type="button" class="farmer-inline-link" id="farmerBillsPdf" disabled aria-label="बिल PDF डाउनलोड">↓ PDF</button></div><p id="billHistoryStatus" class="farmer-helper" role="status"></p><input type="hidden" id="billStart"><input type="hidden" id="billEnd"><div id="farmerBillResult" aria-live="polite"></div></section>
+         <section class="farmer-section farmer-bills-page" id="farmerBillSwipe" aria-label="माझी बिले"><div class="farmer-section-head v449-bill-identity"><strong id="farmerBillIdentity"></strong><button type="button" class="farmer-inline-link" id="farmerBillsPdf" disabled aria-label="बिल PDF डाउनलोड">↓ PDF</button></div><p id="billHistoryStatus" class="farmer-helper" role="status"></p><input type="hidden" id="billStart"><input type="hidden" id="billEnd"><div id="farmerBillResult" aria-live="polite"></div></section>
 
        </section>
        <section class="farmer-tab-panel" data-farmer-panel="advance" hidden>

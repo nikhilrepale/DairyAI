@@ -603,6 +603,148 @@ def download_settlement_excel(period_id:int, context:OwnerManagerDep, db:Session
       headers={'Content-Disposition':f'attachment; filename="DairyAI_Settlements_{period_start}_{period_end}.xlsx"',
                'Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'})
 
+class MilkSaleIn(BaseModel):
+    dispatch_date: date
+    shift: Literal['morning', 'evening']
+    milk_type: Literal['cow', 'buffalo']
+    buyer: str = Field(min_length=1, max_length=160)
+    litres: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+    fat: Decimal = Field(gt=0, le=15, max_digits=8, decimal_places=4)
+    snf: Decimal = Field(gt=0, le=20, max_digits=8, decimal_places=4)
+
+    @model_validator(mode='after')
+    def valid_buyer(self):
+        self.buyer = self.buyer.strip()
+        if not self.buyer:
+            raise ValueError('Enter a buyer')
+        return self
+
+
+class MilkSaleCreate(MilkSaleIn):
+    request_id: str = Field(min_length=16, max_length=64, pattern=r'^[a-zA-Z0-9_-]+$')
+    expected_chart_id: int = Field(gt=0)
+
+
+class MilkSaleUpdate(MilkSaleIn):
+    expected_version: int = Field(ge=1)
+    expected_chart_id: int = Field(gt=0)
+
+
+def _sale_payload(item):
+    return {'id': item.id, 'dispatch_date': item.dispatch_date.isoformat(),
+            'shift': item.shift, 'milk_type': item.milk_type, 'buyer': item.buyer,
+            'litres': str(item.litres), 'amount': str(item.amount),
+            'fat': str(item.fat) if item.fat is not None else None,
+            'snf': str(item.snf) if item.snf is not None else None,
+            'rate_per_litre': str(item.rate_per_litre) if item.rate_per_litre is not None else None,
+            'chart_id': item.rate_chart_id, 'version': item.version}
+
+
+def _sale_values(body):
+    return body.model_dump(include=set(MilkSaleIn.model_fields))
+
+
+def _sale_fingerprint(body):
+    # Normalize Decimal representations so retries with 3.5 vs 3.50 match.
+    values = _sale_values(body)
+    return payload_fingerprint({k: str(v.normalize()) if isinstance(v, Decimal)
+                               else str(v) for k, v in values.items()})
+
+
+def _sale_price(db, context, body, existing=None):
+    from ..models import MilkRateChart
+    from ..services.rate_charts import RateChartService, RateChartError
+    service = RateChartService(db, context.dairy.id, context.user.id)
+    try:
+        if existing and existing.rate_chart_id and existing.dispatch_date == body.dispatch_date and existing.milk_type == body.milk_type:
+            # An ordinary correction uses the originally recorded price chart.
+            chart = db.query(MilkRateChart).filter_by(id=existing.rate_chart_id,
+                dairy_id=context.dairy.id, purpose='SALE').first()
+            if chart is None:
+                raise RateChartError('Original sale chart is missing')
+        else:
+            chart = service.get_active_chart(body.milk_type, body.dispatch_date, 'SALE')
+        rate, amount = service.calculate(chart, body.litres, body.fat, body.snf)
+        if amount > Decimal('9999999999.99'):
+            raise RateChartError('Sale amount exceeds the supported limit')
+        return chart.id, rate, amount
+    except RateChartError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get('/owner-summary')
+def owner_summary(day: date, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    from ..services.owner_milk_sales import daily_owner_summary
+    return daily_owner_summary(db, context.dairy.id, day)
+
+
+@router.get('/milk-sales')
+def milk_sales(day: date, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    rows = db.query(MilkDispatch).filter_by(dairy_id=context.dairy.id, dispatch_date=day).order_by(
+        MilkDispatch.shift, MilkDispatch.id).all()
+    return {'rows': [_sale_payload(item) for item in rows]}
+
+
+@router.post('/milk-sales/preview')
+def milk_sale_preview(body: MilkSaleIn, context: OwnerManagerDep,
+                      sale_id: int | None = Query(None, gt=0), db: Session = Depends(get_db)):
+    existing = None
+    if sale_id is not None:
+        existing = db.query(MilkDispatch).filter_by(id=sale_id, dairy_id=context.dairy.id).first()
+        if existing is None:
+            raise HTTPException(404, 'Milk sale not found')
+    chart, rate, amount = _sale_price(db, context, body, existing)
+    return {'chart_id': chart, 'rate_per_litre': str(rate), 'amount': str(amount)}
+
+
+@router.post('/milk-sales', status_code=201)
+def create_milk_sale(body: MilkSaleCreate, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    from ..models import Dairy
+    db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
+    existing = db.query(MilkDispatch).filter_by(dairy_id=context.dairy.id, request_id=body.request_id).first()
+    fingerprint = _sale_fingerprint(body)
+    if existing:
+        if existing.request_fingerprint != fingerprint:
+            raise HTTPException(409, 'Request already used for another milk sale')
+        return _sale_payload(existing)
+    chart, rate, amount = _sale_price(db, context, body)
+    if chart != body.expected_chart_id:
+        raise HTTPException(409, 'Selling rate changed; review the updated price')
+    item = MilkDispatch(dairy_id=context.dairy.id, **_sale_values(body), rate_chart_id=chart,
+                        rate_per_litre=rate, amount=amount, request_id=body.request_id,
+                        request_fingerprint=fingerprint)
+    db.add(item)
+    db.flush()
+    record_audit(db, context.dairy.id, context.user.id, 'milk_sale_created',
+                 'milk_dispatch', item.id, _sale_payload(item))
+    db.commit()
+    return _sale_payload(item)
+
+
+@router.put('/milk-sales/{sale_id}')
+def update_milk_sale(sale_id: int, body: MilkSaleUpdate, context: OwnerManagerDep,
+                     db: Session = Depends(get_db)):
+    from ..models import Dairy
+    db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
+    item = db.query(MilkDispatch).filter_by(id=sale_id, dairy_id=context.dairy.id).with_for_update().first()
+    if item is None:
+        raise HTTPException(404, 'Milk sale not found')
+    if item.version != body.expected_version:
+        raise HTTPException(409, 'Milk sale changed; reopen the entry')
+    chart, rate, amount = _sale_price(db, context, body, item)
+    if chart != body.expected_chart_id:
+        raise HTTPException(409, 'Selling rate changed; review the updated price')
+    before = _sale_payload(item)
+    for key, value in _sale_values(body).items():
+        setattr(item, key, value)
+    item.rate_chart_id, item.rate_per_litre, item.amount = chart, rate, amount
+    item.version += 1
+    record_audit(db, context.dairy.id, context.user.id, 'milk_sale_corrected',
+                 'milk_dispatch', item.id, {'before': before, 'after': _sale_payload(item)})
+    db.commit()
+    return _sale_payload(item)
+
+
 @router.post('/dispatch',status_code=201)
 def dispatch(body:DispatchIn,context:OwnerManagerDep,db:Session=Depends(get_db)):
     item=MilkDispatch(dairy_id=context.dairy.id,**body.model_dump());db.add(item);db.commit()

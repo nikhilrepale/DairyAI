@@ -1162,3 +1162,46 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #shell.owner-milk-workspace.owner-keyboard-edit .compact-term-scroll{max-height:calc(var(--owner-visible-height,100dvh) - 155px)}
 }
 #quickMilkForm:has(#quickDuplicate:not([hidden])) :is(#quickPrevious,#quickPrice,label:has(#quickLitres),label:has(#quickFat),label:has(#quickSnf),button[type=submit]){display:none!important}
+
+/* v449: compact owner overview, milk sales and rate generator. */
+#shell .v449-home{display:grid;gap:10px}
+#shell .v449-day{font-size:13px;color:#536b5b;display:flex;align-items:center;justify-content:space-between}
+#shell .v449-milk-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#shell .v449-milk-box{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;border:1px solid #d4e3d8;background:#fff;border-radius:12px;padding:12px;min-width:0;color:#173c2f}
+#shell .v449-milk-box.outgoing{background:#f1f7f5}
+#shell .v449-milk-box strong{font-size:clamp(19px,5vw,29px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;max-width:100%}
+#shell .v449-milk-box b{font-size:clamp(14px,4vw,20px);color:#176747;overflow-wrap:anywhere;max-width:100%}
+#shell .v449-milk-box small{font-size:11px;color:#8b6220}
+#shell .v449-advance-box{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));text-align:left;gap:8px;padding:10px;background:#e8f1e9;border:1px solid #d4e3d8;border-radius:10px;color:#174b30}
+#shell .v449-advance-box span{display:flex;flex-direction:column;gap:4px;min-width:0}
+#shell .v449-advance-box span+span{border-left:1px solid #c7d8cc;padding-left:8px}
+#shell .v449-advance-box strong{font-size:clamp(15px,4.5vw,22px);overflow-wrap:anywhere}
+#shell .v449-advance-box small{font-size:11px;line-height:1.4}
+#shell .v449-home-links{display:grid;gap:6px}
+#shell .v449-home-links button{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid #d4e3d8;border-radius:8px;background:white;text-align:left;color:#173c2f}
+#shell .v449-home-links button b{flex:1}
+#shell .v449-sale-context,#shell .v449-sale-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0 0 6px}
+#shell .v449-sale-metrics,.studio-generator .v449-sale-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#shell .v449-sales label,.studio-generator label{display:grid;gap:3px;min-width:0;font-size:12px}
+#shell .v449-sales :is(input,select),.studio-generator input{width:100%;min-width:0;box-sizing:border-box}
+#shell .v449-sale-price{padding:8px;background:#e8f1e9;color:#174b30;border-radius:6px;margin-bottom:7px;font-size:14px}
+#shell .v449-sale-actions{display:flex;gap:6px}
+#shell .v449-sale-actions button:first-child{flex:1}
+#shell .v449-sale-list h3{margin:0 0 4px;font-size:15px}
+#shell .v449-sale-record{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) 10px;align-items:center;gap:5px;width:100%;border:0;border-bottom:1px solid #e1e8e2;background:#fff;text-align:left;padding:8px 3px;color:#173c2f}
+#shell .v449-sale-record:nth-child(odd){background:#f0f5f1}
+#shell .v449-sale-record span{min-width:0;overflow-wrap:anywhere}
+#shell .v449-sale-record small{display:block;font-size:11px;color:#566b5d}
+#shell .v449-sale-record strong{text-align:right;font-size:13px;overflow-wrap:anywhere}
+#shell .studio-purpose{display:grid;grid-template-columns:1fr 1fr;margin-bottom:5px}
+#shell .studio-v449-tools{display:flex;gap:4px;flex-wrap:wrap}
+#shell .studio-v449-tools button{flex:1;min-height:38px;font-size:12px;padding:4px}
+.studio-generator .studio-range-head,.studio-generator .studio-range-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 40px;gap:5px;align-items:center;margin:4px 0}
+.studio-generator .studio-range-head{font-size:12px;color:#496554}
+.studio-generator h3{font-size:14px;margin:10px 0 3px}
+#shell .studio-page.studio-v449-full{position:fixed;inset:0;z-index:1050;background:#f4f8f3;padding:8px;overflow:auto;overscroll-behavior:contain}
+#shell .studio-page.studio-v449-full .studio-scroll{max-height:72dvh}
+@media(max-width:720px){#shell.owner-milk-workspace .milk-work-tabs.milk-work-tabs-sales{grid-template-columns:minmax(35px,.52fr) repeat(4,minmax(0,1fr))}#shell .milk-work-tabs-sales .tab{font-size:11px;white-space:normal;line-height:1.2}#shell .milk-work-tabs-sales .milk-work-back{font-size:10px}}
+#shell .v449-sale-settings{display:flex;justify-content:flex-end;margin-bottom:4px}
+#shell .v449-sale-settings button{min-height:33px;font-size:12px;padding:4px 8px}
+#shell .v449-sale-price{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}
