@@ -293,6 +293,13 @@ def main():
         assert cell.evaluate('(e)=>e===document.activeElement')
         assert page.locator('#termEditContext').is_visible()
         assert not page.locator('#compactTermSearch').is_visible()
+        assert page.locator('#compactTermRows tr:visible').count()==1
+        assert page.locator('#compactTermRows tr.term-active-row').count()==1
+        page.locator('#termEditPrev').click()
+        assert page.locator('#compactTermRows input:focus').get_attribute('data-term-field')=='fat'
+        assert page.locator('#compactTermRows tr:visible').count()==1
+        page.locator('#termEditDone').click()
+        assert not page.locator('#shell').evaluate("(e)=>e.classList.contains('owner-term-edit')")
         cell.blur()
         page.set_viewport_size({'width':360,'height':800})
         page.wait_for_function("!document.querySelector('#shell').classList.contains('owner-keyboard-edit')")

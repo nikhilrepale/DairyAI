@@ -1063,3 +1063,60 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #shell .farmer-register-panel .compact-directory-tools :is(input,select){width:100%;min-width:0;min-height:40px;height:40px;font-size:13px;padding:4px 6px}
  #shell .farmer-register-panel .directory-compact-head{margin-bottom:5px}
 }
+
+/* v444: compact controls and the same three-field editing surface as daily entry. */
+#shell .term-topline,#shell .term-session-line{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;align-items:start;margin-bottom:5px}
+#shell .term-topline>.term-filter,#shell .term-topline>.compact-term-modes,#shell .term-session-line>.term-navigation,#shell .term-session-line>.term-shifts{margin:0;min-width:0}
+#shell .term-topline>.term-filter[open]{grid-column:1/-1}
+#shell .term-topline>.term-filter>summary{min-height:40px;align-content:center}
+#shell .term-shifts button[aria-pressed=true] small{color:#e8f3ea}
+#shell .term-future-summary button{font:inherit;background:#f5f8f5;color:#285641;border:0;border-radius:5px;min-height:40px;width:100%;cursor:pointer}
+#shell #compactTermStatus:empty{display:none}
+#shell .compact-term-footer .btn{margin-left:auto}
+#shell .term-edit-heading{display:flex;gap:5px;align-items:center}
+#shell #termEditContext{flex:1;min-width:0;overflow-wrap:anywhere;text-align:left;font-weight:600}
+#shell #termEditDone{font:inherit;font-size:12px;min-height:40px;border:1px solid var(--line);background:white;color:#175b3a;border-radius:5px;padding:4px 8px}
+#shell .worker-directory-head,#shell .worker-directory-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.66fr) 12px;align-items:center;gap:6px}
+#shell .worker-directory-head{background:#e8f3ea;color:#365d44;font-size:12px;padding:5px 8px;font-weight:650}
+#shell .worker-directory-row{min-height:44px;padding:5px 8px}
+#shell .worker-directory-head>:nth-child(2),#shell .worker-directory-row .worker-pay{text-align:right;font-variant-numeric:tabular-nums}
+#shell .worker-directory-row:nth-child(odd){background:#edf4ee}
+#shell .worker-directory-row:nth-child(even){background:white}
+@media(max-width:720px){
+ #shell .term-topline{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:4px}
+ #shell .term-topline>.term-filter>summary{font-size:12px;padding:5px 4px;line-height:1.25;min-height:40px}
+ #shell .compact-term-modes button{min-height:40px}
+ #shell .term-session-line{grid-template-columns:minmax(0,1fr);gap:4px}
+ #shell .term-session-line .term-shifts button{min-height:40px}
+ #shell .term-search-line #compactTermSearch{min-height:40px;flex-basis:120px}
+ #shell .term-search-line .term-options>summary{min-height:40px}
+ #shell .compact-term-panel .compact-term-table input{font-size:14px}
+ #shell .term-future-summary td{text-align:center!important}
+ #shell.owner-term-edit .term-register-controls{display:none}
+ #shell.owner-term-edit #ownerSyncStatus:not([data-sync-critical="true"]){display:none!important}
+ #shell.owner-term-edit .compact-term-panel{padding:4px;margin:0}
+ #shell.owner-term-edit .compact-term-panel .compact-term-scroll{max-height:none;min-height:0;overflow:visible}
+ #shell.owner-term-edit .compact-term-table,#shell.owner-term-edit .compact-term-table thead,#shell.owner-term-edit .compact-term-table tbody{display:block;width:100%}
+ #shell.owner-term-edit .compact-term-table thead tr,#shell.owner-term-edit .compact-term-table tbody tr.term-active-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;background:white;outline:none}
+ #shell.owner-term-edit .compact-term-table tbody tr:not(.term-active-row){display:none}
+ #shell.owner-term-edit .compact-term-panel .compact-term-table :is(th,td):first-child,#shell.owner-term-edit .compact-term-table th:last-child{display:none}
+ #shell.owner-term-edit .compact-term-panel .compact-term-table :is(th,td){width:auto!important;text-align:left;position:static;border:0;padding:2px 1px}
+ #shell.owner-term-edit .compact-term-table th{font-weight:500;background:white}
+ #shell.owner-term-edit .compact-term-panel .compact-term-table input{min-height:40px;height:40px;font-size:16px;text-align:left;padding:5px 7px;background:white}
+ #shell.owner-term-edit .compact-term-panel .compact-term-table td:last-child{grid-column:1/-1;display:flex;justify-content:flex-end;align-items:center;gap:5px;font-size:14px;text-align:right;padding:2px 4px;color:#175b3a}
+ #shell.owner-term-edit .compact-term-footer{position:static;flex-wrap:wrap;box-shadow:none;border:0;padding:3px 0 0}
+ #shell.owner-term-edit .compact-term-footer #compactTermStatus:not(:empty){flex:1 0 100%;order:-1;font-size:12px}
+ #shell.owner-term-edit .compact-term-footer .btn{flex:1;min-height:44px}
+ #shell.owner-quick-edit #ownerSyncStatus[data-sync-critical="true"]:not([hidden]){display:block!important}
+ #dialog #stockRows .bulk-row{padding:5px 0!important;gap:5px;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #dialog #stockRows .bulk-row .field:has(.stock-product){grid-column:1/-1}
+ #dialog #stockRows .bulk-row .btn{min-height:40px;padding:5px 8px;align-self:end}
+}
+#shell .compact-term-table .compact-term-person small[data-term-meta="false"]:has(> .term-row-status:empty):not(:has(button)){display:none}
+#shell .compact-term-table .term-row-status:not(:empty){margin-inline-start:3px}
+
+@media(min-width:380px) and (max-width:720px){
+ #shell .compact-term-panel[data-term-view="day"] .term-session-line{grid-template-columns:minmax(0,1.28fr) minmax(0,1fr)}
+ #shell .compact-term-panel[data-term-view="day"] .term-session-line .term-shifts button{gap:1px;flex-direction:column;line-height:1.15}
+ #shell .compact-term-panel[data-term-view="day"] .term-navigation{grid-template-columns:32px minmax(0,1fr) 32px}
+}

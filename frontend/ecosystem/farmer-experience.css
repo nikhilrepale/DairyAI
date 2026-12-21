@@ -304,3 +304,15 @@ body[data-view="farmer"] .farmer-topbar > .farmer-profile-button{margin-inline-s
 body:has(.farmer-recovery) #dairyai-version-label{display:none}
 
 .farmer-recovery-paste{margin:14px 0;text-align:left;font-size:.92rem}.farmer-recovery-paste summary{cursor:pointer;color:#175b3a;font-weight:650}.farmer-recovery-paste form{display:grid;gap:8px;margin-top:10px}.farmer-recovery-paste input{min-width:0;width:100%;box-sizing:border-box}
+
+/* v444: tighter daily records, with one amount and one status per row. */
+@media(max-width:720px){
+ body[data-view="farmer"] [data-farmer-panel="records"] .farmer-section{padding:8px}
+ body[data-view="farmer"] [data-farmer-panel="records"] .farmer-section-head{margin-bottom:5px}
+ body[data-view="farmer"] .farmer-range{gap:5px;margin:6px 0}
+ body[data-view="farmer"] .farmer-range label{gap:3px}
+ body[data-view="farmer"] .farmer-range input{padding:5px;min-height:40px}
+ body[data-view="farmer"] .farmer-range button{min-height:40px;padding:5px 8px}
+ body[data-view="farmer"] .farmer-term-stats{padding:6px 8px;margin:5px 0;gap:4px}
+ body[data-view="farmer"] [data-farmer-panel="records"] .farmer-milk-row{min-height:44px;padding:5px 0;gap:6px}
+}

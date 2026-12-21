@@ -59,21 +59,21 @@ test('billing renders register immediately, queries full preview once, and keeps
 });
 
 test('keyboard-resized full term focuses the original row, exposes context, and restores chrome on blur',()=>{
- let visible=false,frame,scrolled=false,property;
- const context={hidden:true,textContent:''},nav={hidden:true};
- const scroll={scrollTop:0,querySelector:()=>({getBoundingClientRect:()=>({height:30})}),getBoundingClientRect:()=>({top:30,bottom:310})};
- const tr={dataset:{termKey:'test'},getBoundingClientRect:()=>({top:420,bottom:460})};
- const input={isConnected:true,matches:q=>q.includes('compactTermRows'),closest:q=>q==='tr'?tr:scroll,getBoundingClientRect:()=>({top:420,bottom:460}),scrollIntoView:()=>{scrolled=true}};
- const doc={activeElement:input},shell={classList:{toggle:(_k,v)=>{visible=v}},style:{setProperty:(_k,v)=>property=v}};
+ let frame,scrolled=false,property,marked=false;
+ const context={hidden:true,textContent:''},nav={hidden:true},heading={hidden:true},classes=new Set();
+ const panel={getBoundingClientRect:()=>({height:168,top:290,bottom:458}),scrollIntoView:()=>{scrolled=true}};
+ const tr={dataset:{termKey:'test'}};
+ const input={isConnected:true,matches:q=>q.includes('compactTermRows'),closest:q=>q==='tr'?tr:panel,getBoundingClientRect:()=>({top:420,bottom:460}),scrollIntoView:()=>{scrolled=true}};
+ const doc={activeElement:input},shell={classList:{toggle:(k,v)=>v?classes.add(k):classes.delete(k)},style:{setProperty:(_k,v)=>property=v}};
  const c=vm.createContext({document:doc,window:{matchMedia:()=>({matches:true}),visualViewport:{height:390,offsetTop:0},innerHeight:800},
- $:q=>({'#shell':shell,'.term-keyboard-nav':nav,'#termEditContext':context,'.compact-term-footer':{getBoundingClientRect:()=>({top:320})}}[q]),
+ $:q=>({'#shell':shell,'.term-keyboard-nav':nav,'#termEditContext':context,'.term-edit-heading':heading}[q]),
  termUI:{shift:'morning',mode:'day',visible:new Map([['test',{day:'2026-12-20',f:{code:'7',name:'Farmer'}}]])},t,
- requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame:()=>{}});
+ termMarkActiveRow:()=>{marked=true},requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame:()=>{}});
  vm.runInContext(extract('let compactEditFrame=0',"document.addEventListener('focusin',ownerKeepFocusedVisible)"),c);
  c.ownerKeepFocusedVisible();frame();
- assert.equal(visible,true);assert.equal(property,'390px');assert.equal(nav.hidden,false);
- assert.equal(context.textContent,'2026-12-20 · Morning');assert.equal(scroll.scrollTop,150);assert.equal(scrolled,true);
- doc.activeElement={matches:()=>false};c.ownerKeepFocusedVisible();assert.equal(visible,false);assert.equal(nav.hidden,true);
+ assert.equal(classes.has('owner-term-edit'),true);assert.equal(property,'390px');assert.equal(nav.hidden,false);assert.equal(heading.hidden,false);
+ assert.equal(context.textContent,'7 · Farmer · 20-12-2026 · Morning');assert.equal(marked,true);assert.equal(scrolled,true);
+ doc.activeElement={matches:()=>false};c.ownerKeepFocusedVisible();assert.equal(classes.has('owner-term-edit'),false);assert.equal(nav.hidden,true);assert.equal(heading.hidden,true);
 });
 
 test('rate chart opens with actual editable grid, hidden configuration and existing save/activation safeguards',()=>{
