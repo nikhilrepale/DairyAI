@@ -324,12 +324,11 @@ function buildNav(){const current=state.page==='management'?'more':navGroup(stat
  $('#ownerMoreTitle').textContent=t('व्यवस्थापन','Management');
  $('#ownerMoreDescription').hidden=true;
  $('#pageTitle').textContent=state.page==='billing'?t('हिशोब','Accounts'):current==='billing'?t('देयके व पगार','Payments & Salary'):current==='customers'?t('शेतकरी व कर्मचारी','People & Centres'):pageLabel(state.page);
- $('#breadcrumb').textContent=`DAIRYAI / ${clean(state.session?.dairy?.name||'DAIRY')}`;
  $('#langButton').textContent=state.lang==='mr'?'EN':'मराठी';$('#dairyName').textContent=state.session?.dairy?.name||'DairyAI';
  $('#topTerm').textContent=`${state.start} — ${state.end}`;
 }
 function managementPage(){ $('#view').innerHTML=$('#mobileMoreItems').innerHTML; }
-async function go(page){if(typeof termUI!=='undefined'&&termUI.saving)return;if(page==='milk'&&state.page!=='milk'){state.entryDay=dairyDay();state.entryShift=dairyShift();state.reviewTerm=null;}if(page==='feed'&&state.page!=='feed')state.feedTab='sales';state.page=page;$('#shell').classList.remove('owner-keyboard-edit');$('#view').setAttribute('data-owner-page',page);buildNav();$('#view').innerHTML=loading();window.scrollTo({top:0,behavior:'instant'});
+async function go(page){if(typeof termUI!=='undefined'&&termUI.saving)return;if(page==='milk'&&state.page!=='milk'){state.entryDay=dairyDay();state.entryShift=dairyShift();state.reviewTerm=null;}if(page==='feed'&&state.page!=='feed')state.feedTab='sales';state.page=page;$('#shell').classList.remove('owner-keyboard-edit','owner-term-edit','owner-term-search','owner-quick-edit');$('#view').setAttribute('data-owner-page',page);buildNav();$('#view').innerHTML=loading();window.scrollTo({top:0,behavior:'instant'});
  const routes={referrals:referralsPage,management:managementPage,home:homePage,milk:milkPage,check:checkPage,scan:scanPage,feed:feedPage,
   customers:customersPage,peopleWorkers:peopleWorkersPage,centers:centersPage,
   messages:messagesPage,billing:billingPage,payroll:payrollPage,rebates:rebatesPage,
@@ -1238,7 +1237,7 @@ function termAddFarmerConfirm(){const c=state.customers.find(f=>f.id===Number(va
  closeModal();$('#termGridBody').innerHTML=termGridRows();$('#termGridBody').querySelector(`[data-term-group="${extra.farmer_id}|${extra.milk_type}"] [data-term-new]`)?.focus();}
 // Compact term entry. Draft identity is independent of the selected view and never
 // uses a visible roll number as a primary key. Completed rows join the v429 outbox.
-const termUI={scope:'',mode:'day',day:'',shift:'morning',type:'auto',center:'',farmer:'',q:'',showFuture:false,rows:[],locked:[],drafts:new Map(),queued:new Map(),acks:new Map(),writes:new Map(),errors:new Map(),seq:0,saving:false,editing:0};
+const termUI={scope:'',mode:'day',day:'',shift:'morning',center:'',farmer:'',q:'',showFuture:false,rows:[],locked:[],drafts:new Map(),queued:new Map(),acks:new Map(),writes:new Map(),errors:new Map(),seq:0,saving:false,editing:0};
 const termKey=(id,day,shift,type)=>[id,day,shift,type].join('|');
 const defaultMilkType=f=>f.milk_category==='BUFFALO'?'buffalo':'cow';
 const termEntryKey=r=>termKey(r.farmer_id,r.date,r.shift,r.milk_type);
@@ -1266,12 +1265,27 @@ function termAckButton(){return `<button type="button" class="term-discard term-
 function termRangeLocked(day){return termUI.locked.some(p=>p.start<=day&&day<=p.end);}
 function termDraftComplete(d){return [['litres',200],['fat',15],['snf',20]].every(([key,max])=>/^\d+(?:\.\d{1,3})?$/.test(String(d[key]??''))&&Number(d[key])>0&&Number(d[key])<=max);}
 function termDraftReady(d){return /^\d+(?:\.\d{1,3})?$/.test(String(d.litres??''))&&Number(d.litres)>0&&Number(d.litres)<=200&&[['fat',15],['snf',20]].every(([key,max])=>!d[key]||(/^\d+(?:\.\d{1,3})?$/.test(String(d[key]))&&Number(d[key])>0&&Number(d[key])<=max));}
-function termMasters(ignoreSearch=false){
- const q=(!ignoreSearch&&termUI.mode==='day'?termUI.q:'').trim().toLowerCase();
+// Match names and rolls locally; Devanagari digits and whitespace work too.
+function termSearchText(value){
+ return String(value??'').normalize('NFC').replace(/[०-९]/g,c=>String(c.charCodeAt(0)-0x966)).toLowerCase().trim().replace(/\s+/g,' ');
+}
+function termSearchMatches(f,q){
+ if(!q)return true;
+ const roll=termSearchText(f.code),name=termSearchText(f.name),centre=termSearchText(centerLabel(f.center_id));
+ if(/^\d+$/.test(q))return roll.startsWith(q);
+ return q.split(' ').every(part=>(roll+' '+name+' '+centre).includes(part));
+}
+function termSearchExact(farmers,query){
+ const q=termSearchText(query);if(!q)return [];
+ const exact=farmers.filter(f=>termSearchText(f.code)===q);
+ return exact.length||/^\d+$/.test(q)?exact:farmers.filter(f=>termSearchMatches(f,q));
+}
+function termMasters(ignoreSearch=false,ignoreCentre=false){
+ const q=termSearchText(!ignoreSearch&&termUI.mode==='day'?termUI.q:'');
  const masters=new Map(state.customers.map(f=>[Number(f.id),f]));
  for(const r of termUI.rows)if(!masters.has(Number(r.farmer_id)))masters.set(Number(r.farmer_id),{id:r.farmer_id,code:r.code,name:r.name,center_id:r.center_id,milk_category:r.milk_type==='buffalo'?'BUFFALO':'COW1',historical:true});
- return [...masters.values()].filter(f=>(!termUI.center||String(f.center_id)===termUI.center)&&(!q||[f.code,f.name,centerLabel(f.center_id)].join(' ').toLowerCase().includes(q)))
-  .sort((a,b)=>String(a.code).localeCompare(String(b.code),undefined,{numeric:true})||a.id-b.id);
+ return [...masters.values()].filter(f=>(ignoreCentre||!termUI.center||String(f.center_id)===termUI.center)&&termSearchMatches(f,q))
+  .sort((a,b)=>(q?Number(termSearchText(b.code)===q)-Number(termSearchText(a.code)===q):0)||String(a.code).localeCompare(String(b.code),undefined,{numeric:true})||a.id-b.id);
 }
 function termRowList(shift=termUI.shift,ignoreSearch=false){
  const records=new Map(termUI.rows.map(r=>[termEntryKey(r),r])),today=dairyDay();
@@ -1280,15 +1294,15 @@ function termRowList(shift=termUI.shift,ignoreSearch=false){
  const contexts=termUI.mode==='day'?farmers.map(f=>[f,termUI.day]):selected?termDates(state.ledgerStart,state.ledgerEnd).map(d=>[selected,d]):[];
  const rows=[];
  for(const [f,day] of contexts){
-  const types=termUI.type==='auto'?[defaultMilkType(f)]:[termUI.type];
-  if(termUI.type==='auto')for(const type of ['cow','buffalo']){
+  const types=['cow','buffalo'].filter(type=>{
    const key=termKey(f.id,day,shift,type);
-   if(!types.includes(type)&&(records.has(key)||termUI.drafts.has(key)||termUI.queued.has(key)||termUI.acks.has(key)))types.push(type);
-  }
+   return records.has(key)||termUI.drafts.has(key)||termUI.queued.has(key)||termUI.acks.has(key);
+  });
+  if(!types.length)types.push(defaultMilkType(f));
   for(const type of types){
    const key=termKey(f.id,day,shift,type),record=records.get(key),draft=termUI.drafts.get(key),queue=termUI.queued.get(key),ack=termUI.acks.get(key);
    if(f.historical&&!record)continue;
-   rows.push({key,f,day,type,record,draft,queue,ack,locked:termRangeLocked(day)||(!f.center_id&&!record)||day>today});
+   rows.push({key,f,day,type,showType:types.length>1||type!==defaultMilkType(f),record,draft,queue,ack,locked:termRangeLocked(day)||(!f.center_id&&!record)||day>today});
   }
  }
  return rows;
@@ -1303,15 +1317,24 @@ function termRowMarkup(r){
  const title=termUI.mode==='day'?`<b>${clean(r.f.code)}</b> ${clean(r.f.name)}`:`<b>${clean(r.day.slice(8))}/${clean(r.day.slice(5,7))}</b>`;
  const stateText=conflict?t('बदल संघर्ष','Draft conflict'):r.queue?(r.queue.error?t('तपासणे आवश्यक','Review required'):t('फोनमध्ये जतन','Saved locally')):r.ack?termAckButton():r.locked?(r.day>dairyDay()&&!r.record&&!r.draft?'':t('बंद','Locked')):r.draft?t('मसुदा','Draft'):r.record&&!r.record.editable?t('अंतिम','Finalized'):'';
  const sameRoll=termUI.mode==='day'&&!termUI.center&&termUI.duplicateRolls?.has(String(r.f.code));
- const typeLabel=(termUI.type!=='auto'||r.type!==defaultMilkType(r.f))?(r.type==='cow'?t('गाय','Cow'):t('म्हैस','Buffalo')):'';
- return `<tr data-term-key="${r.key}" class="${conflict?'term-conflict':''}"><td class="compact-term-person"${r.day>dairyDay()?' title="'+t('पुढील तारीख','Future date')+'"':''}>${title}<small data-term-meta="${Boolean(sameRoll||typeLabel)}">${sameRoll?clean(centerLabel(r.f.center_id))+' ':''}${typeLabel}<span class="term-row-status">${stateText}</span>${conflict?` <button type="button" class="term-discard" data-discard-term>${t('मसुदा काढा','Discard draft')}</button>`:''}</small></td>
- ${['litres','fat','snf'].map((field,i)=>{const val=milkDecimal(source[field]??(field==='litres'?source.quantity_litres:'')??'');return `<td>${readOnly?`<span class="term-read-value">${clean(val||'—')}</span>`:`<input data-term-field="${field}" data-marathi-phonetic="off" type="${field==='litres'?'number':'text'}" min="0.001" max="${[200,15,20][i]}" step="0.001" inputmode="decimal" enterkeyhint="next" value="${clean(val)}" aria-label="${clean(r.f.code)} ${field}" placeholder="—">`}</td>`;}).join('')}<td class="milk-money-cell" data-term-price>${r.draft||r.queue?'—':milkPreviewText(source.rate,source.amount,source.price_is_estimate)}</td></tr>`;
+ const typeLabel=r.showType?(r.type==='cow'?t('गाय','Cow'):t('म्हैस','Buffalo')):'';
+ return `<tr data-term-key="${r.key}" class="${conflict?'term-conflict':''}"><td class="compact-term-person" data-term-pick${r.day>dairyDay()?' title="'+t('पुढील तारीख','Future date')+'"':''}>${title}<small data-term-meta="${Boolean(sameRoll||typeLabel)}">${sameRoll?clean(centerLabel(r.f.center_id))+' ':''}${typeLabel}<span class="term-row-status">${stateText}</span>${conflict?` <button type="button" class="term-discard" data-discard-term>${t('मसुदा काढा','Discard draft')}</button>`:''}</small></td>
+ ${['litres','fat','snf'].map((field,i)=>{const val=milkDecimal(source[field]??(field==='litres'?source.quantity_litres:'')??'');return `<td>${readOnly?`<span class="term-read-value">${clean(val||'—')}</span>`:`<input data-term-field="${field}" data-marathi-phonetic="off" type="text" autocomplete="off" inputmode="decimal" enterkeyhint="next" value="${clean(val)}" aria-label="${clean(r.f.code)} ${field}" placeholder="—">`}</td>`;}).join('')}<td class="milk-money-cell" data-term-price>${r.draft||r.queue?'—':milkPreviewText(source.rate,source.amount,source.price_is_estimate)}</td></tr>`;
 }
 // This only changes presentation; the complete list remains available for draft validation.
 function termDisplayRows(list,showFuture=termUI.showFuture){
  const today=dairyDay(),future=list.filter(r=>termUI.mode==='farmer'&&r.day>today&&r.locked&&!r.record&&!r.draft&&!r.queue&&!r.ack);
  const folded=new Set(future.map(r=>r.key));
  return {rows:showFuture?list:list.filter(r=>!folded.has(r.key)),futureDays:new Set(future.map(r=>r.day)).size};
+}
+function termOriginalText(row){
+ if(!row?.record||!termUI.drafts.has(row.key))return '';
+ const original=row.record;
+ return t('आधी','Before')+': '+milkDecimal(original.litres)+' L · FAT '+(milkDecimal(original.fat)||'—')+' · SNF '+(milkDecimal(original.snf)||'—');
+}
+function termUpdateOriginal(row){
+ const host=$('#termOriginalValues');if(!host)return;
+ const old=termOriginalText(row);host.textContent=old;host.hidden=!old;
 }
 function termMarkActiveRow(input){
  const row=input?.closest('tr');if(!row)return;
@@ -1322,12 +1345,14 @@ function termFocusCell(input){
  if(!input||input.disabled)return;
  const row=input.closest('tr'),previous=document.activeElement?.closest?.('#compactTermRows tr');
  // Reveal the next actual input before focus; keyboard mode hides inactive rows.
- row?.classList.add('term-active-row');input.focus();
+ row?.classList.add('term-active-row');input.focus({preventScroll:true});
  if(document.activeElement===input)termMarkActiveRow(input);
  else if(row!==previous)row?.classList.remove('term-active-row');
 }
 function termPaintRows(){
  const table=$('#compactTermRows');if(!table||termUI.loading||termUI.loadFailed)return;
+ const rollCounts=new Map();for(const f of termMasters(true,true)){const roll=String(f.code);rollCounts.set(roll,(rollCounts.get(roll)||0)+1);}
+ termUI.duplicateRolls=new Set([...rollCounts].filter(([,n])=>n>1).map(([roll])=>roll));
  const list=termRowList(),display=termDisplayRows(list);
  const future=display.futureDays?`<tr class="term-future-summary"><td colspan="5"><button type="button" data-toggle-term-future aria-expanded="${termUI.showFuture}">${termUI.showFuture?'▾':'▸'} ${display.futureDays} ${t('पुढील दिवस','future days')} · ${termUI.showFuture?t('लपवा','Hide'):t('पहा','Show')}</button></td></tr>`:'';
  table.innerHTML=(display.rows.map(termRowMarkup).join('')+future)||`<tr><td colspan="5">${t('शेतकरी उपलब्ध नाहीत','No farmers found')}</td></tr>`;
@@ -1433,17 +1458,24 @@ async function termLoadSelection(force=false){
  const current=()=>seq===termUI.seq&&scope===ownerOfflineScope()&&token===state.token&&host.isConnected&&state.page==='check'&&state.workflowStage==='TERM';
  const args=termUI.mode==='day'?{start:termUI.day,end:termUI.day}:{start:state.ledgerStart,end:state.ledgerEnd,farmer_id:Number(termUI.farmer)};
  const cacheKey='/api/v3/owner/term-ledger/milk?'+qs(args)+'&__local_complete=1';
+ const sameSelection=termUI.loadedSelection===cacheKey;
+ // A date/farmer change must not expose the previous selection's editable rows.
+ if(!sameSelection){
+  termUI.loading=true;termUI.loadFailed=false;termUI.loadedSelection=null;termUI.visible=new Map();termUI.rows=[];
+  host.innerHTML=`<tr><td colspan="5">${t('नोंदी येत आहेत…','Loading entries…')}</td></tr>`;termUpdateFooter();termUpdateShiftProgress();
+ }
  const [snapshot,outbox]=await Promise.all([ownerSnapshot(scope,cacheKey),store.queueAndAcks(scope).catch(()=>null)]);
  if(!current())return;
+ if(sameSelection&&(termUI.saving||document.activeElement?.matches?.('#compactTermRows input'))){schedulePendingRefresh();return;}
  // A second tab may have synchronized entries while this tab remained open.
  // Refresh the outbox and receipt overlays together before painting a selection.
  if(outbox){termUI.acks=new Map(outbox.receipts.map(r=>{const {key,ack}=termAckValue(r.operation,r.record);return [key,ack];}));
  termUI.queued=new Map(outbox.queue.filter(r=>r.path==='/api/v3/owner/workflow/manual'&&!termUI.acks.has(termQueueKey(r.body))).map(r=>[termQueueKey(r.body),r]));}
  termUI.loading=true;termUI.loadFailed=false;termUI.cached=false;termUI.rows=[];termUI.visible=new Map();
  termUpdateShiftProgress();
- if(!args.farmer_id&&termUI.mode==='farmer'){termUI.loading=false;termPaintRows();return;}
+ if(!args.farmer_id&&termUI.mode==='farmer'){termUI.loadedSelection=cacheKey;termUI.loading=false;termPaintRows();return;}
  if(snapshot&&Array.isArray(snapshot.value?.rows)){
-  termUI.rows=snapshot.value.rows;termUI.cached=true;termUI.loading=false;termPaintRows();termUpdateNav();
+  termUI.rows=snapshot.value.rows;termUI.loadedSelection=cacheKey;termUI.cached=true;termUI.loading=false;termPaintRows();termUpdateNav();
   const unreconciled=[...termUI.acks].some(([key,ack])=>{
    const [farmer,date]=key.split('|');
    return date>=args.start&&date<=args.end&&(!args.farmer_id||Number(farmer)===args.farmer_id)&&
@@ -1471,7 +1503,7 @@ async function termLoadSelection(force=false){
    const saved=await store.put(scope,cacheKey,{rows},persistentRevision).catch(()=>false);
    if(!current())return;
    if(revision!==ownerDataRevision||(persistentRevision!==undefined&&persistentRevision!==await store.revision(scope).catch(()=>-1))){
-    if(current()&&!snapshot){termUI.rows=rows;termUI.loading=false;termUI.cached=true;termPaintRows();termUpdateNav();}
+    if(current()&&!snapshot){termUI.rows=rows;termUI.loadedSelection=cacheKey;termUI.loading=false;termUI.cached=true;termPaintRows();termUpdateNav();}
     schedulePendingRefresh();return;
    }
    if(!current())return;
@@ -1488,7 +1520,7 @@ async function termLoadSelection(force=false){
   if(termUI.saving||document.activeElement?.matches?.('#compactTermRows input')){
    termUI.cached=true;termUI.loading=false;termUpdateFooter();schedulePendingRefresh();return;
   }
-  termUI.rows=rows;termUI.loading=false;termUI.cached=!online||!unchanged;termPaintRows();termUpdateNav();
+  termUI.rows=rows;termUI.loadedSelection=cacheKey;termUI.loading=false;termUI.cached=!online||!unchanged;termPaintRows();termUpdateNav();
   if(online&&!unchanged)schedulePendingRefresh();
  }catch(e){
   if(!current())return;
@@ -1499,31 +1531,43 @@ async function termLoadSelection(force=false){
 }
 function termChooseFarmerOptions(){
  const selectEl=$('#compactTermFarmer');if(!selectEl)return;
- const farmers=termMasters();
+ const farmers=termMasters(true);
  if(!farmers.some(f=>String(f.id)===termUI.farmer))termUI.farmer=String(farmers[0]?.id||'');
  selectEl.innerHTML=farmers.map(f=>`<option value="${f.id}" ${String(f.id)===termUI.farmer?'selected':''}>${clean(f.code)} · ${clean(f.name)}${!termUI.center&&termUI.duplicateRolls?.has(String(f.code))?' · '+clean(centerLabel(f.center_id)):''}</option>`).join('');
 }
 function termUpdateNav(){
  if(!$('#compactTermPrev'))return;
  const dayMode=termUI.mode==='day',farmers=termMasters(),index=farmers.findIndex(f=>String(f.id)===termUI.farmer);
- $('#compactTermPrev').disabled=dayMode?termUI.day<=state.ledgerStart:index<=0;
- $('#compactTermNext').disabled=dayMode?termUI.day>=state.ledgerEnd:index<0||index>=farmers.length-1;
+ $('#compactTermPrev').disabled=dayMode?!termUI.day:index<=0;
+ $('#compactTermNext').disabled=dayMode?termUI.day>=dairyDay():index<0||index>=farmers.length-1;
  $$('[data-term-shift]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.termShift===termUI.shift)));
+}
+// Date-wise editing can navigate earlier terms directly. Reload that term's
+// locked periods before any editing, rather than reusing the current term's locks.
+function termSelectDay(day){
+ if(termUI.saving||!validCalendarDate(day)||day>dairyDay())return false;
+ termUI.day=day;
+ if(day<state.ledgerStart||day>state.ledgerEnd){
+  termUI.loadedSelection=null;
+  const period=termFor(day);state.ledgerStart=period.start;state.ledgerEnd=period.end;
+  void go('check');return true;
+ }
+ $('#compactTermDay').value=day;termUpdateNav();void termLoadSelection();return true;
 }
 function termMove(delta){
  if(termUI.saving)return;
  if(termUI.mode==='day'){
-  const days=termDates(state.ledgerStart,state.ledgerEnd),next=days[days.indexOf(termUI.day)+delta];if(!next)return;
-  termUI.day=next;$('#compactTermDay').value=next;
- }else{
-  const farmers=termMasters(),next=farmers[farmers.findIndex(f=>String(f.id)===termUI.farmer)+delta];if(!next)return;
-  termUI.farmer=String(next.id);$('#compactTermFarmer').value=termUI.farmer;$('#compactTermSearch').value='';
+  if(!validCalendarDate(termUI.day))return;
+  const day=new Date(termUI.day+'T12:00:00Z');day.setUTCDate(day.getUTCDate()+delta);
+  termSelectDay(day.toISOString().slice(0,10));return;
  }
+ const farmers=termMasters(true),next=farmers[farmers.findIndex(f=>String(f.id)===termUI.farmer)+delta];if(!next)return;
+ termUI.farmer=String(next.id);$('#compactTermFarmer').value=termUI.farmer;$('#compactTermSearch').value='';$('#compactTermClear').hidden=true;
  termUpdateNav();void termLoadSelection();
 }
 async function termLedgerPage(){
  const scope=ownerOfflineScope(),start=state.ledgerStart,end=state.ledgerEnd,seq=++termUI.seq;
- if(termUI.scope!==scope){Object.assign(termUI,{scope,mode:'day',day:'',shift:'morning',type:'auto',center:'',farmer:'',q:'',showFuture:false,drafts:new Map(),queued:new Map(),acks:new Map(),writes:new Map(),errors:new Map(),selectionCache:new Map()});}
+ if(termUI.scope!==scope){Object.assign(termUI,{scope,mode:'day',day:'',shift:'morning',center:'',farmer:'',q:'',showFuture:false,loadedSelection:null,drafts:new Map(),queued:new Map(),acks:new Map(),writes:new Map(),errors:new Map(),selectionCache:new Map()});}
  const store=window.DairyAIOwnerOffline;
  const lockedPath='/api/v3/owner/term-ledger/locked?'+qs({start,end});
  const [locked,drafts,{queue,receipts},customers,centers]=await Promise.all([
@@ -1535,38 +1579,53 @@ async function termLedgerPage(){
  termUI.locked=locked.value.periods;termUI.masterById=new Map(state.customers.map(f=>[Number(f.id),f]));const rolls=new Set();termUI.duplicateRolls=new Set();for(const f of state.customers){const code=String(f.code);if(rolls.has(code))termUI.duplicateRolls.add(code);rolls.add(code);}for(const d of drafts)if(!termUI.writes.has(d.key))termUI.drafts.set(d.key,d);
  for(const receipt of receipts){const {key,ack}=termAckValue(receipt.operation,receipt.record);termUI.acks.set(key,ack);}
  termUI.queued=new Map(queue.filter(r=>r.path==='/api/v3/owner/workflow/manual'&&!termUI.acks.has(termQueueKey(r.body))).map(r=>[termQueueKey(r.body),r]));
- if(!termUI.day||termUI.day<start||termUI.day>end)termUI.day=start;
+ if(!termUI.day||termUI.day<start||termUI.day>end)termUI.day=dairyDay()>=start&&dairyDay()<=end?dairyDay():end<dairyDay()?end:start;
  $('#view').innerHTML=`${milkTabs('term')}<section class="panel compact-term-panel" data-term-view="${termUI.mode}">
  <div class="term-register-controls"><div class="term-topline"><details class="term-filter"><summary>${clean(compactTermLabel({start,end}))}</summary>
  <div class="compact-term-range">${input('ledgerFrom',t('पासून','From'),start,'date')}${input('ledgerTo',t('पर्यंत','To'),end,'date')}</div><p id="ledgerRangeError" class="date-range-error" hidden></p></details>
  <nav class="compact-term-modes" aria-label="${t('नोंद पद्धत','Entry view')}"><button type="button" data-term-mode="day" aria-pressed="${termUI.mode==='day'}" aria-label="${t('दिनांकानुसार','By date')}">${t('दिनांक','Date')}</button><button type="button" data-term-mode="farmer" aria-pressed="${termUI.mode==='farmer'}" aria-label="${t('शेतकऱ्यानुसार','By farmer')}">${t('शेतकरी','Farmer')}</button></nav></div>
- <div class="term-session-line"><div class="term-navigation"><button type="button" id="compactTermPrev" aria-label="${t('मागील','Previous')}">‹</button><div id="compactTermDayWrap"><input type="date" id="compactTermDay" aria-label="${t('दिनांक','Date')}" value="${termUI.day}" min="${start}" max="${end}"></div><div id="compactTermFarmerWrap"><select id="compactTermFarmer" aria-label="${t('शेतकरी','Farmer')}"></select></div><button type="button" id="compactTermNext" aria-label="${t('पुढील','Next')}">›</button></div>
+ <div class="term-session-line"><div class="term-navigation"><button type="button" id="compactTermPrev" aria-label="${t('मागील','Previous')}">‹</button><div id="compactTermDayWrap"><input type="date" id="compactTermDay" aria-label="${t('दिनांक','Date')}" value="${termUI.day}" max="${dairyDay()}"></div><div id="compactTermFarmerWrap"><select id="compactTermFarmer" aria-label="${t('शेतकरी','Farmer')}"></select></div><button type="button" id="compactTermNext" aria-label="${t('पुढील','Next')}">›</button></div>
  <div class="term-shifts"><button type="button" data-term-shift="morning">${t('सकाळ','Morning')}</button><button type="button" data-term-shift="evening">${t('संध्याकाळ','Evening')}</button></div></div>
- <div class="term-search-line"><input type="search" id="compactTermSearch" aria-label="${t('शेतकरी शोधा','Search farmers')}" placeholder="${t('रोल / नाव शोधा','Roll / name')}" value="${clean(termUI.q)}" enterkeyhint="search"><details class="term-filter term-options"><summary>${t('केंद्र / प्रकार','Centre / type')}</summary><div class="compact-term-controls">${select('compactTermCenter',t('केंद्र','Centre'),[['',t('सर्व केंद्रे','All centres')],...state.centers.map(c=>[c.id,c.name])],termUI.center)}${select('compactTermType',t('दूध प्रकार','Milk type'),[['auto',t('शेतकरी प्रकार','Farmer type')],['cow',t('गाय','Cow')],['buffalo',t('म्हैस','Buffalo')]],termUI.type)}</div></details></div></div>
- <div class="term-edit-heading" hidden><div id="termEditContext" hidden></div><button type="button" id="termEditDone" aria-label="${t('नोंदवहीकडे परत','Back to register')}">${t('नोंदवही','Register')}</button></div><div class="compact-term-scroll"><table class="compact-term-table"><thead><tr><th id="compactTermPersonHead"></th><th>${t('लिटर','Litres')}</th><th>FAT</th><th>SNF</th><th>${t('रक्कम','Amount')} ₹</th></tr></thead><tbody id="compactTermRows"></tbody></table></div>
+ <div class="term-search-line"><input type="search" id="compactTermSearch" aria-label="${t('शेतकरी शोधा','Search farmers')}" placeholder="${t('रोल / नाव शोधा','Roll / name')}" value="${clean(termUI.q)}" enterkeyhint="search" autocomplete="off"><button type="button" id="compactTermClear" aria-label="${t('शोध काढा','Clear search')}" ${termUI.q?'':'hidden'}>×</button><select id="compactTermCenter" aria-label="${t('केंद्र','Centre')}"><option value="">${t('सर्व केंद्रे','All centres')}</option>${state.centers.map(c=>`<option value="${Number(c.id)}" ${String(c.id)===termUI.center?'selected':''}>${clean(c.name)}</option>`).join('')}</select></div></div>
+ <div class="term-edit-heading" hidden><div class="term-edit-identity"><div id="termEditContext" hidden></div><div id="termOriginalValues" hidden></div></div><button type="button" id="termEditDone" aria-label="${t('नोंदवहीकडे परत','Back to register')}">${t('नोंदवही','Register')}</button></div><div class="compact-term-scroll"><table class="compact-term-table"><thead><tr><th id="compactTermPersonHead"></th><th>${t('लिटर','Litres')}</th><th>FAT</th><th>SNF</th><th>${t('रक्कम','Amount')} ₹</th></tr></thead><tbody id="compactTermRows"></tbody></table></div>
  <div class="compact-term-footer"><div class="term-keyboard-nav" hidden><button type="button" id="termEditPrev" aria-label="${t('मागील नोंद','Previous entry')}">‹</button><button type="button" id="termEditNext" aria-label="${t('पुढील नोंद','Next entry')}">›</button></div><span id="compactTermStatus" role="status"></span><button type="button" id="compactTermSave" class="btn primary" disabled>${t('जतन करा','Save')}</button></div></section>`;
  const updateMode=()=>{const dayMode=termUI.mode==='day';$('.compact-term-panel').dataset.termView=termUI.mode;$('#compactTermDayWrap').hidden=!dayMode;$('#compactTermFarmerWrap').hidden=dayMode;$('#compactTermPersonHead').textContent=dayMode?t('रोल · शेतकरी','Roll · Farmer'):t('दिनांक','Date');$$('[data-term-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.termMode===termUI.mode)));termChooseFarmerOptions();termUpdateNav();};
- $$('[data-term-mode]').forEach(b=>b.onclick=()=>{if(termUI.saving||b.dataset.termMode===termUI.mode)return;termUI.mode=b.dataset.termMode;termUI.q='';$('#compactTermSearch').value='';updateMode();void termLoadSelection();});
+ $$('[data-term-mode]').forEach(b=>b.onclick=()=>{if(termUI.saving||b.dataset.termMode===termUI.mode)return;termUI.mode=b.dataset.termMode;termUI.q='';$('#compactTermSearch').value='';$('#compactTermClear').hidden=true;updateMode();void termLoadSelection();});
  $('#compactTermPrev').onclick=()=>termMove(-1);$('#compactTermNext').onclick=()=>termMove(1);
- $('#compactTermDay').onchange=e=>{if(termUI.saving)return;if(e.target.value>=start&&e.target.value<=end){termUI.day=e.target.value;termUpdateNav();void termLoadSelection();}else e.target.value=termUI.day;};
- $('#compactTermFarmer').onchange=e=>{if(termUI.saving)return;termUI.farmer=e.target.value;$('#compactTermSearch').value='';termUpdateNav();void termLoadSelection();};
+ $('#compactTermDay').onchange=e=>{if(!termSelectDay(e.target.value))e.target.value=termUI.day;};
+ $('#compactTermFarmer').onchange=e=>{if(termUI.saving)return;termUI.farmer=e.target.value;$('#compactTermSearch').value='';$('#compactTermClear').hidden=true;termUpdateNav();void termLoadSelection();};
  $('#compactTermCenter').onchange=e=>{if(termUI.saving)return;termUI.center=e.target.value;termChooseFarmerOptions();termUpdateNav();if(termUI.mode==='farmer')void termLoadSelection();else termPaintRows();};
  $$('[data-term-shift]').forEach(b=>b.onclick=()=>{if(termUI.saving)return;termUI.shift=b.dataset.termShift;termUpdateNav();termPaintRows();});
- $('#compactTermType').onchange=e=>{if(termUI.saving)return;termUI.type=e.target.value;termPaintRows();};
- $('#compactTermSearch').oninput=e=>{if(termUI.saving)return;if(termUI.mode==='day'){termUI.q=e.target.value;termPaintRows();}};
+ const search=$('#compactTermSearch'),clearSearch=$('#compactTermClear');
+ const setSearch=q=>{search.value=q;clearSearch.hidden=!q;if(termUI.mode==='day'){termUI.q=q;termPaintRows();}};
+ search.oninput=e=>{if(!termUI.saving)setSearch(e.target.value);};
+ clearSearch.onpointerdown=e=>{if(document.activeElement===search)e.preventDefault();};
+ clearSearch.onclick=()=>{if(!termUI.saving){setSearch('');search.focus();}};
  $('#compactTermSearch').onkeydown=e=>{if(e.key!=='Enter'||e.isComposing||termUI.saving)return;e.preventDefault();
-  const q=e.target.value.trim().toLowerCase(),farmers=termMasters(true),exact=farmers.filter(f=>String(f.code).toLowerCase()===q),matches=exact.length?exact:farmers.filter(f=>q&&f.name.toLowerCase().includes(q));
+  const query=e.target.value,matches=termSearchExact(termMasters(true),query);
   if(matches.length!==1){toast(t('रोल / नाव किंवा केंद्र तपासा','Choose a unique roll/name or centre'),true);return;}
   if(termUI.mode==='day'){
-   termUI.q='';e.target.value='';termPaintRows();
-   const row=[...termUI.visible.values()].find(r=>r.f.id===matches[0].id&&!r.locked&&!r.queue&&!r.ack&&(!r.record||r.record.editable)&&(!r.draft||termDraftMatches(r.draft,r.record)));
-   if(row)termFocusCell($('#compactTermRows').querySelector(`[data-term-key="${row.key}"] input:not(:disabled)`));
+   if(termUI.loading||termUI.loadFailed)return;
+   const rows=termRowList(termUI.shift,true).filter(r=>Number(r.f.id)===Number(matches[0].id));
+   const row=rows.length===1?rows[0]:null;
+   const editable=row&&!row.locked&&!row.queue&&!row.ack&&(!row.record||row.record.editable)&&(!row.draft||termDraftMatches(row.draft,row.record));
+   if(editable){
+    setSearch('');termFocusCell($('#compactTermRows').querySelector(`[data-term-key="${row.key}"] input:not(:disabled)`));
+   }else{
+    // A locked record or two genuine milk-type records must stay visible;
+    // never silently focus the wrong record on Enter.
+    setSearch(query);search.blur();
+   }
    return;
   }
-  termUI.farmer=String(matches[0].id);$('#compactTermFarmer').value=termUI.farmer;termUpdateNav();void termLoadSelection();
+  termUI.farmer=String(matches[0].id);$('#compactTermFarmer').value=termUI.farmer;setSearch('');search.blur();termUpdateNav();void termLoadSelection();
  };
- $('#compactTermRows').oninput=e=>{const key=e.target.closest('[data-term-key]')?.dataset.termKey,row=termUI.visible.get(key);if(row&&e.target.dataset.termField){termPersistDraft(row,e.target.dataset.termField,e.target.value);termPricePreview(row);}};
+ $('#compactTermRows').oninput=e=>{const key=e.target.closest('[data-term-key]')?.dataset.termKey,row=termUI.visible.get(key);if(row&&e.target.dataset.termField&&!termUI.loading){
+  if(e.target.dataset.termField==='litres')e.target.value=e.target.value.replace(/[०-९]/g,c=>String(c.charCodeAt(0)-0x966));
+  termPersistDraft(row,e.target.dataset.termField,e.target.value);termPricePreview(row);termUpdateOriginal(row);ownerKeepFocusedVisible();
+ }};
  $('#compactTermRows').onfocusin=e=>{if(e.target.dataset.termField){termMarkActiveRow(e.target);e.target.select();}};
+ $('#compactTermRows').onpointerdown=e=>{if(document.activeElement===search&&e.target.closest('[data-term-pick]')&&!e.target.closest('button'))e.preventDefault();};
  $('#compactTermSave').onpointerdown=e=>{if($('#shell').classList.contains('owner-keyboard-edit'))e.preventDefault();};
  for(const [id,delta] of [['termEditPrev',-1],['termEditNext',1]]){
   const button=$('#'+id);button.onpointerdown=e=>e.preventDefault();
@@ -1576,8 +1635,10 @@ async function termLedgerPage(){
  }
  $('#compactTermRows').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.target.dataset.termField){e.preventDefault();const cells=[...$$('#compactTermRows input:not(:disabled)')];const next=cells[cells.indexOf(e.target)+1];if(next)termFocusCell(next);else $('#compactTermSave').focus();}};
  $('#termEditDone').onpointerdown=e=>e.preventDefault();
- $('#termEditDone').onclick=()=>{document.activeElement?.blur();ownerKeepFocusedVisible();};
- $('#compactTermRows').onclick=e=>{if(termUI.saving)return;if(e.target.closest('[data-toggle-term-future]')){termUI.showFuture=!termUI.showFuture;termPaintRows();return;}if(e.target.closest('[data-refresh-term]')){termUI.selectionCache?.clear();void termLoadSelection(true);return;}if(!e.target.closest('[data-discard-term]'))return;const key=e.target.closest('[data-term-key]').dataset.termKey;if(!confirm(t('स्थानिक मसुदा काढायचा?','Discard this local draft?')))return;void run(async()=>{await (termUI.writes.get(key)||Promise.resolve()).catch(()=>{});await store.draftWrite(scope,key,null);termUI.drafts.delete(key);termUI.errors.delete(key);termPaintRows();});};
+ $('#termEditDone').onclick=()=>{const active=document.activeElement,row=active?.closest?.('#compactTermRows tr');active?.blur();ownerKeepFocusedVisible();
+  requestAnimationFrame(()=>{if(row?.isConnected)row.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});});
+ };
+ $('#compactTermRows').onclick=e=>{if(termUI.saving)return;if(e.target.closest('[data-term-pick]')&&!e.target.closest('button')){termFocusCell(e.target.closest('tr')?.querySelector('input:not(:disabled)'));return;}if(e.target.closest('[data-toggle-term-future]')){termUI.showFuture=!termUI.showFuture;termPaintRows();return;}if(e.target.closest('[data-refresh-term]')){termUI.selectionCache?.clear();void termLoadSelection(true);return;}if(!e.target.closest('[data-discard-term]'))return;const key=e.target.closest('[data-term-key]').dataset.termKey;if(!confirm(t('स्थानिक मसुदा काढायचा?','Discard this local draft?')))return;void run(async()=>{await (termUI.writes.get(key)||Promise.resolve()).catch(()=>{});await store.draftWrite(scope,key,null);termUI.drafts.delete(key);termUI.errors.delete(key);termPaintRows();});};
  $('#compactTermSave').onclick=()=>run(termSaveComplete);
  updateMode();void refreshPendingCount();await termLoadSelection();
 }
@@ -3801,7 +3862,7 @@ document.addEventListener('keydown',e=>{
 });
 function studioConfirmDiscard(){return state.page!=='rates'||!rateStudio.dirty||confirm(t('दरपत्रकातील जतन न केलेले बदल टाकून द्यायचे?','Discard unsaved changes to this rate chart?'))}
 // Keep the real rate/term input in the visible keyboard-resized viewport.
-let compactEditFrame=0;
+let compactEditFrame=0,ownerViewportHigh=0,ownerViewportWidth=0,ownerTermHadKeyboard=false;
 function ownerKeepFocusedVisible(){
  const mobile=window.matchMedia('(max-width: 720px)').matches;
  const el=document.activeElement,shell=$('#shell');
@@ -3810,7 +3871,17 @@ function ownerKeepFocusedVisible(){
  const viewport=window.visualViewport;
  const height=Math.floor(viewport?.height||window.innerHeight);
  const quick=!!el?.matches('#quickMilkForm input,#quickMilkForm select');
- const editing=mobile&&(term||rate||quick)&&height<=560;
+ const width=window.innerWidth||viewport?.width||0;
+ if(width!==ownerViewportWidth){ownerViewportWidth=width;ownerViewportHigh=height;ownerTermHadKeyboard=false;}
+ const searchEdit=mobile&&!!el?.matches('#compactTermSearch');
+ if(!term&&!rate&&!quick&&!searchEdit)ownerViewportHigh=Math.max(ownerViewportHigh,height);
+ else if(height>ownerViewportHigh)ownerViewportHigh=height;
+ const keyboardSized=height<=560||ownerViewportHigh-height>=100;
+ // Focusing a term input is an explicit edit action: render the compact row
+ // immediately, even if keyboard geometry is unavailable or delayed.
+ if(!term||!mobile)ownerTermHadKeyboard=false;else if(keyboardSized)ownerTermHadKeyboard=true;
+ const editing=mobile&&((term&&(!ownerTermHadKeyboard||keyboardSized))||((quick||rate)&&keyboardSized));
+ shell.classList.toggle('owner-term-search',searchEdit);
  if(term&&editing)termMarkActiveRow(el);
  shell.classList.toggle('owner-term-edit',term&&editing);
  shell.classList.toggle('owner-quick-edit',quick&&editing);
@@ -3820,12 +3891,18 @@ function ownerKeepFocusedVisible(){
  const heading=$('.term-edit-heading');if(heading)heading.hidden=!(term&&editing);
  const context=$('#termEditContext');if(context){context.hidden=!(term&&editing);if(term&&editing){
   const row=termUI.visible?.get(el.closest('tr')?.dataset.termKey);
-  if(row)context.textContent=row.f.code+' · '+row.f.name+(termUI.duplicateRolls?.has(String(row.f.code))?' · '+centerLabel(row.f.center_id):'')+' · '+row.day.split('-').reverse().join('-')+' · '+(termUI.shift==='morning'?t('सकाळ','Morning'):t('संध्याकाळ','Evening'))+(row.type&&row.type!==defaultMilkType(row.f)?' · '+(row.type==='buffalo'?t('म्हैस','Buffalo'):t('गाय','Cow')):'');
+  if(row)context.textContent=row.f.code+' · '+row.f.name+(termUI.duplicateRolls?.has(String(row.f.code))?' · '+centerLabel(row.f.center_id):'')+' · '+row.day.split('-').reverse().join('-')+' · '+(termUI.shift==='morning'?t('सकाळ','Morning'):t('संध्याकाळ','Evening'))+(row.showType?' · '+(row.type==='buffalo'?t('म्हैस','Buffalo'):t('गाय','Cow')):'');
+  if(row)termUpdateOriginal(row);
  }}
- if(!editing)return;
  cancelAnimationFrame(compactEditFrame);
+ if(!editing&&!searchEdit)return;
  compactEditFrame=requestAnimationFrame(()=>{
   if(document.activeElement!==el||!el.isConnected)return;
+  if(searchEdit){
+   const line=el.closest('.term-search-line'),area=line?.getBoundingClientRect(),top=viewport?.offsetTop||0;
+   if(area&&(area.top<top+4||area.bottom>top+height-4))line.scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});
+   return;
+  }
   if(quick){const rect=el.getBoundingClientRect(),top=viewport?.offsetTop||0,bottom=top+height;
    const form=el.closest('#quickMilkForm'),area=form?.getBoundingClientRect();
    if(area&&area.height<=height-14&&(area.top<top+6||area.bottom>bottom-8))form.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
@@ -3853,6 +3930,7 @@ document.addEventListener('focusin',ownerKeepFocusedVisible);
 document.addEventListener('focusout',()=>requestAnimationFrame(ownerKeepFocusedVisible));
 window.addEventListener('resize',ownerKeepFocusedVisible);
 window.visualViewport?.addEventListener('resize',ownerKeepFocusedVisible);
+window.visualViewport?.addEventListener('scroll',ownerKeepFocusedVisible);
 document.addEventListener('focusin',event=>{
  if(state.page==='rates'&&event.target.matches('[data-studio-rate]'))studioPickInput(event.target);
 });

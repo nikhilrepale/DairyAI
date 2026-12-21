@@ -534,7 +534,8 @@ def finalized_bills(period_id:int,context:OwnerManagerDep,db:Session=Depends(get
 def download_finalized_bills_pdf(period_id:int,
                                  context:OwnerManagerDep,
                                  customer_id:int|None=Query(default=None,gt=0),
-                                 db:Session=Depends(get_db)):
+                                 db:Session=Depends(get_db),
+                                 layout:Literal["compact","detail"]="compact"):
     """One downloadable PDF containing every active farmer's finalized term bill.
 
     Optional customer_id is used for an owner-requested individual copy. No bank
@@ -559,7 +560,7 @@ def download_finalized_bills_pdf(period_id:int,
     period_start,period_end=period.start_date,period.end_date
     db.rollback()  # Release read transaction before CPU-heavy rendering.
     try:
-        payload=build_farmer_bills_pdf(dairy_name,snapshots)
+        payload=build_farmer_bills_pdf(dairy_name,snapshots,compact=layout!="detail" or customer_id is None)
     except (ValueError, ArithmeticError) as exc:
         import logging
         logging.getLogger(__name__).exception('Failed to generate finalized bill PDF for term %s',period_id)

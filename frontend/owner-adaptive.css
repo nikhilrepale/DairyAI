@@ -1120,3 +1120,32 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #shell .compact-term-panel[data-term-view="day"] .term-session-line .term-shifts button{gap:1px;flex-direction:column;line-height:1.15}
  #shell .compact-term-panel[data-term-view="day"] .term-navigation{grid-template-columns:32px minmax(0,1fr) 32px}
 }
+
+/* v445: title-only header and direct farmer lookup while the keyboard is open. */
+#shell .term-search-line{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(84px,.55fr);align-items:center;gap:4px}
+#shell .term-search-line #compactTermSearch{width:100%;min-width:0;min-height:40px;margin:0}
+#shell #compactTermClear{width:40px;height:40px;min-width:0;font-size:22px;color:#175b3a;background:#fff;border:1px solid var(--line);border-radius:6px}
+#shell .term-search-line #compactTermCenter{width:100%;min-width:0;height:40px;border:1px solid var(--line);border-radius:6px;background:#fff;font:inherit;font-size:13px;padding:4px}
+#shell .term-search-line:has(#compactTermClear[hidden]){grid-template-columns:minmax(0,1fr) minmax(90px,.6fr)}
+#shell .term-search-line #compactTermCenter{grid-column:-2/-1}
+#shell .compact-term-table tr:has(input) [data-term-pick]{cursor:pointer}
+#shell .term-edit-identity{min-width:0;flex:1}
+#shell #termOriginalValues{font-size:12px;color:#52675b;padding:3px 4px 0;line-height:1.4;overflow-wrap:anywhere}
+@media(max-width:720px){
+ #shell .topbar{min-height:44px;padding:3px 7px}
+ #shell .topbar h1{font-size:17px;line-height:1.3}
+ #shell .topbar .iconbutton{height:40px;min-height:40px}
+ #shell .term-search-line #compactTermSearch{font-size:16px;padding:5px 6px}
+ #shell.owner-term-search .topbar,#shell.owner-term-search .milk-work-tabs,#shell.owner-term-search .mobile-nav,#shell.owner-term-search .term-topline,#shell.owner-term-search .term-session-line,
+ #shell.owner-term-search #ownerSyncStatus:not([data-sync-critical="true"]){display:none!important}
+ #shell.owner-term-search .workspace{padding:4px}
+ #shell.owner-term-search .compact-term-panel{padding:4px;margin:0}
+ #shell.owner-term-search .compact-term-scroll{min-height:65px;max-height:max(65px,calc(var(--owner-visible-height,100dvh) - 110px));overflow:auto;overscroll-behavior:contain}
+ #shell.owner-term-search .compact-term-footer{position:static;bottom:auto;box-shadow:none}
+ #shell.owner-term-search .compact-term-table th{position:sticky;top:0}
+ #shell.owner-term-search .compact-term-table input{font-size:14px}
+ #shell.owner-term-edit .compact-term-panel .compact-term-table input{font-size:16px;min-height:44px;height:44px}
+ #shell.owner-term-edit .compact-term-panel .compact-term-scroll{min-height:0;max-height:none;overflow:visible}
+ #shell.owner-term-edit #termEditContext{font-size:13px;padding:4px 5px;line-height:1.35}
+ #shell.owner-term-edit .compact-term-footer{position:static}
+}

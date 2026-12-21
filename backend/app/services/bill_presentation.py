@@ -1,0 +1,109 @@
+"""Read-only projection of immutable settlement snapshots for all bill renderers."""
+from decimal import Decimal
+from datetime import date, timedelta
+
+ZERO = Decimal("0")
+
+
+def dec(value):
+    return Decimal(str(value if value is not None and value != '' else 0))
+
+
+def display_date(value):
+    return date.fromisoformat(str(value)).strftime('%d-%m-%Y')
+
+
+def calendar_days(start, end, lines):
+    first, last = date.fromisoformat(str(start)), date.fromisoformat(str(end))
+    if last < first or (last - first).days > 366:
+        raise ValueError("Invalid bill period")
+    days = {(first + timedelta(days=i)).isoformat(): {'morning': [], 'evening': []}
+            for i in range((last-first).days+1)}
+    for line in lines or []:
+        day = str(line.get('date') or '')
+        if day not in days:
+            raise ValueError("Milk line outside settled period")
+        shift = str(line.get('session') or line.get('shift') or '').lower()
+        if shift in ('evening', 'pm', 'संध्याकाळ'):
+            shift = 'evening'
+        elif shift in ('morning', 'am', 'सकाळ'):
+            shift = 'morning'
+        else:
+            raise ValueError("Unknown milk shift")
+        days[day][shift].append(line)
+    return days
+
+
+def bill_breakdown(b):
+    """Keep recorded totals authoritative; expose unexplained itemization gaps.
+    Historical snapshots are not rewritten or recomputed as new settlements.
+    """
+    diff = dec(b.get('difference_amount'))
+    special = dec(b.get('special_bonus'))
+    year_end = b.get('year_end_bonus')
+    if year_end is None:
+        year_end = dec(b.get('annual_rebate', b.get('rebate_amount'))) - special
+    other = dec(b.get('other_deductions', dec(b.get('opening_carry_forward')) + max(ZERO, -diff)))
+    credits = [('दूध जमा', b.get('milk_amount')), ('दर फरक जमा', max(ZERO, diff)),
+               ('वार्षिक परतावा', year_end), ('बक्षीस', special),
+               ('अनामत वितरण', b.get('anamat_distribution')), ('इतर जमा', b.get('other_earnings'))]
+    debits = [('अनामत', b.get('anamat_amount')),
+              ('डिजिटल सेवा शुल्क', b.get('platform_fee_collected', b.get('application_charges'))),
+              ('व्यवस्थापन / इंधन खर्च', b.get('management_deduction')),
+              ('पशुखाद्य', b.get('feed_amount')), ('उचल हप्ता', b.get('advance_principal')),
+              ('उचलीचे व्याज', b.get('advance_interest')), ('दर फरक कपात', max(ZERO, -diff)),
+              ('मागील बाकी व इतर कपात', other-max(ZERO, -diff))]
+    credits = [(label, dec(value)) for label, value in credits if dec(value)]
+    debits = [(label, dec(value)) for label, value in debits if dec(value)]
+    computed_credit = sum((value for _, value in credits), ZERO)
+    computed_debit = sum((value for _, value in debits), ZERO)
+    credit_total = dec(b['total_earnings']) if b.get('total_earnings') is not None else computed_credit
+    debit_total = dec(b['total_deductions']) if b.get('total_deductions') is not None else computed_debit
+    payable = dec(b.get('final_payable', b.get('payable')))
+    breakdown = {
+        'credits': [[label, str(value)] for label, value in credits],
+        'deductions': [[label, str(value)] for label, value in debits],
+        'total_earnings': str(credit_total), 'total_deductions': str(debit_total),
+        'credit_detail_difference': str(credit_total-computed_credit),
+        'deduction_detail_difference': str(debit_total-computed_debit),
+        'payable': str(payable), 'net_difference': str(payable-(credit_total-debit_total)),
+    }
+
+    breakdown['receipt_rows'] = receipt_summary(breakdown)
+    return breakdown
+
+
+def receipt_summary(b):
+    rows = []
+    for key, total, gap, title, gap_title, kind in (
+        ('credits','total_earnings','credit_detail_difference','एकूण जमा','जमा तपशीलातील फरक','credit'),
+        ('deductions','total_deductions','deduction_detail_difference','एकूण कपात','कपात तपशीलातील फरक','deduction'),
+    ):
+        items = b[key]
+        for label, value in items:
+            if kind == 'deduction' and not label.endswith('कपात'):
+                label += ' कपात'
+            elif kind == 'credit' and not label.endswith('जमा'):
+                label += ' जमा'
+            rows.append({'label':label,'value':value,'kind':kind})
+        if dec(b[gap]):
+            rows.append({'label':gap_title,'value':b[gap],'kind':'warning'})
+        if len(items) != 1 or dec(b[gap]):
+            rows.append({'label':title,'value':b[total],'kind':'total'})
+    payable = dec(b['payable'])
+    label = ('डेअरीला द्यायची रक्कम' if payable < 0 else
+             'तुम्हाला मिळणारी रक्कम' if payable > 0 else 'हिशोब शून्य')
+    rows.append({'label':label,'value':str(abs(payable)),
+                 'kind':'owed' if payable<0 else 'payable'})
+    return rows
+
+
+MONTHS = ('जानेवारी','फेब्रुवारी','मार्च','एप्रिल','मे','जून',
+          'जुलै','ऑगस्ट','सप्टेंबर','ऑक्टोबर','नोव्हेंबर','डिसेंबर')
+
+
+def period_label(start, end):
+    first, last = date.fromisoformat(str(start)), date.fromisoformat(str(end))
+    if (first.year, first.month) == (last.year, last.month):
+        return f'{first.day:02d}–{last.day:02d} {MONTHS[last.month-1]} {last.year}'
+    return f'{display_date(first)} — {display_date(last)}'

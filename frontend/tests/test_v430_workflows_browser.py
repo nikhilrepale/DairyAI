@@ -90,7 +90,12 @@ def main():
         page.goto('http://localhost:8765/owner/')
         page.locator('#daily-total').wait_for()
         def term():
-            page.evaluate("state.workflowStage='TERM';go('check')")
+            page.evaluate("""() => {
+                const previous=new Date(dairyDay()+'T12:00:00Z');previous.setUTCDate(previous.getUTCDate()-2);
+                const day=previous.toISOString().slice(0,10),period=termFor(day);
+                state.workflowStage='TERM';state.ledgerStart=period.start;state.ledgerEnd=period.end;
+                termUI.mode='day';termUI.day=day;termUI.shift='morning';return go('check');
+            }""")
             page.locator('#compactTermRows [data-term-key]').first.wait_for()
         def width_check():
             for width in [320,360,390,720,1024,1366]:
@@ -135,6 +140,7 @@ def main():
         row.locator('[data-term-field=fat]').fill('3.5')
         row.locator('[data-term-field=snf]').fill('8.5')
         page.wait_for_function("async()=> (await DairyAIOwnerOffline.draftList(ownerOfflineScope())).length===1")
+        page.locator('#termEditDone').click()
         page.locator('[data-term-shift=evening]').click()
         assert page.locator('#compactTermRows [data-term-key]').count()==4
         assert page.locator('#compactTermRows [data-term-key]').first.get_attribute('data-term-key')!=key
@@ -143,6 +149,7 @@ def main():
         evening.locator('[data-term-field=fat]').fill('3.5')
         evening.locator('[data-term-field=snf]').fill('8.5')
         page.wait_for_function("async()=> (await DairyAIOwnerOffline.draftList(ownerOfflineScope())).length===2")
+        page.locator('#termEditDone').click()
         page.locator('[data-term-shift=morning]').click()
         # Date navigation must be independent of shift selection and draft values.
         day=page.locator('#compactTermDay').input_value()
@@ -154,10 +161,16 @@ def main():
         assert row.locator('[data-term-field=litres]').input_value()=='10'
         assert '(2)' in page.locator('#compactTermSave').inner_text()
         # Exact roll lookup jumps to the row, leaving the next farmer reachable.
+        assert page.locator('#breadcrumb').count()==0
+        assert page.locator('#compactTermType').count()==0
+        page.locator('#compactTermSearch').fill('Farmer 2')
+        assert page.locator('#compactTermRows [data-term-key]').count()==1
         page.locator('#compactTermSearch').fill('2')
+        assert page.locator('#compactTermRows [data-term-key]').count()==1
         page.locator('#compactTermSearch').press('Enter')
         assert page.locator('#compactTermRows [data-term-key]').count()==4
         assert page.locator('#compactTermRows input:focus').get_attribute('aria-label')=='2 litres'
+        page.locator('#termEditDone').click()
         page.locator('[data-term-mode=farmer]').click()
         row.locator('[data-term-field=litres]').wait_for()
         assert row.locator('[data-term-field=litres]').input_value()=='10'
@@ -239,6 +252,9 @@ def main():
         page.locator('.studio-settings summary').click()
         cell=page.locator('[data-studio-rate][data-row="10"][data-col="10"]')
         cell.focus()
+        assert page.locator('#shell').evaluate("(e)=>e.classList.contains('owner-term-edit')")
+        page.set_viewport_size({'width':360,'height':610})
+        assert page.locator('#termEditContext').is_visible()
         page.set_viewport_size({'width':360,'height':430})
         page.wait_for_function("document.querySelector('#shell').classList.contains('owner-keyboard-edit')")
         page.wait_for_function("document.activeElement.getBoundingClientRect().bottom <= document.querySelector('.studio-savebar').getBoundingClientRect().top+1")

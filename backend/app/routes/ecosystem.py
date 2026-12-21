@@ -19,7 +19,7 @@ from ..services.fcm_push import register_push_token, push_config
 from ..services.amount_words import marathi_rupees
 from .centers import assigned_center, farmer_center, require_farmer_access
 from ..models import (
-    Customer, CustomerBill, DairyMembership, MilkRateChart, User, BillingPeriod, CenterFarmer, DairyCenter, FarmerMasterProfile,
+    AuditLog, Customer, CustomerBill, DairyMembership, MilkRateChart, User, BillingPeriod, CenterFarmer, DairyCenter, FarmerMasterProfile,
     V3FarmerLogin, V3MilkCollection, V3MilkQualityTest, V3MilkValuation,
     V3Notification, V3OutboxEvent,
 )
@@ -268,13 +268,14 @@ def correct_unpriced_collection(collection_id:int, body:CollectionCorrectionIn,
         return collection_json(record)
     from ..services.audit import record_audit
     old=str(record.quantity_litres)
+    before = correction_values(record)
     record.quantity_litres=body.quantity_litres
     if change_fat: record.collector_fat=body.collector_fat
     if change_snf: record.collector_snf=body.collector_snf
     record.version+=1
     record_audit(db,context.dairy.id,context.user.id,'v3_collection_quantity_corrected',
                  'v3_milk_collection',record.id,{'from':old,'to':str(record.quantity_litres),
-                                                 'version':record.version})
+                                                 'version':record.version, 'before':before, 'after':correction_values(record)})
     notify(db, context, record, f'MILK_CORRECTED_V{record.version}', 'दूध नोंद दुरुस्त',
            f'{old} L → {record.quantity_litres} L')
     db.commit()
@@ -561,12 +562,100 @@ def notifications(context: EcosystemDep, limit: int = Query(40, ge=1, le=100),
                      V3Notification.created_at >= cutoff)
              .order_by(V3Notification.created_at.desc(), V3Notification.id.desc())
              .limit(limit).all())
+    # One bounded audit query for the visible inbox. No per-message database reads.
+    relevant = [n for n in notes if n.collection_id is not None and
+                _notice_revision(n.kind) is not None]
+    audits = _correction_audits(db, context.dairy.id, farmer_id,
+                                {n.collection_id for n in relevant})
     return {'notifications': [
         {'id': n.id, 'kind': n.kind, 'title': n.title, 'message': n.message,
          'collection_id': n.collection_id, 'feed_sale_id': n.feed_sale_id,
          'billing_period_id': n.billing_period_id,
-         'created_at': n.created_at.isoformat() if n.created_at else None}
+         'created_at': n.created_at.isoformat() if n.created_at else None,
+         'correction': _notice_correction(audits.get(n.collection_id, []), n.kind)}
         for n in notes]}
+
+
+def correction_values(row, quality=None, valuation=None):
+    values = collection_json(row, quality, valuation)
+    return {field: values.get(field) if values.get(field) is not None else
+            values.get('collector_'+field) if field in ('fat','snf') else None
+            for field in ('litres','fat','snf','rate','amount')}
+
+
+def _notice_revision(kind):
+    for prefix in ('MILK_CORRECTED_V', 'EARNINGS_SENT_V'):
+        if kind.startswith(prefix) and kind[len(prefix):].isdigit():
+            return int(kind[len(prefix):])
+    return None
+
+
+def _correction_audits(db, dairy_id, farmer_id, ids):
+    if not ids:
+        return {}
+    rows = db.query(AuditLog).filter(
+        AuditLog.dairy_id == dairy_id,
+        AuditLog.entity_type == 'v3_milk_collection',
+        AuditLog.entity_id.in_([str(i) for i in ids]),
+        AuditLog.action.in_(['term_milk_corrected','v3_collection_quantity_corrected',
+                             'v3_quality_prepared','v3_confirmed_and_sent','v3_earnings_queued'])
+    ).order_by(AuditLog.id).all()
+    # A note belongs to the farmer; additionally require current ownership before
+    # exposing audit data on a possibly reassigned collection.
+    allowed = {r.id for r in db.query(V3MilkCollection.id).filter(
+        V3MilkCollection.dairy_id == dairy_id, V3MilkCollection.farmer_id == farmer_id,
+        V3MilkCollection.id.in_(ids)).all()}
+    grouped = {}
+    for audit in rows:
+        if int(audit.entity_id) in allowed:
+            grouped.setdefault(int(audit.entity_id), []).append(audit)
+    return grouped
+
+
+def _notice_correction(audits, kind):
+    """Read the revision that was actually sent, never the latest live row.
+
+    A checked correction can be edited several times before approval. Compare
+    the first change from SENT with the final version, not unsent intermediate
+    values. Missing legacy details remain null rather than estimated.
+    """
+    revision = _notice_revision(kind)
+    if revision is None:
+        return None
+    first, last, reason = None, None, None
+    for audit in audits:
+        d = audit.details or {}
+        v = d.get('version', d.get('revision'))
+        if not str(v).isdigit():
+            continue
+        v = int(v)
+        if v > revision:
+            continue
+        if audit.action in ('v3_confirmed_and_sent', 'v3_earnings_queued'):
+            if v < revision:
+                first, last, reason = None, None, None
+            continue
+        before = d.get('before') or d.get('previous') or {'litres': d.get('from')}
+        after = d.get('after') or d.get('new') or {'litres': d.get('to')}
+        if kind.startswith('MILK_CORRECTED_V'):
+            if v == revision and audit.action in ('term_milk_corrected','v3_collection_quantity_corrected'):
+                first, last, reason = before, after, d.get('reason')
+                break
+            continue
+        # An already delivered direct correction is another boundary.
+        if v < revision and d.get('farmer_notified'):
+            first, last, reason = None, None, None
+            continue
+        if first is None and (d.get('previous_delivery_state') == 'SENT' or d.get('sent_correction')):
+            first, reason = before, d.get('reason')
+        if first is not None and v == revision:
+            last = after
+            reason = d.get('reason') or reason
+    if first is None or last is None:
+        return None
+    keys = ('litres','fat','snf','rate','amount')
+    return {'version': revision, 'before': {k:first.get(k) for k in keys},
+            'after': {k:last.get(k) for k in keys}, 'reason':reason}
 
 
 @router.get('/notifications/{notification_id}/entry')
@@ -625,7 +714,11 @@ def notification_entry(notification_id: int, context: EcosystemDep,
     baseline = three_day_baselines(db, context.dairy.id, row.collection_date,
                                    [farmer_id], shift=row.shift).get(
         (farmer_id, row.milk_type, row.shift))
+    correction = _notice_correction(
+        _correction_audits(db, context.dairy.id, farmer_id, [row.id]).get(row.id, []),
+        note.kind) if _notice_revision(note.kind) is not None else None
     return {'notification_id': note.id, 'collection': collection_json(row, quality, valuation),
+            'correction': correction,
             'quantity_warning': warning_for(baseline, row.quantity_litres),
             'edited': row.version > 1}
 
@@ -669,6 +762,8 @@ def _bill_snapshot_with_words(snapshot):
     data = dict(snapshot or {})
     amount = data.get('final_payable', data.get('payable', 0))
     data.setdefault('payable_in_words', marathi_rupees(amount))
+    from ..services.bill_presentation import bill_breakdown
+    data['bill_breakdown'] = bill_breakdown(data)
     return data
 
 
@@ -698,11 +793,11 @@ def download_farmer_bills_pdf(context:EcosystemDep,start:date=Query(...),
     from ..services.pdf_statements import build_farmer_bills_pdf
     result=farmer_bills(context,start,end,db)
     entries=[{'start':b['start'],'end':b['end'],'snapshot':b['snapshot']}
-             for b in result['bills'] if (b.get('snapshot') or {}).get('has_activity',False)]
+             for b in result['bills'] if b.get('snapshot') and b['snapshot'].get('has_activity',True)]
     if not entries:raise HTTPException(404,'No finalized farmer bills in this date range')
     dairy_name=context.dairy.name
     db.rollback()  # Release read transaction before rendering.
-    try:payload=build_farmer_bills_pdf(dairy_name,entries)
+    try:payload=build_farmer_bills_pdf(dairy_name,entries,compact=False)
     except (ValueError,ArithmeticError) as exc:
         import logging
         logging.getLogger(__name__).exception('Farmer statement PDF generation failed')

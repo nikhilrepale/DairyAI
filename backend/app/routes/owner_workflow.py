@@ -391,7 +391,8 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
         raise HTTPException(422, str(exc)) from exc
     before = {'litres': str(row.quantity_litres), 'fat': str(test.fat) if test else None,
               'snf': str(test.snf) if test else None,
-              'amount': str(valuation.amount) if valuation else None}
+              'amount': str(valuation.amount) if valuation else None,
+              'rate': str(valuation.rate_per_litre) if valuation else None}
     if test is None:
         test = V3MilkQualityTest(dairy_id=ctx.dairy.id, collection_id=row.id,
                                  tested_by=ctx.user.id, fat=body.fat, snf=body.snf)
@@ -416,8 +417,8 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
     record_audit(db, ctx.dairy.id, ctx.user.id, 'v3_quality_prepared',
                  'v3_milk_collection', row.id,
                  {'previous': before, 'new': {'litres': str(body.quantity_litres),
-                  'fat': str(body.fat), 'snf': str(body.snf), 'amount': str(amount)},
-                  'sent_correction': was_sent,
+                  'fat': str(body.fat), 'snf': str(body.snf), 'amount': str(amount), 'rate': str(rate)},
+                  'version':row.version, 'sent_correction': was_sent,
                   'reason': body.correction_reason.strip()})
     if send:
         notify(db,ctx,row,f'EARNINGS_SENT_V{row.version}','दुधाची नोंद पुष्टी झाली',

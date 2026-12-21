@@ -321,12 +321,15 @@ def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db),
                                         if f in item.model_fields_set})
                         if any(getattr(row, f) != v for f, v in changes.items()):
                             old = str(row.quantity_litres)
+                            from .ecosystem import correction_values
+                            before = correction_values(row)
                             for f, v in changes.items():
                                 setattr(row, f, v)
                             row.version += 1
                             record_audit(db, dairy_id, user_id, 'v3_collection_quantity_corrected',
                                          'v3_milk_collection', row.id,
-                                         {'from': old, 'to': str(row.quantity_litres), 'version': row.version})
+                                         {'from': old, 'to': str(row.quantity_litres), 'version': row.version,
+                                          'before':before,'after':correction_values(row)})
                             notify(db, ctx, row, f'MILK_CORRECTED_V{row.version}', 'दूध नोंद दुरुस्त',
                                    f'{old} L → {row.quantity_litres} L')
                     # Read only application-side fields (no post-commit ORM refresh).
