@@ -316,3 +316,58 @@ body:has(.farmer-recovery) #dairyai-version-label{display:none}
  body[data-view="farmer"] .farmer-term-stats{padding:6px 8px;margin:5px 0;gap:4px}
  body[data-view="farmer"] [data-farmer-panel="records"] .farmer-milk-row{min-height:44px;padding:5px 0;gap:6px}
 }
+
+/* V446: receipt / inbox only. Keep the approved farmer homepage untouched. */
+body[data-view="farmer"] .farmer-bills-page{padding:12px 9px}
+body[data-view="farmer"] .v446-term-nav{display:grid;grid-template-columns:42px minmax(0,1fr) 42px;gap:5px;align-items:center;margin:4px 0 10px}
+body[data-view="farmer"] .v446-term-nav button{min-height:44px;padding:0;border:1px solid #dce6dc;background:#f6faf6;color:#175b3a;border-radius:8px;font-size:22px}
+body[data-view="farmer"] .v446-term-nav button:disabled{opacity:.4}
+body[data-view="farmer"] .v446-term-nav select{min-width:0;width:100%;min-height:44px;padding:5px 4px;background:#f4f8f4;border:1px solid #dce6dc;border-radius:8px;color:#174b30;font-size:clamp(12px,3.3vw,15px);text-align:center;font-weight:700}
+body[data-view="farmer"] #billHistoryStatus:empty{display:none}
+body[data-view="farmer"] #farmerBillsPdf{min-height:44px;padding:4px 8px;font-size:13px;font-weight:700}
+body[data-view="farmer"] .v446-receipt{margin:0;padding:0;border:0;box-shadow:none;min-width:0}
+body[data-view="farmer"] .v446-receipt-heading{text-align:center;padding:4px 0 10px}
+body[data-view="farmer"] .v446-receipt-heading small{font-size:12px;color:#63766a}
+body[data-view="farmer"] .v446-receipt-heading h2{font-size:18px;margin:3px 0;color:#174b30}
+body[data-view="farmer"] .v446-receipt-heading p{font-size:14px;margin:2px 0}
+body[data-view="farmer"] .v446-receipt-summary{border:1px solid #dce6de;border-radius:7px;overflow:hidden}
+body[data-view="farmer"] .v446-receipt .farmer-bill-amount-row{font-size:14px;line-height:1.4;padding:7px 8px;gap:6px}
+body[data-view="farmer"] .v446-receipt .farmer-bill-amount-row b{font-size:14px;white-space:normal;overflow-wrap:anywhere;text-align:right;flex-shrink:0;max-width:46%}
+body[data-view="farmer"] .v446-receipt .milk-total{background:#e6f0e7;font-weight:700;color:#174b30}
+body[data-view="farmer"] .v446-receipt .receipt-total{background:#f5f8f5;font-weight:700}
+body[data-view="farmer"] .v446-receipt .receipt-warning{color:#a33d2b}
+body[data-view="farmer"] .v446-receipt .receipt-payable,body[data-view="farmer"] .v446-receipt .receipt-owed{font-weight:800;background:#e6f0e7;color:#174b30;border-bottom:0}
+body[data-view="farmer"] .v446-receipt .receipt-owed{background:#fcf0de;color:#854315}
+body[data-view="farmer"] .v446-receipt .milk-register-heading{font-size:15px;margin:14px 0 5px;color:#174b30}
+body[data-view="farmer"] .v446-receipt .farmer-register{max-width:100%;width:100%;overflow:auto}
+body[data-view="farmer"] .v446-receipt .farmer-register table{width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;font-size:clamp(10px,3vw,13px);font-variant-numeric:tabular-nums;line-height:1.35}
+body[data-view="farmer"] .v446-receipt .farmer-register th,body[data-view="farmer"] .v446-receipt .farmer-register td{padding:5px 2px;text-align:right;vertical-align:middle;border:0;white-space:normal;overflow-wrap:anywhere}
+body[data-view="farmer"] .v446-receipt .farmer-register thead th{background:#e6f0e7;color:#174b30;font-weight:700;text-align:center;white-space:normal}
+body[data-view="farmer"] .v446-receipt .farmer-register tbody{border-top:1px solid #dce6de}
+body[data-view="farmer"] .v446-receipt .farmer-register tbody:nth-of-type(even){background:#f5f8f5}
+body[data-view="farmer"] .v446-receipt .farmer-register tbody th{text-align:center;color:#174b30}
+body[data-view="farmer"] .v446-receipt .farmer-register .milk-shift{text-align:left}
+body[data-view="farmer"] .v446-receipt .farmer-register .milk-shift small{display:block;font-size:10px;color:#627168}
+body[data-view="farmer"] .farmer-message-day{margin:0 0 9px}
+body[data-view="farmer"] .farmer-message-day>h3{font-size:13px;background:#e6f0e7;color:#174b30;margin:0;padding:5px 8px;border-radius:5px;font-weight:700}
+body[data-view="farmer"] .farmer-message-day .farmer-message-card{padding:8px 3px;min-height:58px;align-items:center;gap:8px}
+body[data-view="farmer"] .farmer-message-day .notify-icon{width:34px;height:34px;min-width:34px;font-size:18px}
+body[data-view="farmer"] .farmer-message-day .farmer-message-text{gap:2px}
+body[data-view="farmer"] .farmer-message-day .farmer-message-text strong{font-size:14px;line-height:1.35}
+body[data-view="farmer"] .farmer-message-day .farmer-message-preview{font-size:12px;line-height:1.4;color:#405a4a;overflow-wrap:anywhere}
+body[data-view="farmer"] .farmer-message-amount{font-size:13px;white-space:nowrap;flex:0 0 auto;color:#174b30;font-variant-numeric:tabular-nums}
+body[data-view="farmer"] .farmer-message-amount.loss{color:#a52f23}
+body[data-view="farmer"] .farmer-message-amount.gain{color:#176b43}
+body[data-view="farmer"] .farmer-message-day .farmer-message-chevron{font-size:19px}
+body[data-view="farmer"] .farmer-routine-notices>summary{cursor:pointer;padding:10px 3px;color:#174b30;font-size:13px;font-weight:650;min-height:44px}
+body[data-view="farmer"] .routine-unread{color:#a52f23;font-size:11px}
+body[data-view="farmer"] .milk-impact{padding:11px;background:#f0f5ef;border-radius:8px;display:grid;gap:3px;color:#174b30}
+body[data-view="farmer"] .milk-impact strong{font-size:22px}
+body[data-view="farmer"] .milk-impact.loss{background:#fcece7;color:#a52f23}
+body[data-view="farmer"] .milk-impact.gain{background:#e6f0e7;color:#176b43}
+body[data-view="farmer"] .milk-compare{width:100%;border-collapse:collapse;margin-top:10px;font-size:14px;font-variant-numeric:tabular-nums}
+body[data-view="farmer"] .milk-compare th,body[data-view="farmer"] .milk-compare td{padding:9px 5px;border-bottom:1px solid #dce6de;text-align:right}
+body[data-view="farmer"] .milk-compare th:first-child{text-align:left}
+body[data-view="farmer"] .milk-compare thead{background:#e6f0e7;color:#174b30}
+body[data-view="farmer"] .milk-compare .changed-value{font-weight:750;background:#fcf0de;color:#854315}
+@media(max-width:380px){body[data-view="farmer"] .farmer-tab-panel[data-farmer-panel="bills"]{margin-inline:-5px}body[data-view="farmer"] .farmer-bills-page{padding-inline:6px}body[data-view="farmer"] .v446-receipt .farmer-register th,body[data-view="farmer"] .v446-receipt .farmer-register td{padding-inline:1px}body[data-view="farmer"] .farmer-message-amount{font-size:12px}}

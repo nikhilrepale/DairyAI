@@ -50,9 +50,9 @@ function fixture({online, cachedDashboard=null,cachedPath=''}){
     'first online view loads identity, combined dashboard and finalized history, without inbox or extra today reads');
   assert.match(online.rootElement.innerHTML,/तुम्हाला मिळणारी रक्कम/);
   assert.doesNotMatch(online.rootElement.innerHTML,/receipt-milk/,'finalized bill is not duplicated inside the milk-records tab');
-  assert.match(source,/receipt-milk/,'bill tab renders daily morning/evening records');
-  assert.match(source,/shiftCell/,'each shift exposes litres, fat, SNF and rate in separate fields');
-  assert.match(source,/marathiRupees\(payable\)/,'bill includes payable amount in Marathi words');
+  assert.match(source,/farmer-register/,'bill tab renders daily morning/evening records');
+  assert.match(source,/metricValue\(row.rate,2\)/,'each shift exposes the actual rate');
+  assert.match(source,/receipt_rows/,'bill uses a shared financial breakdown');
   assert.match(source,/\['अनामत',snapshot\.anamat_amount\]/,'anamat remains itemized inside deductions');
   assert.match(online.rootElement.innerHTML,/दूध नोंदी पहा/);
 

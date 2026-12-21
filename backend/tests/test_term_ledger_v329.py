@@ -212,3 +212,51 @@ def test_v441_pending_estimate_is_read_only(dairy_data):
     assert db.query(V3MilkValuation).count()==0
     assert db.query(V3Notification).count()==0
     assert row.delivery_state=='CHECK'
+
+
+def test_v446_notice_correction_preserves_each_sent_revision_and_scope(dairy_data):
+    from app.models import V3FarmerLogin
+    from app.routes.ecosystem import notifications, notification_entry
+    from app.routes.owner_workflow import send_ready, SendIn
+    db, ctx, farmer, row, *_ = dairy_data
+
+    def farmer_context(customer):
+        user = User(name=customer.name, email=f"farmer-{customer.id}@example.invalid", password_hash="x")
+        db.add(user); db.flush()
+        membership = DairyMembership(dairy_id=ctx.dairy.id, user_id=user.id, role="FARMER")
+        db.add_all([membership, V3FarmerLogin(dairy_id=ctx.dairy.id, user_id=user.id, farmer_id=customer.id)])
+        db.commit()
+        return TenantContext(user=user, dairy=ctx.dairy, membership=membership)
+
+    reader = farmer_context(farmer)
+    def edit(litres, review=False):
+        return correct_milk(row.id, MilkCorrection(expected_version=row.version,
+            litres=str(litres), fat="4", snf="8.5", reason="Corrected measurement", review=review), ctx, db)
+
+    edit(9)
+    first_note = db.query(V3Notification).filter_by(farmer_id=farmer.id).one()
+    first_id = first_note.id
+    edit(11, True)
+    edit(12, True)
+    assert db.query(V3Notification).count() == 1
+    assert send_ready(SendIn(collection_date=DAY, shift="morning"), ctx, db)["sent"] == 1
+    inbox = notifications(reader, limit=40, db=db)["notifications"]
+    assert len(inbox) == 2
+    corrections = {note["kind"]:note["correction"] for note in inbox}
+    first = corrections["MILK_CORRECTED_V3"]
+    latest = corrections["EARNINGS_SENT_V5"]
+    assert Decimal(first["before"]["amount"]) == 400
+    assert Decimal(first["after"]["amount"]) == 360
+    assert Decimal(first["before"]["rate"]) == 40
+    assert Decimal(latest["before"]["amount"]) == 360
+    assert Decimal(latest["after"]["amount"]) == 480
+    assert notification_entry(first_id, reader, db)["correction"] == first
+    assert db.query(V3Notification).count() == 2
+
+    stranger = Customer(dairy_id=ctx.dairy.id, code="999", name="Other farmer", active=True)
+    db.add(stranger); db.commit()
+    unrelated = farmer_context(stranger)
+    assert notifications(unrelated, limit=40, db=db)["notifications"] == []
+    with pytest.raises(HTTPException) as ex:
+        notification_entry(first_id, unrelated, db)
+    assert ex.value.status_code == 404

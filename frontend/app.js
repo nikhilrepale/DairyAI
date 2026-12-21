@@ -3396,11 +3396,23 @@ async function printFinalizedBills(customerId=null, requestedPeriod=null) {
    :t('शेतकऱ्याचे PDF बिल तयार झाले.','Farmer bill downloaded.'));
 }
 async function openReceiptPDF(customerId,periodId){
- const path=`/api/v2/billing/${periodId}/bills.pdf${customerId==null?'':'?customer_id='+Number(customerId)}`;
+ const compactPath=`/api/v2/billing/${periodId}/bills.pdf${customerId==null?'':'?customer_id='+Number(customerId)}`;
+ const path=compactPath+(customerId==null?'':'&layout=detail');
  const res=await DairyAIReports.getReport(path,state.token,toast);
  if(!res.ok||!res.headers.get('content-type')?.includes('application/pdf'))throw Error(t('PDF उपलब्ध नाही','PDF unavailable'));
  const url=URL.createObjectURL(await res.blob());
- showModal(t('दूध बिल','Milk bill'),`<div class="receipt-pdf-preview"><iframe title="PDF" src="${url}"></iframe></div><p class="small-muted">${t('PDF दर्शकातून प्रिंटर निवडा. मोबाईलवर PDF उघडा.','Use the PDF viewer print control. On mobile open the PDF.')}</p>`,`<a class="btn outline" href="${url}" target="_blank" rel="noopener">${t('PDF उघडा / छापा','Open PDF / print')}</a><a class="btn primary" href="${url}" download="DairyAI_Bill.pdf">${t('PDF डाउनलोड','Download PDF')}</a>`);
+ showModal(t('दूध बिल','Milk bill'),`<div class="receipt-pdf-preview"><iframe title="PDF" src="${url}"></iframe></div>`,`<a class="btn outline" href="${url}" target="_blank" rel="noopener">${customerId==null?t('PDF उघडा / छापा','Open PDF / print'):t('संपूर्ण बिल उघडा','Open detailed bill')}</a>${customerId==null?`<a class="btn primary" href="${url}" download="DairyAI_Bills.pdf">${t('PDF डाउनलोड','Download PDF')}</a>`:`<button type="button" class="btn primary" id="downloadCompactReceipt">${t('छपाईसाठी PDF','Print-ready PDF')}</button>`}`);
+ const compactButton=document.getElementById('downloadCompactReceipt');
+ if(compactButton)compactButton.onclick=async()=>{
+   compactButton.disabled=true;
+   try{
+     const response=await DairyAIReports.getReport(compactPath,state.token,toast);
+     if(!response.ok||!response.headers.get('content-type')?.includes('application/pdf'))throw Error(t('PDF उपलब्ध नाही','PDF unavailable'));
+     const blob=await response.blob(),address=URL.createObjectURL(blob),link=document.createElement('a');
+     link.href=address;link.download='DairyAI_Bill.pdf';link.hidden=true;document.body.append(link);link.click();link.remove();
+     setTimeout(()=>URL.revokeObjectURL(address),60000);
+   }catch(err){toast(err.message)}finally{compactButton.disabled=false}
+ };
  $('#dialog').addEventListener('close',()=>setTimeout(()=>URL.revokeObjectURL(url),60000),{once:true});
 }
 function printTermBills(el){return openReceiptPDF(null,Number(el?.dataset?.id)||state.bankPeriod)}

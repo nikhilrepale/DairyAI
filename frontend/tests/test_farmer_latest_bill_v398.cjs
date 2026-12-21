@@ -42,21 +42,21 @@ console.log('PASS: latest finalized bill and historical navigation, anamat stays
   const list={querySelectorAll:()=>buttons,querySelector:q=>q==='[data-open-bill]'?detail:null,scrollIntoView(){}};
   const nodes={farmerBillHistory:list,farmerBillResult:{},farmerBillsPdf:{},billStart:{},billEnd:{},billTermLabel:{}};
   const state={finalizedBills:[old,newest],finance:{status:'OPEN'},previousFinalizedBill:old};
-  const make=new Function('state','document','esc','currency','farmerBillMarkup',
+  const make=new Function('state','document','esc','currency','farmerBillMarkup','periodLabel',
     markup+';return {latestFinalizedFarmerBill,showLatestFarmerBill,setHistory:history=>billHistory=history};');
-  const ui=make(state,{getElementById:id=>nodes[id]},String,v=>'₹'+v,(bill,start,end)=>start+'|'+end);
+  const ui=make(state,{getElementById:id=>nodes[id]},String,v=>'₹'+v,(bill,start,end)=>start+'|'+end,(start,end)=>start+' — '+end);
   assert.equal(ui.latestFinalizedFarmerBill().end,newest.end);
   state.finalizedBills=[];
   assert.equal(ui.latestFinalizedFarmerBill().end,old.end);
   ui.setHistory([old,newest,newest]);
   ui.showLatestFarmerBill(false);
-  assert.match(list.innerHTML,/1 \/ 2/);
+  assert.match(list.innerHTML,/id="billPeriod"/);
+  assert.equal(nodes.farmerBillResult.innerHTML,newest.start+'|'+newest.end);
   assert.match(list.innerHTML,/data-step="-1"[^>]*disabled/);
   assert.equal(nodes.billEnd.value,newest.end);
   buttons[0].onclick();
   assert.equal(nodes.billEnd.value,old.end);
   assert.match(list.innerHTML,/data-step="1"[^>]*disabled/);
-  detail.click();
   assert.equal(nodes.farmerBillResult.hidden,false);
   assert.equal(nodes.farmerBillsPdf.hidden,false);
   assert.equal(nodes.farmerBillResult.innerHTML,old.start+'|'+old.end);

@@ -31,7 +31,7 @@ def test_pdf_builder_marathi_and_multi_farmer():
         {'start':'2026-11-01','end':'2026-11-10','snapshot':dict(snapshot,code='010')}])
     assert result.startswith(b'%PDF-') and result.rstrip().endswith(b'%%EOF')
     assert len(result)>10_000
-    assert len(re.findall(rb'/Type\s*/Page\b', result)) == 2
+    assert len(re.findall(rb'/Type\s*/Page\b', result)) == 1  # Two standard slips per A4
 
     start=date(2026,11,1)
     lines=[{'date':(start+timedelta(days=day)).isoformat(),'session':shift,
