@@ -25,3 +25,5 @@ uharfbuzz>=0.40,<1
 # DairyAI V390 telemetry (matching SDK/exporter versions)
 opentelemetry-sdk==1.42.1
 opentelemetry-exporter-otlp-proto-http==1.42.1
+xlrd==2.0.1
+openpyxl==3.1.5

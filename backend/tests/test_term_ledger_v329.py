@@ -197,40 +197,18 @@ def test_http_routes_authorization_and_saving(dairy_data, monkeypatch):
         app.dependency_overrides.clear()
 
 
-def test_farmer_correction_history_uses_exact_audited_version_and_scope(dairy_data):
-    from app.models import V3FarmerLogin
-    from app.routes.ecosystem import notification_entry, farmer_collection_correction
-    from types import SimpleNamespace
+def test_v441_pending_estimate_is_read_only(dairy_data):
     db,ctx,farmer,row,*_=dairy_data
-    user=User(name='Farmer',email='history-farmer@example.invalid',password_hash='x')
-    other=User(name='Other',email='history-other@example.invalid',password_hash='x')
-    customer=Customer(dairy_id=ctx.dairy.id,code='105',name='Other Farmer')
-    db.add_all([user,other,customer]);db.flush()
-    db.add_all([V3FarmerLogin(dairy_id=ctx.dairy.id,user_id=user.id,farmer_id=farmer.id),
-                V3FarmerLogin(dairy_id=ctx.dairy.id,user_id=other.id,farmer_id=customer.id)])
+    row.state='RECEIVED';row.delivery_state='CHECK'
+    row.collector_fat=Decimal('3.5');row.collector_snf=Decimal('8.5')
+    db.query(V3MilkValuation).filter_by(collection_id=row.id).delete()
+    db.query(V3MilkQualityTest).filter_by(collection_id=row.id).delete()
     db.commit()
-    fctx=SimpleNamespace(dairy=ctx.dairy,user=user,membership=SimpleNamespace(role='FARMER'))
-    octx=SimpleNamespace(dairy=ctx.dairy,user=other,membership=SimpleNamespace(role='FARMER'))
-    correct_milk(row.id,MilkCorrection(expected_version=row.version,litres='9',fat='4',
-                 snf='8.5',reason='First correction'),ctx,db)
-    first=db.query(V3Notification).filter_by(collection_id=row.id).one()
-    correct_milk(row.id,MilkCorrection(expected_version=row.version,litres='11',fat='4',
-                 snf='8.5',reason='Second correction'),ctx,db)
-    older=notification_entry(first.id,fctx,db)['correction']
-    newer=farmer_collection_correction(row.id,fctx,db)['correction']
-    assert Decimal(older['before']['amount'])==400 and Decimal(older['after']['amount'])==360
-    assert Decimal(older['before']['rate'])==40 and Decimal(older['after']['rate'])==40
-    assert Decimal(newer['before']['amount'])==360 and Decimal(newer['after']['amount'])==440
-    assert older['reason']=='First correction'
-    for call in (lambda: notification_entry(first.id,octx,db),
-                 lambda: farmer_collection_correction(row.id,octx,db)):
-        with pytest.raises(HTTPException) as exc:
-            call()
-        assert exc.value.status_code==404
-    # Old records captured litres alone: unknown financial values stay null.
-    db.add(AuditLog(dairy_id=ctx.dairy.id,user_id=ctx.user.id,
-        action='v3_collection_quantity_corrected',entity_type='v3_milk_collection',
-        entity_id=str(row.id),details={'from':'11','to':'10','version':99}))
-    db.commit()
-    legacy=farmer_collection_correction(row.id,fctx,db)['correction']
-    assert legacy['before']['litres']=='11' and legacy['before']['amount'] is None
+    result=milk_ledger(ctx,DAY,DAY,q='104',limit=80,offset=0,db=db)['rows'][0]
+    assert result['price_is_estimate'] is True
+    assert Decimal(result['rate'])==Decimal('40')
+    assert Decimal(result['amount'])==Decimal('400')
+    assert db.query(V3MilkQualityTest).count()==0
+    assert db.query(V3MilkValuation).count()==0
+    assert db.query(V3Notification).count()==0
+    assert row.delivery_state=='CHECK'

@@ -1,0 +1,253 @@
+"""Bounded admin migration. The workbook is never persisted or logged."""
+from __future__ import annotations
+import csv
+import hashlib
+import io
+import re
+from collections import Counter
+from zipfile import ZipFile
+
+from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
+from ..models import AuditLog, Customer, Dairy, DairyCenter, CenterFarmer, FarmerMasterProfile
+from .audit import record_audit
+from .banking import validate_details, encrypt_details, BankConfigurationError
+from .bank_branches import remember_branch
+from .legacy_marathi import decode_shivaji
+from .master_codes import center_code
+from .roll_numbers import lock_center
+
+MAX_BYTES=2_000_000
+MAX_ROWS=1000
+PHONE=re.compile(r"[6-9][0-9]{9}")
+PAN=re.compile(r"[A-Z]{5}[0-9]{4}[A-Z]")
+AADHAAR=re.compile(r"[2-9][0-9]{11}")
+ALIASES={
+    'center':{'center','centre','centercode','centrecode','centerid','centreid'},
+    'roll':{'code','roll','rollnumber','farmercode'},
+    'name':{'naava','name','marathiname','farmername'},
+    'english':{'englishname','nameenglish'},
+    'phone':{'phoneno','phone','mobile','mobileno'},
+    'whatsapp':{'whatsappno','whatsapp','whatsappphone'},
+    'aadhaar':{'adhar','aadhaar','aadhar','aadhaarnumber'},
+    'pan':{'pan','panno'},
+    'account':{'acno','accountno','accountnumber'},
+    'bank':{'baknaava','bankname','bank'},
+    'ifsc':{'isfccode','ifsccode','ifsc'},
+    'village':{'village','gaon'},
+}
+def text(value):
+    if value is None:return ''
+    if isinstance(value,float) and value.is_integer():return str(int(value))
+    return str(value).strip()
+
+def canonical_roll(value):
+    v=text(value).upper()
+    return str(int(v)) if v.isascii() and v.isdigit() and len(v)<=30 and int(v)>0 else v
+
+def read_workbook(payload, filename):
+    if not payload or len(payload)>MAX_BYTES:raise HTTPException(413,'Choose a workbook up to 2 MB')
+    suffix=filename.lower().rsplit('.',1)[-1]
+    try:
+        if suffix=='xls':
+            import xlrd
+            book=xlrd.open_workbook(file_contents=payload,formatting_info=True,on_demand=True)
+            sheet=book.sheet_by_index(0)
+            if sheet.nrows>MAX_ROWS+1 or sheet.ncols>64:raise ValueError('Maximum 1000 rows and 64 columns')
+            raw=[]
+            for i in range(sheet.nrows):
+                row=[]
+                for j in range(sheet.ncols):
+                    cell=sheet.cell(i,j)
+                    font=book.font_list[book.xf_list[sheet.cell_xf_index(i,j)].font_index].name
+                    row.append((text(cell.value), 'shivaji' in font.lower()))
+                raw.append(row)
+            book.release_resources()
+        elif suffix=='xlsx':
+            # Reject compression bombs and limit the parser's workload.
+            with ZipFile(io.BytesIO(payload)) as z:
+                if len(z.infolist())>200 or sum(x.file_size for x in z.infolist())>12_000_000:raise ValueError('Workbook too large when expanded')
+            from openpyxl import load_workbook
+            book=load_workbook(io.BytesIO(payload),read_only=True,data_only=True,keep_links=False)
+            sheet=book.worksheets[0]
+            if (sheet.max_row or 0)>MAX_ROWS+1 or (sheet.max_column or 0)>64:raise ValueError('Maximum 1000 rows and 64 columns')
+            raw=[]
+            for i,row in enumerate(sheet.iter_rows()):
+                if i>MAX_ROWS or len(row)>64:raise ValueError('Too many rows or columns')
+                raw.append([(text(c.value), 'shivaji' in str(getattr(getattr(c,'font',None),'name','')).lower()) for c in row])
+            book.close()
+        elif suffix=='csv':
+            raw=[[(text(c),False) for c in row] for row in csv.reader(io.StringIO(payload.decode('utf-8-sig')))]
+        else:raise ValueError('Use XLS, XLSX or UTF-8 CSV')
+    except Exception as exc:
+        # Parser exceptions can include confidential cell values, never expose them.
+        raise HTTPException(422,'Unable to read workbook; use a valid XLS, XLSX or UTF-8 CSV with at most 1000 rows') from exc
+    if not raw or len(raw)>MAX_ROWS+1 or any(len(r)>64 for r in raw):raise HTTPException(422,'Invalid workbook dimensions')
+    headers={}
+    for j,(value,_) in enumerate(raw[0]):
+        key=re.sub(r'[^a-z0-9]','',value.lower())
+        for field,aliases in ALIASES.items():
+            if key in aliases:
+                if field in headers:raise HTTPException(422,'Duplicate workbook column')
+                headers[field]=j
+    if not {'center','roll','name'}<=headers.keys():raise HTTPException(422,'Workbook must contain centre, roll/code and name columns')
+    rows=[]
+    for i,line in enumerate(raw[1:],2):
+        if not any(v for v,_ in line):continue
+        def cell(field):
+            j=headers.get(field,-1)
+            return line[j] if 0<=j<len(line) else ('',False)
+        row={k:cell(k)[0] for k in ALIASES}
+        row['line']=i
+        row['legacy']=cell('name')[1]
+        row['name'],row['name_ok']=decode_shivaji(row['name']) if row['legacy'] else (row['name'],True)
+        if cell('bank')[1]:
+            row['bank'],row['bank_ok']=decode_shivaji(row['bank'])
+        else:row['bank_ok']=True
+        if not row['name'] and row['english']:row['name']=row['english']
+        rows.append(row)
+    if not rows:raise HTTPException(422,'Workbook has no farmer rows')
+    return rows
+
+def _mapping(db,dairy_id,rows,mapping):
+    centers=db.query(DairyCenter).filter_by(dairy_id=dairy_id,active=True).all()
+    by_id={c.id:c for c in centers}
+    result={}
+    for source in sorted({r['center'] for r in rows}):
+        v=mapping.get(source)
+        if not v:continue
+        if not isinstance(v,dict):raise HTTPException(422,'Invalid collection centre mapping')
+        if v.get('id'):
+            if type(v['id']) is not int or v['id'] not in by_id:raise HTTPException(422,'Select a centre in the current dairy')
+            result[source]=by_id[v['id']].id
+        else:
+            name=str(v.get('name','')).strip()
+            if not 2<=len(name)<=120:raise HTTPException(422,'Enter a valid new centre name')
+            matches=[c for c in centers if c.name.strip().casefold()==name.casefold()]
+            if len(matches)>1:raise HTTPException(422,'Ambiguous centre name; select an existing centre')
+            result[source]=matches[0].id if matches else name
+    # Distinct source centres must not be accidentally collapsed into one centre.
+    targets=[('id',v) if isinstance(v,int) else ('name',v.casefold()) for v in result.values()]
+    if len(targets)!=len(set(targets)):raise HTTPException(422,'Map each source centre to a different collection centre')
+    return result
+
+def _already_imported(db,dairy_id,digest):
+    return any((a.details or {}).get('digest')==digest for a in db.query(AuditLog).filter_by(
+        dairy_id=dairy_id,action='platform_farmer_workbook_import').all())
+
+def inspect_import(db,dairy_id,rows,mapping,overrides,skip_blank,digest):
+    targets=_mapping(db,dairy_id,rows,mapping)
+    existing=db.query(Customer).filter_by(dairy_id=dairy_id,active=True).all()
+    known={(c.center_id,canonical_roll(c.code)):c for c in existing}
+    occupied_phones={c.phone for c in existing if c.phone}
+    # Shared phone numbers are not reliable login identities.
+    counts=Counter(r['phone'] for r in rows if PHONE.fullmatch(r['phone']))
+    seen=set()
+    result=[]
+    for r in rows:
+        row=dict(r)
+        if str(r['line']) in overrides:
+            row['name']=str(overrides[str(r['line'])]).strip();row['name_ok']=True
+        center=targets.get(row['center'])
+        key=(center,canonical_roll(row['roll']))
+        errors=[];warnings=[]
+        if not row['name']:
+            empty_identity=not any(row[k] for k in ('english','phone','whatsapp','aadhaar','pan','account','ifsc'))
+            status='skip_blank' if skip_blank and empty_identity else 'blocked'
+            errors=[] if status=='skip_blank' else ['Farmer name is missing; review identifying details']
+        elif not row['name_ok'] or not 2<=len(row['name'])<=120:
+            status='blocked';errors=['Review converted farmer name']
+        elif not row['roll'] or len(row['roll'])>30 or not row['center']:
+            status='blocked';errors=['Centre and original roll are required']
+        elif center is None:
+            status='unmapped'
+        elif key in seen:
+            status='blocked';errors=['Duplicate roll within workbook']
+        else:
+            seen.add(key)
+            old=known.get(key)
+            if old:
+                status='existing' if old.name.strip().casefold()==row['name'].casefold() else 'blocked'
+                if status=='blocked':errors=['Existing roll belongs to a different farmer']
+            else:status='ready'
+        if row['legacy']:warnings.append('Legacy Marathi; verify spelling')
+        if not PHONE.fullmatch(row['phone']) or counts[row['phone']]>1 or row['phone'] in occupied_phones:
+            if row['phone']:warnings.append('Invalid or shared phone; omitted')
+            row['phone']=''
+        if not PHONE.fullmatch(row['whatsapp']):
+            if row['whatsapp']:warnings.append('Invalid WhatsApp; omitted')
+            row['whatsapp']=''
+        if row['aadhaar'] and not AADHAAR.fullmatch(row['aadhaar']):warnings.append('Invalid Aadhaar; omitted');row['aadhaar']=''
+        row['pan']=row['pan'].upper()
+        if row['pan'] and not PAN.fullmatch(row['pan']):warnings.append('Invalid PAN; omitted');row['pan']=''
+        bank=None
+        if row['account'] and row['ifsc']:
+            try:
+                if not row['bank_ok']:raise BankConfigurationError('Review bank name')
+                # English beneficiary name is required before activating a bank record.
+                bank=validate_details({'account_number':row['account'],'confirm_account_number':row['account'],
+                    'ifsc':row['ifsc'],'bank_name':row['bank'],'beneficiary_name':row['english']})
+            except BankConfigurationError:warnings.append('Bank details incomplete or invalid; omitted')
+        elif row['account'] or row['ifsc']:warnings.append('Incomplete bank details; omitted')
+        row.update(status=status,errors=errors,warnings=warnings,bank_details=bank,target=center)
+        result.append(row)
+    return result,targets,_already_imported(db,dairy_id,digest)
+
+def public_preview(rows,targets,already,digest):
+    counts=Counter(r['status'] for r in rows)
+    return {'digest':digest,'already_imported':already,'counts':dict(counts),
+            'centers':[{'code':k,'count':n} for k,n in sorted(Counter(r['center'] for r in rows).items())],
+            'rows':[{'line':r['line'],'center':r['center'],'roll':r['roll'],'name':r['name'],
+                    'status':r['status'],'errors':r['errors'],'warnings':r['warnings'],
+                    'has_bank':bool(r['bank_details']),'has_phone':bool(r['phone'])} for r in rows]}
+
+def run_import(db,ctx,payload,filename,mapping,overrides,skip_blank,
+               commit=False,expected_digest='',milk_category='COW1',include_bank=False,include_identity=False):
+    digest=hashlib.sha256(payload).hexdigest()
+    rows=read_workbook(payload,filename)
+    dairy_id=ctx.dairy.id
+    if commit:
+        if digest!=expected_digest:raise HTTPException(409,'File changed; review again')
+        # Serialize imports and centre allocation; same lock order as master creation.
+        db.query(Dairy.id).filter_by(id=dairy_id).with_for_update().one()
+        for c in db.query(DairyCenter.id).filter_by(dairy_id=dairy_id,active=True).order_by(DairyCenter.id):
+            lock_center(db,dairy_id,c.id)
+    checked,targets,already=inspect_import(db,dairy_id,rows,mapping,overrides,skip_blank,digest)
+    if not commit:return public_preview(checked,targets,already,digest)
+    if already:return {'imported':0,'existing':len(rows),'already_imported':True}
+    if any(r['status'] in ('blocked','unmapped') for r in checked):raise HTTPException(409,'Resolve blocked or unmapped rows and preview again')
+    ready=[r for r in checked if r['status']=='ready']
+    try:
+        new={}
+        for r in ready:
+            target=r['target']
+            if isinstance(target,str) and target not in new:
+                center=DairyCenter(dairy_id=dairy_id,code=center_code(db,dairy_id),name=target,active=True)
+                db.add(center);db.flush();new[target]=center.id
+        # The existing unique active roll index + held centre locks enforce the
+        # same manual roll allocation rules without 320 redundant queries.
+        bank_count=0
+        for r in ready:
+            cid=new[r['target']] if isinstance(r['target'],str) else r['target']
+            bank=r['bank_details'] if include_bank else None
+            bank_enc=encrypt_details(bank) if bank else None
+            pan_enc=encrypt_details({'pan':r['pan']}) if include_identity and r['pan'] else None
+            aadhaar_enc=encrypt_details({'aadhaar':r['aadhaar']}) if include_identity and r['aadhaar'] else None
+            c=Customer(dairy_id=dairy_id,center_id=cid,code=r['roll'].strip().upper(),
+                       name=r['name'],phone=r['phone'],whatsapp_phone=r['whatsapp'] or None,
+                       village=r['village'][:100],bank_details_encrypted=bank_enc,active=True)
+            db.add(c);db.flush()
+            db.add(CenterFarmer(dairy_id=dairy_id,center_id=cid,farmer_id=c.id))
+            db.add(FarmerMasterProfile(dairy_id=dairy_id,farmer_id=c.id,milk_category=milk_category,
+                bachat_per_litre=0,verified=False,pan_encrypted=pan_enc,aadhaar_encrypted=aadhaar_enc,
+                aadhaar_last4=r['aadhaar'][-4:] if aadhaar_enc else None))
+            if bank:
+                remember_branch(db,dairy_id,bank);bank_count+=1
+        record_audit(db,dairy_id,ctx.user.id,'platform_farmer_workbook_import','dairy',dairy_id,
+                     {'digest':digest,'imported':len(ready),'skipped':len(rows)-len(ready),'bank_count':bank_count,'include_identity':include_identity,'include_bank':include_bank})
+        db.commit()
+    except (IntegrityError,BankConfigurationError) as exc:
+        db.rollback()
+        raise HTTPException(409,'Import conflicts with existing data or encryption is unavailable; nothing was committed') from exc
+    return {'imported':len(ready),'existing':sum(r['status']=='existing' for r in checked),
+            'skipped_blank':sum(r['status']=='skip_blank' for r in checked),'bank_imported':bank_count}

@@ -7,6 +7,7 @@ is delegated to an HTTPS webhook configured by the deployer.
 from __future__ import annotations
 
 import csv
+import json
 import ipaddress
 import hashlib
 import io
@@ -20,7 +21,7 @@ from uuid import uuid4
 from types import SimpleNamespace
 
 import requests
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
@@ -853,6 +854,34 @@ def platform_add_farmer(dairy_id:int, body:FarmerQuickCreate, admin:PlatformDep,
 @platform_setup_router.post('/dairies/{dairy_id}/setup/farmers/import')
 async def platform_import_farmers(dairy_id:int,admin:PlatformDep,file:UploadFile=File(...),db:Session=Depends(get_db)):
     return await bulk_import(platform_context(dairy_id,admin,db),file,db)
+
+
+# New workbook migration is explicitly platform-admin only. The existing
+# owner CSV and manual registration endpoints are unchanged.
+@platform_setup_router.post('/dairies/{dairy_id}/setup/farmers/workbook')
+async def platform_workbook_import(dairy_id:int,admin:PlatformDep,
+        file:UploadFile=File(...),mapping:str=Form('{}'),overrides:str=Form('{}'),
+        skip_blank:bool=Form(False),commit:bool=Form(False),expected_digest:str=Form(''),
+        milk_category:str=Form('COW1'),include_bank:bool=Form(False),
+        include_identity:bool=Form(False),db:Session=Depends(get_db)):
+    from ..services.farmer_import import MAX_BYTES,run_import
+    from starlette.concurrency import run_in_threadpool
+    ctx=platform_context(dairy_id,admin,db)
+    try:
+        mapped=json.loads(mapping);edits=json.loads(overrides)
+        if not isinstance(mapped,dict) or not isinstance(edits,dict) or len(mapped)>1000 or len(edits)>1000:
+            raise ValueError()
+        if milk_category not in ('COW1','COW2','BUFFALO'):
+            raise ValueError()
+    except (ValueError,TypeError):
+        raise HTTPException(422,'Invalid workbook options')
+    payload=await file.read(MAX_BYTES+1)
+    try:
+        return await run_in_threadpool(run_import,db,ctx,payload,file.filename or '',mapped,edits,skip_blank,
+                          commit,expected_digest,milk_category,include_bank,include_identity)
+    except Exception:
+        db.rollback()
+        raise
 
 
 @platform_setup_router.put('/dairies/{dairy_id}/setup/farmers/{farmer_id}')

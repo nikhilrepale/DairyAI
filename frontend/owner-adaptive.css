@@ -964,3 +964,52 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #shell .studio-grid .studio-axis-add-row .studio-axis-inline button{width:36px;height:36px}
  #shell .studio-page{padding-bottom:0}
 }
+
+/* v441: compact collector-first numeric editor; values remain exact. */
+#shell .quick-milk-form .quick-average,#shell .quick-milk-form .quick-price{
+ grid-column:1/-1;margin:0;padding:5px 7px;background:#e8f3eb;border-radius:5px;
+ font-size:12px;line-height:1.3;min-width:0
+}
+#shell .quick-milk-form .quick-price{display:flex;justify-content:space-between;align-items:center;gap:6px}
+#shell .quick-milk-form .quick-price strong{font-size:16px;color:#175b3a}
+#shell .quick-milk-form .quick-price small{font-size:10px;color:#51685b}
+#shell .quick-milk-form [hidden]{display:none!important}
+#shell .milk-money-cell{font-variant-numeric:tabular-nums;text-align:right;line-height:1.2}
+#shell .milk-money-cell strong,#shell .milk-money-cell small{display:block;white-space:normal;overflow-wrap:anywhere}
+#shell .milk-money-cell small{font-size:.82em;font-weight:500;color:#486153}
+@media(max-width:720px){
+ #shell .quick-milk-form{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+ #shell .quick-milk-form>.field{grid-column:auto;grid-row:auto;min-width:0}
+ #shell .quick-milk-form>.entry-shifts,#shell .quick-milk-form>button{grid-column:1/-1}
+ #shell .quick-milk-form .quick-identity{grid-template-columns:minmax(45px,.7fr) minmax(0,1.15fr) minmax(0,1.35fr)}
+ #shell .quick-milk-form .quick-identity .field{grid-row:auto;min-width:0}
+ #shell .quick-milk-form .quick-farmer-name{overflow-wrap:anywhere}
+ #shell .quick-recent table{table-layout:fixed;width:100%;min-width:0;font-size:11px}
+ #shell .quick-recent :is(th,td){padding:3px 1px;overflow-wrap:anywhere}
+ #shell .quick-recent :is(th,td):first-child{width:25%}
+ #shell .quick-recent :is(th,td):last-child{width:16%}
+ #shell .review-register .workflow-table :is(th,td):nth-child(1){width:7%}
+ #shell .review-register .workflow-table :is(th,td):nth-child(2){width:24%}
+ #shell .review-register .workflow-table :is(th,td):nth-child(3){width:14%}
+ #shell .review-register .workflow-table :is(th,td):nth-child(4),#shell .review-register .workflow-table :is(th,td):nth-child(5){width:12%}
+ #shell .review-register .workflow-table :is(th,td):nth-child(6){display:table-cell;width:20%;text-align:right}
+ #shell .review-register .workflow-table :is(th,td):nth-child(7){width:11%;text-align:center}
+ #shell .review-register .workflow-table .milk-money-cell{font-size:11px}
+ #shell .compact-term-panel .compact-term-table{width:100%;min-width:0;table-layout:fixed}
+ #shell .compact-term-panel .compact-term-table :is(th,td):first-child{width:28%}
+ #shell .compact-term-panel .compact-term-table :is(th,td):nth-child(2){width:15%}
+ #shell .compact-term-panel .compact-term-table :is(th,td):nth-child(3),
+ #shell .compact-term-panel .compact-term-table :is(th,td):nth-child(4){width:15%}
+ #shell .compact-term-panel .compact-term-table :is(th,td):nth-child(5){width:27%;text-align:right;font-size:11px}
+ #shell .compact-term-panel .compact-term-table input{padding:2px 1px;font-size:13px;min-width:0}
+ #shell.owner-quick-edit .mobile-scan-details,#shell.owner-quick-edit .milk-centre-summary,
+ #shell.owner-quick-edit .quick-recent,#shell.owner-quick-edit #ownerSyncStatus,
+ #shell.owner-quick-edit #milkLocalReceipt{display:none!important}
+ #shell.owner-quick-edit .workspace{padding:2px 4px 4px;min-height:0}
+ #shell.owner-quick-edit .manual-milk-panel{padding:3px;margin:0}
+ #shell.owner-quick-edit .quick-milk-form{margin:0;gap:3px}
+ #shell.owner-quick-edit .quick-milk-form .entry-shifts{gap:3px}
+ #shell.owner-quick-edit .quick-milk-form .field input,#shell.owner-quick-edit .quick-milk-form .field select{min-height:40px;height:40px}
+}
+
+@media(max-width:720px){#shell.owner-quick-values .quick-milk-form .entry-shifts{display:none!important}}

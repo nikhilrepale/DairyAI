@@ -48,7 +48,7 @@ test('billing renders register immediately, queries full preview once, and keeps
  vm.runInContext(app.split('\n').find(line=>line.startsWith('function termFor(iso)')),c);
  vm.runInContext(extract('let settlementLoad=0','function renderSettlementRegister'),c);
  await c.billingPage();
- assert.match(c.compactTermLabel({start:'2026-12-01',end:'2026-12-10'}),/01-12-2026 — 10-12-2026/);
+ assert.match(c.compactTermLabel({start:'2026-12-01',end:'2026-12-10'}),/1–Dec 10, 2026|1–10 Dec 2026/);
  assert.equal(paths.filter(p=>p.includes('/billing/preview')).length,1);
  assert.doesNotMatch(paths[0],/summary=true/);
  assert.equal(rendered[0].payable,80);assert.match(nodes['#view'].innerHTML,/records need review/);

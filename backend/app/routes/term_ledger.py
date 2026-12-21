@@ -116,9 +116,37 @@ def milk_ledger(ctx: OwnerManagerDep, start: date, end: date,
         BillingPeriod.end_date >= start, BillingPeriod.start_date <= end).all()]
     def unlocked(day):
         return all(not (p[0] <= day <= p[1]) for p in locked)
-    return {'rows': [_milk_line(c, f, t, v, unlocked(c.collection_date))
-                     for c, f, t, v in records[:limit]],
-            'next_offset': offset+limit if len(records)>limit else None}
+    rows=[]
+    service=RateChartService(db,ctx.dairy.id,ctx.user.id)
+    # One bounded chart read, rather than one matrix query per date/row.
+    charts=None
+    rates={}
+    for c,f,t,v in records[:limit]:
+        row=_milk_line(c,f,t,v,unlocked(c.collection_date))
+        if v is None and row['editable'] and row['fat'] is not None and row['snf'] is not None:
+            key=(c.milk_type,c.collection_date)
+            try:
+                if charts is None:
+                    charts=db.query(MilkRateChart).options(selectinload(MilkRateChart.entries)).filter(
+                        MilkRateChart.dairy_id==ctx.dairy.id,MilkRateChart.status=='ACTIVE',
+                        MilkRateChart.effective_from<=end,
+                        or_(MilkRateChart.effective_to.is_(None),MilkRateChart.effective_to>=start)
+                    ).order_by(MilkRateChart.effective_from.desc(),MilkRateChart.id.desc()).all()
+                chart=next((x for x in charts if x.milk_type==key[0] and x.effective_from<=key[1]
+                    and (x.effective_to is None or x.effective_to>=key[1])),None)
+                if chart is not None:
+                    rate_key=(chart.id,Decimal(row['fat']),Decimal(row['snf']))
+                    if rate_key not in rates:
+                        try:rates[rate_key]=service.calculate(chart,Decimal('1'),rate_key[1],rate_key[2])[0]
+                        except RateChartError:rates[rate_key]=None
+                    rate=rates[rate_key]
+                    if rate is not None:
+                        amount=(Decimal(row['litres'])*rate).quantize(Decimal('0.01'),rounding=ROUND_HALF_UP)
+                        row.update(rate=str(rate),amount=str(amount),price_is_estimate=True)
+            except RateChartError:
+                pass
+        rows.append(row)
+    return {'rows':rows,'next_offset': offset+limit if len(records)>limit else None}
 
 
 class MilkTermCreate(BaseModel):
@@ -216,8 +244,7 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
                   (quality or row.collector_fat is not None) else None,
            'snf': str(quality.snf if quality else row.collector_snf) if
                   (quality or row.collector_snf is not None) else None,
-           'amount': str(valuation.amount) if valuation else None,
-           'rate': str(valuation.rate_per_litre) if valuation else None}
+           'amount': str(valuation.amount) if valuation else None}
     quantity_changed = row.quantity_litres != body.litres
     changed = quantity_changed or (
         quality.fat if quality else row.collector_fat) != body.fat or (
@@ -267,8 +294,7 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
                  {'before': old, 'after': {'litres':str(row.quantity_litres),
                   'fat':str(body.fat) if body.fat is not None else None,
                   'snf':str(body.snf) if body.snf is not None else None,
-                  'amount':str(valuation.amount) if valuation else None,
-                  'rate':str(valuation.rate_per_litre) if valuation else None},
+                  'amount':str(valuation.amount) if valuation else None},
                   'reason':body.reason.strip(), 'farmer_notified':should_notify,
                   'version':row.version, 'review':body.review, 'previous_delivery_state':before_delivery})
     db.commit()

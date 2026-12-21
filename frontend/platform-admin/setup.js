@@ -143,6 +143,78 @@
     }catch(err){notice(err.message,true)}
   }
 
+  // Workbook migration has no owner-facing UI or membership-token endpoint.
+  function bindWorkbookImport(){
+    const form=$('setupWorkbook'),host=$('workbookReview');
+    if(!form||!host)return;
+    const dairy=current;
+    let preview=null,busy=false,edits={},mapping={};
+    const field=name=>form.elements.namedItem(name);
+    const file=field('file');
+    const collect=()=>{
+      host.querySelectorAll('[data-import-center]').forEach(select=>{
+        const code=select.dataset.importCenter;
+        const name=select.parentElement.querySelector('input')?.value.trim();
+        if(select.value==='new'&&name)mapping[code]={name};
+        else if(select.value&&select.value!=='new')mapping[code]={id:Number(select.value)};
+        else delete mapping[code];
+      });
+      host.querySelectorAll('[data-import-line]').forEach(input=>{
+        if(input.value.trim()!==input.dataset.original)edits[input.dataset.importLine]=input.value.trim();
+      });
+    };
+    const invalidate=()=>{preview=null;field('confirm_review').checked=false;$('workbookCommit').disabled=true;};
+    file.onchange=()=>{mapping={};edits={};host.replaceChildren();invalidate();};
+    const send=async commit=>{
+      if(busy||current!==dairy||!file.files[0])return;
+      collect();
+      if(commit&&(!preview||!field('confirm_review').checked))return;
+      const body=new FormData();
+      body.append('file',file.files[0]);body.append('mapping',JSON.stringify(mapping));body.append('overrides',JSON.stringify(edits));
+      body.append('skip_blank',String(field('skip_blank').checked));
+      body.append('milk_category',field('milk_category').value);
+      body.append('include_bank',String(field('include_bank').checked));
+      body.append('include_identity',String(field('include_identity').checked));
+      body.append('commit',String(commit));body.append('expected_digest',commit?preview.digest:'');
+      busy=true;$('workbookPreview').disabled=true;$('workbookCommit').disabled=true;
+      try{
+        const result=await call('/farmers/workbook','POST',body,true);
+        if(current!==dairy||!form.isConnected)return;
+        if(commit){
+          notice(result.already_imported?'ही Excel फाइल आधीच आयात केली आहे. नवीन नोंदी नाहीत.':`${result.imported} शेतकरी जोडले · ${result.existing||0} आधीच आहेत · ${result.skipped_blank||0} रिकामे वगळले`);
+          form.reset();host.replaceChildren();mapping={};edits={};invalidate();await load();return;
+        }
+        preview=result;
+        const c=result.counts||{},options=centers.map(center=>`<option value="${Number(center.id)}">${esc(center.name)}</option>`).join('');
+        const cells=result.centers.map(source=>`<label class="import-center"><span>${esc(source.code||'—')} · ${source.count} नोंदी</span><select data-import-center="${esc(source.code)}"><option value="">केंद्र निवडा</option>${options}<option value="new">＋ नवीन केंद्र</option></select><input type="text" maxlength="120" placeholder="नवीन केंद्राचे नाव" hidden></label>`).join('');
+        const rows=result.rows.map(r=>`<tr><td>${r.line}</td><td>${esc(r.center)} / ${esc(r.roll)}</td><td><input data-import-line="${r.line}" data-original="${esc(r.name)}" value="${esc(r.name)}" maxlength="120" aria-label="Farmer name row ${r.line}"></td><td>${esc(({ready:'तयार',existing:'आधीच आहे',blocked:'तपासा',unmapped:'केंद्र निवडा',skip_blank:'रिकामे वगळले'})[r.status]||r.status)}${r.errors.length?'<small>'+esc(r.errors.join('; '))+'</small>':''}${r.warnings.length?'<small>'+esc(r.warnings.join('; '))+'</small>':''}</td></tr>`).join('');
+        host.innerHTML=`<p><b>${result.rows.length} नोंदी</b> · ${result.centers.length} केंद्रे</p><div class="import-centers">${cells}</div>
+         <p class="hint">${c.ready||0} तयार · ${c.existing||0} आधी आहेत · ${c.blocked||0} तपासा · ${c.unmapped||0} केंद्र बाकी · ${c.skip_blank||0} वगळले</p>
+         ${result.already_imported?'<p class="good">फाइल आधीच आयात केली आहे.</p>':''}
+         <details ${c.blocked?'open':''}><summary>शेतकरी नाव व नोंदी तपासा</summary><div class="import-scroll"><table><thead><tr><th>ओळ</th><th>केंद्र / रोल</th><th>नाव</th><th>स्थिती</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+        host.querySelectorAll('[data-import-center]').forEach(select=>{
+          const m=mapping[select.dataset.importCenter],input=select.parentElement.querySelector('input');
+          if(m?.id)select.value=String(m.id);
+          if(m?.name){select.value='new';input.value=m.name;input.hidden=false;}
+          select.onchange=()=>{input.hidden=select.value!=='new';invalidate();};
+          input.oninput=invalidate;
+        });
+        host.querySelectorAll('[data-import-line]').forEach(input=>input.oninput=invalidate);
+        field('confirm_review').checked=false;
+        notice('केंद्र व नावे तपासा; बदल केल्यावर पुन्हा पूर्वावलोकन करा.');
+      }catch(err){if(current===dairy)notice(err.message,true);}
+      finally{busy=false;if(form.isConnected){$('workbookPreview').disabled=false;updateCommit();}}
+    };
+    function updateCommit(){
+      const c=preview?.counts||{};
+      $('workbookCommit').disabled=busy||!preview||preview.already_imported||!!(c.blocked||c.unmapped)||!(c.ready>0)||!field('confirm_review').checked;
+    }
+    for(const name of ['skip_blank','milk_category','include_bank','include_identity'])field(name).onchange=invalidate;
+    field('confirm_review').onchange=updateCommit;
+    form.onsubmit=e=>{e.preventDefault();void send(false);};
+    $('workbookCommit').onclick=()=>void send(true);
+  }
+
   async function render(dairyId) {
     current=dairyId;offset=0;sequence++;
     const root=$('platformSetup');if(!root)return;
@@ -169,6 +241,18 @@
        <input name="village" maxlength="100" placeholder="गाव" aria-label="गाव">
        <select name="center_id" id="setupCenters"><option value="">केंद्र (पर्यायी)</option></select>
        <button type="submit">＋ शेतकरी जोडा</button></form>
+      <details class="onboard-action"><summary>Excel मधून शेतकरी आयात</summary>
+      <form id="setupWorkbook" class="workbook-import">
+       <label>Excel / CSV <input name="file" type="file" accept=".xls,.xlsx,.csv" required></label>
+       <label>दुधाचा प्रकार <select name="milk_category" required><option value="" selected disabled>--</option><option value="COW1">गाय</option><option value="COW2">गाय २</option><option value="BUFFALO">म्हैस</option></select></label>
+       <label><input type="checkbox" name="skip_blank"> नाव नसलेल्या रिकाम्या ओळी वगळा</label>
+       <label><input type="checkbox" name="include_bank"> पडताळलेले बँक तपशील आयात करा</label>
+       <label><input type="checkbox" name="include_identity"> संमती घेतलेले आधार / PAN तपशील आयात करा</label>
+       <button id="workbookPreview" type="submit" class="secondary">पूर्वावलोकन करा</button>
+       <div id="workbookReview"></div>
+       <label><input type="checkbox" name="confirm_review"> केंद्र, रोल आणि नावे तपासली</label>
+       <button id="workbookCommit" type="button" disabled>शेतकरी आयात करा</button>
+      </form></details>
       <form id="setupCsv" class="setupForm"><label>CSV आयात (name,phone,village,code,center_id)
        <input name="file" type="file" accept=".csv,text/csv" required></label><button type="submit" class="secondary">CSV आयात</button></form>
       <label class="setupCompose">WhatsApp संदेश <textarea id="setupMessage" rows="2" maxlength="1000" placeholder="डेअरीकडून सूचना...">आपल्या डेअरीचे नवीन अ‍ॅप सुरू झाले आहे. अधिक माहितीसाठी डेअरीशी संपर्क साधा.</textarea></label>
@@ -200,6 +284,7 @@
       try{await call('/farmers','POST',data);form.reset();notice('शेतकरी जोडला. आता WhatsApp लिंक पाठवू शकता.');await load()}
       catch(err){notice(err.message,true)}
     };
+    bindWorkbookImport();
     $('setupCsv').onsubmit=async e=>{
       e.preventDefault();const fd=new FormData(e.target);
       try{const result=await call('/farmers/import','POST',fd,true);
