@@ -24,6 +24,7 @@ def main():
                 elif path == '/api/customers': data = [{'id':1,'code':'1','name':'Test Farmer','center_id':1}]
                 elif path.endswith('/centers'): data = {'centers':[{'id':1,'name':'Centre'}]}
                 elif path.endswith('/centers-summary'): data = {'centers':[{'id':1,'name':'Centre','check':0,'ready':0}]}
+                elif path.endswith('/owner-summary'): data={'incoming_litres':'12','incoming_amount':'480','outgoing_litres':'0','outgoing_amount':'0','advance_outstanding':'0','month_billed_interest':'0'}
                 elif path.endswith('/daily-summary'): data = {'total':'12','morning':'5','evening':'7','check':0}
                 elif path == '/api/feed/products': data = [{'id':1,'product_name':'Feed','unit':'BAG','selling_price':'100'}]
                 elif path.endswith('/term-ledger/feed'): data = {'rows':[],'next_offset':None}
@@ -37,8 +38,8 @@ def main():
         page.route('http://localhost:8765/**',route)
         page.add_init_script("sessionStorage.setItem('dairyai_token','fixture'); localStorage.setItem('dairyai_language','mr');")
         page.goto('http://localhost:8765/owner/')
-        page.locator('#daily-total').wait_for()
-        page.wait_for_function("document.querySelector('#daily-total').textContent.includes('12') || document.querySelector('#daily-total').textContent.includes('१२')")
+        page.locator('.v449-milk-box.incoming strong').wait_for()
+        page.wait_for_function("document.querySelector('.v449-milk-box.incoming strong').textContent.includes('12') || document.querySelector('.v449-milk-box.incoming strong').textContent.includes('१२')")
         page.wait_for_function("async()=>!!(await DairyAIOwnerOffline.get(ownerOfflineScope(),'/api/feed/products'))")
         for width in [320,360,390,430,720,1024,1366]:
             page.set_viewport_size({'width':width,'height':800})
@@ -46,7 +47,7 @@ def main():
         page.set_viewport_size({'width':360,'height':800})
         assert page.locator('#mobileNav button').count()==3
         page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>false})")
-        page.locator('.daily-actions [data-page=milk]').click()
+        page.locator('.v449-milk-box.incoming').click()
         page.locator('#quickRoll').wait_for()
         page.locator('#quickRoll').fill('1');page.locator('#quickLitres').fill('12.5')
         page.locator('#quickMilkForm button[type=submit]').click()

@@ -43,6 +43,7 @@ def main():
                 elif path.endswith('/farmer-register'): data={'rows':FARMERS,'total':len(FARMERS),'next_offset':None}
                 elif path.endswith('/centers'): data={'centers':[{'id':1,'name':'Centre'}]}
                 elif path.endswith('/centers-summary'): data={'centers':[{'id':1,'name':'Centre','check':0,'ready':0}]}
+                elif path.endswith('/owner-summary'): data={'incoming_litres':'12','incoming_amount':'480','outgoing_litres':'0','outgoing_amount':'0','advance_outstanding':'0','month_billed_interest':'0'}
                 elif path.endswith('/daily-summary'): data={'total':'12','morning':'5','evening':'7','check':0}
                 elif path == '/api/v3/banks/directory':
                     data={'complete':True,'branches':[{'bank_name':'ICICI Bank','branch_name':'Satral','ifsc':'ICIC0123456'}]}
@@ -88,7 +89,7 @@ def main():
         page.route('http://localhost:8765/**',route)
         page.add_init_script("sessionStorage.setItem('dairyai_token','fixture'); localStorage.setItem('dairyai_language','en');")
         page.goto('http://localhost:8765/owner/')
-        page.locator('#daily-total').wait_for()
+        page.locator('.v449-milk-box.incoming strong').wait_for()
         def term():
             page.evaluate("""() => {
                 const previous=new Date(dairyDay()+'T12:00:00Z');previous.setUTCDate(previous.getUTCDate()-2);
@@ -174,7 +175,7 @@ def main():
         page.locator('[data-term-mode=farmer]').click()
         row.locator('[data-term-field=litres]').wait_for()
         assert row.locator('[data-term-field=litres]').input_value()=='10'
-        page.reload(); page.locator('#daily-total').wait_for(); term()
+        page.reload(); page.locator('.v449-milk-box.incoming strong').wait_for(); term()
         assert row.locator('[data-term-field=litres]').input_value()=='10'
         page.evaluate("Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>false})")
         page.locator('#compactTermSave').click()
