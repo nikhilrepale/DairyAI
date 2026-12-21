@@ -1286,3 +1286,14 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell .v451-home-alert{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 12px;border:1px solid #ead9ac;background:#fff6e2;border-radius:9px;color:#78551b;text-align:left;font-size:13px}
 #shell .v451-home-alert b{flex:none;font-variant-numeric:tabular-nums}
 @media(max-width:360px){#shell .v451-home-grid{gap:7px}#shell .v451-home-card{padding:9px;min-height:150px}#shell .v451-card-title{font-size:13px;gap:4px}#shell .v451-card-icon{width:17px;height:17px;font-size:18px}}
+
+/* v452: use the available laptop width instead of enlarging the phone grid.
+   Intermediate/tablet widths keep the two columns, with the same four actions. */
+@media (min-width:1200px){
+ #shell .v451-home{max-width:none;margin-inline:0}
+ #shell .v451-home-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+ #shell .v451-home-card{min-height:184px;padding:14px}
+ #shell .v451-home-card strong{font-size:clamp(19px,2vw,27px)}
+ #shell .v451-home-card b{font-size:clamp(15px,1.5vw,20px)}
+ #shell .v451-home-alerts{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

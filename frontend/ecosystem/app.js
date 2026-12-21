@@ -9,8 +9,7 @@
     if(invited){location.replace('/farmer/activate?invite='+encodeURIComponent(invited));return}}
     const demo = new URLSearchParams(location.search).get('demo') === '1' || document.body.dataset.demo === '1';
     const uuid=()=>{if(globalThis.crypto&&typeof crypto.randomUUID==='function')return crypto.randomUUID();const bytes=new Uint8Array(16);if(globalThis.crypto&&typeof crypto.getRandomValues==='function')crypto.getRandomValues(bytes);else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')};
-    const farmerIcons={home:'<path d="M3 10l9-7 9 7v10h-6v-7H9v7H3z"/>',account:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',messages:'<path d="M21 11a9 9 0 0 1-9 9H3l2-5a9 9 0 1 1 16-4z"/>',bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',profile:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>'};
-  const farmerIcon=name=>`<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${farmerIcons[name]}</svg>`;
+  const farmerIcon=name=>`<svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#${name}"/></svg>`;
   const sessionGet=key=>{try{return sessionStorage.getItem(key)}catch{return null}};
   const sessionSet=(key,value)=>{try{sessionStorage.setItem(key,value)}catch{}};
   const state = { session: null, token: demo ? null : sessionGet('dairyai-farmer-token'), shift:'morning',
@@ -81,7 +80,7 @@
     const categories=['milk','feed'];
     const tabs=categories.map((key,i)=>{
       const count=notes.filter(n=>noticeCategory(n)===key&&!state.seenIds.has(n.uid)).length;
-      return `<button type="button" role="tab" aria-selected="${key===section}" class="${key===section?'active':''}" data-message-section="${key}">${i?'पशुखाद्य':'दूध नोंदी'}<span data-section-unread="${key}" ${count?'':'hidden'}>${count}</span></button>`;
+      return `<button type="button" role="tab" aria-selected="${key===section}" class="${key===section?'active':''}" data-message-section="${key}"><svg class="dairy-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#${i?'feed':'milk'}"/></svg> ${i?'पशुखाद्य':'दूध नोंदी'}<span data-section-unread="${key}" ${count?'':'hidden'}>${count}</span></button>`;
     }).join('');
     const rows=notes.filter(n=>noticeCategory(n)===section);
     const common=notes.filter(n=>noticeCategory(n)==='general');
@@ -610,7 +609,7 @@
   }
   const fName=id=>state.farmers.find(x=>x.id===id)?.name||`Farmer #${id}`;
   const fCode=id=>state.farmers.find(x=>x.id===id)?.code||String(id);
-  const header=(label,sub)=>`<div class="top"><div class="logo"><i>◒</i><span>DairyAI</span></div><div class="row">${demo?'<span class="demo">DEMO · fictional data</span>':''}<span class="role">${esc(label)}</span></div></div><div class="intro"><div><h1>${esc(sub)}</h1><p>${role==='collector'?'दूध संकलन · कमी क्लिक्स, जलद नोंद':role==='owner'?'प्रत्येक शेतकऱ्याची स्वतंत्र FAT/SNF तपासणी':'तुमचे दूध, तुमची कमाई आणि पावत्या'}</p></div><div class="status"><span class="dot"></span>${demo?'Preview mode':'Backend connected'}</div></div>`;
+  const header=(label,sub)=>`<div class="top"><div class="logo"><img class="dairy-brand dairy-login-logo" src="/icons/brand.svg" width="40" height="40" alt=""><span>DairyAI</span></div><div class="row">${demo?'<span class="demo">DEMO · fictional data</span>':''}<span class="role">${esc(label)}</span></div></div><div class="intro"><div><h1>${esc(sub)}</h1><p>${role==='collector'?'दूध संकलन · कमी क्लिक्स, जलद नोंद':role==='owner'?'प्रत्येक शेतकऱ्याची स्वतंत्र FAT/SNF तपासणी':'तुमचे दूध, तुमची कमाई आणि पावत्या'}</p></div><div class="status"><span class="dot"></span>${demo?'Preview mode':'Backend connected'}</div></div>`;
   const shell=(label,title,content)=>`<div class="page">${header(label,title)}${state.error?`<div class="alert error" role="alert">${esc(state.error)}</div>`:''}${state.message?`<div class="alert success" role="status">${esc(state.message)}</div>`:''}${content}<div class="footer">DairyAI V3 · ${demo?'Prototype — no database changes':'Pilot integration — no offline queue yet'} · <a class="link" href="collector.html${demo?'?demo=1':''}">Collector</a> · <a class="link" href="owner.html${demo?'?demo=1':''}">Owner</a> · <a class="link" href="farmer.html${demo?'?demo=1':''}">Farmer</a></div><div class="mobile-foot"><span>☰&nbsp; ${role==='collector'?'संकलन':role==='owner'?'तपासणी':'माझे दूध'}</span><span>◉&nbsp; ${role==='collector'?'नोंदी':role==='owner'?'दैनिक काम':'बिल'}</span><span>⚙&nbsp; सेटिंग</span></div></div>`;
   function collectorPage(){
     const recent=state.rows.filter(r=>r.farmer_id===Number(state.farmerId)).slice(0,6);
@@ -686,7 +685,7 @@
     if(new URLSearchParams(location.search).has('inbox')){state.farmerTab='messages';history.replaceState(null,'',location.pathname)}
     if(welcome)history.replaceState(null,'',location.pathname);
     const values=(items)=>items.map(r=>`<article class="farmer-milk-row ${r.corrected?'v386-corrected':''}">
-      <div class="farmer-row-symbol" aria-hidden="true">${r.shift==='morning'?'☀':'☾'}</div>
+      <div class="farmer-row-symbol" aria-hidden="true">${farmerIcon(r.shift==='morning'?'sun':'moon')}</div>
       <div class="farmer-row-text"><strong>${r.shift==='morning'?'सकाळ':'संध्याकाळ'} · ${esc(r.collection_date)}${r.corrected?' · दुरुस्ती':''}</strong>
       <small>${Number(r.litres||0).toFixed(2)} लि. ${r.fat==null?'· फॅट / एस.एन.एफ. तपासणी बाकी':`· फॅट ${esc(r.fat)} · एस.एन.एफ. ${esc(r.snf)}`}</small></div>
       <div class="farmer-row-money"><strong>${r.amount==null?'प्रलंबित':currency(r.amount)}</strong></div>
@@ -701,9 +700,9 @@
       </section>`;
     const advanceOutstanding=Array.isArray(state.finance?.advance_rates)&&!state.finance?.loadFailed?(state.finance.advance_rates).reduce((sum,a)=>sum+Number(a.outstanding||0),0):null;
     const advanceDisplay=advanceOutstanding===null?'उपलब्ध नाही':currency(advanceOutstanding);
-    const shiftCard=shift=>{const list=todayRows.filter(r=>r.shift===shift);const pending=list.some(r=>r.amount==null);return `<button type="button" class="farmer-shift" data-go-tab="records"><span>${shift==='morning'?'☀ सकाळ':'☾ संध्याकाळ'}</span><strong>${list.length?list.reduce((a,r)=>a+Number(r.litres||0),0).toFixed(2)+' लि.':'—'}</strong><small>${state.todayUnavailable?'माहिती उपलब्ध नाही':!list.length?'नोंद नाही':pending?'तपासणी बाकी':currency(list.reduce((a,r)=>a+Number(r.amount||0),0))}</small></button>`};
+    const shiftCard=shift=>{const list=todayRows.filter(r=>r.shift===shift);const pending=list.some(r=>r.amount==null);return `<button type="button" class="farmer-shift" data-go-tab="records"><span>${farmerIcon(shift==='morning'?'sun':'moon')} ${shift==='morning'?'सकाळ':'संध्याकाळ'}</span><strong>${list.length?list.reduce((a,r)=>a+Number(r.litres||0),0).toFixed(2)+' लि.':'—'}</strong><small>${state.todayUnavailable?'माहिती उपलब्ध नाही':!list.length?'नोंद नाही':pending?'तपासणी बाकी':currency(list.reduce((a,r)=>a+Number(r.amount||0),0))}</small></button>`};
     root.innerHTML=`<div class="farmer-app"><header class="farmer-topbar">
-       <div class="farmer-mark" aria-hidden="true">✦</div><div><div class="farmer-brand">माझी डेअरी</div></div>
+       <img class="farmer-mark dairy-brand" src="/icons/brand.svg" width="43" height="43" alt=""><div><div class="farmer-brand">माझी डेअरी</div></div>
        <button class="farmer-profile-button" type="button" data-go-tab="profile" aria-label="माझे खाते">${farmerIcon("profile")}</button></header>
        <main class="farmer-content">
        ${alertMessage}${messageMessage}
@@ -714,8 +713,8 @@
         ${summaryCard}
         <button type="button" class="farmer-trust-link" data-go-tab="benefits">पारदर्शक हिशोब, विश्वासाचे नाते <small>आपला संभाव्य फायदा मोजा ›</small></button>
         <h2 class="farmer-home-heading">आजचे दूध</h2><div class="farmer-shifts">${shiftCard('morning')}${shiftCard('evening')}</div>
-        <button type="button" class="farmer-menu-row farmer-home-advance" data-go-tab="advance"><span>बाकी उचल</span><strong>${advanceDisplay}</strong><span aria-hidden="true">›</span></button>
-        <button type="button" class="farmer-menu-row" data-go-tab="records"><span>दूध नोंदी पहा</span><span aria-hidden="true">›</span></button>
+        <button type="button" class="farmer-menu-row farmer-home-advance" data-go-tab="advance"><span><svg class="dairy-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#advance"/></svg> बाकी उचल</span><strong>${advanceDisplay}</strong><span aria-hidden="true">›</span></button>
+        <button type="button" class="farmer-menu-row" data-go-tab="records"><span><svg class="dairy-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#milk"/></svg> दूध नोंदी पहा</span><span aria-hidden="true">›</span></button>
        </section>
        <section class="farmer-tab-panel" data-farmer-panel="benefits" hidden><button class="farmer-inline-link" type="button" data-go-tab="home">← मुख्यपृष्ठ</button><section class="farmer-section benefit-calculator" data-farmer-benefits></section></section>
        <section class="farmer-tab-panel" data-farmer-panel="records" hidden>
@@ -763,7 +762,7 @@
            <button id="farmerLogout" class="farmer-logout" type="button">या फोनमधून लॉगआउट</button></section>
        </section>
        </main><nav class="farmer-bottom-nav" aria-label="शेतकरी मेनू" role="tablist">
-       ${[['home',farmerIcon('home'),'मुख्यपृष्ठ'],['bills',farmerIcon('account'),'बिले'],['messages',farmerIcon('messages'),'संदेश']].map(([id,icon,label])=>
+       ${[['home',farmerIcon('home'),'मुख्यपृष्ठ'],['bills',farmerIcon('receipt'),'बिले'],['messages',farmerIcon('messages'),'संदेश']].map(([id,icon,label])=>
          `<button data-farmer-tab="${id}" type="button" role="tab" aria-selected="false"><span aria-hidden="true">${icon}</span><small>${label}</small>${id==='messages'?'<span data-unread-count hidden></span>':''}</button>`).join('')}
        </nav></div>`;
     if(state.farmerTab==='messages'&&state.chooseMessageSection){
@@ -854,7 +853,7 @@
     const phone=localGet(CONTACT),validPhone=/^91[6-9]\d{9}$/.test(phone)?phone:'';
     const wa='https://wa.me/'+validPhone+'?text='+encodeURIComponent('नमस्कार, माझी डेअरी अ‍ॅप पुन्हा सुरू करण्यासाठी नवीन वैयक्तिक लिंक पाठवा.');
     const transient=farmerRecovery&&(!error||!error.status||error.status===429||error.status>=500);
-    root.innerHTML=`<main class="panel login farmer-recovery"><div class="logo"><i>◒</i><span>माझी डेअरी</span></div>
+    root.innerHTML=`<main class="panel login farmer-recovery"><div class="logo"><img class="dairy-brand dairy-login-logo" src="/icons/brand.svg" width="40" height="40" alt=""><span>माझी डेअरी</span></div>
         <h2>${transient?'खाते उघडता आले नाही':farmerSignedOut?'पुन्हा खाते सुरू करा':'तुमचा दूध हिशोब'}</h2>
         <p id="farmerLogoutNotice" role="status">${transient?'इंटरनेट तपासा आणि पुन्हा प्रयत्न करा.':farmerSignedOut?'नवीन वैयक्तिक लिंक मिळाल्यावर खाते पुन्हा उघडेल.':'डेअरीकडून आलेली वैयक्तिक WhatsApp लिंक उघडा.'}</p>
         ${transient?'<button class="primary" id="farmerRetry" type="button">पुन्हा प्रयत्न करा</button>':''}
@@ -870,7 +869,7 @@
         location.assign('/farmer/activate?invite='+encodeURIComponent(invite));
       }catch(_error){root.querySelector('#farmerInviteError').hidden=false;}
     };
-    return;}root.innerHTML=`<div class="panel login"><div class="logo"><i>◒</i><span>DairyAI</span></div><h2 style="margin-top:32px">${role==='collector'?'Collector':role==='owner'?'Dairy owner / Tester':'Farmer'} login</h2><p class="sub">Use a pilot account created by the dairy owner.</p>${state.error?`<div class="alert error">${esc(state.error)}</div>`:""}<form id="login"><div class="field"><label>Email</label><input name="identifier" required type="email" autocomplete="username"></div><div class="field"><label>Password</label><input name="password" required type="password" autocomplete="current-password"></div><button type="submit" class="primary">Sign in</button><div class="alert error" id="login-error" hidden></div></form><div class="sep"></div><a class="link" href="${role}.html?demo=1">Preview sample interface →</a></div>`;
+    return;}root.innerHTML=`<div class="panel login"><div class="logo"><img class="dairy-brand dairy-login-logo" src="/icons/brand.svg" width="40" height="40" alt=""><span>DairyAI</span></div><h2 style="margin-top:32px">${role==='collector'?'Collector':role==='owner'?'Dairy owner / Tester':'Farmer'} login</h2><p class="sub">Use a pilot account created by the dairy owner.</p>${state.error?`<div class="alert error">${esc(state.error)}</div>`:""}<form id="login"><div class="field"><label>Email</label><input name="identifier" required type="email" autocomplete="username"></div><div class="field"><label>Password</label><input name="password" required type="password" autocomplete="current-password"></div><button type="submit" class="primary">Sign in</button><div class="alert error" id="login-error" hidden></div></form><div class="sep"></div><a class="link" href="${role}.html?demo=1">Preview sample interface →</a></div>`;
     root.querySelector('#login').onsubmit=async e=>{
       e.preventDefault();const data=Object.fromEntries(new FormData(e.target));try{
         const resp=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});

@@ -1,0 +1,39 @@
+/* Common DairyAI identity. The same symbols work with both Marathi and English.
+   Keep native labels and native controls: the icons never carry meaning alone. */
+.dairy-icon{display:inline-block;width:1.25em;height:1.25em;vertical-align:-.16em;flex:none;overflow:visible}
+.dairy-brand{display:block;object-fit:contain;flex:none}
+img.dairy-brand.brandmark,img.dairy-brand.farmer-mark{padding:3px;background:#edf5e9}
+.dairy-login-logo{width:48px;height:48px;border-radius:12px}
+#shell .navbutton .symbol,#shell .mobile-nav .symbol{display:inline-grid;place-items:center;flex:none}
+#shell .navbutton .dairy-icon{width:22px;height:22px}
+#shell .nav-subitem .dairy-icon{width:18px;height:18px}
+#shell .mobile-nav .dairy-icon{width:24px;height:24px}
+.management-link .dairy-icon{width:21px;height:21px}
+#shell .v451-card-title .dairy-icon{width:24px;height:24px}
+#shell .v451-card-title .v452-icon-tile{width:36px;height:36px;display:inline-grid;place-items:center;background:#e7f1e8;color:#176646;border-radius:9px;flex:none}
+#shell .v451-home-alert>span{display:flex;align-items:center;gap:7px}
+#shell .v451-home-alert .dairy-icon{width:20px;height:20px}
+.owner-heading{display:flex;align-items:center;gap:8px;min-width:0}
+.owner-heading .dairy-brand{display:none;width:30px;height:30px;background:#eaf4e9;border-radius:8px}
+.collector-brand{display:flex;align-items:center;gap:8px;min-width:0}
+.collector-brand .dairy-brand{width:38px;height:38px;background:#edf5e9;border-radius:9px}
+.collector-brand .logo{min-width:0}
+.collectorTabs .dairy-icon{width:22px;height:22px}
+.collectorApp .segmented .dairy-icon{width:17px;height:17px}
+body[data-view="farmer"] .farmer-topbar .farmer-mark.dairy-brand{object-fit:contain;padding:3px;background:#edf5e9}
+.farmer-menu-row .dairy-icon,.farmer-shift .dairy-icon{margin-inline-end:5px}
+.farmer-message-tabs .dairy-icon{margin-inline-end:4px}
+@media (max-width:720px){
+  .owner-heading .dairy-brand{display:block}
+  #shell .v451-card-title .v452-icon-tile{width:29px;height:29px;border-radius:8px}
+  #shell .v451-card-title .dairy-icon{width:20px;height:20px}
+  #shell .v451-card-title{gap:5px}
+  #shell .mobile-nav .dairy-icon{width:22px;height:22px}
+  .collector-brand .dairy-brand{width:32px;height:32px}
+  .collectorTabs .dairy-icon{width:20px;height:20px}
+}
+@media(max-width:360px){
+  #shell .v451-card-title .v452-icon-tile{width:25px;height:25px}
+  #shell .v451-card-title .dairy-icon{width:18px;height:18px}
+  .owner-heading .dairy-brand{width:25px;height:25px}
+}

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="DairyAI Collector">
+  <rect width="512" height="512" fill="#087e89"/>
+  <g fill="#fff">
+    <rect x="147" y="115" width="141" height="26" rx="13"/>
+    <path d="M165 153h105v30l23 26v132c0 19-13 32-32 32h-98c-19 0-32-13-32-32V209l34-26Z"/>
+  </g>
+  <g stroke="#fff" stroke-width="15" stroke-linejoin="round" fill="none">
+    <path d="m146 198-29 3-9 15 24 31m151-49 29 3 9 15-24 31"/>
+  </g>
+  <path fill="#087e89" d="M213 215c-10 19-30 41-30 58a30 30 0 0 0 60 0c0-17-20-39-30-58Z"/>
+  <g stroke="#087e89" stroke-width="12" stroke-linejoin="round">
+    <path d="M306 246h35v61h34l-52 52-52-52h35Z" fill="#fff"/>
+    <path d="M253 341v28c0 10 7 17 17 17h112c10 0 17-7 17-17v-28" fill="none" stroke="#087e89" stroke-width="35"/>
+    <path d="M253 341v28c0 10 7 17 17 17h112c10 0 17-7 17-17v-28" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="15"/>
+  </g>
+</svg>

@@ -1296,7 +1296,8 @@ def i18n_script():
 
 @app.get("/manifest.json")
 def pwa_manifest():
-    return FileResponse(FRONTEND / "manifest.json", media_type="application/manifest+json")
+    return FileResponse(FRONTEND / "manifest.json", media_type="application/manifest+json",
+                        headers={"Cache-Control": "no-cache"})
 
 
 @app.get('/owner/manifest.webmanifest', include_in_schema=False)
@@ -1333,9 +1334,15 @@ def service_worker():
 
 @app.get("/icons/{icon_name}")
 def pwa_icon(icon_name: str):
-    if icon_name not in {"icon-192.png", "icon-512.png"}:
+    png_icons = {"icon-192.png", "icon-512.png"} | {
+        f"{role}-{size}.png" for role in ("owner", "collector", "farmer") for size in (192, 512)
+    }
+    svg_icons = {"brand.svg", "ui.svg"}
+    if icon_name not in png_icons | svg_icons:
         raise HTTPException(status_code=404, detail="Icon not found")
-    return FileResponse(FRONTEND / "icons" / icon_name, media_type="image/png")
+    media_type = "image/svg+xml" if icon_name in svg_icons else "image/png"
+    return FileResponse(FRONTEND / "icons" / icon_name, media_type=media_type,
+                        headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
 
 # Serve the three authenticated role interfaces on the API origin.
 # Static assets contain no private customer data; every API request checks JWT and role.

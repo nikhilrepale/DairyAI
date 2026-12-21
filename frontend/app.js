@@ -316,12 +316,13 @@ const closeModal=()=>{$('#dialog').close()};
 const value=id=>$('#'+id)?.value??'';
 const check=id=>$('#'+id)?.checked??false;
 // V3.34: one purpose per sidebar item. Detailed operations live in workspace tabs.
-const navItems=[['home','⌂','मुख्यपृष्ठ','Home'],['milk','◉','दूध व्यवस्थापन','Milk Management'],
- ['feed','▣','पशुखाद्य','Cattle Feed'],['billing','₹','देयके व पगार','Payments & Salary'],
- ['customers','♙','शेतकरी व कर्मचारी','People & Centres'],['messages','✉','संदेश','Messages'],
- ['rates','⌗','दरपत्रक','Rate Charts'],['advances','↗','अॅडव्हान्स','Advance'],
- ['reports','▥','व्यवसाय अहवाल','Reports'],['settings','⚙','सेटिंग्ज','Settings'],
- ['assistant','◎','मराठी सहाय्यक','Assistant'],['referrals','↗','शिफारस योजना','Referrals']];
+const dairyNavIcon=name=>`<svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#${name}"/></svg>`;
+const navItems=[['home',dairyNavIcon('home'),'मुख्यपृष्ठ','Home'],['milk',dairyNavIcon('milk'),'दूध व्यवस्थापन','Milk Management'],
+ ['feed',dairyNavIcon('feed'),'पशुखाद्य','Cattle Feed'],['billing',dairyNavIcon('receipt'),'देयके व पगार','Payments & Salary'],
+ ['customers',dairyNavIcon('users'),'शेतकरी व कर्मचारी','People & Centres'],['messages',dairyNavIcon('messages'),'संदेश','Messages'],
+ ['rates',dairyNavIcon('rates'),'दरपत्रक','Rate Charts'],['advances',dairyNavIcon('advance'),'अॅडव्हान्स','Advance'],
+ ['reports',dairyNavIcon('reports'),'व्यवसाय अहवाल','Reports'],['settings',dairyNavIcon('settings'),'सेटिंग्ज','Settings'],
+ ['assistant',dairyNavIcon('assistant'),'मराठी सहाय्यक','Assistant'],['referrals',dairyNavIcon('referrals'),'शिफारस योजना','Referrals']];
 const extraNavPages=['customers','messages','reports','settings','assistant','rates','referrals'];
 const paymentPages=['billing','payroll','rebates','anamat'];
 const peoplePages=['customers','peopleWorkers','centers'];
@@ -334,17 +335,17 @@ const pageLabel=id=>{if(id==='milkSales')return t('दूध विक्री'
  const item=navItems.find(x=>x[0]===id);return item?t(item[2],item[3]):id};
 function buildNav(){const current=state.page==='management'?'more':navGroup(state.page);
  const visible=navItems.filter(x=>!extraNavPages.includes(x[0]) && x[0]!=='rates' && (x[0]!=='messages'||['OWNER','MANAGER'].includes(state.session?.role)));
- $('#sideNav').innerHTML=visible.map(x=>`<button class="navbutton ${x[0]===current?'active':''}" data-page="${x[0]}" title="${clean(t(x[2],x[3]))}" aria-label="${clean(t(x[2],x[3]))}" ${x[0]===current?'aria-current="page"':''}><span class="symbol">${x[1]}</span><span>${t(x[2],x[3])}</span></button>`).join('')+
- `<button class="navbutton ${current==='more'?'active':''}" type="button" data-action="toggleMoreNav" aria-expanded="${state.moreNavOpen||current==='more'}"><span class="symbol">⋯</span><span>${t('अधिक','More')}</span><span class="nav-chevron">${state.moreNavOpen||current==='more'?'⌃':'⌄'}</span></button>`+
- `<div class="sidebar-more" ${state.moreNavOpen||current==='more'?'':'hidden'}>${extraNavPages.filter(key=>key!=='referrals'||state.session?.role==='OWNER').map(key=>{const x=navItems.find(y=>y[0]===key);return `<button class="navbutton nav-subitem ${state.page===key?'active':''}" data-page="${key}"><span class="symbol">${x[1]}</span>${t(x[2],x[3])}</button>`}).join('')}<button class="navbutton nav-subitem" data-action="checkAppUpdate"><span class="symbol">↻</span>${t('अ‍ॅप अपडेट तपासा','Check app update')}</button></div>`;
+ $('#sideNav').innerHTML=visible.map(x=>`<button class="navbutton ${x[0]===current?'active':''}" data-page="${x[0]}" title="${clean(t(x[2],x[3]))}" aria-label="${clean(t(x[2],x[3]))}" ${x[0]===current?'aria-current="page"':''}><span class="symbol" aria-hidden="true">${x[1]}</span><span>${t(x[2],x[3])}</span></button>`).join('')+
+ `<button class="navbutton ${current==='more'?'active':''}" type="button" data-action="toggleMoreNav" aria-expanded="${state.moreNavOpen||current==='more'}"><span class="symbol" aria-hidden="true"><svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#more"/></svg></span><span>${t('अधिक','More')}</span><span class="nav-chevron">${state.moreNavOpen||current==='more'?'⌃':'⌄'}</span></button>`+
+ `<div class="sidebar-more" ${state.moreNavOpen||current==='more'?'':'hidden'}>${extraNavPages.filter(key=>key!=='referrals'||state.session?.role==='OWNER').map(key=>{const x=navItems.find(y=>y[0]===key);return `<button class="navbutton nav-subitem ${state.page===key?'active':''}" data-page="${key}"><span class="symbol" aria-hidden="true">${x[1]}</span>${t(x[2],x[3])}</button>`}).join('')}<button class="navbutton nav-subitem" data-action="checkAppUpdate"><span class="symbol" aria-hidden="true"><svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#refresh"/></svg></span>${t('अ‍ॅप अपडेट तपासा','Check app update')}</button></div>`;
  const mobilePrimary=['home','billing'];
  const mobileCurrent=['milk','check','milkSales','scan','feed','home'].includes(state.page)?'home':paymentPages.includes(state.page)?'billing':'more';
  const mobileLabels={home:t('मुख्यपृष्ठ','Home'),milk:t('दूध','Milk'),feed:t('पशुखाद्य','Cattle feed'),billing:t('हिशोब','Accounts')};
- $('#mobileNav').innerHTML=mobilePrimary.map(key=>{const x=navItems.find(i=>i[0]===key);return `<button type="button" class="${key===mobileCurrent?'active':''}" data-page="${key}" ${key===mobileCurrent?'aria-current="page"':''}><span class="symbol">${x[1]}</span><span>${mobileLabels[key]}</span></button>`}).join('')+`<button type="button" data-action="mobileMenu" class="${mobileCurrent==='more'?'active':''}"><span class="symbol management-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span>${t('व्यवस्थापन','Management')}</span></button>`;
+ $('#mobileNav').innerHTML=mobilePrimary.map(key=>{const x=navItems.find(i=>i[0]===key);return `<button type="button" class="${key===mobileCurrent?'active':''}" data-page="${key}" ${key===mobileCurrent?'aria-current="page"':''}><span class="symbol" aria-hidden="true">${x[1]}</span><span>${mobileLabels[key]}</span></button>`}).join('')+`<button type="button" data-action="mobileMenu" class="${mobileCurrent==='more'?'active':''}"><span class="symbol management-icon" aria-hidden="true"><svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#grid"/></svg></span><span>${t('व्यवस्थापन','Management')}</span></button>`;
  const moreGroups=[
-  {name:t('डेअरी व्यवस्थापन','Dairy management'),tools:[['customers','♙',t('शेतकरी','Farmers')],['peopleWorkers','♧',t('कर्मचारी व संकलक','Employees & collectors')],['centers','⌖',t('केंद्रे','Centres')],['advances','↗',t('अॅडव्हान्स','Advance')]]},
-  {name:t('दूध व्यवस्थापन','Milk management'),tools:[['rates','⌗',t('दरपत्रक','Rate chart')],['@openScanArchive','▤',t('मागील AI स्कॅन','Previous AI scans')]]},
-  {name:t('इतर सुविधा','Other tools'),tools:[['referrals','↗',t('शिफारस योजना','Referrals')],['messages','✉',t('संदेश','Messages')],['reports','▥',t('व्यवसाय अहवाल','Reports')],['assistant','◎',t('मराठी सहाय्यक','Assistant')],['settings','⚙',t('सेटिंग्ज','Settings')],['@checkAppUpdate','↻',t('ॲप अपडेट तपासा','Check app update')]]}
+  {name:t('डेअरी व्यवस्थापन','Dairy management'),tools:[['customers',dairyNavIcon('users'),t('शेतकरी','Farmers')],['peopleWorkers',dairyNavIcon('users'),t('कर्मचारी व संकलक','Employees & collectors')],['centers',dairyNavIcon('center'),t('केंद्रे','Centres')],['advances',dairyNavIcon('advance'),t('अॅडव्हान्स','Advance')]]},
+  {name:t('दूध व्यवस्थापन','Milk management'),tools:[['rates',dairyNavIcon('rates'),t('दरपत्रक','Rate chart')],['@openScanArchive',dairyNavIcon('archive'),t('मागील AI स्कॅन','Previous AI scans')]]},
+  {name:t('इतर सुविधा','Other tools'),tools:[['referrals',dairyNavIcon('referrals'),t('शिफारस योजना','Referrals')],['messages',dairyNavIcon('messages'),t('संदेश','Messages')],['reports',dairyNavIcon('reports'),t('व्यवसाय अहवाल','Reports')],['assistant',dairyNavIcon('assistant'),t('मराठी सहाय्यक','Assistant')],['settings',dairyNavIcon('settings'),t('सेटिंग्ज','Settings')],['@checkAppUpdate',dairyNavIcon('refresh'),t('ॲप अपडेट तपासा','Check app update')]]}
  ];
  $('#mobileMoreCategories').hidden=true;
  $('#mobileMoreItems').innerHTML=moreGroups.map(g=>`<section class="management-group"><h3>${g.name}</h3><div class="management-list">${g.tools.filter(([page])=>(page!=='messages'||['OWNER','MANAGER'].includes(state.session?.role))&&(page!=='referrals'||state.session?.role==='OWNER')).map(([page,icon,label])=>`<button type="button" ${page.startsWith('@')?`data-action="${page.slice(1)}"`:`data-page="${page}"`} class="management-link"><span aria-hidden="true">${icon}</span><b>${label}</b><span aria-hidden="true">›</span></button>`).join('')}</div></section>`).join('');
@@ -445,7 +446,7 @@ function authPage(){state.customers=[];state.products=[];state.centers=[];ownerM
  // With no local account hint, the signed HttpOnly device cookie can still
  // identify the account securely on the server after a PWA/browser restart.
  const quickLogin=!registering&&!ownerUseFullLogin;
- $('#auth').innerHTML=`<section class="auth-card ${quickLogin?'pin-compact':''}"><div class="auth-head"><div class="brandmark">✦</div><div><b style="font-size:23px">DairyAI</b><small style="display:block;color:#788b7c">${t('तुमची डेअरी · तुमचा सोपा हिशोब','Your dairy · simplified')}</small></div></div>
+ $('#auth').innerHTML=`<section class="auth-card ${quickLogin?'pin-compact':''}"><div class="auth-head"><img class="brandmark dairy-brand" src="/icons/brand.svg" width="48" height="48" alt=""><div><b style="font-size:23px">DairyAI</b><small style="display:block;color:#788b7c">${t('तुमची डेअरी · तुमचा सोपा हिशोब','Your dairy · simplified')}</small></div></div>
  <h1>${registering?t('नवीन डेअरी तयार करा','Create dairy account'):quickLogin?t('तुमचा PIN टाका','Enter your PIN'):t('डेअरीमध्ये स्वागत आहे','Welcome back')}</h1>
  <p>${registering?t('तुमची माहिती सुरक्षित डेअरी खात्यात जतन होईल.','Create your private dairy workspace.'):quickLogin?t('दरवेळी फक्त तुमचा ४ अंकी PIN टाका.','Enter only your four-digit PIN to continue.'):t('दूध, पशुखाद्य आणि १० दिवसांचा हिशोब — एकाच ठिकाणी.','Milk, feed and settlements in one place.')}</p>
  ${quickLogin&&remembered?`<div class="login-remembered"><strong>${clean(remembered.display_name||t('तुमचे खाते','Your account'))}</strong><small>${clean(window.DairyAIRememberedLogin.hint(remembered.identifier))} · ${clean(remembered.dairy_name||remembered.dairy_code)}</small></div>`:''}
@@ -524,30 +525,30 @@ async function ownerSummaryPage(force=false){
    data.feed_sales_quantities.map(r=>clean(feedQuantity(r.quantity))+' '+clean(feedUnit(r.unit))).join(' · '):t('आज विक्री नाही','No sales today')):'—';
   const pending=Number(data?.pending_review_count)||0,lowStock=Number(data?.low_stock_count)||0;
   const alerts=[
-   pending>0?'<button type="button" class="v451-home-alert" data-action="openCheck"><span>'+t('दूध तपासणी बाकी','Milk review pending')+'</span><b>'+num(pending)+' ›</b></button>':'',
-   lowStock>0?'<button type="button" class="v451-home-alert" data-action="homeFeedStock"><span>'+t('पशुखाद्याचा कमी साठा','Feed stock low')+'</span><b>'+num(lowStock)+' ›</b></button>':''
+   pending>0?'<button type="button" class="v451-home-alert" data-action="openCheck"><span><svg class="dairy-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#check"/></svg>'+t('दूध तपासणी बाकी','Milk review pending')+'</span><b>'+num(pending)+' ›</b></button>':'',
+   lowStock>0?'<button type="button" class="v451-home-alert" data-action="homeFeedStock"><span><svg class="dairy-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#alert"/></svg>'+t('पशुखाद्याचा कमी साठा','Feed stock low')+'</span><b>'+num(lowStock)+' ›</b></button>':''
   ].filter(Boolean).join('');
   $('#view').innerHTML=`<section class="v451-home" aria-label="${t('आजचा हिशोब','Today’s totals')}">
    <div class="v449-day">${clean(day.split('-').reverse().join('-'))}${cached?` <small>${t('जतन केलेली माहिती','Cached data')}</small>`:''}</div>
    <div class="v451-home-grid">
     <button type="button" class="v451-home-card v449-milk-box incoming" data-page="milk">
-     <span class="v451-card-title"><span aria-hidden="true" class="v451-card-icon">↙</span>${t('दूध जमा','Milk collected')}</span>
+     <span class="v451-card-title"><span class="v452-icon-tile" aria-hidden="true"><svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#milk-in"/></svg></span>${t('दूध जमा','Milk collected')}</span>
      <strong>${qty(data?.incoming_litres)}</strong><b>${amount(data?.incoming_amount)}</b>
      ${data?.pending_prices?`<small class="v451-pending-rate">${t('दर तपासणी बाकी','Rates pending')} · ${num(data.pending_prices)}</small>`:''}
      <span class="v450-home-route">${t('दूध नोंदी','Milk entries')} ›</span>
     </button>
     <button type="button" class="v451-home-card v449-milk-box outgoing" data-page="milkSales">
-     <span class="v451-card-title"><span aria-hidden="true" class="v451-card-icon">↗</span>${t('दूध विक्री','Milk sold')}</span>
+     <span class="v451-card-title"><span class="v452-icon-tile" aria-hidden="true"><svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#milk-out"/></svg></span>${t('दूध विक्री','Milk sold')}</span>
      <strong>${qty(data?.outgoing_litres)}</strong><b>${amount(data?.outgoing_amount)}</b>
      <span class="v450-home-route">${t('विक्री नोंदी','Sales records')} ›</span>
     </button>
     <button type="button" class="v451-home-card v451-feed-card" data-page="feed">
-     <span class="v451-card-title"><svg class="v451-card-icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10M7.5 5l9 4"/></svg>${t('पशुखाद्य','Cattle feed')}</span>
+     <span class="v451-card-title"><span class="v452-icon-tile" aria-hidden="true"><svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#feed"/></svg></span>${t('पशुखाद्य','Cattle feed')}</span>
      <small>${t('आजची विक्री','Today’s sales')}</small><strong>${amount(data?.feed_sales_amount)}</strong><span class="v451-feed-qty">${feedQty}</span>
      <span class="v450-home-route">${t('विक्री व साठा','Sales & stock')} ›</span>
     </button>
     <button type="button" class="v451-home-card v449-advance-box" data-page="advances">
-     <span class="v451-card-title"><span aria-hidden="true" class="v451-card-icon">₹</span>${t('एकूण बाकी उचल','Outstanding advance')}</span>
+     <span class="v451-card-title"><span class="v452-icon-tile" aria-hidden="true"><svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#advance"/></svg></span>${t('एकूण बाकी उचल','Outstanding advance')}</span>
      <strong>${amount(data?.advance_outstanding)}</strong><small>${t('या महिन्यातील बिलातील व्याज','Interest billed this month')}</small><b>${amount(data?.month_billed_interest)}</b>
      <span class="v450-home-route">${t('उचल तपशील','Advance details')} ›</span>
     </button>

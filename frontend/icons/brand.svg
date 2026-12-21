@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="DairyAI">
+  <!-- Original DairyAI mark: D silhouette, milk drop, and green crop rows. -->
+  <defs><clipPath id="d"><path d="M112 44h136c124 0 220 89 220 212s-96 212-220 212H112c-38 0-68-30-68-68V112c0-38 30-68 68-68Z"/></clipPath></defs>
+  <path fill="#07532f" d="M112 44h136c124 0 220 89 220 212s-96 212-220 212H112c-38 0-68-30-68-68V112c0-38 30-68 68-68Z"/>
+  <g clip-path="url(#d)" fill="#a9db52">
+    <path d="M22 482c30-110 180-179 390-196C257 328 160 389 128 482Z"/>
+    <path d="M160 488c40-91 138-158 286-199-103 57-158 130-170 199Z"/>
+    <path d="M315 490c8-84 58-148 166-195-51 70-63 135-54 195Z"/>
+  </g>
+  <path fill="#fff" d="M256 83c-19 35-66 85-66 125a66 66 0 0 0 132 0c0-40-47-90-66-125Z"/>
+</svg>

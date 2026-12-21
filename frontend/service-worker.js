@@ -1,5 +1,14 @@
-const CACHE_NAME = "dairyai-shell-v451-owner-dashboard";
+const CACHE_NAME = "dairyai-shell-v452-role-branding";
 const SHELL_ASSETS = [
+  "/ecosystem/branding.css",
+  "/icons/brand.svg",
+  "/icons/ui.svg",
+  "/icons/owner-192.png",
+  "/icons/owner-512.png",
+  "/icons/collector-192.png",
+  "/icons/collector-512.png",
+  "/icons/farmer-192.png",
+  "/icons/farmer-512.png",
   "/",
   "/owner/",
   "/collector/",
@@ -56,6 +65,15 @@ const SHELL_ASSETS = [
 // The new worker must have all three role shells and their startup code before
 // it can activate. A failed update keeps the previous worker and cache usable.
 const REQUIRED_SHELL_ASSETS = [
+  "/ecosystem/branding.css",
+  "/icons/brand.svg",
+  "/icons/ui.svg",
+  "/icons/owner-192.png",
+  "/icons/owner-512.png",
+  "/icons/collector-192.png",
+  "/icons/collector-512.png",
+  "/icons/farmer-192.png",
+  "/icons/farmer-512.png",
   "/owner/", "/collector/", "/farmer/",
   "/app.js", "/owner-offline.js", "/ecosystem/sync-policy.js", "/styles.css", "/pwa-update.js",
   "/owner-adaptive.css", "/owner-mobile-v364.css", "/owner-keyboard-navigation.js",

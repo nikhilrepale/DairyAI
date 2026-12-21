@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="DairyAI Owner">
+  <rect width="512" height="512" fill="#07532f"/>
+  <g fill="#fff">
+    <rect x="147" y="115" width="141" height="26" rx="13"/>
+    <path d="M165 153h105v30l23 26v132c0 19-13 32-32 32h-98c-19 0-32-13-32-32V209l34-26Z"/>
+  </g>
+  <g stroke="#fff" stroke-width="15" stroke-linejoin="round" fill="none">
+    <path d="m146 198-29 3-9 15 24 31m151-49 29 3 9 15-24 31"/>
+  </g>
+  <path fill="#07532f" d="M213 215c-10 19-30 41-30 58a30 30 0 0 0 60 0c0-17-20-39-30-58Z"/>
+  <g stroke="#07532f" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="250" y="258" width="139" height="128" rx="17" fill="#fff"/>
+    <path d="M242 282h19m-19 28h19m-19 28h19m-19 28h19M280 283h78m-78 24h78m-73 34 17 17 36-39" fill="none"/>
+  </g>
+</svg>
