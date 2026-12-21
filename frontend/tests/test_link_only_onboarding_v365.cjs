@@ -77,6 +77,7 @@ test('service worker updates application assets without caching secret invitatio
   assert.match(sw, new RegExp('dairyai-shell-v'+release+'-'));
   assert.match(sw, /"\/onboarding\/join\.js"/);
   assert.match(sw, /"\/onboarding\/staff\.js"/);
-  assert.doesNotMatch(sw, /"\/onboarding\/join\.html"/);
-  assert.doesNotMatch(sw, /"\/onboarding\/staff\.html"/);
+  const assets=sw.slice(0,sw.indexOf('self.addEventListener("install"'));
+  assert.doesNotMatch(assets, /"\/onboarding\/join\.html"/);
+  assert.doesNotMatch(assets, /"\/onboarding\/staff\.html"/);
 });

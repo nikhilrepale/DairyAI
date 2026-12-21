@@ -159,7 +159,8 @@ def issue_staff_invite(dairy_id: int, user_id: int, actor_id: int,
     record_audit(db, dairy_id, actor_id, 'staff_activation_link_created', 'staff_activation_invite', row.id,
                  {'user_id': user.id, 'role': member.role, 'expires_hours': 24})
     db.commit()
-    url = f'{origin}/onboarding/staff.html#invite={token}'
+    role_path = 'owner' if member.role == 'OWNER' else 'collector'
+    url = f'{origin}/{role_path}/activate?invite=1#invite={token}'
     role_mr = 'डेअरी मालक' if member.role == 'OWNER' else 'दूध संकलक'
     message = (f'नमस्कार {user.name},\n{dairy.name} · DairyAI ({role_mr}) खाते सुरू करण्यासाठी:\n'
                f'{url}\n\nनोंदणीकृत मोबाइल: {phone}\n'

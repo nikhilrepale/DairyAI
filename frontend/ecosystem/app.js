@@ -858,7 +858,7 @@
         <p id="farmerLogoutNotice" role="status">${transient?'इंटरनेट तपासा आणि पुन्हा प्रयत्न करा.':farmerSignedOut?'नवीन वैयक्तिक लिंक मिळाल्यावर खाते पुन्हा उघडेल.':'डेअरीकडून आलेली वैयक्तिक WhatsApp लिंक उघडा.'}</p>
         ${transient?'<button class="primary" id="farmerRetry" type="button">पुन्हा प्रयत्न करा</button>':''}
         <a class="primary farmer-link-request" href="${esc(wa)}" target="_blank" rel="noopener noreferrer">WhatsApp वर नवीन लिंक मागवा</a>
-        <details class="farmer-recovery-paste"><summary>नवीन लिंक मिळाली आहे?</summary><form id="farmerRecoveryLink"><label for="farmerInviteInput">WhatsApp मधील लिंक कॉपी करून येथे टाका.</label><input type="url" id="farmerInviteInput" autocomplete="off" required placeholder="https://…"><button class="primary" type="submit">लिंक उघडा</button><p id="farmerInviteError" role="alert" hidden>या डेअरी अ‍ॅपची वैध लिंक टाका.</p></form></details>
+        <details class="farmer-recovery-paste" open><summary>वैयक्तिक लिंक टाका</summary><form id="farmerRecoveryLink"><label for="farmerInviteInput">WhatsApp मधील लिंक कॉपी करून येथे टाका.</label><input type="url" id="farmerInviteInput" autocomplete="off" required placeholder="https://…"><button class="primary" type="submit">लिंक उघडा</button><p id="farmerInviteError" role="alert" hidden>या डेअरी अ‍ॅपची वैध लिंक टाका.</p></form></details>
         <p class="sub">${validPhone?'लिंक मिळाल्यावर ती WhatsApp मधून उघडा.':'WhatsApp मध्ये आपल्या डेअरी मालकाचा संपर्क निवडा.'} आधीचे अ‍ॅप काढण्याची किंवा पुन्हा इन्स्टॉल करण्याची गरज नाही.</p></main>`;
     root.querySelector('#farmerRetry')?.addEventListener('click',()=>{void loadRole()});
     root.querySelector('#farmerRecoveryLink').onsubmit=event=>{
@@ -961,5 +961,6 @@
     if(role==='farmer'&&!demo)void loadBillHistory();
     if(role==='collector')collectorPage();else if(role==='owner')ownerPage();else farmerPage();
   }
+  if(role==='farmer')window.DairyAIUpdateGuard=()=>({home:state.farmerTab==='home'&&!!state.session,blocked:!!document.querySelector('.farmer-modal:not([hidden]),.farmer-sheet:not([hidden])')});
   loadRole();
 })();

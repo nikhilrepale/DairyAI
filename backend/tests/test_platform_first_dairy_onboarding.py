@@ -55,7 +55,7 @@ def test_platform_admin_creates_first_dairy_and_whatsapp_owner(first_dairy_clien
     assert staff.json()['owners'][0]['activation']=='NOT_INVITED'
     invite=client.post(f'/api/platform/dairies/{dairy_id}/staff/{user_id}/invite',headers=headers)
     assert invite.status_code==200,invite.text
-    assert invite.json()['url'].startswith('https://dairyai-demo.example.invalid/onboarding/staff.html#invite=')
+    assert invite.json()['url'].startswith('https://dairyai-demo.example.invalid/owner/activate?invite=1#invite=')
     assert 'First Demo Owner' in invite.json()['message']
     assert invite.json()['phone']=='9876543210'
     from app.models import Dairy,DairyMembership,User

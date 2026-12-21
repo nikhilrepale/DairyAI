@@ -91,8 +91,9 @@ async function ownerDisplayRead(path,ttl){
 }
 
 const ownerInflightReads=new Map();
+let ownerWriteInFlight=0;
 function api(path,method='GET',body=null,options={}){
- if(method!=='GET')return apiImpl(path,method,body,options);
+ if(method!=='GET'){ownerWriteInFlight++;return apiImpl(path,method,body,options).finally(()=>ownerWriteInFlight--);}
  const key=JSON.stringify([ownerOfflineScope(),state.token,ownerDataRevision,path,!!options.fresh]);
  if(ownerInflightReads.has(key))return ownerInflightReads.get(key);
  const promise=apiImpl(path,method,body,options).finally(()=>ownerInflightReads.delete(key));
@@ -296,6 +297,15 @@ window.addEventListener('online',()=>{scheduleOwnerFlush(window.DairyAISyncPolic
 window.addEventListener('offline',()=>{void ownerQueueStatus();if($('#compactTermSave'))termUpdateFooter()});
 
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){scheduleOwnerFlush(window.DairyAISyncPolicy?.reconnectDelay?.()??1500);if(state.session&&['milk','check'].includes(state.page))schedulePendingRefresh();else if(state.session&&state.page==='home')void homePage().catch(()=>{});}});
+window.DairyAIUpdateGuard=async()=>{
+ const home=state.page==='home'&&!!state.session;
+ if(!home)return {home:false,blocked:true};
+ const scope=ownerOfflineScope(),store=window.DairyAIOwnerOffline;
+ const [queue,drafts]=store&&scope?await Promise.all([store.queueList(scope),store.draftList(scope)]):[[],[]];
+ const busy=ownerWriteInFlight||ownerSyncRunning||ownerSubmitting.size||termUI.saving||termUI.writes.size||saleUI.saving||state.reviewBusy;
+ const dirty=!!state.quickDraft||termUI.drafts.size||queue.length||drafts.length;
+ return {home:state.page==='home'&&scope===ownerOfflineScope(),blocked:!!(busy||dirty||!store),message:dirty?t('अपूर्ण / ऑफलाइन नोंदी आधी जतन व Sync करा.','Save and sync pending entries before updating.'):busy?t('नोंदी जतन होत आहेत. थोडे थांबा.','Saving records. Please wait.'):undefined};
+};
 const post=(p,b)=>api(p,'POST',b),put=(p,b)=>api(p,'PUT',b);
 const run=async fn=>{try{return await fn()}catch(e){alertError(e);return null}};
 const loading=()=>'<div class="loading">'+t('माहिती येत आहे…','Loading…')+'</div>';
@@ -1034,7 +1044,7 @@ async function ownerCentreCollectors(){
  const data=await api('/api/v3/owner/collectors');
  if(state.page!=='centers'||scope!==ownerOfflineScope()||id!==state.selectedCentre||!$('#dialog').open)return;
  const rows=(data.collectors||[]).filter(row=>Number(row.center_id)===id);
- showModal(`${clean(c.name)} · ${t('संकलक','Collectors')}`,`<div class="centre-detail">${rows.map(row=>`<div class="centre-collector-row"><b>${clean(row.name)}</b>${btn(t('WhatsApp लिंक','WhatsApp link'),'ownerInviteCollector','outline small',`data-id="${Number(row.user_id)}"`)}</div>`).join('')||empty(t('संकलक नेमलेला नाही','No assigned collector'))}</div>`,btn(t('मागे','Back'),'ownerCentreBack','outline'));
+ showModal(`${clean(c.name)} · ${t('संकलक','Collectors')}`,`<div class="centre-detail">${rows.map(row=>`<div class="centre-collector-row"><b>${clean(row.name)}</b>${btn(t('WhatsApp लिंक','WhatsApp link'),'ownerInviteCollector','primary small dai-whatsapp',`data-id="${Number(row.user_id)}"`)}</div>`).join('')||empty(t('संकलक नेमलेला नाही','No assigned collector'))}</div>`,btn(t('मागे','Back'),'ownerCentreBack','outline'));
 }
 function ownerCentreBack(){ownerCentreDetail({dataset:{id:state.selectedCentre}})}
 function ownerCentreEdit(){
@@ -3152,12 +3162,16 @@ function farmerWhatsappShareLink(record){
  return `https://wa.me/91${record.phone}?text=${encodeURIComponent(message)}`;
 }
 async function ownerInviteFarmerById(id){
+ const tab=window.DairyAIWhatsApp?.reserveShare();
+ try{
  const result=await post(`/api/v3/onboarding/staff/farmers/${Number(id)}/invite`,{});
  const share=farmerWhatsappShareLink(result);
  showModal(t('WhatsApp निमंत्रण तयार','WhatsApp invitation ready'),
  `<p class="notice">${t('लिंक तयार आहे. खालील बटणावर टॅप करा आणि WhatsApp मध्ये Send दाबा.','Tap the link below, then press Send in WhatsApp.')}</p>
- <a class="btn primary" href="${clean(share)}" target="_blank" rel="noopener noreferrer">◉ ${t('WhatsApp वर पाठवा','Send via WhatsApp')}</a>
+ <a class="btn primary dai-whatsapp" href="${clean(share)}" target="_blank" rel="noopener noreferrer">${dairyNavIcon('messages')} ${t('WhatsApp वर पाठवा','Send via WhatsApp')}</a>
  <p class="small-muted">${clean(result.name)} · ${clean(result.phone)} · ${t('२४ तास वैध','24-hour link')}</p>`);
+ if(!window.DairyAIWhatsApp?.launchShare(tab,share))window.DairyAIWhatsApp?.cancelShare(tab);
+ }catch(error){window.DairyAIWhatsApp?.cancelShare(tab);throw error;}
 }
 async function ownerRetryFarmerInvite(){if(state.justCreatedFarmerId)await ownerInviteFarmerById(state.justCreatedFarmerId);}
 async function saveCustomer(){
@@ -3182,7 +3196,7 @@ async function saveCustomer(){
  closeModal();
  try{await refreshCustomers();await go('customers');}
  catch(e){toast(t('शेतकरी जतन झाला. यादी तात्पुरती रिफ्रेश झाली नाही.','Farmer saved. The list could not be refreshed yet.'));}
- showModal(t('शेतकरी जतन झाला','Farmer saved'),`<p class="notice">${t('शेतकरी जोडला आहे','Farmer created')} · ${clean(created.code||payload.name)}</p>`,btn(t('WhatsApp ॲप लिंक पाठवा','Send WhatsApp app link'),'ownerRetryFarmerInvite','primary'));
+ showModal(t('शेतकरी जतन झाला','Farmer saved'),`<p class="notice">${t('शेतकरी जोडला आहे','Farmer created')} · ${clean(created.code||payload.name)}</p>`,btn(dairyNavIcon('messages')+' '+t('WhatsApp लिंक पाठवा','Send WhatsApp link'),'ownerRetryFarmerInvite','primary'));
 
 }
 
@@ -3293,7 +3307,7 @@ async function customerDetail(id){
 
 `;
  showModal(`${clean(d.customer.code)} · ${clean(d.customer.name)}`,farmerSections('edit',basic,bankSection,finances,
- btn(t('WhatsApp ॲप लिंक पाठवा','Send WhatsApp app link'),'shareAccount','outline profile-whatsapp',`data-id="${id}"`)),btn(t('बदल जतन करा','Save changes'),'saveCompleteFarmer','primary'));
+ btn(dairyNavIcon('messages')+' '+t('WhatsApp लिंक पाठवा','Send WhatsApp link'),'shareAccount','primary profile-whatsapp dai-whatsapp',`data-id="${id}"`)),btn(t('बदल जतन करा','Save changes'),'saveCompleteFarmer','primary'));
  bindFarmerSections('fePayout','fePhone','feWhatsapp');
  $('#feGhasaraEnabled')?.addEventListener('change',()=>{$('#feGhasaraRule').hidden=!check('feGhasaraEnabled')});
  state.farmerBankConfigured=!!bank?.configured||!!bank?.masked_account;state.farmerOriginalPayout=value('fePayout');
@@ -3850,10 +3864,12 @@ async function ownerCollectorDirectory(){
  const people=data.collectors||[];
  showModal(t('संकलक WhatsApp निमंत्रणे','Collector WhatsApp invitations'),
  `<p class="small-muted">${t('संकलक निवडा. त्याच्यासाठी वैयक्तिक, एकदाच वापरता येणारी लिंक तयार होईल. OTP लागत नाही.','Select a collector to prepare a private one-use link. No OTP is needed.')}</p>
- <div class="stack">${people.map(c=>`<div class="payroll-people-link"><div><b>${clean(c.name)}</b><small style="display:block">${clean(c.phone||'—')} · ${clean(c.center_name||'—')}</small></div>${btn(t('WhatsApp लिंक','WhatsApp link'),'ownerInviteCollector','primary small',`data-id="${c.user_id}"`)}</div>`).join('')||empty(t('आधी कर्मचारी पानावर दूध संकलक जोडा','Add a collector under Employees first'))}</div>`);
+ <div class="stack">${people.map(c=>`<div class="payroll-people-link"><div><b>${clean(c.name)}</b><small style="display:block">${clean(c.phone||'—')} · ${clean(c.center_name||'—')}</small></div>${btn(t('WhatsApp लिंक','WhatsApp link'),'ownerInviteCollector','primary small dai-whatsapp',`data-id="${c.user_id}"`)}</div>`).join('')||empty(t('आधी कर्मचारी पानावर दूध संकलक जोडा','Add a collector under Employees first'))}</div>`);
 }
 async function ownerInviteCollectorById(id){
  const userId=Number(id);if(!Number.isSafeInteger(userId)||userId<=0)throw Error('Invalid collector');
+ const tab=window.DairyAIWhatsApp?.reserveShare();
+ try{
  const result=await post(`/api/v3/owner/collectors/${userId}/invite`,{});
  if(!/^[6-9]\d{9}$/.test(String(result.phone||''))||!/^https:\/\//.test(result.url||''))
   throw Error(t('सार्वजनिक HTTPS लिंक किंवा संकलकाचा मोबाईल तपासा','Valid HTTPS link and collector phone required'));
@@ -3861,8 +3877,10 @@ async function ownerInviteCollectorById(id){
  const share=`https://wa.me/91${result.phone}?text=${encodeURIComponent(message)}`;
  showModal(t('संकलक निमंत्रण तयार','Collector invitation ready'),
  `<p class="notice">${t('लिंक तयार आहे. WhatsApp उघडा, प्राप्तकर्ता तपासा आणि Send दाबा.','Link ready. Open WhatsApp, verify the recipient, then press Send.')}</p>
- <a class="btn primary" href="${clean(share)}" target="_blank" rel="noopener noreferrer">◉ ${t('WhatsApp वर पाठवा','Send via WhatsApp')}</a>
+ <a class="btn primary dai-whatsapp" href="${clean(share)}" target="_blank" rel="noopener noreferrer">${dairyNavIcon('messages')} ${t('WhatsApp वर पाठवा','Send via WhatsApp')}</a>
  <p class="small-muted">${clean(result.name)} · ${clean(result.phone)} · ${t('२४ तास वैध · एकदाच वापरता येईल','Valid 24 hours · one use only')}</p>`);
+ if(!window.DairyAIWhatsApp?.launchShare(tab,share))window.DairyAIWhatsApp?.cancelShare(tab);
+ }catch(error){window.DairyAIWhatsApp?.cancelShare(tab);throw error;}
 }
 async function ownerInviteCollector(el){if(el.closest('.worker-profile')?.dataset.dirty==='true'&&!confirm(t('जतन न केलेले बदल सोडून लिंक पाठवायची?','Discard unsaved changes and send link?')))return;return ownerInviteCollectorById(el.dataset.id)}
 function peopleAddMenu(){showModal(t('काय नवीन जोडायचे?','What would you like to add?'),
@@ -3883,7 +3901,7 @@ function workerDialog(workerId=null, forceCollector=false){
  showModal(w.id?`${clean(w.code)} · ${clean(w.name)}`:t('नवीन कर्मचारी','Add employee'),
  `<div class="farmer-profile worker-profile" data-farmer-profile="worker"><nav class="farmer-profile-tabs worker-profile-tabs" role="tablist"><button type="button" role="tab" aria-selected="true" data-profile-tab="0" aria-controls="workerSection0">${t('माहिती','Information')}</button><button type="button" role="tab" aria-selected="false" data-profile-tab="1" aria-controls="workerSection1">${t('बँक खाते','Bank account')}</button></nav>
  <section id="workerSection0" class="profile-section" role="tabpanel">
- ${w.collector_user_id?btn(t('WhatsApp ॲप लिंक पाठवा','Send WhatsApp app link'),'ownerInviteCollector','outline profile-whatsapp',`data-id="${w.collector_user_id}"`):''}
+ ${w.collector_user_id?btn(dairyNavIcon('messages')+' '+t('WhatsApp लिंक पाठवा','Send WhatsApp link'),'ownerInviteCollector','primary profile-whatsapp dai-whatsapp',`data-id="${w.collector_user_id}"`):''}
  <div class="formgrid">
  ${select('workerKind',t('कर्मचारी प्रकार','Employee type'),[['WORKER',t('सामान्य कर्मचारी','Worker')],['COLLECTOR',t('दूध संकलक (केंद्र आवश्यक)','Milk collector (centre required)')]],collector?'COLLECTOR':'WORKER')}
  ${input('workerName',t('पूर्ण नाव','Full name'),w.name||'','text','required autocomplete="off" data-marathi-suggestions="off"')}

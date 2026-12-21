@@ -1247,6 +1247,15 @@
    }catch(ex){notification('पशुखाद्य साठा/दर मिळाले नाहीत: '+ex.message,true);}
  }
  async function recent(){if(state.active<0)return notification('प्रथम शेतकरी निवडा',true);const row=state.rows[state.active];try{const r=demo?{rows:[]}:await api('/api/v3/recent/'+row.id+'?days=3');$('#recent').hidden=false;$('#recent').innerHTML=`<strong>रोल ${esc(row.code)} · मागील ३ दिवस</strong>${r.rows.map(x=>`<div>${esc(x.collection_date)} · ${x.shift==='morning'?'सकाळ':'संध्याकाळ'} · ${esc(x.litres)} L</div>`).join('')||'<div>नोंदी नाहीत</div>'}`;}catch(ex){notification(ex.message,true)}}
+ window.DairyAIUpdateGuard=async()=>{
+   const home=!!state.token&&!!state.scope&&['milk','today'].includes(state.view)&&!state.writes.size&&!state.busy.size;
+   if(!home)return {home:false,blocked:true};
+   if(!state.cacheAvailable)return {home:true,blocked:true,message:'या फोनवरील नोंदी तपासता आल्या नाहीत. आधी नोंदी सुरक्षित करा.'};
+   const scope=state.scope;
+   const [pending,drafts,feed]=await Promise.all([store.pending(scope),store.allDrafts(scope),store.feedPending(scope)]);
+   const count=pending.length+drafts.length+feed.length;
+   return {home:state.scope===scope&&['milk','today'].includes(state.view),blocked:!!(count||state.syncing||state.feedSyncing||state.writes.size||state.busy.size),message:count?count+' नोंदी जतन / Sync करणे बाकी आहे.':undefined};
+ };
  if('serviceWorker' in navigator)navigator.serviceWorker.register('/service-worker.js',{updateViaCache:'none'}).catch(()=>{});
  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&!e.defaultPrevented){e.preventDefault();saveAll();}});
  start();

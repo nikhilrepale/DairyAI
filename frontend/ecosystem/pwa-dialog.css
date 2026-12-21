@@ -1,0 +1,21 @@
+/* Shared first-run / update experience, independent of the role's layout. */
+.dai-pwa-dialog{position:fixed!important;z-index:2147483000;inset:50% auto auto 50%!important;transform:translate(-50%,-50%);margin:0!important;width:min(410px,calc(100% - 30px))!important;max-width:none!important;max-height:calc(100dvh - 32px);overflow:auto;box-sizing:border-box;background:#fff;color:#183c2b;border:1px solid #d4e3d7;border-radius:19px;padding:24px 21px 12px!important;text-align:center;box-shadow:0 16px 54px #09291c44;font:15px/1.5 system-ui,sans-serif}
+.dai-pwa-dialog::backdrop{background:#102c2180}
+.dai-pwa-fallback{position:fixed;inset:0;background:#102c2180;z-index:2147482999}
+.dai-pwa-dialog .dai-pwa-logo{display:block;width:72px;height:72px;border-radius:17px;margin:0 auto 12px;object-fit:contain}
+.dai-pwa-dialog h2{font-size:21px;line-height:1.35;color:#155137;margin:0 0 8px}
+.dai-pwa-dialog p{font:inherit;margin:0 0 12px;color:#536b5b}
+.dai-pwa-dialog .dai-pwa-action,.dai-pwa-dialog .dai-pwa-secondary,.dai-pwa-dialog .dai-pwa-later{display:block;width:100%;box-sizing:border-box;min-height:46px;border:0;border-radius:10px;padding:11px;font:inherit;cursor:pointer;margin-top:8px}
+.dai-pwa-dialog .dai-pwa-action{background:#176b47;color:#fff;font-weight:750}
+.dai-pwa-dialog .dai-pwa-secondary{background:#fff;color:#176b47;border:1px solid #cce0d1;font-weight:650}
+.dai-pwa-dialog .dai-pwa-later{background:transparent;color:#516c5c}
+.dai-pwa-dialog .dai-pwa-help{background:#eef6ee;border-radius:10px;padding:12px;text-align:left;font-size:14px;white-space:pre-line;margin:10px 0}
+.dai-pwa-dialog .dai-pwa-help[hidden],.dai-pwa-dialog [hidden]{display:none!important}
+.dai-pwa-dialog .dai-pwa-help.warning{background:#fff4df;color:#825b1f}
+.dai-pwa-dialog button:disabled{opacity:.65;cursor:wait}
+@media(max-width:360px){.dai-pwa-dialog{padding:17px 14px 8px!important}.dai-pwa-dialog .dai-pwa-logo{width:58px;height:58px}.dai-pwa-dialog h2{font-size:18px}}
+/* High-visibility invitation action, not a hidden outline action. */
+#shell .btn.dai-whatsapp,#dialog .btn.dai-whatsapp,.dai-whatsapp,.staff-send.dai-whatsapp,.staff-wa.dai-whatsapp{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#087c53!important;color:#fff!important;border:1px solid #087c53!important;min-height:44px;padding:10px 14px;border-radius:9px;font-weight:750;text-decoration:none;white-space:normal;text-align:center}
+#dialog .profile-whatsapp.dai-whatsapp{width:100%;margin-bottom:12px}
+.dai-whatsapp .dairy-icon{width:21px;height:21px;flex:none}
+@media(max-width:720px){.staff-actions .dai-whatsapp{width:100%}}

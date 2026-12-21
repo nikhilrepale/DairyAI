@@ -7,7 +7,7 @@ test('role icons and shared artwork are offline shell assets',()=>{
   const worker=read('service-worker.js');
   const result=vm.runInNewContext(worker+'\n;[CACHE_NAME, SHELL_ASSETS, REQUIRED_SHELL_ASSETS]',{self:{addEventListener(){}}});
   const [version,shell,required]=result;
-  assert.match(version,/v452/);
+  assert.match(version,/v453/);
   for(const item of ['/ecosystem/branding.css','/icons/brand.svg','/icons/ui.svg',
       ...['owner','collector','farmer'].flatMap(role=>[192,512].map(size=>'/icons/'+role+'-'+size+'.png'))]){
     assert.ok(shell.includes(item),item);

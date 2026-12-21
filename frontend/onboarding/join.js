@@ -9,6 +9,7 @@
     if(!res.ok)throw Object.assign(Error(res.status===401||res.status===403||res.status===404?'ही लिंक जुनी आहे. डेअरीकडून नवीन लिंक मागा.':'खाते उघडता आले नाही. पुन्हा प्रयत्न करा.'),{status:res.status});
     return data;
   };
+  if(invite&&location.pathname==='/onboarding/join.html'&&typeof location.replace==='function'){location.replace('/farmer/activate?invite='+encodeURIComponent(invite));return;}
   if(!invite){message('डेअरीकडून आलेली वैयक्तिक लिंक उघडा. ही लिंक उपलब्ध नाही.',true);return}
   function signedIn(result){
     const key='dairyai-farmer-auth-change';
@@ -29,6 +30,7 @@
       if(!data.magic_link_activation&&!data.local_link_activation)
         throw Error('खाते सुरू करण्यासाठी डेअरीशी संपर्क साधा.');
       el('localActivate').hidden=false;
+      window.DairyAIInstall?.activationReady('farmer');
       el('claimLink').dataset.endpoint=data.magic_link_activation?'/invite/activate':'/invite/local-claim';
       el('description').textContent=`${data.dairy} · ${data.farmer_name} यांचे खाते एका क्लिकमध्ये उघडा. दूध नोंदींच्या फोनवरील सूचनांसाठी Android एकदाच परवानगी विचारेल.`;
     })

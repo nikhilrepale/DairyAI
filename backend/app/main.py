@@ -1351,6 +1351,8 @@ from fastapi.staticfiles import StaticFiles
 _eco_ui = Path(__file__).resolve().parents[2] / 'frontend' / 'ecosystem'
 if _eco_ui.exists():
     app.mount('/ecosystem', StaticFiles(directory=str(_eco_ui), html=True), name='ecosystem')
+@app.get('/owner/activate', include_in_schema=False)
+@app.get('/collector/activate', include_in_schema=False)
 @app.get('/onboarding/staff.html', include_in_schema=False)
 def staff_onboarding_page():
     return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'onboarding' / 'staff.html',
@@ -1369,6 +1371,20 @@ def farmer_activation_script():
     # Separate URL avoids an old installed worker serving a cached onboarding script.
     return FileResponse(FRONTEND / 'onboarding' / 'join.js', media_type='application/javascript',
         headers={'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'})
+
+
+@app.get('/onboarding/staff-activation.js', include_in_schema=False)
+def staff_activation_script():
+    # Private onboarding must not use cached scripts from an older role shell.
+    return FileResponse(FRONTEND / 'onboarding' / 'staff.js', media_type='application/javascript',
+                        headers={'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'})
+
+
+@app.get('/onboarding/pwa-install.js', include_in_schema=False)
+def activation_install_script():
+    # Bypass an older shell worker's cached installation script on private invitation pages.
+    return FileResponse(FRONTEND / 'pwa-install.js', media_type='application/javascript',
+                        headers={'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'})
 
 
 _onboarding_ui = Path(__file__).resolve().parents[2] / 'frontend' / 'onboarding'

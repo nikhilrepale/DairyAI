@@ -1,6 +1,8 @@
-const CACHE_NAME = "dairyai-shell-v452-role-branding";
+const CACHE_NAME = "dairyai-shell-v453-install-invite-update";
 const SHELL_ASSETS = [
   "/ecosystem/branding.css",
+  "/ecosystem/pwa-dialog.css",
+  "/ecosystem/pwa-dialog.js",
   "/icons/brand.svg",
   "/icons/ui.svg",
   "/icons/owner-192.png",
@@ -66,6 +68,8 @@ const SHELL_ASSETS = [
 // it can activate. A failed update keeps the previous worker and cache usable.
 const REQUIRED_SHELL_ASSETS = [
   "/ecosystem/branding.css",
+  "/ecosystem/pwa-dialog.css",
+  "/ecosystem/pwa-dialog.js",
   "/icons/brand.svg",
   "/icons/ui.svg",
   "/icons/owner-192.png",
@@ -158,7 +162,7 @@ self.addEventListener("fetch", event => {
   // responses or authenticated data as HTML navigation documents.
   if (request.mode === "navigate") {
     // A private invitation must always be fetched, never replaced by a cached shell.
-    if (url.pathname === "/farmer/activate" || url.searchParams.has("invite")) return;
+    if (["/farmer/activate","/owner/activate","/collector/activate","/onboarding/staff.html","/onboarding/join.html"].includes(url.pathname) || url.searchParams.has("invite")) return;
     const shellPath = roleShellFor(url.pathname);
     if (!shellPath) return;
     event.respondWith((async () => {

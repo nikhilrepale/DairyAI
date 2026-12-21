@@ -1,100 +1,85 @@
-/* One small, role-aware install invitation. Never auto-installs or redirects.
- * The browser owns install consent; iOS/manual installs receive clear help. */
-(()=>{'use strict';
-  const choices={
-    owner:{path:'/owner/',label:'डेअरी मालक',name:'DairyAI मालक'},
-    collector:{path:'/collector/',label:'दूध संकलक',name:'DairyAI संकलक'},
-    farmer:{path:'/farmer/',label:'शेतकरी',name:'माझी डेअरी'}
-  };
-  const path=location.pathname;
-  const role=path.startsWith('/owner/')||path==='/'?'owner':
-    path.startsWith('/collector/')||path==='/ecosystem/collector.html'?'collector':
-    path.startsWith('/farmer/')||path==='/ecosystem/farmer.html'?'farmer':null;
-  if(!role)return;
-  const choice=choices[role],canonical=path===choice.path;
-  const installed=()=>!!(window.matchMedia?.('(display-mode: standalone)').matches||
-      window.matchMedia?.('(display-mode: fullscreen)').matches||navigator.standalone===true);
-  if(installed()){if(role==='farmer')localStorage.setItem('dairyai-farmer-installed','1');return;}
-  const params=new URLSearchParams(location.search);
-  const force=params.has('welcome')||params.has('install');
-  // An activated farmer never receives a manual reinstall banner. Only an
-  // actual browser install event (first install) or explicit install request.
-  const farmerFirst=role==='farmer'&&!params.has('install');
-  if(farmerFirst&&localStorage.getItem('dairyai-farmer-installed')==='1')return;
-  const dismissKey='dairyai-install-dismissed-'+role;
-  if(!force&&localStorage.getItem(dismissKey)==='1')return;
-  let installEvent=null,card=null;
-  if(canonical){
-    window.addEventListener('beforeinstallprompt',event=>{
-      event.preventDefault();installEvent=event;
-      if(farmerFirst&&!card)show();
-      if(card){const b=card.querySelector('[data-pwa-install]');if(b)b.textContent='✓ ॲप इन्स्टॉल करा';}
-    });
-  }
-  window.addEventListener('appinstalled',()=>{
-    installEvent=null;
-    localStorage.removeItem(dismissKey);
-    if(role==='farmer')localStorage.setItem('dairyai-farmer-installed','1');
-    card?.remove();card=null;
-  });
-
-  function manualHelp(){
-    if(!window.isSecureContext)return 'ॲप इन्स्टॉल करण्यासाठी HTTPS पत्ता वापरा.';
-    if(/iPhone|iPad|iPod/i.test(navigator.userAgent))
-      return 'iPhone/iPad: ही लिंक Safari मध्ये उघडा → Share (↑) → Add to Home Screen. WhatsApp मधील ब्राउझरमधून आधी Safari उघडा.';
-    if(/Android/i.test(navigator.userAgent))
-      return 'Android: Chrome मध्ये उघडा → ⋮ मेनू → Install app / Add to Home screen. WhatsApp मधील ब्राउझरमधून Chrome उघडा.';
-    return 'Windows/Mac/Linux: Chrome किंवा Edge मधील ॲप इन्स्टॉल चिन्ह / ⋮ मेनू वापरा. Edge मध्ये Apps → Install this site as an app उपलब्ध असू शकते.';
-  }
-  function target(){
-    const url=new URL(choice.path,location.origin);
-    url.searchParams.set('install','1');
-    const dairy=params.get('dairy_code');
-    if(dairy)url.searchParams.set('dairy_code',dairy);
-    // A WhatsApp activation may carry a non-secret account handoff. Preserve
-    // it when redirecting to the installable role-specific path.
-    if(String(location.hash||'').startsWith('#dairyai_account='))url.hash=location.hash;
-    return url.pathname+url.search+url.hash;
-  }
-  async function tryInstall(button,help){
-    if(!canonical){location.assign(target());return;}
-    if(installEvent){
-      const event=installEvent;installEvent=null;
-      button.disabled=true;
-      try{
-        await event.prompt();
-        const choiceResult=await event.userChoice;
-        if(choiceResult?.outcome==='accepted'){
-          card?.remove();card=null;return;
-        }
-      }catch(_error){/* Installation can be unavailable after a browser update. */}
-      finally{button.disabled=false;}
-    }
-    help.hidden=false;help.textContent=manualHelp();
-  }
-  function show(){
-    if(installed()||card||!document.body)return;
-    card=document.createElement('aside');
-    card.id='dairyai-role-install';
-    card.setAttribute('role','region');
-    card.setAttribute('aria-label','ॲप इन्स्टॉल करा');
-    card.style.cssText='position:fixed;z-index:2147483000;bottom:calc(14px + env(safe-area-inset-bottom,0px));right:12px;left:12px;max-width:420px;margin-left:auto;background:#fff;color:#173e28;border:1px solid #b8dbc5;border-radius:15px;padding:15px;box-shadow:0 9px 36px #09251a36;font:14px/1.5 system-ui,sans-serif';
-    const title=document.createElement('strong');title.textContent='📲 '+choice.name+' — मोबाइल / डेस्कटॉपवर ठेवा';
-    const detail=document.createElement('p');detail.style.margin='6px 0 11px';
-    detail.textContent='एकदाच इन्स्टॉल करा. '+choice.label+' ॲप स्वतंत्र उघडेल; इतर DairyAI ॲप्सही याच डिव्हाइसवर ठेवता येतात.';
-    const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap';
-    const button=document.createElement('button');button.type='button';button.dataset.pwaInstall='1';
-    button.textContent=canonical?'ॲप इन्स्टॉल करा':'इन्स्टॉल पान उघडा';
-    button.style.cssText='border:0;background:#09693e;color:#fff;border-radius:9px;padding:10px 13px;font:inherit;font-weight:700;cursor:pointer';
-    const later=document.createElement('button');later.type='button';later.textContent='नंतर';
-    later.style.cssText='border:1px solid #c8dbcf;background:#fff;color:#375b46;border-radius:9px;padding:10px 13px;font:inherit;cursor:pointer';
-    const help=document.createElement('p');help.hidden=true;help.setAttribute('role','status');
-    help.style.cssText='background:#f0f7f2;padding:10px;border-radius:9px;margin:11px 0 0';
-    button.addEventListener('click',()=>{void tryInstall(button,help);});
-    later.addEventListener('click',()=>{localStorage.setItem(dismissKey,'1');card?.remove();card=null;});
-    actions.append(button,later);card.append(title,detail,actions,help);document.body.append(card);
-  }
-  if(farmerFirst&&!(params.has('welcome')&&/iPhone|iPad|iPod/i.test(navigator.userAgent)))return;
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',show,{once:true});
-  else show();
+/* Role-aware first-run invitation. Installation always requires browser consent. */
+(()=>{
+ 'use strict';
+ const ui=window.DairyAIPrompt;if(!ui)return;
+ let role=ui.roleFor(),installEvent=null,prompt=null,accepted=false,shown=false;
+ const path=location.pathname,params=new URLSearchParams(location.search);
+ const activation=/\/activate$/.test(path)||path==='/onboarding/join.html'||path==='/onboarding/staff.html';
+ const originalLink=activation?location.href: '';
+ // The private page uses the same role manifest (not a token-bearing start URL).
+ if(activation&&role&&document.head){
+   const manifest=document.createElement('link');manifest.rel='manifest';manifest.href='/'+role+'/manifest.webmanifest';document.head.append(manifest);
+   const icon=document.createElement('link');icon.rel='apple-touch-icon';icon.href='/icons/'+role+'-192.png';document.head.append(icon);
+ }
+ const read=key=>{try{return sessionStorage.getItem(key)||''}catch{return ''}};
+ const write=(key,value)=>{try{sessionStorage.setItem(key,value)}catch{}};
+ const installed=()=>!!(window.matchMedia?.('(display-mode: standalone)').matches||
+   window.matchMedia?.('(display-mode: fullscreen)').matches||navigator.standalone===true);
+ const apple=()=>/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Macintosh/i.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+ const mobile=()=>apple()||/Android/i.test(navigator.userAgent);
+ const key=()=> 'dairyai-install-session-'+role;
+ function manualHelp(){
+   if(!window.isSecureContext)return 'ॲप इन्स्टॉल करण्यासाठी सुरक्षित HTTPS लिंक वापरा. ब्राउझरमध्येही काम सुरू ठेवता येईल.';
+   if(apple())return 'Safari मध्ये उघडा.\n1. Share (↑) दाबा.\n2. Add to Home Screen निवडा.\n3. दिसल्यास Open as Web App सुरू करा आणि Add दाबा.';
+   if(/Android/i.test(navigator.userAgent))return 'Chrome किंवा समर्थित ब्राउझरमध्ये लिंक उघडा.\n⋮ मेनू → Install app / Add to Home screen. WhatsApp मध्ये असल्यास बाहेरील ब्राउझरमध्ये उघडा.';
+   return 'Chrome / Edge मध्ये पत्त्याजवळील Install चिन्ह किंवा ⋮ मेनू → Install app वापरा. उपलब्ध नसेल तर ब्राउझरमध्ये सुरू ठेवा.';
+ }
+ function target(){
+   const url=new URL('/'+role+'/',location.origin);url.searchParams.set('install','1');
+   const dairy=params.get('dairy_code');if(dairy)url.searchParams.set('dairy_code',dairy);
+   if(String(location.hash||'').startsWith('#dairyai_account='))url.hash=location.hash;
+   return url.pathname+url.search+url.hash;
+ }
+ async function copyInvite(h){
+   // The private link is copied only on explicit user action; never saved in storage.
+   if(!originalLink)return;
+   try{await navigator.clipboard.writeText(originalLink);h.showHelp('वैयक्तिक लिंक कॉपी झाली. '+(role==='farmer'?'ॲप उघडून “वैयक्तिक लिंक टाका” मध्ये पेस्ट करा.':'PIN तयार करण्यासाठी हीच लिंक पुन्हा उघडा.')+'\n'+manualHelp());}
+   catch{h.showHelp('WhatsApp मधील मूळ वैयक्तिक लिंक जतन करा.\n'+manualHelp());}
+ }
+ async function tryInstall(h){
+   if(!activation&&path!=='/'+role+'/'){location.assign(target());return;}
+   if(installEvent){
+     const event=installEvent;installEvent=null;h.button.disabled=true;
+     try{
+       await event.prompt();const choice=await event.userChoice;
+       if(choice?.outcome==='accepted'){
+         accepted=true;write(key(),'accepted');
+         if(activation){h.close();prompt=null;return;}
+         h.close();prompt=null;return;
+       }
+     }catch{/* browser rejected / prompt no longer available */}
+     finally{h.button.disabled=false;}
+   }
+   h.showHelp(manualHelp()+(activation?'\n'+(role==='farmer'?'खाते सुरू करण्यापूर्वी मूळ वैयक्तिक लिंक जतन करा. ॲपमधील लिंक टाका पर्याय वापरता येईल.':'PIN तयार करण्यासाठी मूळ लिंक पुन्हा उघडा.'):''));
+ }
+ function show({validated=false,force=false}={}){
+   if(!role||installed()||shown||accepted||!document.body)return;
+   // Do not obstruct a private activation until the server validates the invitation.
+   if(activation&&!validated)return;
+   if(!force&&!params.has('install')&&read(key()))return;
+   prompt=ui.open({kind:'install',role,title:ui.names[role],
+     detail:mobile()?'मुख्य स्क्रीनवरून थेट ॲप उघडा.':'संगणकावरून थेट ॲप उघडा.',
+     action:apple()?'इन्स्टॉल कसे करायचे?':'↓ ॲप डाउनलोड करा',
+     secondary:activation?'वैयक्तिक लिंक कॉपी करा':'इन्स्टॉल होत नाही?',
+     later:activation?'खाते सुरू करा / ब्राउझरमध्ये सुरू ठेवा':'ब्राउझरमध्ये सुरू ठेवा',
+     onAction:tryInstall,onSecondary:h=>activation?copyInvite(h):h.showHelp(manualHelp()),onDismiss:()=>write(key(),'later')});
+   if(prompt){shown=true;if(apple())prompt.showHelp(manualHelp()+(activation?(role==='farmer'?'\nआधी वैयक्तिक लिंक कॉपी करा. मुख्य स्क्रीनवरील ॲप उघडून “वैयक्तिक लिंक टाका” निवडा.':'\nPIN तयार करण्यासाठी मूळ वैयक्तिक लिंक पुन्हा उघडा.') :''));}
+ }
+ window.DairyAIInstall=Object.freeze({
+   activationReady(nextRole){if(!ui.names[nextRole])return;role=nextRole;show({validated:true});},
+   show(){shown=false;show({validated:activation,force:true});}
+ });
+ window.addEventListener('beforeinstallprompt',event=>{
+   if(!role||installed())return;event.preventDefault();installEvent=event;
+   if(prompt)prompt.button.textContent='↓ ॲप डाउनलोड करा';
+ });
+ window.addEventListener('appinstalled',()=>{
+   if(!role)return;accepted=true;write(key(),'accepted');
+   if(role==='farmer'){try{localStorage.setItem('dairyai-farmer-installed','1')}catch{}}
+   if(prompt&&!activation){prompt.close();prompt=null;}
+ });
+ if(!role)return;
+ if(installed()){if(role==='farmer'){try{localStorage.setItem('dairyai-farmer-installed','1')}catch{}}return;}
+ if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('/service-worker.js',{scope:'/',updateViaCache:'none'}).catch(()=>{});
+ if(!activation){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>show(),{once:true});else show();}
 })();

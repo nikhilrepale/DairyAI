@@ -33,6 +33,13 @@
    if(!invite||invite.length<40){$('staffWelcome').textContent='निमंत्रण उपलब्ध नाही';fail('योग्य WhatsApp निमंत्रण लिंक उघडा.');return;}
    try{const result=await api('/api/staff-activation/info',{invite});
      activationRole=result.role;
+     const rolePath=activationRole==='OWNER'?'owner':'collector';
+     // Legacy private URLs (and wrong-role URLs) retain their fragment while routing
+     // to the correct installable scope. Do not redeem the one-use token here.
+     if(location.pathname!=='/'+rolePath+'/activate'&&typeof location.replace==='function'){
+       location.replace('/'+rolePath+'/activate?invite=1#invite='+encodeURIComponent(invite));return;
+     }
+     window.DairyAIInstall?.activationReady(rolePath);
      if(activationRole==='OWNER'){
        $('staffPinLabel').textContent='नवीन ४ अंकी PIN';
        $('staffPin').setAttribute('maxlength','4');

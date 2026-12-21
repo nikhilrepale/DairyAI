@@ -66,7 +66,7 @@ test('all roles expose manual PWA update checks, and installed version is inspec
   assert.match(update,/window\.DairyAIUpdate=Object\.freeze\(\{check,version:RELEASE\}\)/);
   assert.match(update,/reg\.update\(\)/);
   assert.match(update,/pending\.postMessage\(\{type:'DAIRYAI_ACTIVATE_UPDATE'\}\)/);
-  assert.match(update,/if\(!farmer&&!confirm\(/); // never reload offline drafts without consent
+  assert.match(update,/await guard\(\)/); // never reload pending / unsaved work
     assert.match(main,/'pwa_release': RELEASE/);
     assert.match(sw,new RegExp('dairyai-shell-v'+release+'-'));
   assert.match(sw,/"\/pwa-update\.js"/);

@@ -94,15 +94,15 @@ test('new invitation reactivates canonical existing PWA without forcing reinstal
   const manifest=JSON.parse(read('ecosystem/farmer-manifest.json'));
   assert.equal(manifest.id,'/ecosystem/farmer.html');assert.equal(manifest.start_url,'/farmer/');
 });
-test('installed farmer should not receive an install banner after new invite',()=>{
-  let created=0;
+test('installed farmer should not receive an install dialog after new invite',()=>{
+  let shown=0;
   vm.runInNewContext(read('pwa-install.js'),{
-    document:{readyState:'complete',createElement(){created++;throw Error('unexpected install UI')}},
-    localStorage:store(new Map([['dairyai-farmer-installed','1']])),
-    navigator:{userAgent:'Android'},window:{matchMedia:()=>({matches:false})},
+    document:{readyState:'complete',body:{}},
+    localStorage:store(),
+    navigator:{userAgent:'Android'},window:{matchMedia:()=>({matches:true}),addEventListener(){},DairyAIPrompt:{roleFor:()=> 'farmer',open(){shown++;}}},
     location:{pathname:'/farmer/',search:'?welcome=1'},URLSearchParams
   });
-  assert.equal(created,0);
+  assert.equal(shown,0);
 });
 
 test('existing icon can activate a pasted link without switching browser or accepting another origin',async()=>{
@@ -124,6 +124,10 @@ test('service worker never intercepts private activation navigations or new publ
  }
  assert.equal(intercept('/farmer/activate?invite=secret'),null);
  assert.equal(intercept('/farmer/?invite=secret'),null);
+ assert.equal(intercept('/owner/activate'),null);
+ assert.equal(intercept('/collector/activate'),null);
+ assert.equal(intercept('/onboarding/staff.html'),null);
+ assert.equal(intercept('/onboarding/pwa-install.js','cors'),null);
  assert.equal(intercept('/onboarding/join.html?invite=secret'),null);
  assert.equal(intercept('/ref-assets/benefits-v433.js','cors'),null);
  assert.equal((await intercept('/farmer/')).status,200);

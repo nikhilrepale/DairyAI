@@ -42,7 +42,8 @@ function installPage(pathname,options={}){
       setAttribute(){},addEventListener:(event,fn)=>{listeners[event]=fn;},
       trigger:(name)=>listeners[name]?.(),
       append(...items){this.children.push(...items);},
-      querySelector(selector){return selector==='[data-pwa-install]'?this.children.flatMap(x=>x.children||[]).find(x=>x.dataset?.pwaInstall):null;},
+      querySelector(selector){return selector==='[data-pwa-install]'?this.children.find(x=>x.dataset?.pwaInstall==='1'):null;},
+      showModal(){this.open=true;},close(){this.open=false;},
       remove(){this.removed=true;}};
   };
   const body={append(el){created.push(el);}};
@@ -53,9 +54,11 @@ function installPage(pathname,options={}){
   const window={isSecureContext:true,matchMedia:()=>({matches:!!options.standalone}),
     addEventListener:(name,handler)=>{handlers[name]=handler;}};
   const localStorage={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
-  vm.runInNewContext(read('pwa-install.js'),{document,window,location,localStorage,navigator:{
-    userAgent:'Mozilla/5.0 (Windows NT 10.0)',standalone:false},URL,URLSearchParams});
-  return {handlers,created,location};
+  const ctx=vm.createContext({document,window,location,localStorage,sessionStorage:localStorage,navigator:{
+    userAgent:options.userAgent||'Mozilla/5.0 (Windows NT 10.0)',standalone:false},URL,URLSearchParams});
+  vm.runInContext(read('ecosystem/pwa-dialog.js'),ctx);
+  vm.runInContext(read('pwa-install.js'),ctx);
+  return {handlers,created,location,window,store};
 }
 
 test('owner install button calls browser install prompt from user action',async()=>{
@@ -89,4 +92,25 @@ test('collector and farmer tokens do not share the owner integration key',()=>{
   assert.match(read('ecosystem/app.js'),/dairyai-farmer-token/);
   assert.doesNotMatch(read('ecosystem/collector-fast.js'),/dairyai-v3-token/);
   assert.doesNotMatch(read('ecosystem/app.js'),/dairyai-v3-token/);
+});
+
+test('first visit farmer and collector always see an install action, even without a native prompt',()=>{
+ for(const role of ['farmer','collector']){
+  const v=installPage('/'+role+'/');
+  assert.equal(v.created.length,1);
+  const dialog=v.created[0];assert.equal(dialog.tag,'dialog');
+  dialog.querySelector('[data-pwa-install]').trigger('click');
+  assert.ok(dialog.children.some(n=>String(n.textContent).includes('Install')));
+ }
+});
+test('iPhone gets Safari instructions instead of a missing native prompt',()=>{
+ const v=installPage('/farmer/',{userAgent:'iPhone'});
+ assert.equal(v.created.length,1);
+ assert.ok(v.created[0].children.some(el=>String(el.textContent).includes('Add to Home Screen')));
+});
+test('private activation only prompts after verified role/account information',()=>{
+ const v=installPage('/farmer/activate?invite=test');
+ assert.equal(v.created.length,0);
+ v.window.DairyAIInstall.activationReady('farmer');
+ assert.equal(v.created.length,1);
 });

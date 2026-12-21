@@ -23,7 +23,7 @@
   function notice(text,isError=false){const el=$('staffInviteNotice');if(!el)return;el.hidden=false;el.className=isError?'bad':'good';el.textContent=text;}
   function renderRow(user){
     const el=document.createElement('article');el.className='staff-entry';
-    el.innerHTML=`<div class="staff-person"><div class="staff-initial">${esc((user.name||'U').slice(0,1))}</div><div class="staff-person-data"><strong>${esc(user.name)}</strong><div class="hint">${esc(user.phone||'मोबाईल क्रमांक नाही')}${user.center_id?' · केंद्र नेमलेले':''}</div><span class="staff-status ${esc(user.activation.toLowerCase())}">${statusText(user.activation)}</span></div></div><div class="staff-actions"><button type="button" class="staff-send" ${user.phone?'':'disabled'}>${user.activation==='ACTIVE'?'WhatsApp PIN रीसेट लिंक':'WhatsApp लिंक पाठवा'}</button><button type="button" class="secondary staff-phone">${user.phone?'मोबाईल बदला':'मोबाईल जोडा'}</button></div>`;
+    el.innerHTML=`<div class="staff-person"><div class="staff-initial">${esc((user.name||'U').slice(0,1))}</div><div class="staff-person-data"><strong>${esc(user.name)}</strong><div class="hint">${esc(user.phone||'मोबाईल क्रमांक नाही')}${user.center_id?' · केंद्र नेमलेले':''}</div><span class="staff-status ${esc(user.activation.toLowerCase())}">${statusText(user.activation)}</span></div></div><div class="staff-actions"><button type="button" class="staff-send dai-whatsapp" ${user.phone?'':'disabled'}>${user.activation==='ACTIVE'?'WhatsApp PIN रीसेट लिंक':'WhatsApp लिंक पाठवा'}</button><button type="button" class="secondary staff-phone">${user.phone?'मोबाईल बदला':'मोबाईल जोडा'}</button></div>`;
     el.querySelector('.staff-phone').addEventListener('click',()=>editPhone(user));
     el.querySelector('.staff-send').addEventListener('click',()=>invite(user));
     return el;
@@ -52,17 +52,20 @@
     const desc=document.createElement('p');desc.className='hint';desc.textContent='फक्त वैयक्तिक, एकदाच वापरता येणारी लिंक पाठवा. कोणताही OTP किंवा सक्रियता कोड लागत नाही. WhatsApp मध्ये Send स्वतः दाबावे लागेल.';
     const textarea=document.createElement('textarea');textarea.readOnly=true;textarea.rows=9;textarea.value=data.message;
     const controls=document.createElement('div');controls.className='staff-actions';
-    const a=document.createElement('a');a.className='staff-wa';a.target='_blank';a.rel='noopener noreferrer';
+    const a=document.createElement('a');a.className='staff-wa dai-whatsapp';a.target='_blank';a.rel='noopener noreferrer';
     a.href=`https://wa.me/91${encodeURIComponent(data.phone)}?text=${encodeURIComponent(data.message)}`;a.textContent='WhatsApp उघडा आणि पाठवा';
     const copy=document.createElement('button');copy.type='button';copy.className='secondary';copy.textContent='संदेश कॉपी करा';
     copy.onclick=async()=>{try{await navigator.clipboard.writeText(data.message);notice('संदेश कॉपी झाला.')}catch{textarea.select();document.execCommand('copy');notice('संदेश कॉपी करण्याचा प्रयत्न केला.')}};
-    controls.append(a,copy);panel.append(heading,desc,textarea,controls);panel.scrollIntoView({behavior:'smooth',block:'nearest'});
+    controls.append(a,copy);panel.append(heading,desc,textarea,controls);panel.scrollIntoView({behavior:'smooth',block:'nearest'});return a.href;
   }
   async function invite(user){
-    if(!confirm(`${user.name} (${user.phone}) यांना WhatsApp निमंत्रण तयार करायचे? आधीचा न वापरलेला दुवा रद्द होईल.`))return;
-    try{const data=await api(`/api/platform/dairies/${current}/staff/${user.user_id}/invite`,'POST');
-      openShare(user,data);notice('नवीन एक-वेळ लिंक तयार झाली. WhatsApp उघडून Send दाबा.');await reload(current);
-    }catch(ex){notice(ex.message,true)}
+    if(['ACTIVE','PENDING'].includes(user.activation)&&!confirm(`${user.name} (${user.phone}) यांना नवीन WhatsApp निमंत्रण तयार करायचे? आधीचा न वापरलेला दुवा रद्द होईल.`))return;
+    const dairyId=current,tab=window.DairyAIWhatsApp?.reserveShare();
+    try{const data=await api(`/api/platform/dairies/${dairyId}/staff/${user.user_id}/invite`,'POST');
+      if(dairyId!==current){window.DairyAIWhatsApp?.cancelShare(tab);return;}
+      const share=openShare(user,data);
+      if(!window.DairyAIWhatsApp?.launchShare(tab,share))window.DairyAIWhatsApp?.cancelShare(tab);notice('नवीन एक-वेळ लिंक तयार झाली. WhatsApp उघडून Send दाबा.');await reload(current);
+    }catch(ex){window.DairyAIWhatsApp?.cancelShare(tab);notice(ex.message,true)}
   }
   function render(dairyId){
     current=dairyId;seq++;const root=$('platformStaff');if(!root)return;

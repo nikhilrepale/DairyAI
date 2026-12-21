@@ -34,7 +34,7 @@ def test_role_manifests_and_icons():
         html = client.get(f"/{role}/")
         assert html.status_code == 200
         assert f'/icons/{role}-192.png' in html.text
-        assert '/ecosystem/branding.css?v=452' in html.text
+        assert '/ecosystem/branding.css?v=453' in html.text
     assert len(hashes) == 6
 
 
