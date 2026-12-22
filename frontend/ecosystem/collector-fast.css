@@ -236,3 +236,8 @@
  body .scrolltable,body .table-wrap,body .receipt-table-wrap,body .grid-wrap,body .table-scroll{max-height:none;height:auto;overflow-x:auto;overflow-y:hidden;touch-action:auto;overscroll-behavior:auto}
  body img{touch-action:auto}
 }
+
+/* No empty status chips or empty receipt boxes in everyday entry. */
+.collectorApp .rstatus:empty,.collectorApp #syncReceipt:empty,.collectorApp #feedReceipt[hidden]{display:none!important}
+.collectorApp .rstatus.recorded{color:#176548;background:transparent;font-variant-numeric:tabular-nums;font-weight:700}
+.collectorApp .selectedFarmerHeader .rstatus.recorded{display:none}

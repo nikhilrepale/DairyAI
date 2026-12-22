@@ -5,7 +5,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'../ecosystem/app.js'),'utf8');
 function fixture(){
-  const ctx=vm.createContext({state:{seenIds:new Set(),session:{dairy:'चाचणी'},profile:{name:'दिलीप'}},currency:v=>'₹'+Number(v).toFixed(2),esc:v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')});
+  const ctx=vm.createContext({DairyAIBillLayout:require('../ecosystem/bill-layout.js'),state:{seenIds:new Set(),session:{dairy:'चाचणी'},profile:{name:'दिलीप'}},currency:v=>'₹'+Number(v).toFixed(2),esc:v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')});
   const cut=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
   vm.runInContext(cut('  const inboxRecent','  async function downloadProtectedPdf')+'\n'+cut('  function compactMetric','  function latestFinalizedFarmerBill'),ctx);
   return ctx;
@@ -48,15 +48,15 @@ test('V447 farmer receipt pairs shifts per date and includes complete bill',()=>
   const c=fixture();
   c.bill={name:'दिलीप',milk_amount:'120',litres:'3',feed_amount:'160',total_earnings:'120',total_deductions:'160',final_payable:'-40',feed_lines:[{date:'2026-12-21',amount:'160',items:[{product:'Hira',quantity:'1.000',unit:'BAG',amount:'160'}]}],milk_lines:[{date:'2026-12-21',session:'morning',litres:'3',fat:'3.5',snf:'8.5',rate:'40',amount:'120'}]};
   const html=vm.runInContext('farmerBillMarkup(bill,"2026-12-21","2026-12-31")',c);
-  assert.equal((html.match(/<tbody>/g)||[]).length,12);
-  assert.equal((html.match(/<tr>/g)||[]).length,15);
+  assert.equal((html.match(/<tbody>/g)||[]).length,13);
+  assert.equal((html.match(/<tr>/g)||[]).length,16);
   assert.match(html,/21–31 डिसेंबर 2026/);
   assert.match(html,/डेअरीला द्यायची रक्कम/);
   assert.match(html,/₹40\.00/);
   assert.match(html,/दर ₹/);
   assert.match(html,/Hira/);
-  assert.match(html,/class="receipt-finance-grid"/);
-  assert.ok(html.indexOf('farmer-register')<html.indexOf('receipt-finance-grid'));
+  assert.match(html,/class="v458-finance"/);
+  assert.ok(html.indexOf('farmer-register')<html.indexOf('v458-finance'));
   assert.ok(html.indexOf('Hira')<html.indexOf('डेअरीला द्यायची रक्कम'));
   assert.doesNotMatch(html,/23-12-2026/);
 });

@@ -1,6 +1,9 @@
-const CACHE_NAME = "dairyai-shell-v456-flowing-register";
+const CACHE_NAME = "dairyai-shell-v458-recovery";
 const SHELL_ASSETS = [
   "/ecosystem/branding.css",
+  "/ecosystem/input-controls.css",
+  "/ecosystem/bill-layout.css",
+  "/ecosystem/bill-layout.js",
   "/ecosystem/pwa-dialog.css",
   "/ecosystem/pwa-dialog.js",
   "/icons/brand.svg",
@@ -68,6 +71,9 @@ const SHELL_ASSETS = [
 // it can activate. A failed update keeps the previous worker and cache usable.
 const REQUIRED_SHELL_ASSETS = [
   "/ecosystem/branding.css",
+  "/ecosystem/input-controls.css",
+  "/ecosystem/bill-layout.css",
+  "/ecosystem/bill-layout.js",
   "/ecosystem/pwa-dialog.css",
   "/ecosystem/pwa-dialog.js",
   "/icons/brand.svg",

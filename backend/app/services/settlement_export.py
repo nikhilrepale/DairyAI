@@ -14,13 +14,18 @@ HEADERS = (
     'Roll No','Farmer Name','Centre','Term Start','Term End','Litres','Milk Amount',
     'Anamat Savings','Anamat Rate / L','Difference Profit','Rebate / Bonus',
     'Cattle Feed','Advance Installment','Advance Interest','Application Charges','Management Deduction','Other Deductions',
-    'Total Earnings','Total Deductions','Final Payable','Amount to Pay','Carry Forward','Remaining Advance','Previous Balance','Ghasara Litres','Ghasara Deduction'
+    'Total Earnings','Total Deductions','Final Payable','Amount to Pay','Unpaid Deductions','Remaining Advance','Opening Overdue','Ghasara Litres','Ghasara Deduction',
+    'Feed Purchases','Feed Outstanding','Interest Outstanding','Anamat Outstanding','Ghasara Outstanding',
+    'App Fee Outstanding','Management Outstanding','Rate Difference Outstanding','Other Outstanding','Legacy Outstanding',
+    'Total Outstanding','Rate Difference Recovered','Legacy Recovered'
 )
 FIELDS = (
     'code','name','center_name',None,None,'litres','milk_amount','anamat_amount','anamat_rate',
     'difference_amount','rebate_amount','feed_amount','advance_principal','advance_interest',
     'application_charges','management_deduction','other_deductions','total_earnings','total_deductions','payable','payout',
-    'carry_forward','advance_outstanding_after','opening_carry_forward','ghasara_litres','ghasara_amount'
+    'carry_forward','advance_outstanding_after','opening_carry_forward','ghasara_litres','ghasara_amount',
+    'feed_purchase_amount','due:feed','due:advance_interest','due:anamat','due:ghasara','due:platform_fee',
+    'due:management','due:rate_difference','due:other','due:legacy','outstanding_total','rate_difference_recovered','legacy_recovered'
 )
 
 
@@ -35,6 +40,8 @@ def _column(index: int) -> str:
 def _cell(col: int, row: int, value, *, numeric=False, header=False, litres=False) -> str:
     ref=f'{_column(col)}{row}'
     if numeric:
+        if value is None:
+            return f'<c r="{ref}"/>'
         try:
             dec=Decimal(str(value if value not in (None, '') else '0'))
         except InvalidOperation as exc:
@@ -67,17 +74,26 @@ def build_settlement_xlsx(bills: list[dict], start: str, end: str) -> bytes:
             elif field=='other_deductions':
                 from .bill_presentation import deduction_parts
                 values.append(deduction_parts(bill)[1])
+            elif field.startswith('due:'):
+                # Historical snapshots have no category breakdown. Leave them blank.
+                values.append(bill.get('recovery',{}).get('categories',{}).get(field[4:],{}).get('outstanding'))
+            elif field=='legacy_recovered':
+                values.append(bill.get('recovery',{}).get('categories',{}).get('legacy',{}).get('recovered'))
+            elif field=='feed_purchase_amount':
+                values.append(bill.get(field, bill.get('feed_amount')))
+            elif field=='outstanding_total':
+                values.append(bill.get(field))
             else: values.append(bill.get(field) or '0')
         rows.append(f'<row r="{row_index}">'+''.join(
             _cell(i,row_index,val,numeric=(i>=6),litres=FIELDS[i-1] in ('litres','ghasara_litres')) for i,val in enumerate(values,1))+'</row>')
-    widths=[15,32,22,16,16,12,18,18,16,18,17,16,18,17,18,20,18,18,18,18,18,18,18,18,16,20]
+    widths=[15,32,22,16,16,12,18,18,16,18,17,16,18,17,18,20,18,18,18,18,18,18,18,18,16,20]+[22]*(len(HEADERS)-26)
     cols=''.join(f'<col min="{i}" max="{i}" width="{w}" customWidth="1"/>'
                  for i,w in enumerate(widths,1))
     worksheet=('<?xml version="1.0" encoding="UTF-8"?>'
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
       '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
       '<cols>'+cols+'</cols><sheetData>'+''.join(rows)+'</sheetData>'
-      f'<autoFilter ref="A1:Z{len(bills)+1}"/></worksheet>')
+      f'<autoFilter ref="A1:{_column(len(HEADERS))}{len(bills)+1}"/></worksheet>')
     types=('<?xml version="1.0" encoding="UTF-8"?>'
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'

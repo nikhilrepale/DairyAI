@@ -202,12 +202,14 @@ def test_unpaid_negative_balance_carries_into_next_period(client, owner):
     assert b1['carry_forward']=='150.00'
     assert client.post('/api/v2/billing/finalize',headers=owner,json={'start':str(first_start),
         'end':str(first_end)}).status_code==200
-    # A later bill includes prior unpaid negative settlement, with no new transactions.
+    # A later bill includes prior unpaid cattle feed, without a new deduction if there are no earnings.
     u2=f'?start={second_start}&end={second_end}'
     prev2=client.get('/api/v2/billing/preview'+u2,headers=owner).json()
     b2=next(b for b in prev2['bills'] if b['customer_id']==cid)
     assert b2['opening_carry_forward']=='150.00'
-    assert b2['payable']=='-150.00'
+    assert b2['payable']=='0.00'
+    assert b2['recovery']['categories']['feed']['old_remaining']=='150.00'
+    assert b2['total_deductions']=='0.00'
 
 def test_structured_rate_chart_scan_persists_metadata(client, owner):
     from app.database import SessionLocal

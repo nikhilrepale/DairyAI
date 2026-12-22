@@ -52,7 +52,7 @@ def feed_register(b):
         if not items or gap:
             rows.append({'date':line.get('date'), 'product':'तपशील उपलब्ध नाही',
                          'amount':str(gap)})
-    gap = dec(b.get('feed_amount')) - sum((dec(r['amount']) for r in rows), ZERO)
+    gap = dec(b.get('feed_purchase_amount', b.get('feed_amount'))) - sum((dec(r['amount']) for r in rows), ZERO)
     if gap:
         rows.append({'date':None,'product':'तपशील उपलब्ध नाही','amount':str(gap)})
     return rows
@@ -60,6 +60,9 @@ def feed_register(b):
 
 def deduction_parts(b):
     """Split the historical aggregate without assuming unrecorded prior debt."""
+    if (b.get('recovery') or {}).get('version') == 458:
+        cats = b['recovery']['categories']
+        return dec(cats['legacy']['recovered']), dec(cats['other']['recovered']), False
     difference = max(ZERO, -dec(b.get('difference_amount')))
     carry = dec(b.get('opening_carry_forward'))
     combined = dec(b.get('other_deductions', carry + difference))
@@ -77,6 +80,8 @@ def bill_breakdown(b):
     if year_end is None:
         year_end = dec(b.get('annual_rebate', b.get('rebate_amount'))) - special
     carry, other, unknown = deduction_parts(b)
+    recovery = b.get('recovery') or {}
+    modern = recovery.get('version') == 458
     credits = [('दूध जमा', b.get('milk_amount')), ('दर फरक जमा', max(ZERO, diff)),
                ('वार्षिक परतावा', year_end), ('बक्षीस', special),
                ('अनामत वितरण', b.get('anamat_distribution')), ('इतर जमा', b.get('other_earnings'))]
@@ -88,6 +93,31 @@ def bill_breakdown(b):
               ('दर फरक कपात', max(ZERO, -diff)),
               ('व्यवस्थापन / इंधन खर्च', b.get('management_deduction')),
               ('जुनी कपात (तपशील उपलब्ध नाही)' if unknown else 'इतर कपात', other)]
+    finance_deductions = []
+    if modern:
+        from .recovery import LABELS
+        for category in recovery['priority']:
+            item = recovery['categories'][category]
+            label = LABELS[category]
+            if category == 'advance_principal':
+                due = dec(item['old_due'])+dec(item['new_due'])
+                if due or dec(item['outstanding']):
+                    finance_deductions.append({'label':label,'due':str(due),
+                        'previous_due':item['old_due'], 'recovered':item['recovered'],
+                        'outstanding':item['outstanding'], 'category':category})
+                continue
+            for origin in ('old','new'):
+                due = dec(item[origin+'_due'])
+                if not due:
+                    continue
+                row_label = ('मागील '+label+' बाकी') if origin=='old' and category!='legacy' else label
+                if category=='ghasara' and origin=='new':
+                    row_label += ' ('+short_number(b.get('ghasara_litres'))+' लि.)'
+                finance_deductions.append({'label':row_label, 'due':str(due),
+                    'recovered':item[origin+'_recovered'],'outstanding':item[origin+'_remaining'],
+                    'category':category})
+        debits = [(r['label'],r['recovered']) for r in finance_deductions]
+        unknown = False
     credits = [(label, dec(value)) for label, value in credits if dec(value)]
     debits = [(label, dec(value)) for label, value in debits if dec(value)]
     computed_credit = sum((value for _, value in credits), ZERO)
@@ -96,7 +126,7 @@ def bill_breakdown(b):
     debit_total = dec(b['total_deductions']) if b.get('total_deductions') is not None else computed_debit
     payable = dec(b.get('final_payable', b.get('payable')))
     breakdown = {
-        'version': 448, 'legacy_unknown_deduction': unknown,
+        'version': 458 if modern else 448, 'legacy_unknown_deduction': unknown,
         'credits': [[label, str(value)] for label, value in credits],
         'deductions': [[label, str(value)] for label, value in debits],
         'total_earnings': str(credit_total), 'total_deductions': str(debit_total),
@@ -106,8 +136,42 @@ def bill_breakdown(b):
         'payable': str(payable), 'net_difference': str(payable-(credit_total-debit_total)),
     }
 
+    if modern:
+        outstanding = dec(recovery['total_outstanding'])
+        recovered_sum = sum((dec(r['recovered']) for r in finance_deductions), ZERO)
+        outstanding_sum = sum((dec(r['outstanding']) for r in finance_deductions), ZERO)
+        # The finalization gate also checks the outstanding column and payout.
+        breakdown['outstanding_detail_difference'] = str(outstanding-outstanding_sum)
+        breakdown['recovery_detail_difference'] = str(dec(recovery['total_recovered'])-recovered_sum)
+    else:
+        # Historical amounts remain unchanged; do not infer an unpaid category.
+        loan = dec(b.get('advance_outstanding_after', b.get('advance_outstanding')))
+        legacy_due = max(ZERO, dec(b.get('carry_forward', -payable)))
+        outstanding = loan + legacy_due
+        for label, value in debits:
+            loan_balance = loan if label=='उचल हप्ता' else ZERO
+            finance_deductions.append({'label':label, 'due':str(value), 'recovered':str(value), 'outstanding':str(loan_balance)})
+            if loan_balance:
+                loan = ZERO
+        if loan:
+            finance_deductions.append({'label':'उचल बाकी','due':'0','recovered':'0','outstanding':str(loan)})
+        if legacy_due:
+            finance_deductions.append({'label':'बिलाची बाकी (जुना तपशील)','due':'0','recovered':'0','outstanding':str(legacy_due)})
+    breakdown['finance_deductions'] = finance_deductions
+    breakdown['total_outstanding'] = str(outstanding)
     breakdown['receipt_rows'] = receipt_summary(breakdown)
     return breakdown
+
+
+def recovery_row_label(row):
+    """Human-readable detail used by PDF and UI; amount column is actual recovery."""
+    label = row['label']
+    due, recovered = dec(row['due']), dec(row['recovered'])
+    if due != recovered:
+        label += ' - देय ₹'+short_number(due)
+    if dec(row.get('previous_due')):
+        label += ' (मागील ₹'+short_number(row['previous_due'])+')'
+    return label
 
 
 def receipt_summary(b):
@@ -127,7 +191,7 @@ def receipt_summary(b):
             rows.append({'label':title,'value':b[total],'kind':'total'})
     payable = dec(b['payable'])
     label = ('डेअरीला द्यायची रक्कम' if payable < 0 else
-             'तुम्हाला मिळणारी रक्कम' if payable > 0 else 'हिशोब शून्य')
+             'तुम्हाला मिळणारी रक्कम' if payable > 0 or b['version']==458 else 'हिशोब शून्य')
     rows.append({'label':label,'value':str(abs(payable)),
                  'kind':'owed' if payable<0 else 'payable'})
     return rows

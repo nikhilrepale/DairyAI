@@ -22,7 +22,7 @@ assert.doesNotMatch(app,/\$\{values\(rows\)\}\$\{selectedBills\}/,
   'the finalized bill is not duplicated as a separate section in milk records');
 assert.match(app,/\['अनामत',snapshot\.anamat_amount\]/,
   'anamat remains a single item under deductions, not a separate bill');
-assert.match(app,/receipt-table-wrap/);
+assert.match(fs.readFileSync(path.join(root,'frontend/ecosystem/bill-layout.js'),'utf8'),/receipt-table-wrap/);
 assert.match(app,/data-step/);
 assert.match(app,/\['फॅट'\]|फॅट/);
 assert.match(css,/receipt-table-wrap/);

@@ -1,0 +1,30 @@
+/* Matching mobile/desktop settlement register and corresponding outstanding dues. */
+.v458-milk-register{width:100%;max-width:100%;min-width:0;overflow:visible}
+.v458-milk-register table{width:100%;max-width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:clamp(9px,2.65vw,14px)}
+.v458-milk-register :is(th,td){padding:4px 1px;vertical-align:middle;text-align:right;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.v458-milk-register thead th,.v458-milk-register tbody th{text-align:center}
+.v458-milk-register thead th{background:#e6f0e7;color:#174b30}
+.v458-milk-register tbody{border-top:1px solid #dce6de}
+.v458-milk-register tbody:nth-of-type(even){background:#f5f8f5}
+.v458-milk-register td small{display:block;font-size:9px}
+.v458-milk-register table :is(td,th)+:is(td,th),body[data-view="farmer"] .v447-receipt .v458-milk-register table :is(td,th)+:is(td,th){border-left:1px solid #cdded1}
+.v458-milk-register table .shift-divider,body[data-view="farmer"] .v447-receipt .v458-milk-register table .shift-divider{border-left:1px solid #8aab96}
+.v458-finance{width:100%;max-width:100%;min-width:0;margin:8px 0;border:1px solid #dce6de;border-radius:6px;overflow:hidden}
+.v458-finance-table{width:100%;min-width:0!important;table-layout:fixed;border-collapse:collapse;font-size:clamp(11px,3vw,15px);font-variant-numeric:tabular-nums;line-height:1.35}
+.v458-finance-table :is(th,td){padding:5px 4px;vertical-align:middle;white-space:normal;overflow-wrap:anywhere;border-bottom:1px solid #dce6de;border-right:1px solid #dce6de}
+.v458-finance-table th{font-weight:500;text-align:left}
+.v458-finance-table td,.v458-finance-table thead th:not(:first-child){text-align:right}
+.v458-finance-table th small{display:block;font-size:.85em;line-height:1.3;color:#687c6e}
+.v458-finance-table thead,.v458-credit-total{background:#e6f0e7;color:#174b30}
+.v458-finance-table :is(th,td):last-child{background:#faf1e5;color:#815022;border-right:0}
+.v458-finance-table .v458-deduction td:nth-child(2),.v458-debit-total{color:#8e372e}
+.v458-debit-total{background:#f9e9e6}
+.v458-finance-table :is(thead,.v458-credit-total,.v458-debit-total) :is(th,td){font-weight:700}
+.v458-finance-table tr:last-child :is(th,td){border-bottom:0}
+.recovery-priority-list{list-style:none;margin:10px 0;padding:0}
+.recovery-priority-list li{display:grid;grid-template-columns:28px minmax(0,1fr) 44px 44px;align-items:center;gap:6px;border-bottom:1px solid #dce6de;padding:5px 0}
+.recovery-priority-list button{min-width:44px;min-height:44px;border:1px solid #ccdcd0;border-radius:8px;background:white;color:#174b30;font-weight:bold;font-size:18px}
+.recovery-priority-list button:disabled{opacity:.3}
+.recovery-priority-list .priority-index{color:#64766a;text-align:center;font-variant-numeric:tabular-nums}
+
+.v458-feed-table td:last-child {color:inherit;background:transparent}

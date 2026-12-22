@@ -7,9 +7,11 @@ from sqlalchemy import func
 from collections import defaultdict
 from sqlalchemy.orm import Session, selectinload
 from ..models import (Customer, ScanBatch, ScanRow, FeedSale, LedgerEntry,
-    DairyFinancialPolicy, Advance, AnamatEntry, CustomerBill, BillingPeriod,
+    Dairy, DairyFinancialPolicy, Advance, AnamatEntry, CustomerBill, BillingPeriod,
     FeedSaleItem, MilkDispatch, OperatingExpense, DairyCenter, FarmerMasterProfile)
 from .amount_words import marathi_rupees
+from .recovery import allocate, priority_order, previous_lots
+from fastapi import HTTPException
 
 CENT = Decimal('0.01')
 ZERO = Decimal('0.00')
@@ -31,6 +33,14 @@ class SettlementService:
         self._centers = None
         self._policies = {}
         self._batch = None
+        self._recovery_priority = None
+        self._ignore_distribution = False
+
+    def recovery_priority(self):
+        if self._recovery_priority is None:
+            stored = self.db.query(Dairy.recovery_priority).filter_by(id=self.dairy_id).scalar()
+            self._recovery_priority = priority_order(stored)
+        return self._recovery_priority
 
     def _center_name(self, center_id):
         if self._centers is None:
@@ -84,25 +94,13 @@ class SettlementService:
         return anamat, anamat_rate_details
 
     def available_anamat(self, start, end):
-        """Read-only distribution register; avoid full per-farmer bill previews."""
-        lines = defaultdict(list)
-        legacy = self.db.query(ScanRow.customer_id, ScanRow.collection_date,
-            ScanRow.quantity, ScanRow.milk_type).join(ScanBatch).filter(
-            ScanRow.dairy_id == self.dairy_id, ScanRow.approved.is_(True),
-            ScanBatch.kind.in_(['milk','MILK_REGISTER']),
-            ScanRow.collection_date.between(start, end)).all()
-        for fid, day, qty, kind in legacy:
-            lines[fid].append({'date': iso(day), 'litres': str(dec(qty)), 'milk_type': kind})
-        for fid, milk in self.reconciliation(start, end).lines_by_farmer.items():
-            lines[fid].extend(milk)
-        profiles = {r.farmer_id:r for r in self.db.query(FarmerMasterProfile).filter_by(
-            dairy_id=self.dairy_id).all()}
-        balances = dict(self.db.query(AnamatEntry.customer_id, func.sum(AnamatEntry.amount)).filter(
-            AnamatEntry.dairy_id==self.dairy_id, AnamatEntry.entry_date<=end)
-            .group_by(AnamatEntry.customer_id).all())
-        return {fid: max(ZERO, cash(balances.get(fid, ZERO)) +
-                self._anamat_for_lines(profiles.get(fid), lines.get(fid, []))[0])
-                for fid in balances.keys() | lines.keys()}
+        """Project funded savings, excluding the proposed distribution itself."""
+        self._ignore_distribution = True
+        try:
+            return {b['customer_id']: max(ZERO, cash(b['anamat_balance']))
+                    for b in self.term_preview(start, end, include_inactive=True)['bills']}
+        finally:
+            self._ignore_distribution = False
 
     def customer_preview(self, customer: Customer, start: date, end: date):
         # Only approved entries contribute. Use frozen per-row amounts and rates.
@@ -142,7 +140,7 @@ class SettlementService:
         advances = self._batch["advances"].get(customer.id, []) if self._batch is not None else self.db.query(Advance).filter(
             Advance.dairy_id == self.dairy_id, Advance.customer_id == customer.id,
             Advance.advance_date <= end, Advance.outstanding > 0).order_by(Advance.advance_date, Advance.id).all()
-        repayments=[]; principal_total=ZERO; interest_total=ZERO
+        planned=[]
         annual = dec(policy.annual_interest_rate) if policy and policy.interest_enabled else ZERO
         duration=Decimal((end-start).days+1)
         basis=Decimal(360 if policy and policy.day_count_convention == 'ACTUAL_360' else 365)
@@ -157,44 +155,70 @@ class SettlementService:
                                 * effective_days / duration)
             else:
                 interest = cash(interest_basis * annual / Decimal(100) * effective_days / basis)
-            repayments.append({'advance_id':adv.id,'installment':str(installment),
-                               'interest':str(interest),'opening_principal':str(cash(adv.outstanding)),
-                               'closing_principal':str(cash(dec(adv.outstanding)-installment))})
-            principal_total+=installment; interest_total+=interest
-        # A negative unpaid prior settlement reduces the next term's payable amount.
+            planned.append({'advance_id':adv.id,'installment':str(installment),
+                            'interest':str(interest),'opening_principal':str(cash(adv.outstanding))})
+        # Recover only the unpaid lots from the latest finalized snapshot.
         previous = self._batch["previous"].get(customer.id) if self._batch is not None else self.db.query(CustomerBill).join(BillingPeriod).filter(
             CustomerBill.dairy_id==self.dairy_id,CustomerBill.customer_id==customer.id,
             BillingPeriod.status=='FINALIZED',BillingPeriod.end_date < start
-        ).order_by(BillingPeriod.end_date.desc()).first()
-        opening_carry=cash((previous.snapshot or {}).get('carry_forward',0)) if previous else ZERO
+        ).order_by(BillingPeriod.end_date.desc(), CustomerBill.id.desc()).first()
+        prior = previous.snapshot if previous else None
+        opening_carry = sum((cash(lot['amount']) for lot in previous_lots(prior)), ZERO)
         management_deduction = cash(policy.management_deduction) if policy and litres > ZERO else ZERO
-        payable=cash(milk-feed-principal_total-interest_total-anamat-management_deduction-opening_carry)
         # The same configuration is prefetched once per requested term, not once per farmer.
         key=(start,end)
         if key not in self._term_adjustments:
             from .finance_v39 import TermAdjustments
             self._term_adjustments[key]=TermAdjustments(self.db,self.dairy_id,start,end)
         from .settlement_credits import credit_values
-        distribution, scheduled_rebate = credit_values(self.db,self.dairy_id,customer.id,start,end,anamat, rows=self._batch["credits"].get(customer.id, []) if self._batch is not None else None, available_balance=self._batch["credit_balances"].get(customer.id,ZERO) if self._batch is not None else None)
+        credit_rows = self._batch["credits"].get(customer.id, []) if self._batch is not None else None
+        if self._ignore_distribution:
+            if credit_rows is None:
+                from .settlement_credits import drafts
+                credit_rows = [r for r in drafts(self.db,self.dairy_id,start,end) if r.customer_id==customer.id]
+            credit_rows = [r for r in credit_rows if r.kind != 'ANAMAT']
+        distribution, scheduled_rebate = credit_values(self.db,self.dairy_id,customer.id,start,end,rows=credit_rows)
         ghasara_litres, ghasara_amount, ghasara_rules = self._term_adjustments[key].ghasara(customer.id,milk_lines)
         additional=self._term_adjustments[key].for_farmer(
-            customer.id, milk_lines, payable-ghasara_amount+distribution+scheduled_rebate, litres)
+            customer.id, milk_lines, milk+distribution+scheduled_rebate, litres)
         additional['annual_rebate']=str(cash(dec(additional['annual_rebate'])+scheduled_rebate))
         additional['year_end_bonus']=str(cash(dec(additional['year_end_bonus'])+scheduled_rebate))
         difference_amount = dec(additional['difference_amount'])
         rebate_amount = dec(additional['annual_rebate'])
-        advance_outstanding_before = sum((dec(r['opening_principal']) for r in repayments), ZERO)
-        advance_outstanding_after = sum((dec(r['closing_principal']) for r in repayments), ZERO)
         positive_difference = cash(max(ZERO, difference_amount))
         difference_deduction = cash(max(ZERO, -difference_amount))
-        application_charges = dec(additional['platform_fee_collected'])
-        other_deductions = cash(difference_deduction + opening_carry)
         total_earnings = cash(milk + positive_difference + rebate_amount + distribution)
-        total_deductions = cash(feed + principal_total + interest_total + anamat + application_charges
-                                + management_deduction + other_deductions + ghasara_amount)
-        
+        current = {'feed': feed, 'anamat': anamat, 'management': management_deduction,
+                   'ghasara': ghasara_amount, 'rate_difference': difference_deduction,
+                   'platform_fee': additional['platform_fee_due']}
+        try:
+            recovery = allocate(total_earnings, current, prior, planned, self.recovery_priority(), end)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        repayments = recovery['repayments']
+        categories = recovery['categories']
+        def recovered(category):
+            return cash(categories[category]['recovered'])
+        advance_outstanding_before = sum((dec(r['opening_principal']) for r in repayments), ZERO)
+        advance_outstanding_after = cash(categories['advance_principal']['outstanding'])
+        principal_total = recovered('advance_principal')
+        interest_total = recovered('advance_interest')
+        anamat_collected = recovered('anamat')
+        application_charges = recovered('platform_fee')
+        other_deductions = recovered('rate_difference') + recovered('legacy') + recovered('other')
+        total_deductions = cash(recovery['total_recovered'])
+        payout = cash(recovery['payout'])
+        additional.update(platform_fee_due=str(cash(categories['platform_fee']['old_due'])+cash(categories['platform_fee']['new_due'])),
+                          platform_fee_collected=str(application_charges),
+                          platform_fee_uncollected=categories['platform_fee']['outstanding'],
+                          payable=str(payout), payout=str(payout), carry_forward=recovery['total_overdue'])
         accumulated = self._batch["balances"].get(customer.id, ZERO) if self._batch is not None else self.db.query(func.coalesce(func.sum(AnamatEntry.amount),0)).filter(
-            AnamatEntry.dairy_id == self.dairy_id, AnamatEntry.customer_id == customer.id).scalar()
+            AnamatEntry.dairy_id == self.dairy_id, AnamatEntry.customer_id == customer.id, AnamatEntry.entry_date <= end).scalar()
+        if distribution:
+            # Do not let a distribution finance its own savings deposit.
+            without_distribution = allocate(total_earnings-distribution, current, prior, planned, self.recovery_priority(), end)
+            if distribution > cash(accumulated) + cash(without_distribution['categories']['anamat']['recovered']):
+                raise HTTPException(409, 'Anamat distribution exceeds actually funded savings; review distribution or recovery priority')
         difference_lines = additional.get('difference_lines') or []
         if litres > ZERO and difference_lines:
             weighted_difference = sum((dec(line.get('per_litre',0)) * dec(next((r['litres'] for r in milk_lines if r['scan_row_id'] == line.get('scan_row_id')),0)) for line in difference_lines),ZERO)
@@ -208,13 +232,13 @@ class SettlementService:
             'payout_method': customer.payout_method,
             'phone':customer.phone,'start':iso(start),'end':iso(end),
             'litres':str(litres),'eligible_milk_litres':str(litres),'milk_amount':str(cash(milk)), 'milk_lines':milk_lines,
-            'anamat_rate':str(anamat_rate),'anamat_amount':str(anamat),'anamat_rate_details':anamat_rate_details,
-            'management_deduction':str(management_deduction),
-            'ghasara_litres':str(ghasara_litres),'ghasara_amount':str(ghasara_amount),'ghasara_rules':ghasara_rules,
+            'anamat_rate':str(anamat_rate),'anamat_amount':str(anamat_collected),'anamat_due_current':str(anamat),'anamat_rate_details':anamat_rate_details,
+            'management_deduction':str(recovered('management')),
+            'ghasara_litres':str(ghasara_litres),'ghasara_amount':str(recovered('ghasara')),'ghasara_due_current':str(ghasara_amount),'ghasara_rules':ghasara_rules,
             'difference_rate':str(difference_rate),
             'difference_amount':str(difference_amount),'rebate_amount':str(rebate_amount),
-            'anamat_distribution':str(distribution),'scheduled_rebate':str(scheduled_rebate),'other_earnings':str(ZERO),'feed_amount':str(cash(feed)),'feed_lines':feed_lines,
-            'feed_deduction':str(cash(feed)),
+            'anamat_distribution':str(distribution),'scheduled_rebate':str(scheduled_rebate),'other_earnings':str(ZERO),'feed_amount':str(recovered('feed')),'feed_purchase_amount':str(cash(feed)),'feed_lines':feed_lines,
+            'feed_deduction':str(recovered('feed')),
             'advance_principal':str(cash(principal_total)),'advance_installment':str(cash(principal_total)),
             'advance_interest':str(cash(interest_total)),
             'application_charges':str(application_charges),'other_deductions':str(other_deductions),
@@ -224,7 +248,9 @@ class SettlementService:
             'advance_outstanding_before':str(cash(advance_outstanding_before)),
             'advance_outstanding_after':str(cash(advance_outstanding_after)),
             'advance_outstanding':str(cash(advance_outstanding_after)),
-            'repayments':repayments,'anamat_balance':str(cash(dec(accumulated)+anamat-distribution)),
+            'repayments':repayments,'anamat_balance':str(cash(dec(accumulated)+anamat_collected-distribution)),
+            'recovery':recovery,'outstanding_total':recovery['total_outstanding'],
+            'rate_difference_recovered':str(recovered('rate_difference')),
             'opening_carry_forward':str(opening_carry),
             **additional,
             'has_activity':bool(milk_lines or feed_lines or advances or opening_carry or dec(additional['annual_rebate']) or distribution),
@@ -259,19 +285,12 @@ class SettlementService:
             CustomerBill.dairy_id==self.dairy_id, BillingPeriod.status=='FINALIZED', BillingPeriod.end_date<start).subquery()
         data['previous'] = {r.customer_id:r for r in self.db.query(CustomerBill).join(ranked, CustomerBill.id==ranked.c.bill_id).filter(ranked.c.rn==1).all()}
         data['balances'] = dict(self.db.query(AnamatEntry.customer_id, func.sum(AnamatEntry.amount)).filter(
-            AnamatEntry.dairy_id==self.dairy_id).group_by(AnamatEntry.customer_id).all())
+            AnamatEntry.dairy_id==self.dairy_id, AnamatEntry.entry_date<=end).group_by(AnamatEntry.customer_id).all())
         from .settlement_credits import drafts
         group('credits', drafts(self.db,self.dairy_id,start,end), 'customer_id')
-        data["credit_balances"] = {}
-        ids = sorted(fid for fid, rows in data["credits"].items()
-                     if any(r.kind == "ANAMAT" and dec(r.value) for r in rows))
-        for offset in range(0, len(ids), 400):
-            data["credit_balances"].update(dict(self.db.query(AnamatEntry.customer_id, func.sum(AnamatEntry.amount)).filter(
-                AnamatEntry.dairy_id == self.dairy_id, AnamatEntry.entry_date <= end,
-                AnamatEntry.customer_id.in_(ids[offset:offset+400])).group_by(AnamatEntry.customer_id).all()))
         return data
 
-    def term_preview(self, start:date, end:date):
+    def term_preview(self, start:date, end:date, *, include_inactive=False):
         # Include recently inactive farmers with historical/financial activity.
         # An inactive farmer must not lose their earned settlement.
         customers=self.db.query(Customer).filter_by(dairy_id=self.dairy_id).order_by(Customer.code).all()
@@ -280,7 +299,7 @@ class SettlementService:
         try:
             for c in customers:
                 bill=self.customer_preview(c,start,end)
-                if c.active or bill['has_activity']:
+                if include_inactive or c.active or bill['has_activity']:
                     bills.append(bill)
         finally:
             self._batch = None

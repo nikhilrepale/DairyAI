@@ -19,6 +19,7 @@ class Dairy(Base):
     village = Column(String(100), default="")
     phone = Column(String(30), default="")
     preferred_language = Column(String(10), default="en", nullable=False)
+    recovery_priority = Column(JSON, nullable=True)
     bank_details_encrypted = Column(Text, nullable=True)
     active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

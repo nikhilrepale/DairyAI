@@ -155,7 +155,7 @@ def farmer_term_statement(context: EcosystemDep,start:date,end:date,
     """Private V2 financial statement, NOT a reconciliation of separate V3 records."""
     if context.membership.role!='FARMER':raise HTTPException(403,'Farmer role required')
     if end < start or (end-start).days>34:raise HTTPException(422,'Date range must be 35 days or fewer')
-    from .ecosystem import farmer_scope
+    from .ecosystem import farmer_scope, _bill_snapshot_with_words
     from ..models import CustomerBill,V3MilkCollection
     farmer_id=farmer_scope(context,db)
     advances=db.query(Advance).filter(Advance.dairy_id==context.dairy.id,
@@ -169,7 +169,7 @@ def farmer_term_statement(context: EcosystemDep,start:date,end:date,
     if period:
         bill=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=period.id,
             customer_id=farmer_id).first()
-        return {'available':True,'status':'FINALIZED','bill':bill.snapshot if bill else None,
+        return {'available':True,'status':'FINALIZED','bill':_bill_snapshot_with_words(bill.snapshot) if bill else None,
                 'advance_rates':interest_rates}
     if db.query(V3MilkCollection.id).filter(V3MilkCollection.dairy_id==context.dairy.id,
         V3MilkCollection.farmer_id==farmer_id,

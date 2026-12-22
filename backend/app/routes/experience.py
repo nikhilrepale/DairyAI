@@ -33,6 +33,8 @@ def _snapshot_with_payable_words(snapshot):
     data = dict(snapshot or {})
     amount = data.get('final_payable', data.get('payable', 0))
     data.setdefault('payable_in_words', marathi_rupees(amount))
+    from ..services.bill_presentation import bill_breakdown
+    data['bill_breakdown'] = bill_breakdown(data)
     return data
 
 class DateRange(BaseModel):
@@ -339,6 +341,37 @@ def anamat_payout(body:PayoutIn,context:OwnerDep,db:Session=Depends(get_db)):
     db.commit()
     return {'balance':str(cash(balance)-cash(body.amount))}
 
+class RecoveryPriorityIn(BaseModel):
+    priority: list[str] = Field(min_length=1, max_length=20)
+
+    @model_validator(mode='after')
+    def validate_priority(self):
+        from ..services.recovery import priority_order
+        priority_order(self.priority)
+        return self
+
+
+@router.get('/billing/recovery-priority')
+def recovery_priority(context:OwnerDep, db:Session=Depends(get_db)):
+    from ..models import Dairy
+    from ..services.recovery import priority_order
+    stored = db.query(Dairy.recovery_priority).filter_by(id=context.dairy.id).scalar()
+    return {'priority': priority_order(stored)}
+
+
+@router.put('/billing/recovery-priority')
+def save_recovery_priority(body:RecoveryPriorityIn, context:OwnerDep, db:Session=Depends(get_db)):
+    from ..models import Dairy
+    from ..services.recovery import priority_order
+    dairy = db.query(Dairy).filter_by(id=context.dairy.id).populate_existing().with_for_update().one()
+    old = priority_order(dairy.recovery_priority)
+    dairy.recovery_priority = list(body.priority)
+    record_audit(db, dairy.id, context.user.id, 'recovery_priority_changed', 'dairy', dairy.id,
+                 {'before': old, 'after': body.priority})
+    db.commit()
+    return {'priority': list(body.priority)}
+
+
 @router.get('/billing/preview')
 def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(...),db:Session=Depends(get_db),summary:bool=False):
     DateRange(start=start,end=end)
@@ -359,6 +392,8 @@ def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(..
         preview['totals'][key]=str(sum((dec(b.get(key,0)) for b in preview['bills']),ZERO))
     if summary:
         preview['bills']=[]
+    else:
+        preview['bills']=[_snapshot_with_payable_words(b) for b in preview['bills']]
     return {**preview, 'status':'DRAFT',
         'pending_scan_count':db.query(func.count(ScanRow.id)).join(ScanBatch).filter(
             ScanRow.dairy_id==context.dairy.id,
@@ -389,6 +424,10 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
         BillingPeriod.dairy_id==context.dairy.id,BillingPeriod.status=='FINALIZED',
         BillingPeriod.start_date<=body.end,BillingPeriod.end_date>=body.start).first()
     if overlapping:raise HTTPException(409,'Overlapping finalized settlement period exists')
+    if db.query(BillingPeriod.id).filter(
+        BillingPeriod.dairy_id==context.dairy.id,BillingPeriod.status=='FINALIZED',
+        BillingPeriod.end_date > body.end).first():
+        raise HTTPException(409,'Finalize settlement terms in chronological order; later bills already exist')
     # All pending milk rows dated inside this period must be reviewed first.
     pending=db.query(ScanRow).join(ScanBatch).filter(
         ScanRow.dairy_id==context.dairy.id,ScanBatch.dairy_id==context.dairy.id,
@@ -407,8 +446,8 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
     from ..services.bill_presentation import bill_breakdown
     for item in preview['bills']:
         detail = bill_breakdown(item)
-        if detail['legacy_unknown_deduction'] or any(dec(detail[k]) for k in
-                ('credit_detail_difference','deduction_detail_difference','net_difference')):
+        if detail['legacy_unknown_deduction'] or any(dec(detail.get(k)) for k in
+                ('credit_detail_difference','deduction_detail_difference','net_difference','outstanding_detail_difference','recovery_detail_difference')):
             raise HTTPException(409, 'Bill details do not reconcile; review settlement before finalizing')
     from ..models import PlatformFeeAllocation,PlatformSubscriptionInvoice,PlatformConfiguration
     from ..services.finance_v39 import beneficiary_ready
@@ -465,9 +504,10 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
             queue_post(item['customer_id'],'milk_ghasara_deduction',
                 -dec(item['ghasara_amount']),f'Milk shrinkage withheld in bill #{bill.id}',
                 f'bill-{bill.id}-ghasara',body.end)
-        if dec(item['difference_amount']):
+        actual_difference = max(ZERO, dec(item['difference_amount'])) - dec(item['rate_difference_recovered'])
+        if actual_difference:
             queue_post(item['customer_id'],'milk_difference_adjustment',
-                dec(item['difference_amount']),f'Per-litre adjustment for bill #{bill.id}',
+                actual_difference,f'Per-litre adjustment for bill #{bill.id}',
                 f'bill-{bill.id}-difference',body.end)
         if dec(item['annual_rebate']):
             queue_post(item['customer_id'],'annual_rebate_credit',
@@ -476,7 +516,10 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
         for repayment in item['repayments']:
             adv=locked_advances.get(repayment['advance_id'])
             amount=dec(repayment['installment']); interest=dec(repayment['interest'])
-            if adv is None or cash(adv.outstanding)<amount:raise HTTPException(409,'Advance changed; refresh bills')
+            if adv is None or adv.customer_id != item['customer_id'] or cash(adv.outstanding)!=cash(repayment['opening_principal']) or cash(adv.outstanding)<amount:
+                raise HTTPException(409,'Advance changed; refresh bills')
+            if not amount and not interest:
+                continue
             adv.outstanding=cash(adv.outstanding)-amount
             db.add(AdvanceRepayment(dairy_id=context.dairy.id,advance_id=adv.id,bill_id=bill.id,
                 amount=amount,interest=interest))
@@ -501,12 +544,13 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
                 dec(item['anamat_distribution']),'Anamat returned in settlement',f'bill-{bill.id}-anamat-distribution',body.end)
         if item.get('has_activity'):
             amount = abs(dec(item.get('payable', 0)))
-            direction = 'डेअरीकडून मिळणारी' if dec(item.get('payable', 0)) >= 0 else 'डेअरीला द्यायची'
+            direction = 'डेअरीकडून मिळणारी'
+            dues = dec(item.get('outstanding_total'))
             note = V3Notification(
                 dairy_id=context.dairy.id, farmer_id=item['customer_id'],
                 billing_period_id=period.id, kind='BILL_FINALIZED', title='दूध बिल तयार आहे',
                 message=f'{body.start} ते {body.end} या कालावधीचे बिल तयार आहे. '
-                        f'{direction} रक्कम रु. {amount:,.2f}. बिल पाहण्यासाठी ही सूचना उघडा.')
+                        f'{direction} रक्कम रु. {amount:,.2f}. येणे बाकी रु. {dues:,.2f}. बिल पाहण्यासाठी ही सूचना उघडा.')
             db.add(note)
             notes.append(note)
     LedgerService(db,context.dairy.id).post_many(postings)

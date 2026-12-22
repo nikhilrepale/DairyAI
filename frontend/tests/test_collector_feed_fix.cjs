@@ -35,7 +35,7 @@ async function fixture({products,failOnce=false}={}){
   await run.form.onsubmit({preventDefault(){}});
   assert.equal(run.queued[0].payload.customer_id,50);
   assert.equal(run.closed(),1);
-  assert.match(run.notice().at(-1)[0],/नोंद जतन झाली/);
+  assert.equal(run.notice().length,0,'ordinary sale is silent once persisted');
   assert.equal(run.calls().length,1);
 
   // A failed local transaction must not claim success; retry the same key.

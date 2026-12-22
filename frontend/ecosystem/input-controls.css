@@ -1,0 +1,27 @@
+/* v457: One input treatment across owner, collector, farmer and supporting pages.
+   Preserve each screen's sizing, dense grid layout, validation and native pickers. */
+:root{
+  --dai-input-radius:8px;
+  --dai-input-border:#c8dacf;
+  --dai-input-focus:#176548;
+}
+:where(input:not([type=hidden],[type=checkbox],[type=radio],[type=range],[type=file],[type=color],[type=button],[type=submit],[type=reset],[type=image]),select,textarea){
+  box-sizing:border-box;
+  min-width:0;
+  max-width:100%;
+  min-height:40px;
+  padding:7px 9px;
+  border:1px solid var(--dai-input-border);
+  background:#fff;
+  color:inherit;
+  font:inherit;
+}
+:is(input:not([type=hidden],[type=checkbox],[type=radio],[type=range],[type=file],[type=color],[type=button],[type=submit],[type=reset],[type=image]),select,textarea){
+  /* Older per-screen CSS set different radii (including zero). Normalize only
+     the shape, not dimensions, backgrounds, error colors or other properties. */
+  border-radius:var(--dai-input-radius)!important;
+}
+:where(input:not([type=hidden],[type=checkbox],[type=radio],[type=range],[type=file]),select,textarea):focus-visible{
+  outline:2px solid var(--dai-input-focus);
+  outline-offset:1px;
+}

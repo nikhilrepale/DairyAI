@@ -37,7 +37,7 @@ function fixture({online, cachedDashboard=null,cachedPath=''}){
     put:async()=>true,clearScope:async()=>{}};
   const window={isSecureContext:false,addEventListener(){},scrollTo(){},DairyAIFarmerOffline:cachedApi};
   const navigator={onLine:online,standalone:false,userAgent:'test'};
-  const sandbox={document,window,navigator,sessionStorage,localStorage:sessionStorage,fetch,console,Intl,Date,Promise,URLSearchParams,
+  const sandbox={DairyAIBillLayout:require('../ecosystem/bill-layout.js'),document,window,navigator,sessionStorage,localStorage:sessionStorage,fetch,console,Intl,Date,Promise,URLSearchParams,
     location:{search:'',pathname:'/farmer/'},history:{replaceState(){}},setTimeout,clearTimeout};
   vm.runInNewContext(source,sandbox);
   return {calls,elements,get,rootElement,dashboard};
@@ -50,8 +50,8 @@ function fixture({online, cachedDashboard=null,cachedPath=''}){
     'first online view loads identity, combined dashboard and finalized history, without inbox or extra today reads');
   assert.match(online.rootElement.innerHTML,/तुम्हाला मिळणारी रक्कम/);
   assert.doesNotMatch(online.rootElement.innerHTML,/receipt-milk/,'finalized bill is not duplicated inside the milk-records tab');
-  assert.match(source,/farmer-register/,'bill tab renders daily morning/evening records');
-  assert.match(source,/row.rate,row.amount/,'each shift exposes the actual rate');
+  assert.match(fs.readFileSync(path.join(root,'frontend/ecosystem/bill-layout.js'),'utf8'),/farmer-register/,'bill tab renders daily morning/evening records');
+  assert.match(fs.readFileSync(path.join(root,'frontend/ecosystem/bill-layout.js'),'utf8'),/row.rate,row.amount/,'each shift exposes the actual rate');
   assert.match(source,/receipt_rows/,'bill uses a shared financial breakdown');
   assert.match(source,/\['अनामत',snapshot\.anamat_amount\]/,'anamat remains itemized inside deductions');
   assert.match(online.rootElement.innerHTML,/दूध नोंदी पहा/);

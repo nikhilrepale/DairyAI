@@ -32,7 +32,7 @@ function boot() {
  api.renderToday();
  assert(dom['#todayRecords'].innerHTML.includes('कंपाउंड फीड'));
  assert(dom['#todayRecords'].innerHTML.includes('दूध नोंद'));
- assert(dom['#todayRecords'].innerHTML.includes('सर्व्हरवर जतन'));
+ assert(!dom['#todayRecords'].innerHTML.includes('सर्व्हरवर जतन'));
  assert(dom['#todayRecords'].innerHTML.includes('data-edit-today="47"'));
  assert.equal(dom['#todayTotals'].innerHTML.includes('1400.00'), false); // totals show counts, never sum deductions
  state.todayFilter='feed';api.renderToday();
@@ -56,7 +56,10 @@ function boot() {
    quantity_litres:'100.000',collector_fat:'4.100',collector_snf:'8.500',status:'QUEUED'}];
  api.renderToday();
  assert(dom['#todayRecords'].innerHTML.includes('100.000'));
- assert(dom['#todayRecords'].innerHTML.includes('फोनमध्ये जतन'));
+ assert(!dom['#todayRecords'].innerHTML.includes('फोनमध्ये जतन'));
+ assert.equal(dom['#pendingTabCount'].hidden,true);
+ state.queueItems[0].status='REVIEW';api.renderToday();
  assert.equal(dom['#pendingTabCount'].hidden,false);
+ assert(dom['#todayRecords'].innerHTML.includes('तपासणी आवश्यक'));
 }
 console.log('Collector three tabs: 3 UI regression cases passed');

@@ -19,7 +19,7 @@ test('recent rows merge only the current centre/shift, never duplicate acknowled
  const host={innerHTML:''};c.paintQuickRegister(host,server,queue,context,false,'local');
  assert.doesNotMatch(host.innerHTML,/on server|Priced entries|Recent entries|columnheader|✓ Saved/);
  assert.match(host.innerHTML,/Farmer &lt;1>/);assert.match(host.innerHTML,/just-saved/);assert.match(host.innerHTML,/Review/);
- assert.match(host.innerHTML,/Saved locally/);assert.doesNotMatch(host.innerHTML,/evening|other/);
+ assert.doesNotMatch(host.innerHTML,/Saved locally/);assert.doesNotMatch(host.innerHTML,/evening|other/);
  // The last visible row is the newest, immediately above active inputs.
  assert.ok(host.innerHTML.lastIndexOf('recent-first')>host.innerHTML.indexOf('recent-older'));
 });
@@ -30,7 +30,7 @@ test('local register stays usable offline without network requests and never inv
   window:{DairyAIOwnerOffline:{queueList:async()=>[queued('local')]}},api:()=>{throw Error('offline network call')}});
  vm.runInContext(extract('let quickRegisterSeq=0','async function milkPage'),c);
  await c.refreshQuickRegister();
- assert.match(host.innerHTML,/Server records unavailable/);assert.match(host.innerHTML,/Saved locally/);
+ assert.match(host.innerHTML,/Full register unavailable/);assert.doesNotMatch(host.innerHTML,/Saved locally/);
 });
 test('register viewport has progressive disclosure and reduced-motion safety',()=>{
  assert.match(app,/owner-register-tight'.*height<430/);
