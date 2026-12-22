@@ -5,6 +5,7 @@
  'use strict';
  const role=()=>{const p=root.location.pathname;return p.startsWith('/collector/')||p.endsWith('/collector.html')?'collector':p.startsWith('/farmer/')||p.endsWith('/farmer.html')?'farmer':'owner'};
  const accountRole=role();
+ if(accountRole==='farmer')return; // Farmers use the verified invitation refresh cookie.
  const keys={owner:['dairyai_token','dairyai-v3-token'],collector:['dairyai-collector-token'],farmer:['dairyai-farmer-token']};
  const slot=keys[accountRole],activityKey='dairyai-activity-v459-'+accountRole,blockedKey='dairyai-locked-v459-'+accountRole;
  const IDLE=30*60*1000;
@@ -55,7 +56,7 @@
    if(token){if(!current||!sameAccount(claims(current),claims(token)))mark(token,{newLogin:true});else current=token;if(!last&&claims(token)?.sid){last=Date.now();write(localStorage,activityKey,last)}return token}
    // A recently suspended/killed PWA may lose sessionStorage. A valid HttpOnly
    // cookie can rehydrate it, but a fresh or locked app always requires PIN.
-   if(!last||navigator.onLine===false)return null;
+   if((!last&&accountRole!=='collector')||navigator.onLine===false)return null;
    try{return await renew(null)}catch(e){if(e.status===401||e.status===403)clear();return null}
  }
  function lock(){

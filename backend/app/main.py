@@ -1374,10 +1374,11 @@ def device_session_script():
                         headers={'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff'})
 
 
+@app.get('/onboarding/install-flow.js', include_in_schema=False)
 @app.get('/install-flow.js', include_in_schema=False)
 def install_flow_script():
     return FileResponse(FRONTEND / 'install-flow.js', media_type='application/javascript',
-                        headers={'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff'})
+                        headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
 
 
 @app.get('/farmer/activation.js', include_in_schema=False)

@@ -1,4 +1,4 @@
-"""Validate invitation before installation; redeem only on first PIN setup.
+"""Validate invitation before installation; redeem through the role-specific flow.
 
 The handoff is a separate, short-lived bearer credential. The original private
 invite is never stored in browser storage or placed in the installed start URL.
@@ -15,11 +15,10 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import (AppInstallHandoff, Dairy, FarmerInvite, FarmerOtpChallenge,
-                      FarmerRefreshSession, StaffActivationInvite, StaffPinState, User)
-from ..security import EcosystemDep, ensure_auth_configured, hash_password
+                      StaffActivationInvite)
+from ..security import ensure_auth_configured
 from ..services import device_sessions as ds
 from ..services.audit import record_audit
-from ..services.staff_device_hint import set_device_hint
 from . import onboarding as farmer
 from . import staff_activation as staff
 
@@ -87,14 +86,25 @@ def prepare(role: Role, body: Prepare, response: Response, db: Session = Depends
     else:
         row = staff.get_invite(db, body.invite, lock=True)
         info, _, _ = staff_info(db, row, role)
-    # Make at most one pending bridge per invite. Opening the invite again can
-    # recover a lost or expired bridge; the underlying invite remains unused.
+    # Reopening a private invite can recover a lost bridge. Collector handoffs
+    # retain a bounded number of installation contexts until one redeems it.
     key = {'farmer_invite_id': row.id} if role == 'farmer' else {'staff_invite_id': row.id}
-    db.query(AppInstallHandoff).filter_by(**key, consumed_at=None).update(
-        {'consumed_at': ds.now()}, synchronize_session=False)
+    pending = db.query(AppInstallHandoff).filter_by(**key, consumed_at=None)
+    if role == 'collector':
+        # A browser and its installed app can have separate cookie stores.
+        # Preparing the same private link again must not break the first icon.
+        # The invitation itself is still locked and strictly single-use.
+        # Bound live handoffs while allowing a few browser/profile retries.
+        pending.filter(AppInstallHandoff.expires_at <= ds.now()).update(
+            {'consumed_at': ds.now()}, synchronize_session=False)
+        recent = pending.order_by(AppInstallHandoff.id.desc()).all()
+        for older in recent[3:]:
+            older.consumed_at = ds.now()
+    else:
+        pending.update({'consumed_at': ds.now()}, synchronize_session=False)
     raw = secrets.token_urlsafe(32)
     code = ''.join(secrets.choice(CODE_ALPHABET) for _ in range(12))
-    expiry = min(ds.aware(row.expires_at), ds.now() + HANDOFF_LIFETIME)
+    expiry = ds.aware(row.expires_at) if role == 'collector' else min(ds.aware(row.expires_at), ds.now() + HANDOFF_LIFETIME)
     db.add(AppInstallHandoff(role=role, **key, token_hash=ds.digest(raw),
                             code_hash=ds.digest(code), expires_at=expiry))
     db.commit()
@@ -102,12 +112,14 @@ def prepare(role: Role, body: Prepare, response: Response, db: Session = Depends
     response.set_cookie(handoff_cookie(role), raw, path=handoff_path(role),
                         httponly=True, secure=ds.secure_cookie(), samesite='strict',
                         max_age=max(1, int((expiry-ds.now()).total_seconds())))
-    return {**info, 'code': '-'.join(code[i:i+4] for i in range(0,12,4)),
+    return {**info, **({'code': '-'.join(code[i:i+4] for i in range(0,12,4))} if role != 'farmer' else {}),
             'expires_in_seconds': max(1,int((expiry-ds.now()).total_seconds()))}
 
 
 def resolve(role, body, request, db, lock=False):
     if body.code:
+        if role == 'farmer':
+            raise HTTPException(404, 'Open the original farmer invitation')
         code = re.sub(r'[\s-]', '', body.code).upper()
         if len(code) != 12 or any(c not in CODE_ALPHABET for c in code):
             raise fail()
@@ -146,56 +158,51 @@ def validate_pin(body, phone, role):
         raise HTTPException(422, 'Choose a less predictable PIN')
 
 
-def enroll_farmer(db, response, user, dairy, member, body):
-    validate_pin(body, user.phone, 'farmer')
-    user.password_hash = hash_password(body.pin)
-    pin = db.query(StaffPinState).filter_by(user_id=user.id).with_for_update().first()
-    if not pin:
-        pin = StaffPinState(user_id=user.id)
-        db.add(pin)
-    pin.pin_enabled_at, pin.failed_attempts, pin.locked_until = ds.now(), 0, None
-    db.query(FarmerRefreshSession).filter_by(user_id=user.id, revoked_at=None).update(
-        {'revoked_at': farmer.now()}, synchronize_session=False)
-    record_audit(db, dairy.id, user.id, 'farmer_pin_activated', 'user', user.id, {})
-    result = ds.issue(db, response, user, dairy, member)
-    set_device_hint(response, 'farmer', user, dairy)
-    response.delete_cookie('dairyai_farmer_refresh', path='/api/v3/onboarding/session',
-                           httponly=True, secure=ds.secure_cookie(), samesite='strict')
-    return result
-
-
 @router.post('/{role}/activate')
 def activate(role: Role, body: Activate, request: Request, response: Response,
              db: Session = Depends(get_db)):
     ensure_auth_configured()
+    if role == 'farmer':
+        raise HTTPException(404, 'Farmer PIN activation is not supported')
     handoff, invitation, _, person, dairy = resolve(role, body, request, db, lock=True)
     validate_pin(body, person.phone, role)
     handoff.consumed_at = ds.now()
-    if role != 'farmer':
-        result = staff.activate_invite_row(body, invitation, response, db)
-    else:
-        # Existing magic/local claim policy, tenant and recipient checks above.
-        challenge = SimpleNamespace(phone=person.phone, dairy_id=dairy.id, farmer_id=person.id)
-        user, _ = farmer.create_farmer_account(db, challenge)
-        db.flush()
-        user = db.query(User).filter_by(id=user.id).with_for_update().one()
-        member = ds.active_identity(db, user.id, dairy.id, 'FARMER')[2]
-        invitation.used_at = farmer.now()
-        db.query(FarmerOtpChallenge).filter_by(invite_id=invitation.id, consumed_at=None).update(
-            {'consumed_at': farmer.now()}, synchronize_session=False)
-        result = enroll_farmer(db, response, user, dairy, member, body)
+    if role == 'collector':
+        db.query(AppInstallHandoff).filter_by(staff_invite_id=invitation.id, consumed_at=None).update(
+            {'consumed_at': ds.now()}, synchronize_session=False)
+    result = staff.activate_invite_row(body, invitation, response, db)
     response.delete_cookie(handoff_cookie(role), path=handoff_path(role), httponly=True,
                            secure=ds.secure_cookie(), samesite='strict')
     return result
 
 
-@router.post('/farmer/enroll-pin')
-def enroll_existing_farmer(body: Activate, ctx: EcosystemDep, response: Response,
-                           db: Session = Depends(get_db)):
-    """Existing verified farmer sessions can set a PIN once, not reset one."""
-    if ctx.membership.role != 'FARMER':
-        raise HTTPException(403, 'Farmer only')
-    user = db.query(User).filter_by(id=ctx.user.id).with_for_update().one()
-    if db.query(StaffPinState.id).filter_by(user_id=user.id).first():
-        raise HTTPException(409, 'PIN already set. Ask the dairy for a recovery invitation.')
-    return enroll_farmer(db, response, user, ctx.dairy, ctx.membership, body)
+class FarmerClaim(BaseModel):
+    # The original private invitation is the cross-storage fallback, not a code.
+    invite: str | None = Field(default=None, min_length=20, max_length=200,
+                               pattern=r'^[A-Za-z0-9_-]+$')
+
+
+@router.post('/farmer/claim')
+def claim_farmer(body: FarmerClaim, request: Request, response: Response,
+                 db: Session = Depends(get_db)):
+    """Redeem only a verified invitation or its secure installation cookie."""
+    ensure_auth_configured()
+    if body.invite:
+        invitation = db.query(FarmerInvite).filter_by(
+            token_hash=farmer.token_digest(body.invite)).with_for_update().first()
+        _, person, dairy = farmer_info(db, invitation)
+    else:
+        _, invitation, _, person, dairy = resolve('farmer', Lookup(), request, db, lock=True)
+    challenge = SimpleNamespace(phone=person.phone, dairy_id=dairy.id, farmer_id=person.id)
+    user, _ = farmer.create_farmer_account(db, challenge)
+    invitation.used_at = farmer.now()
+    db.query(AppInstallHandoff).filter_by(farmer_invite_id=invitation.id, consumed_at=None).update(
+        {'consumed_at': ds.now()}, synchronize_session=False)
+    db.query(FarmerOtpChallenge).filter_by(invite_id=invitation.id, consumed_at=None).update(
+        {'consumed_at': farmer.now()}, synchronize_session=False)
+    record_audit(db, dairy.id, user.id, 'farmer_install_link_activated',
+                 'customer', person.id, {'invited_by': invitation.created_by})
+    result = farmer.issue_passwordless_session(db, response, user, dairy.id, person.id)
+    response.delete_cookie(handoff_cookie('farmer'), path=handoff_path('farmer'),
+                           httponly=True, secure=ds.secure_cookie(), samesite='strict')
+    return result

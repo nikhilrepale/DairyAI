@@ -1,4 +1,5 @@
 import os
+import hmac
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
@@ -7,12 +8,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Dairy, DairyMembership, User
+from ..models import Dairy, DairyMembership, User, DeviceAuthSession, V3FarmerLogin
 from ..services.staff_pin_auth import verify_staff_credential
 from ..services import device_sessions
 from ..services.staff_device_hint import cookie_name, read_device_hint, set_device_hint, valid_for_user
 from ..schemas import LoginIn, MembershipIn, RegisterDairyIn, SelectDairyIn
 from ..security import (
+    _credential_version,
     OwnerManagerDep,
     TenantDep,
     create_access_token,
@@ -28,7 +30,7 @@ router = APIRouter(prefix="/api/auth", tags=["authentication"])
 class DevicePinIn(BaseModel):
     # Existing six-digit PINs remain valid; all new owner activations use four.
     pin: str = Field(pattern=r"^(?:[0-9]{4}|[0-9]{6})$")
-    role: str = Field(default="owner", pattern=r"^(owner|collector|farmer)$")
+    role: str = Field(default="owner", pattern=r"^(owner|collector)$")
 
 
 def _remembered_membership(role: str, request: Request, db: Session):
@@ -117,7 +119,7 @@ def login(body: LoginIn, response: Response, db: Session = Depends(get_db)):
         )
         .first()
     )
-    if user is None or not user.active or not verify_staff_credential(db, user, body.password):
+    if user is None or not user.active or user.account_kind == "FARMER" or not verify_staff_credential(db, user, body.password):
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     memberships = (
@@ -302,8 +304,34 @@ def add_membership(
     db.commit()
     return {"id": membership.id, "user_id": user.id, "role": membership.role}
 
+@router.post('/device-session/farmer/passwordless')
+def migrate_farmer_session(request: Request, response: Response, db: Session = Depends(get_db)):
+    """Upgrade a v459 device credential, never authenticate a remembered hint."""
+    from . import onboarding
+    ensure_auth_configured()
+    ds = device_sessions
+    raw = request.cookies.get(ds.cookie_name('farmer'), '')
+    if not raw or len(raw) > 128:
+        raise HTTPException(401, 'Open the private farmer invitation')
+    row = db.query(DeviceAuthSession).filter_by(role='FARMER',
+            token_hash=ds.digest(raw)).with_for_update().first()
+    # Farmers no longer have an idle PIN lock; honor the original absolute expiry.
+    if not row or row.revoked_at or ds.aware(row.expires_at) <= ds.now():
+        raise HTTPException(401, 'Open a new private farmer invitation')
+    user, dairy, _ = ds.active_identity(db, row.user_id, row.dairy_id, 'FARMER')
+    if not hmac.compare_digest(row.password_version, _credential_version(user.password_hash)):
+        raise HTTPException(401, 'Open a new private farmer invitation')
+    link = db.query(V3FarmerLogin).filter_by(user_id=user.id, dairy_id=dairy.id).one()
+    row.revoked_at = ds.now()
+    result = onboarding.issue_passwordless_session(db, response, user, dairy.id, link.farmer_id)
+    ds.clear_cookie(response, 'farmer')
+    return result
+
+
 @router.post('/device-session/{role}/refresh')
 def renew_device_session(role: str, request: Request, response: Response, db: Session = Depends(get_db)):
+    if role == "farmer":
+        raise HTTPException(401, "Use the passwordless farmer session")
     return device_sessions.refresh(db, request, response, role)
 
 

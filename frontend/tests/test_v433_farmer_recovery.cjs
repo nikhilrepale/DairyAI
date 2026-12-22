@@ -5,7 +5,7 @@ const KEY='dairyai-farmer-auth-change',TOKEN='dairyai-farmer-token',OFFLINE='dai
 const identity={role:'FARMER',dairy:'Fixture Dairy',dairy_id:1,user_id:2,farmer_id:3,name:'Farmer',dairy_phone:'9876543210'};
 const store=(values=new Map())=>({getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k),values});
 const settle=()=>new Promise(r=>setTimeout(r,20));
-function fixture({local=store(),session=store(),refreshStatus=200,online=true,logoutStatus=200,locks}={}){
+function fixture({local=store(),session=store(),refreshStatus=200,migrateStatus=401,online=true,logoutStatus=200,locks}={}){
   const elements=new Map(),calls=[],events={},docEvents={};let reloads=0,navigated='';
   const el=id=>{if(!elements.has(id))elements.set(id,{id,innerHTML:'',textContent:'',value:'',style:{},hidden:false,
     listeners:{},addEventListener(k,f){this.listeners[k]=f},setAttribute(){},classList:{add(){},remove(){},toggle(){}},
@@ -18,6 +18,8 @@ function fixture({local=store(),session=store(),refreshStatus=200,online=true,lo
   let currentRefresh=refreshStatus;
   const res=(status,value)=>({ok:status>=200&&status<300,status,headers:{get:()=>null},json:async()=>value});
   const fetch=async url=>{calls.push(url);
+    if(url==='/api/auth/device-session/farmer/logout')return res(200,{ok:true});
+    if(url==='/api/auth/device-session/farmer/passwordless')return res(migrateStatus,{role:'FARMER',access_token:'migrated-test-token'});
     if(url.includes('/session/logout'))return res(logoutStatus,{ok:true});
     if(url.includes('/session/refresh'))return res(currentRefresh,{role:'FARMER',access_token:'fresh-test-token'});
     if(url==='/api/v3/me')return res(200,identity);
@@ -32,9 +34,15 @@ function fixture({local=store(),session=store(),refreshStatus=200,online=true,lo
 }
 test('expired cookie: actionable link request, no raw 401 or futile retry',async()=>{
   const f=fixture({refreshStatus:401});await settle();
-  assert.deepEqual(f.calls,['/api/v3/onboarding/session/refresh']);
+  assert.deepEqual(f.calls,['/api/v3/onboarding/session/refresh','/api/auth/device-session/farmer/passwordless']);
   assert.match(f.root.innerHTML,/WhatsApp वर नवीन लिंक मागवा/);
-  assert.doesNotMatch(f.root.innerHTML,/401|Ref |farmerRetry/);
+  assert.doesNotMatch(f.root.innerHTML,/401|Ref |farmerRetry|PIN|type="password"/);
+});
+test('old v459 device session upgrades automatically, no PIN screen',async()=>{
+  const f=fixture({refreshStatus:401,migrateStatus:200});await settle();
+  assert.equal(f.session.getItem(TOKEN),'migrated-test-token');
+  assert.match(f.root.innerHTML,/Farmer/);
+  assert.doesNotMatch(f.root.innerHTML,/PIN|type="password"/);
 });
 test('temporary outage: retry restores shared-cookie session',async()=>{
   const f=fixture({refreshStatus:503});await settle();

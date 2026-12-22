@@ -93,6 +93,9 @@
   }
   async function downloadProtectedPdf(path,filename){
     if(demo){alert('डेमोमध्ये PDF नाही; वास्तविक खात्यात लॉगिन करा.');return}
+    // A report can take minutes to prepare. Renew before starting it so the
+    // ten-minute access token does not expire midway through the report job.
+    if(role==='farmer')await refreshFarmerToken();
     const response=await DairyAIReports.getReport(path,state.token);
     if(!response.ok){let detail=`HTTP ${response.status}`;try{const body=await response.json();detail=body.detail||detail}catch(_e){}throw Error(typeof detail==='string'?detail:'PDF तयार झाले नाही')}
     if(!response.headers.get('content-type')?.includes('application/pdf'))throw Error('सर्व्हरकडून PDF मिळाले नाही.');
@@ -335,7 +338,7 @@
       pushStatus('सूचना फोनने बंद केल्या आहेत. Android Settings → Apps → DairyAI / Chrome → Notifications येथे परवानगी द्या.');return false;
     }
     if(Notification.permission!=='granted'){
-      pushStatus('पहिल्या सक्रियतेवेळी Android ची परवानगी आवश्यक आहे. ती दिली नसेल तर वरची घंटा एकदा उघडा; त्यानंतर नोंदणी आपोआप होईल.');return false;
+      pushStatus('सूचना मिळवण्यासाठी संदेश उघडा आणि फोनची परवानगी द्या.');return false;
     }
     if(pushLastRegisteredAt&&Date.now()-pushLastRegisteredAt<15*60*1000){
       pushStatus('✓ फोनवर सूचना चालू आहेत.');return true;
@@ -530,17 +533,17 @@
   }
   function expireFarmerSession(){
     if(checkFarmerAuthChange())return;
-    farmerSignedOut=true;farmerRecovery=false;window.DairyAISession?.clear();clearFarmerSession();loginPage();
+    farmerSignedOut=true;farmerRecovery=false;clearFarmerSession();loginPage();
   }
   window.addEventListener('online',()=>{if(role==='farmer'&&!farmerSignedOut&&(state.token||state.session||farmerRecovery)){farmerRefreshPending=true;if(!document.hidden){farmerRefreshPending=false;lastResumeRefresh=Date.now();invalidateFarmerReads();void loadRole(true)}}});
   async function refreshFarmerToken(){
     if(farmerSignedOut)throw Object.assign(new Error('Sign in required'),{status:401});
     if(farmerRefreshPromise)return farmerRefreshPromise;
     const refresh=async()=>{
-      if(window.DairyAISession?.claims(state.token)?.sid||window.DairyAIRememberedLogin?.get('farmer')){
-        return window.DairyAISession.renew(state.token);
-      }
-      const response=await fetch('/api/v3/onboarding/session/refresh',{method:'POST',credentials:'same-origin',cache:'no-store'});
+      let response=await fetch('/api/v3/onboarding/session/refresh',{method:'POST',credentials:'same-origin',cache:'no-store'});
+      // A previously PIN-enrolled v459 farmer may still have a valid device
+      // cookie. The server validates it before issuing the passwordless cookie.
+      if(response.status===401)response=await fetch('/api/auth/device-session/farmer/passwordless',{method:'POST',credentials:'same-origin',cache:'no-store'});
       if(!response.ok){const error=new Error('Session refresh failed');error.status=response.status;error.stage='refresh';error.ref=response.headers.get('x-request-id');throw error;}
       const refreshed=await response.json();if(farmerSignedOut||localGet(AUTH_CHANGE)!==authRevision)throw Object.assign(new Error('Session changed'),{status:401});if(!refreshed.access_token||refreshed.role!=='FARMER')throw new Error('Invalid session response');state.token=refreshed.access_token;sessionSet('dairyai-farmer-token',state.token);
       return state.token;
@@ -550,7 +553,19 @@
   }
   async function api(path, method='GET', body){
     if(method!=='GET'&&navigator.onLine===false)throw new Error('ही कृती करण्यासाठी इंटरनेट जोडणी आवश्यक आहे.');
-    if(role!=='farmer'||method!=='GET')return requestApi(path,method,body);
+    if(role!=='farmer')return requestApi(path,method,body);
+    if(method!=='GET'){
+      try{return await requestApi(path,method,body)}
+      catch(error){
+        // Retry authentication failure only, never an ambiguous failed write.
+        if(error.status!==401||farmerSignedOut)throw error;
+        try{await refreshFarmerToken()}catch(refreshError){
+          if(refreshError.status===401||refreshError.status===403)expireFarmerSession();
+          throw refreshError;
+        }
+        return requestApi(path,method,body);
+      }
+    }
     if(path==='/api/v3/me')return requestApi(path,method,body);
     const pendingKey=state.token+'|'+path;let key=pendingKey;const hit=readCache.get(key);
     const online=navigator.onLine!==false;
@@ -802,19 +817,20 @@
     const print=root.querySelector('#printStatement');if(print)print.onclick=printStatement;
     const logout=root.querySelector('#farmerLogout');if(logout)logout.onclick=async()=>{
       if(demo){location.replace('/farmer/');return}
-      if(farmerSignedOut||!confirm('लॉगआउट करायचे? पुन्हा प्रवेशासाठी PIN टाका.'))return;
+      if(farmerSignedOut||!confirm('लॉगआउट करायचे? पुन्हा प्रवेशासाठी डेअरीची वैयक्तिक लिंक लागेल.'))return;
       logout.disabled=true;farmerSignedOut=true;farmerRecovery=false;
       // Hide account data immediately; serialize logout and activation/refresh.
       const logoutRevision='logout:'+uuid();
       authRevision=logoutRevision;sessionSet(AUTH_CHANGE,authRevision);localSet(AUTH_CHANGE,authRevision);
-      window.DairyAISession?.clear();clearFarmerSession();loginPage();
+      clearFarmerSession();loginPage();
       const signOut=async()=>{
         // A new activation may have queued behind this logout in another tab.
         // Do not revoke its replacement cookie if it already finished.
         if(localGet(AUTH_CHANGE)!==logoutRevision)return;
-        await window.DairyAISession?.logout();
-        if(localGet(AUTH_CHANGE)!==logoutRevision)return;
         try{
+          // Also revoke any old v459 device cookie before completing sign-out.
+          await fetch('/api/auth/device-session/farmer/logout',{method:'POST',credentials:'same-origin',cache:'no-store',signal:globalThis.AbortSignal?.timeout?.(12000)}).catch(()=>{});
+          if(localGet(AUTH_CHANGE)!==logoutRevision)return;
           const response=await fetch('/api/v3/onboarding/session/logout',{method:'POST',credentials:'same-origin',cache:'no-store',signal:globalThis.AbortSignal?.timeout?.(12000)});
           if(!response.ok)throw Error('Logout failed');
         }catch(_error){
@@ -833,16 +849,12 @@
     const wa='https://wa.me/'+validPhone+'?text='+encodeURIComponent('नमस्कार, माझी डेअरी अ‍ॅप पुन्हा सुरू करण्यासाठी नवीन वैयक्तिक लिंक पाठवा.');
     const transient=farmerRecovery&&(!error||!error.status||error.status===429||error.status>=500);
     root.innerHTML=`<main class="panel login farmer-recovery"><div class="logo"><img class="dairy-brand dairy-login-logo" src="/icons/brand.svg" width="40" height="40" alt=""><span>माझी डेअरी</span></div>
-        <h2>PIN विसरलात?</h2>
-        <p id="farmerLogoutNotice" role="status">${transient?'इंटरनेट तपासा आणि पुन्हा प्रयत्न करा.':'PIN विसरल्यास डेअरीकडून नवीन लिंक मागा.'}</p>
+        <h2>तुमचे खाते उघडा</h2>
+        <p id="farmerLogoutNotice" role="status">${transient?'इंटरनेट तपासा आणि पुन्हा प्रयत्न करा.':'डेअरीकडून आलेली वैयक्तिक WhatsApp लिंक उघडा.'}</p>
         ${transient?'<button class="primary" id="farmerRetry" type="button">पुन्हा प्रयत्न करा</button>':''}
         <a class="primary farmer-link-request" href="${esc(wa)}" target="_blank" rel="noopener noreferrer">WhatsApp वर नवीन लिंक मागवा</a>
         <details class="farmer-recovery-paste"><summary>वैयक्तिक लिंक टाका</summary><form id="farmerRecoveryLink"><label for="farmerInviteInput">WhatsApp मधील लिंक कॉपी करून येथे टाका.</label><input type="url" id="farmerInviteInput" autocomplete="off" required placeholder="https://…"><button class="primary" type="submit">लिंक उघडा</button><p id="farmerInviteError" role="alert" hidden>या डेअरी अ‍ॅपची वैध लिंक टाका.</p></form></details>
         <p class="sub">${validPhone?'लिंक मिळाल्यावर ती WhatsApp मधून उघडा.':'WhatsApp मध्ये आपल्या डेअरी मालकाचा संपर्क निवडा.'} आधीचे अ‍ॅप काढण्याची किंवा पुन्हा इन्स्टॉल करण्याची गरज नाही.</p></main>`;
-    if(window.DairyAIActivation){const pin=document.createElement('form');pin.className='d459-auth-card';pin.innerHTML='<h2>तुमचा PIN टाका</h2><label>PIN<input name="pin" type="password" inputmode="numeric" autocomplete="current-password" pattern="[0-9]{4}" maxlength="4" required></label><button type="submit">लॉगिन करा</button><p role="alert" hidden></p>';
-    root.querySelector('main').prepend(pin);
-    pin.onsubmit=async e=>{e.preventDefault();const b=pin.querySelector('button'),error=pin.querySelector('[role=alert]');if(b.disabled)return;b.disabled=true;error.hidden=true;try{const result=await window.DairyAIActivation.api('/api/auth/device-pin-login',{role:'farmer',pin:pin.elements.pin.value});window.DairyAIActivation.save('farmer',result);location.replace('/farmer/')}catch(e){error.hidden=false;error.textContent=e.status===401?'PIN जुळत नाही. नवीन खाते असल्यास ॲप सुरू करण्याचा कोड टाका.':e.message}finally{b.disabled=false}};
-    if(window.DairyAIActivation?.standalone()){const b=document.createElement('button');b.className='d459-link';b.type='button';b.textContent='पहिल्यांदा खाते सुरू करा / कोड';b.onclick=()=>window.DairyAIActivation.codeForm(root,'farmer',()=>loginPage());pin.after(b);}}
     root.querySelector('#farmerRetry')?.addEventListener('click',()=>{void loadRole()});
     root.querySelector('#farmerRecoveryLink').onsubmit=event=>{
       event.preventDefault();
@@ -873,11 +885,11 @@
     if(demo){state.session={role:role.toUpperCase()};state.farmers=sampleFarmers;state.rows=role==='farmer'?sampleRows.filter(r=>r.farmer_id===105):sampleRows;state.pending=sampleRows.filter(r=>r.status==='RECEIVED');state.pendingCursor=null;state.daySummary={litres:'24.450',confirmed_amount:'327.25',pending_quality:2};state.farmerId=105;state.notifications=demoNotes.map(n=>({...n,created_at:new Date().toISOString()}));state.profile={name:'सुनिता पाटील',code:'105',milk_category:'COW1',bachat_per_litre:'1.00',government_farmer_id:'MH-SAMPLE-105',cow_ids:['COW-SAMPLE-01'],verified:true};state.summary={litres:'23.700',milk_earnings:'908.85'};state.finance={available:false,advance_rates:[]};
     } else {
       if(role==='farmer'&&farmerSignedOut){if(await window.DairyAIActivation?.check(root,'farmer',loginPage))return;loginPage();return}
-      if(role==='farmer'&&window.DairyAISession){state.token=await window.DairyAISession.resume()||null;if(!state.token&&await window.DairyAIActivation?.check(root,'farmer',loginPage))return;}
+      if(role==='farmer'&&!state.token&&!authRevision&&await window.DairyAIActivation?.check(root,'farmer'))return;
       if(!state.token && role==='farmer'){
-        if(navigator.onLine===false){loginPage(true);return}
+        if(navigator.onLine===false){state.session=readFarmerOfflineSession();if(!state.session){loginPage(true);return}}
         else try{await refreshFarmerToken()}catch(err){
-          if(err.status===401||err.status===403){expireFarmerSession();return}
+          if(err.status===401||err.status===403){if(await window.DairyAIActivation?.check(root,'farmer'))return;expireFarmerSession();return}
           loginPage(true,err);return;
         }
       }
@@ -904,9 +916,6 @@
         const allowed=role==='collector'?['COLLECTOR','OWNER','MANAGER']:role==='owner'?['OWNER','MANAGER','TESTER']:['FARMER'];
         if(!allowed.includes(state.session?.role))throw new Error(`Your ${state.session?.role} account cannot open the ${role} interface`);
         if(role==='farmer'&&!validFarmerSession(state.session))throw new Error('Invalid farmer identity response');
-        if(role==='farmer'&&navigator.onLine!==false&&window.DairyAIActivation?.standalone()&&!window.DairyAISession?.claims(state.token)?.sid){
-          window.DairyAIActivation.pinForm(root,'farmer',{name:state.session.name,dairy_name:state.session.dairy},null,state.token);return;
-        }
         if(role==='farmer'&&!state.offlineDataUsed){saveFarmerOfflineSession(state.session);const contact=String(state.session.dairy_phone||'').replace(/[^0-9]/g,'');localSet(CONTACT,/^(?:91)?[6-9]\d{9}$/.test(contact)?(contact.length===10?'91'+contact:contact):'');}
         if(role!=='farmer'){
           const farmers=await api('/api/v3/farmers?limit=50');state.farmers=farmers.farmers;

@@ -1,4 +1,4 @@
-/* Farmer starts just like owner and collector: install, PIN, activate. */
+/* Farmer installs from a verified private link, with no PIN or typed code. */
 (()=>{
  'use strict';
  const invite=new URLSearchParams(location.search).get('invite')||'';

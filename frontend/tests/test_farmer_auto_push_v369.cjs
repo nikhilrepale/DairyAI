@@ -7,25 +7,18 @@ const vm=require('node:vm');
 const root=path.resolve(__dirname,'../..');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8');
 
-async function activateWithNotification(available) {
+async function activateWithoutPin({standalone=true,body={}}={}) {
   const log=[],store=new Map();let destination='';
-  const error={hidden:true},button={disabled:false},pin={value:'6492',focus(){}},confirm={value:'6492'};
-  const form={querySelector(q){return ({'[role=alert]':error,button,'#d459Pin':pin,'#d459Confirm':confirm})[q]},reset(){}};
-  const host={querySelector(q){return q==='form'?form:{}}};
-  const notification={permission:'default',requestPermission(){log.push('permission');return Promise.resolve('granted')}};
-  const window={isSecureContext:true,Notification:available?notification:undefined};
-  vm.runInNewContext(read('frontend/install-flow.js'),{window,Notification:notification,
-    navigator:{},location:{replace(url){destination=url}},sessionStorage:{setItem(k,v){store.set(k,v)},removeItem(){}},
-    localStorage:{setItem(){},removeItem(){}},fetch:async url=>{assert.equal(url,'/api/auth/install/farmer/activate');log.push('activate');return {ok:true,json:async()=>({access_token:'test-token'})}}});
-  window.DairyAIActivation.pinForm(host,'farmer',{name:'Farmer'},'TEST-CODE');
-  await form.onsubmit({preventDefault(){}});
-  assert.equal(destination,'/farmer/?welcome=1');assert.equal(store.get('dairyai-farmer-token'),'test-token');return log;
+  const window={matchMedia:()=>({matches:standalone})};
+  vm.runInNewContext(read('frontend/install-flow.js'),{window,
+    navigator:{onLine:true},location:{replace(url){destination=url}},sessionStorage:{setItem(k,v){store.set(k,v)},removeItem(){}},
+    localStorage:{setItem(){},removeItem(){}},fetch:async (url,options)=>{assert.equal(url,'/api/auth/install/farmer/claim');assert.deepEqual(JSON.parse(options.body),body);log.push('claim');return {ok:true,json:async()=>({access_token:'test-token',role:'FARMER'})}}});
+  const host={innerHTML:''};
+  assert.equal(await window.DairyAIActivation.check(host,'farmer'),true);
+  assert.equal(host.innerHTML,'');assert.equal(destination,'/farmer/?welcome=1');assert.equal(store.get('dairyai-farmer-token'),'test-token');return log;
 }
-test('farmer activation requests notification permission on the actual PIN submission gesture',async()=>{
-  assert.deepEqual(await activateWithNotification(true),['permission','activate']);
-});
-test('activation still succeeds when notification API is unavailable',async()=>{
-  assert.deepEqual(await activateWithNotification(false),['activate']);
+test('installed farmer automatically claims the verified cookie without asking for PIN or notification permission',async()=>{
+  assert.deepEqual(await activateWithoutPin(),['claim']);
 });
 
 test('farmer has no separate notification enable button, and registration is automatic after permission',()=>{

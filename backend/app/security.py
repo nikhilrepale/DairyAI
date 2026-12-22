@@ -163,7 +163,7 @@ def get_ecosystem_context(
     if membership.role == 'FARMER':
         from .models import Customer, V3FarmerLogin, StaffPinState
         pin_enabled = db.query(StaffPinState.id).filter_by(user_id=user.id).first() is not None
-        if pin_enabled and not hmac.compare_digest(str(payload.get('pwdv', '')), _credential_version(user.password_hash)):
+        if (pin_enabled or 'pwdv' in payload) and not hmac.compare_digest(str(payload.get('pwdv', '')), _credential_version(user.password_hash)):
             raise unauthorized
         link = db.query(V3FarmerLogin).filter_by(dairy_id=dairy_id, user_id=user_id).first()
         customer = db.query(Customer).filter_by(dairy_id=dairy_id, id=link.farmer_id, active=True).first() if link else None

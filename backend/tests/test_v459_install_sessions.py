@@ -12,7 +12,7 @@ from test_whatsapp_magic_and_collector_password import pilot, api_token
 from pydantic import ValidationError
 import pytest
 
-def test_install_then_pin_all_three_roles(pilot):
+def test_install_then_pin_staff_roles(pilot):
     client, Session, ids = pilot
     owner = api_token(client,'owner@sample.invalid','Owner2026')
     admin = client.post('/api/platform/login',json={'identifier':'admin@sample.invalid','password':'LongAdminPassword123'}).json()['access_token']
@@ -33,7 +33,8 @@ def test_install_then_pin_all_three_roles(pilot):
     secrets={'owner':parse_qs(urlsplit(staff.json()['url']).fragment)['invite'][0],
              'collector':parse_qs(urlsplit(coll.json()['url']).fragment)['invite'][0],
              'farmer':parse_qs(urlsplit(farmer['url']).query)['invite'][0]}
-    for role,token in secrets.items():
+    for role in ('owner','collector'):
+        token=secrets[role]
         base='/api/auth/install/'+role
         # Android: share cookie jar; iOS: standalone app has an isolated jar.
         bridge=client.post(base+'/prepare',json={'invite':token})
@@ -85,8 +86,11 @@ def test_all_role_shells_and_assets_are_served(pilot):
     for role in ('owner','collector','farmer'):
         html=client.get('/'+role+'/')
         assert html.status_code==200
-        for file in ('/device-session.js','/install-flow.js','/ecosystem/milk-decimal.js','/ecosystem/activation-v459.css'):
-            assert file+'?v=459' in html.text
+        files=['/install-flow.js','/ecosystem/milk-decimal.js','/ecosystem/activation-v459.css']
+        if role!='farmer':files.append('/device-session.js')
+        else:assert '/device-session.js?' not in html.text
+        for file in files:
+            assert file+'?v=461' in html.text
             assert client.get(file).status_code==200
     worker=client.get('/service-worker.js')
-    assert worker.status_code==200 and 'v459-activation' in worker.text
+    assert worker.status_code==200 and 'v461-collector-activation' in worker.text

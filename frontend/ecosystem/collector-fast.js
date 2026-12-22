@@ -25,20 +25,25 @@
    }finally{clearTimeout(timeout);if(signal)signal.removeEventListener('abort',external);}
  }
  function notification(message,err=false){state.message=message;state.error=err?message:'';const box=$('#flash');if(box){box.textContent=message;box.className='flash '+(err?'bad':'ok');box.hidden=false;} }
- let collectorUseFullLogin=false, collectorDeviceHintChecked=false;
- function login(){
+ let collectorUseFullLogin=new URLSearchParams(location.search).get('login')==='1', collectorDeviceHintChecked=false,collectorLoginNotice='';
+ function login(notice=''){
+   if(typeof notice==='string'&&notice)collectorLoginNotice=notice;
    window.DairyAIRememberedLogin?.consumeHandoff('collector');
    const remembered=window.DairyAIRememberedLogin?.get('collector');
    if(!remembered&&!collectorUseFullLogin&&!collectorDeviceHintChecked){
      collectorDeviceHintChecked=true;
      root.innerHTML='<div class="loginShell"><h1>DairyAI · दूध संकलक</h1><p>या फोनवरचे संकलक खाते शोधत आहोत…</p></div>';
      Promise.resolve(window.DairyAIRememberedLogin?.restoreFromDevice?.('collector')).catch(()=>null).finally(()=>{
-       if(!state.token)login();
+       if(!state.token||!state.scope)login();
      });
      return;
    }
+   if(!remembered&&!collectorUseFullLogin&&!collectorLoginNotice&&window.DairyAIActivation){
+     window.DairyAIActivation.codeForm(root,'collector',()=>{collectorUseFullLogin=true;login();});return;
+   }
    const requestedDairy=(new URLSearchParams(location.search).get('dairy_code')||'').trim().toUpperCase();
    const quickLogin=!collectorUseFullLogin&&!!remembered;
+   if(remembered)window.DairyAIActivation?.suppressCollectorInstall?.();
    const rememberedPhone=remembered?.identifier||sessionStorage.getItem('dairyai-collector-phone')||'';
    const dairyCode=requestedDairy||remembered?.dairy_code||sessionStorage.getItem('dairyai-collector-dairy')||'';
    root.innerHTML=`<div class="loginShell"><div class="collector-brand"><img class="dairy-brand dairy-login-logo" src="/icons/brand.svg" width="48" height="48" alt=""><h1>DairyAI <small>दूध संकलक</small></h1></div>
@@ -53,10 +58,11 @@
      <p id="authReference" class="auth-request-ref" hidden></p></form>
      ${quickLogin?'<button type="button" id="collectorSwitchAccount" class="login-switch">दुसरे खाते / डेअरी वापरा</button>':''}
      <button type="button" id="openOffline" class="outline">फोनवरील जतन नोंदवही उघडा (ऑफलाइन)</button>
-     <p class="smallWarn">पहिल्यांदा लॉगिन करत आहात? प्रशासकाने पाठवलेल्या WhatsApp लिंकवर PIN तयार करा. PIN विसरलात तर प्रशासकाकडून नवीन लिंक मागा. फोनवरील ऑफलाइन नोंदी हटवू नका.</p><p class="smallWarn">आवृत्ती: loginfix-v355</p></div>`;
+     <p class="smallWarn">PIN विसरलात तर डेअरीकडून नवीन वैयक्तिक लिंक मागवा. ऑफलाइन नोंदी हटवू नका.</p></div>`;
    $('#openOffline').onclick=()=>startOffline();
    $('#openOffline').hidden=!state.token;
-   if(window.DairyAIActivation?.standalone()){const activate=document.createElement('button');activate.type='button';activate.className='login-switch';activate.textContent='पहिल्यांदा खाते सुरू करा / कोड';activate.onclick=()=>window.DairyAIActivation.codeForm(root,'collector',login);root.querySelector('.loginShell').append(activate);}
+   if(window.DairyAIActivation){const activate=document.createElement('button');activate.type='button';activate.className='login-switch';activate.textContent='वैयक्तिक लिंक वापरा';activate.onclick=()=>window.DairyAIActivation.codeForm(root,'collector',()=>{collectorUseFullLogin=true;login()});root.querySelector('.loginShell').append(activate);}
+   if(collectorLoginNotice){$('#authError').hidden=false;$('#authError').textContent=collectorLoginNotice;collectorLoginNotice='';}
    if(quickLogin)$('#collectorSwitchAccount').onclick=()=>{
      window.DairyAIRememberedLogin?.forget('collector');
      sessionStorage.removeItem('dairyai-collector-phone');sessionStorage.removeItem('dairyai-collector-dairy');
@@ -126,8 +132,8 @@
        if(!out.access_token)throw Error('सर्व्हरने लॉगिन टोकन पाठवले नाही.');
        sessionStorage.setItem('dairyai-collector-phone',phone);
        sessionStorage.setItem('dairyai-collector-dairy',dairy_code);
-       window.DairyAIRememberedLogin?.remember('collector',{identifier:phone,dairy_code,
-         dairy_name:remembered?.identifier===phone&&remembered?.dairy_code===dairy_code?remembered.dairy_name:dairy_code});
+       window.DairyAIRememberedLogin?.remember('collector',{identifier:out.user?.phone||phone,dairy_code:out.dairy?.dairy_code||dairy_code,
+         dairy_name:out.dairy?.name||remembered?.dairy_name||dairy_code,display_name:out.user?.name});
        collectorUseFullLogin=false;
        state.authRequired=false;state.token=out.access_token;window.DairyAISession?.markLogin(state.token);sessionStorage.setItem('dairyai-collector-token',state.token);
        await start();
@@ -230,14 +236,20 @@
  });$('#feedRows').addEventListener('click',e=>{const b=e.target.closest('[data-feed-farmer]');if(!b)return;const id=Number(b.dataset.feedFarmer);const farmer=(state.directory.length?state.directory:state.rows).find(f=>Number(f.id)===id);void feedModal(farmer);});}
  async function start(){
    if(demo){state.center={id:1,name:'लोणी केंद्र'};state.directory=structuredClone(sample);shell();state.rows=structuredClone(sample);renderRows();return;}
-   try{await initializeCache();state.cacheAvailable=true;}catch(e){state.cacheAvailable=false;state.storageError=e.message;}
+   root.innerHTML='<div class="loginShell"><h1>दूध संकलक</h1><p role="status">खाते उघडत आहोत…</p></div>';
+   // No offline database work is required for first-time PIN setup.
+   if(!state.token&&!collectorUseFullLogin){
+     if(await window.DairyAIActivation?.check(root,'collector',()=>login()))return;
+   }
    if(window.DairyAISession)state.token=await window.DairyAISession.resume()||null;
-   if(!state.token){if(await window.DairyAIActivation?.check(root,'collector',login))return;login();return;}
+   if(!state.token){login();return;}
+   window.DairyAIActivation?.suppressCollectorInstall?.();
+   try{await initializeCache();state.cacheAvailable=true;}catch(e){state.cacheAvailable=false;state.storageError=e.message;}
    const cached=await cachedDevice();let verified=null;
    if(navigator.onLine===false){
      const approved=cached&&store.scopeId(cached)===sessionStorage.getItem('dairyai-v312-approved-scope');
      if(approved&&state.cacheAvailable){loadDevice(cached);state.server='unreachable';shell();await load();notification('फोनवरील शेतकरी यादी उघडली. इंटरनेट आल्यावर नोंदी आपोआप पाठवल्या जातील.');}
-     else{login();$('#authError').hidden=false;$('#authError').textContent='ऑफलाइन वापरासाठी या फोनवरील मंजूर सत्र उपलब्ध नाही. इंटरनेट जोडून पुन्हा उघडा.';}
+     else{login('ऑफलाइन वापरासाठी या फोनवरील मंजूर सत्र उपलब्ध नाही. इंटरनेट जोडून पुन्हा उघडा.');}
      return;
    }
    try{
@@ -249,11 +261,11 @@
      if(state.cacheAvailable)store.askForDurableStorage().catch(()=>{});
      void syncAllQueues();
    }catch(e){
-     if(e.status===401||e.status===403){window.DairyAISession?.clear();state.token=null;sessionStorage.removeItem('dairyai-collector-token');sessionStorage.removeItem('dairyai-v312-approved-scope');login();$('#authError').hidden=false;$('#authError').textContent=e.status===401?'सत्र संपले. PIN टाकून पुन्हा लॉगिन करा.':e.message;return;}
+     if(e.status===401||e.status===403){window.DairyAISession?.clear();state.token=null;sessionStorage.removeItem('dairyai-collector-token');sessionStorage.removeItem('dairyai-v312-approved-scope');login(e.status===401?'सत्र संपले. PIN टाकून पुन्हा लॉगिन करा.':e.message);return;}
      const approved=verified ? (cached && verified.user_id===cached.user_id && verified.dairy_id===cached.dairy_id)
        : (cached && store.scopeId(cached)===sessionStorage.getItem('dairyai-v312-approved-scope'));
      if(approved&&state.cacheAvailable){loadDevice(cached);state.server='unreachable';shell();await load();notification('सर्व्हर बंद आहे. फोनवर ऑफलाइन काम सुरू ठेवता येईल.');}
-     else {login();$('#authError').hidden=false;$('#authError').textContent='सर्व्हर उपलब्ध नाही; या फोनवर आधीची सुरक्षित सत्र-ओळख सापडली नाही.';}
+     else {login('सर्व्हर उपलब्ध नाही; या फोनवर आधीची सुरक्षित सत्र-ओळख सापडली नाही.');}
      if(state.scope&&state.token)scheduleMilkSync(5000);
    }
  }
@@ -578,7 +590,7 @@
    const device=await cachedDevice();
    if(!device || !Array.isArray(device.farmers) || !device.farmers.length) return login();
    if(store.scopeId(device)!==sessionStorage.getItem('dairyai-v312-approved-scope')){
-     login();$('#authError').hidden=false;$('#authError').textContent='ऑफलाइन वापरासाठी या फोनवरील मंजूर सत्र उपलब्ध नाही. इंटरनेट जोडून पुन्हा उघडा.';return;
+     login('ऑफलाइन वापरासाठी या फोनवरील मंजूर सत्र उपलब्ध नाही. इंटरनेट जोडून पुन्हा उघडा.');return;
    }
    loadDevice(device);
    state.server='unreachable';
@@ -1247,6 +1259,8 @@
  }
  async function recent(){if(state.active<0)return notification('प्रथम शेतकरी निवडा',true);const row=state.rows[state.active];try{const r=demo?{rows:[]}:await api('/api/v3/recent/'+row.id+'?days=3');$('#recent').hidden=false;$('#recent').innerHTML=`<strong>रोल ${esc(row.code)} · मागील ३ दिवस</strong>${r.rows.map(x=>`<div>${esc(x.collection_date)} · ${x.shift==='morning'?'सकाळ':'संध्याकाळ'} · ${esc(x.litres)} L</div>`).join('')||'<div>नोंदी नाहीत</div>'}`;}catch(ex){notification(ex.message,true)}}
  window.DairyAIUpdateGuard=async()=>{
+   // Unauthenticated login/setup pages are safe to update (IDB is untouched).
+   if(!state.token)return {home:!!$('#collectorPassword')||!!$('#d461CollectorSetup'),blocked:!!$('#collectorLoginSubmit')?.disabled||!!$('#d461CollectorSetup button[type=submit]')?.disabled};
    const home=!!state.token&&!!state.scope&&['milk','today'].includes(state.view)&&!state.writes.size&&!state.busy.size;
    if(!home)return {home:false,blocked:true};
    if(!state.cacheAvailable)return {home:true,blocked:true,message:'या फोनवरील नोंदी तपासता आल्या नाहीत. आधी नोंदी सुरक्षित करा.'};
@@ -1257,5 +1271,5 @@
  };
  if('serviceWorker' in navigator)navigator.serviceWorker.register('/service-worker.js',{updateViaCache:'none'}).catch(()=>{});
  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&!e.defaultPrevented){e.preventDefault();saveAll();}});
- start();
+ start().catch(e=>login('खाते उघडता आले नाही. इंटरनेट तपासून पुन्हा प्रयत्न करा.'));
 })();

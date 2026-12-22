@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import (CenterFarmer, Customer, Dairy, DairyCenter, DairyMembership,
                       FarmerInvite, FarmerMasterProfile, FarmerOtpChallenge,
-                      FarmerRefreshSession, User, V3FarmerLogin)
+                      FarmerRefreshSession, User, V3FarmerLogin, DeviceAuthSession)
 from ..security import OwnerManagerDep, EcosystemDep, create_access_token, hash_password
 from .platform_v39 import PlatformDep
 from .centers import require_farmer_access
@@ -446,6 +446,10 @@ def deactivate_farmer_login(db: Session, dairy_id: int, farmer_id: int):
         membership = db.query(DairyMembership).filter_by(dairy_id=dairy_id,user_id=link.user_id,role='FARMER').first()
         if membership:
             membership.active = False
+        # A v459 device must not be able to migrate after access is revoked,
+        # even if the same farmer/phone is subsequently reactivated.
+        db.query(DeviceAuthSession).filter_by(dairy_id=dairy_id,user_id=link.user_id,
+            role='FARMER',revoked_at=None).update({'revoked_at':now()},synchronize_session=False)
     db.query(FarmerRefreshSession).filter_by(dairy_id=dairy_id,farmer_id=farmer_id).update(
         {'revoked_at':now()},synchronize_session=False)
     db.query(FarmerInvite).filter_by(dairy_id=dairy_id,farmer_id=farmer_id,used_at=None).update(
@@ -664,6 +668,25 @@ def set_refresh_cookie(response:Response,value:str):
                         max_age=int(SESSION_LIFETIME.total_seconds()))
 
 
+def issue_passwordless_session(db: Session, response: Response, user: User,
+                               dairy_id: int, farmer_id: int):
+    """Issue a durable farmer credential only after trusted account verification."""
+    raw = secrets.token_urlsafe(48)
+    db.add(FarmerRefreshSession(token_hash=token_digest(raw), user_id=user.id,
+            dairy_id=dairy_id, farmer_id=farmer_id, expires_at=now()+SESSION_LIFETIME))
+    result = {'access_token': create_access_token(user.id, dairy_id,
+                password_hash=user.password_hash), 'token_type': 'bearer',
+              'role': 'FARMER'}
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'Farmer account changed. Please retry') from exc
+    set_refresh_cookie(response, raw)
+    response.headers['Cache-Control'] = 'no-store'
+    return result
+
+
 @router.post('/otp/verify')
 def otp_verify(body:OtpVerify,response:Response,db:Session=Depends(get_db)):
     challenge=db.query(FarmerOtpChallenge).filter_by(id=body.challenge_id).with_for_update().first()
@@ -700,7 +723,7 @@ def otp_verify(body:OtpVerify,response:Response,db:Session=Depends(get_db)):
         db.rollback()
         raise HTTPException(409,'Farmer account changed. Please retry') from exc
     set_refresh_cookie(response,raw)
-    return {'access_token':create_access_token(user.id,challenge.dairy_id),
+    return {'access_token':create_access_token(user.id,challenge.dairy_id,password_hash=user.password_hash),
             'token_type':'bearer','role':'FARMER'}
 
 
@@ -717,9 +740,6 @@ def valid_refresh(request:Request,db:Session):
                                                  role='FARMER',active=True).first()
     link=db.query(V3FarmerLogin).filter_by(dairy_id=session.dairy_id,farmer_id=session.farmer_id,
                                             user_id=session.user_id).first()
-    from ..models import StaffPinState
-    if user and db.query(StaffPinState.id).filter_by(user_id=user.id).first():
-        raise HTTPException(401,'PIN required')
     if not farmer or not user or not user.active or not member or not link or farmer.phone!=user.phone:
         session.revoked_at=now()
         db.commit()
@@ -768,7 +788,7 @@ def claim_farmer_magic_link(body: LocalLinkClaim, response: Response,
         raise HTTPException(409,'Invitation already used. Ask admin for a new link') from exc
     set_refresh_cookie(response,raw)
     response.headers['Cache-Control']='no-store'
-    return {'access_token':create_access_token(user.id,invitation.dairy_id),
+    return {'access_token':create_access_token(user.id,invitation.dairy_id,password_hash=user.password_hash),
         'token_type':'bearer','role':'FARMER','verification':'INVITE_LINK'}
 
 
@@ -806,7 +826,7 @@ def claim_local_invitation(body: LocalLinkClaim, response: Response,
         db.rollback()
         raise HTTPException(409, 'Invitation already used. Request a fresh one') from exc
     set_refresh_cookie(response, raw)
-    return {'access_token':create_access_token(user.id, item.dairy_id),
+    return {'access_token':create_access_token(user.id, item.dairy_id,password_hash=user.password_hash),
             'token_type':'bearer','role':'FARMER', 'verification':'LOCAL_LINK_ONLY'}
 
 
@@ -816,7 +836,7 @@ def refresh(request:Request,response:Response,db:Session=Depends(get_db)):
     # Keep the device credential stable: a lost HTTP response must not revoke
     # the only credential held by the installed PWA. Renew its idle expiry.
     # The existing hash, account checks and explicit revocation remain in force.
-    access_token=create_access_token(session.user_id,session.dairy_id)
+    access_token=create_access_token(session.user_id,session.dairy_id,password_hash=db.get(User,session.user_id).password_hash)
     session.expires_at=now()+SESSION_LIFETIME
     db.commit()
     set_refresh_cookie(response,request.cookies['dairyai_farmer_refresh'])
