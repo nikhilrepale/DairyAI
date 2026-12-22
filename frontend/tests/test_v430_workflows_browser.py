@@ -264,7 +264,8 @@ def main():
         cell.blur()
         page.evaluate("go('feed')")
         page.locator('#feedLedgerRows [data-feed-id]').first.wait_for()
-        assert page.locator('#feedLedgerRows .feed-date-group').count()==1
+        assert page.locator('#feedLedgerRows .feed-date-group').count()==0
+        assert page.locator('#feedListDay').is_visible()
         assert page.locator('#feedLedgerRows [data-feed-id]').first.locator('td').first.inner_text()=='Farmer 1'
         assert page.locator('#feedLedgerRows [data-feed-id]').first.evaluate('(e)=>getComputedStyle(e).display')=='table-row'
         assert not page.locator('#feedFrom').is_visible()

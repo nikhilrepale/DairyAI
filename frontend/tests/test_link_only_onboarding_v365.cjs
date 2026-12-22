@@ -66,7 +66,7 @@ test('centre screen shows directory counts and allows owner details, not verific
 test('Cattle Feed opens on Sell, while other feed tabs remain selectable', () => {
   const source = read('frontend/app.js');
   assert.match(source, /feedTab:'sales'/);
-  assert.match(source, /page==='feed'&&state\.page!=='feed'\)state\.feedTab='sales'/);
+  assert.match(source, /page==='feed'&&state\.page!=='feed'\)\{state\.feedTab='sales'/);
   assert.match(source, /feedTab:el=>\{[^\n]*state\.feedTab=el\.dataset\.value/);
   assert.match(source, /\['stock',t\('साठा'/);
   assert.match(source, /\['history',t\('इतिहास'/);

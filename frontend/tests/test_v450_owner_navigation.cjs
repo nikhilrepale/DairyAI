@@ -42,11 +42,12 @@ test('standalone sales register loads date and preserves only three milk tabs; s
  pending[1].resolve({rows:[{id:2,buyer:'Morning <Buyer>',shift:'morning',milk_type:'cow',fat:3.5,snf:8.5,litres:12.5,amount:537.5,rate_per_litre:43},{id:3,buyer:'Evening Buyer',shift:'evening',litres:10,amount:430,rate_per_litre:43}]});await second;
  pending[0].resolve({rows:[{id:4,buyer:'Stale buyer',shift:'morning',litres:99,amount:9900}]});await first;
  const html=c.$('#view').innerHTML;
- assert.match(html,/22\.5 L/);assert.match(html,/₹967\.50/);assert.match(html,/Morning &lt;Buyer&gt;/);assert.match(html,/Evening Buyer/);
+ assert.match(html,/12\.5 L/);assert.match(html,/₹537\.50/);assert.match(html,/Morning &lt;Buyer&gt;/);assert.doesNotMatch(html,/Evening Buyer/);
  assert.doesNotMatch(html,/Stale buyer|milkSaleBuyer|milkSaleRates|milk-work-tabs/);
  assert.match(html,/data-action="milkSaleEdit" data-id="2"/);
  assert.equal(pending[1].p,'/api/v2/milk-sales?day=2026-12-20');
- c.milkSaleNew();assert.match(c.$('#view').innerHTML,/id="milkSaleBuyer"/);assert.doesNotMatch(c.$('#view').innerHTML,/v450-sale-table/);
+ vm.runInContext("saleUI.shift='evening'",c);c.renderMilkSaleRegister();assert.match(c.$('#view').innerHTML,/10 L/);assert.doesNotMatch(c.$('#view').innerHTML,/Morning &lt;Buyer&gt;/);
+ c.milkSaleNew();assert.match(c.$('#view').innerHTML,/id="milkSaleShift" value="evening"/);assert.match(c.$('#view').innerHTML,/id="milkSaleBuyer"/);assert.doesNotMatch(c.$('#view').innerHTML,/v450-sale-table/);
  c.milkSaleCancel();assert.match(c.$('#view').innerHTML,/Evening Buyer/);
 });
 test('rule inputs derive an actual chart draft, never publish directly, and start without implicit rate increments',()=>{

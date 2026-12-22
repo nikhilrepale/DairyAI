@@ -75,6 +75,10 @@ def main():
                                           'entries':[{'fat_value':f/10, 'snf_value':s/10,
                                                       'rate':40 if purpose=='PURCHASE' else 43.5}
                                                      for f in range(25,61) for s in range(70,91)]}}
+                elif p.endswith('/register-recent'):
+                    data = {'count':2,'litres':'12.5','priced_count':0,'priced_amount':'0',
+                            'rows':[{'id':2,'request_id':'two','code':'2','name':'Farmer 2','litres':'5','fat':'3.5','snf':'8.5','rate':None,'amount':None},
+                                    {'id':1,'request_id':'one','code':'1','name':'Farmer 1','litres':'7.5','fat':'3.6','snf':'8.5','rate':None,'amount':None}]}
                 elif p.endswith('/pending-days'):
                     data = {'days':[]}
                 elif p.endswith('/pending-entries'):
@@ -132,6 +136,17 @@ def main():
         page.locator('#quickRoll').wait_for()
         assert page.locator('.milk-work-tabs [role=tab]').count()==3
         assert not page.locator('.milk-work-tabs [data-page=milkSales]').count()
+        page.locator('#quickRegister [data-rank="0"]').wait_for()
+        assert page.locator('#quickRegister [data-rank="1"]').is_visible()
+        page.locator('#quickRoll').focus()
+        page.set_viewport_size({'width':360,'height':390})
+        page.wait_for_function("document.querySelector('#shell').classList.contains('owner-register-tight')")
+        assert page.locator('#quickRegister [data-rank="0"]').is_visible()
+        assert not page.locator('#quickRegister [data-rank="1"]').is_visible()
+        page.wait_for_function("document.activeElement.getBoundingClientRect().bottom <= innerHeight")
+        page.set_viewport_size({'width':360,'height':800})
+        page.wait_for_function("!document.querySelector('#shell').classList.contains('owner-register-tight')")
+        assert page.locator('#quickRegister [data-rank="1"]').is_visible()
         page.locator('.milk-work-back').click()
         page.locator('.outgoing').click()
         page.locator('[data-action=milkSaleNew]:enabled').wait_for()
@@ -144,7 +159,8 @@ def main():
         page.locator('[data-action=milkSaleNext]').click()
         page.locator('[data-action=milkSaleNew]:enabled').click()
         page.locator('#milkSaleBuyer').fill('Buyer A')
-        page.locator('#milkSaleShift').select_option('morning')
+        page.locator('[data-action=milkSaleFormShift][data-value=morning]').click()
+        assert page.locator('#milkSaleShift').input_value()=='morning'
         page.locator('#milkSaleLitres').fill('30')
         page.locator('#milkSaleFat').fill('3.5')
         page.locator('#milkSaleSnf').fill('8.5')
@@ -160,7 +176,11 @@ def main():
         page.locator('[data-action=milkSaleSave]').click()
         page.locator('.v450-sale-buyer').wait_for()
         assert '1,348.50' in page.locator('.v450-sale-summary').inner_text()
-        page.locator('.v450-back').click()
+        page.locator('[data-action=milkSaleShiftFilter][data-value=evening]').click()
+        assert not page.locator('.v450-sale-buyer').count()
+        page.locator('[data-action=milkSaleShiftFilter][data-value=morning]').click()
+        assert page.locator('.v450-sale-buyer').count()==1
+        page.locator('.dai-register-date [data-page=home]').click()
         page.wait_for_function("document.querySelector('.outgoing b')?.textContent.includes('1,348.50')")
         assert len(writes)==2
 

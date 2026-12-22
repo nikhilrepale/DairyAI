@@ -369,6 +369,7 @@ def feed_ledger(ctx: OwnerManagerDep, start: date, end: date,
                 sort: str = Query('desc', pattern='^(asc|desc)$'),
                 limit: int = Query(80, ge=1, le=100),
                 offset: int = Query(0, ge=0, le=10000),
+                farmer_id: int | None = None,
                 include_voided: bool = False,
                 db: Session = Depends(get_db)):
     _validate_dates(start, end)
@@ -382,6 +383,8 @@ def feed_ledger(ctx: OwnerManagerDep, start: date, end: date,
                              FeedProduct.dairy_id == ctx.dairy.id)
     ).filter(FeedSale.dairy_id == ctx.dairy.id,
              FeedSale.sale_date.between(start, end))
+    if farmer_id is not None:
+        query = query.filter(FeedSale.customer_id == farmer_id)
     if not include_voided:
         query = query.filter(FeedSale.voided_at.is_(None))
     if q.strip():

@@ -20,16 +20,16 @@ test('stock opens with one compact valuation and a four-column register',()=>{
  assert.match(html,/Product\|Available\|Buy ₹\|Sell ₹/);
 });
 
-test('sale register shows names rather than rolls and visibly separates dates',()=>{
+test('daily sale register shows names; farmer mode shows dates without redundant groups',()=>{
  const c=vm.createContext({state:{lang:'en',session:{role:'OWNER'}},t,clean,money});
  vm.runInContext(extract('function feedQuantity','let feedLedgerSeq'),c);
  const row={item_id:1,date:'2026-12-15',name:'Dilip Repale',code:'ROLL-42',product:'Feed',unit:'BAG',quantity:'1.000',line_total:'1220',editable:true};
  const html=c.feedLedgerMarkup([row,{...row,item_id:2,date:'2026-12-14'},{...row,item_id:3,date:'2026-12-14'}]);
- assert.equal((html.match(/class="feed-date-group"/g)||[]).length,2);
+ assert.equal((html.match(/class="feed-date-group"/g)||[]).length,0);
  assert.equal((html.match(/<td>/g)||[]).length,6);
  assert.doesNotMatch(html,/ROLL-42|1\.000|2026-12-15/);
- assert.match(html,/15 Dec|Dec 15/);
- assert.match(css,/tr\.feed-date-group th\{display:table-cell;position:static;background:#dcece1/);
+ c.state.feedMode='farmer';assert.match(c.feedLedgerMarkup([row]),/15\/12\/2026/);
+ assert.match(css,/\.owner-feed-ledger table\{width:100%;min-width:0;table-layout:fixed/);
 });
 
 test('bank directory requires both matching fields and a complete unambiguous directory',()=>{
