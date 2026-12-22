@@ -147,6 +147,14 @@ def milk_ledger(ctx: OwnerManagerDep, start: date, end: date,
             except RateChartError:
                 pass
         rows.append(row)
+    from ..services.quantity_alerts import three_day_baselines
+    groups={}
+    for row in rows: groups.setdefault((row['date'],row['shift']),[]).append(row)
+    for (day,shift),group in groups.items():
+        bases=three_day_baselines(db,ctx.dairy.id,date.fromisoformat(day),[r['farmer_id'] for r in group],shift=shift)
+        for row in group:
+            avg=bases.get((row['farmer_id'],row['milk_type'],shift))
+            row['volume_baseline']=str(avg) if avg is not None else None
     return {'rows':rows,'next_offset': offset+limit if len(records)>limit else None}
 
 
@@ -165,6 +173,11 @@ class MilkTermCreate(BaseModel):
 def add_missing_term_milk(body: MilkTermCreate, ctx: OwnerManagerDep,
                           db: Session = Depends(get_db)):
     """Explicitly add a blank/backdated worksheet cell; retain quality approval."""
+    from ..services.sync_receipts import lock_dairy_for_collection
+    from ..models import MilkSyncReceipt
+    lock_dairy_for_collection(db,ctx.dairy.id)
+    if db.get(MilkSyncReceipt,(ctx.dairy.id,body.request_id)):
+        raise HTTPException(409,'This request was already cancelled')
     _must_be_editable(db, ctx.dairy.id, body.collection_date)
     farmer = db.query(Customer).filter_by(
         id=body.farmer_id, dairy_id=ctx.dairy.id, active=True).first()
@@ -178,7 +191,7 @@ def add_missing_term_milk(body: MilkTermCreate, ctx: OwnerManagerDep,
             body.farmer_id,body.collection_date,body.shift,body.milk_type,
             body.litres,body.fat,body.snf):
             raise HTTPException(409, 'Request ID already used for different milk values')
-        return {'created':False,'row':_milk_line(prior,farmer,None,None)}
+        return {'created':False,'row':_milk_line(prior,farmer,db.query(V3MilkQualityTest).filter_by(collection_id=prior.id).first(),db.query(V3MilkValuation).filter_by(collection_id=prior.id).first())}
     legacy=db.query(ScanRow.id).join(ScanBatch,ScanRow.batch_id==ScanBatch.id).filter(
         ScanRow.dairy_id==ctx.dairy.id,ScanRow.customer_id==farmer.id,
         ScanRow.collection_date==body.collection_date,ScanRow.session==body.shift,
@@ -199,16 +212,21 @@ def add_missing_term_milk(body: MilkTermCreate, ctx: OwnerManagerDep,
             'v3_milk_collection',row.id,{'farmer_id':farmer.id,'center_id':farmer.center_id,
             'date':str(body.collection_date),'shift':body.shift,'milk_type':body.milk_type,
             'litres':str(body.litres),'quality_pending':True})
+        from .owner_workflow import _prepare_impl, PrepareIn
+        _prepare_impl(row.id,PrepareIn(expected_version=row.version,quantity_litres=body.litres,
+            fat=body.fat,snf=body.snf),ctx,db,send=True,commit=False)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(409, 'This date, farmer, shift and milk type already has an entry') from exc
-    return {'created':True,'row':_milk_line(row,farmer,None,None)}
+    quality=db.query(V3MilkQualityTest).filter_by(collection_id=row.id).one()
+    valuation=db.query(V3MilkValuation).filter_by(collection_id=row.id).one()
+    return {'created':True,'row':_milk_line(row,farmer,quality,valuation)}
 
 
 class MilkCorrection(BaseModel):
     expected_version: int = Field(ge=1)
-    litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=1)
+    litres: Decimal = Field(ge=0, le=200, max_digits=10, decimal_places=1)
     fat: Decimal | None = Field(default=None, gt=0, le=15, max_digits=6, decimal_places=1)
     snf: Decimal | None = Field(default=None, gt=0, le=20, max_digits=6, decimal_places=1)
     reason: str = Field(min_length=3, max_length=200)
@@ -218,9 +236,8 @@ class MilkCorrection(BaseModel):
 @router.put('/milk/{collection_id}')
 def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
                  db: Session = Depends(get_db)):
-    if body.review:
-        # Serialize against bill finalization, using its lock order.
-        db.query(Dairy.id).filter_by(id=ctx.dairy.id).with_for_update().first()
+    from ..services.sync_receipts import lock_dairy_for_collection
+    lock_dairy_for_collection(db,ctx.dairy.id)
     row = db.query(V3MilkCollection).filter_by(
         id=collection_id, dairy_id=ctx.dairy.id).with_for_update().first()
     if row is None:
@@ -235,6 +252,33 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
         collection_id=row.id, dairy_id=ctx.dairy.id).first()
     valuation = db.query(V3MilkValuation).filter_by(
         collection_id=row.id, dairy_id=ctx.dairy.id).first()
+    if body.litres == 0:
+        from ..models import MilkBonusV3Allocation, MilkSyncReceipt, V3Notification, V3OutboxEvent
+        if db.query(MilkBonusV3Allocation.id).filter_by(dairy_id=ctx.dairy.id,collection_id=row.id).first():
+            raise HTTPException(409,'This entry has a distributed bonus; use an adjustment')
+        before=_milk_line(row,farmer,quality,valuation)
+        record_audit(db,ctx.dairy.id,ctx.user.id,'term_milk_cancelled','v3_milk_collection',row.id,
+                     {'before':before,'reason':body.reason,'version':row.version+1})
+        # All historical notices retain their original text. Never let an old
+        # offline CREATE resurrect this cancelled row after a lost response.
+        receipt=db.get(MilkSyncReceipt,(ctx.dairy.id,row.client_request_id))
+        if receipt is None:
+            db.add(MilkSyncReceipt(dairy_id=ctx.dairy.id,request_id=row.client_request_id,
+                user_id=row.collector_id,payload_sha256=row.client_payload_sha256 or 'cancelled',
+                result={'id':row.id,'cancelled':True,'state':'CANCELLED','farmer_id':row.farmer_id,
+                        'collection_date':str(row.collection_date),'shift':row.shift,'version':row.version+1}))
+        db.query(V3Notification).filter_by(dairy_id=ctx.dairy.id,collection_id=row.id).update(
+            {'collection_id':None},synchronize_session=False)
+        if row.delivery_state=='SENT':
+            note=V3Notification(dairy_id=ctx.dairy.id,farmer_id=row.farmer_id,kind='MILK_CANCELLED',
+                title='दूध नोंद रद्द केली',message=f'{row.collection_date} · {row.shift} · {row.quantity_litres} L · ₹{valuation.amount if valuation else 0} रद्द')
+            db.add(note);db.flush()
+            db.add(V3OutboxEvent(dairy_id=ctx.dairy.id,notification_id=note.id,event_type='MILK_CANCELLED'))
+        if valuation:db.delete(valuation);db.flush()
+        if quality:db.delete(quality);db.flush()
+        sent=row.delivery_state=='SENT'
+        db.delete(row);db.commit()
+        return {'changed':True,'deleted':True,'farmer_notified':sent,'row':None}
     if row.state == 'PRICED' and (quality is None or valuation is None):
         raise HTTPException(409, 'Incomplete pricing record; contact administrator')
     if row.state not in ('PRICED', 'RECEIVED'):
@@ -253,7 +297,7 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
     changed = quantity_changed or (
         quality.fat if quality else row.collector_fat) != body.fat or (
         quality.snf if quality else row.collector_snf) != body.snf
-    if not changed:
+    if not changed and row.delivery_state=='SENT':
         return {'changed': False, 'row': _milk_line(row, farmer, quality, valuation)}
     if quality is not None:
         chart = db.query(MilkRateChart).filter_by(
@@ -273,16 +317,20 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
         valuation.amount = amount
         valuation.calculated_at = datetime.now(timezone.utc)
     else:
-        row.collector_fat = body.fat
-        row.collector_snf = body.snf
+        from .owner_workflow import _prepare_impl, PrepareIn
+        _prepare_impl(row.id,PrepareIn(expected_version=row.version,quantity_litres=body.litres,
+            fat=body.fat,snf=body.snf,correction_reason=body.reason),ctx,db,send=True,commit=False)
+        db.commit()
+        quality=db.query(V3MilkQualityTest).filter_by(collection_id=row.id).one()
+        valuation=db.query(V3MilkValuation).filter_by(collection_id=row.id).one()
+        return {'changed':True,'farmer_notified':True,'row':_milk_line(row,farmer,quality,valuation)}
     row.quantity_litres = body.litres
     row.version += 1
     before_delivery = row.delivery_state
     # The compact register explicitly asks for revalidation; the historical
     # correction API retains its immediate-notification behavior by default.
-    should_notify = not body.review
-    if body.review:
-        row.delivery_state = 'READY' if valuation is not None else 'CHECK'
+    should_notify = True
+    row.delivery_state = 'SENT'
     if should_notify:
         previous_amount = f'₹{old["amount"]}' if old['amount'] is not None else 'तपासणी प्रलंबित'
         revised_amount = f'₹{valuation.amount}' if valuation else 'तपासणी प्रलंबित'

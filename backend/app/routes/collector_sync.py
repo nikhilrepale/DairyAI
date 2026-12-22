@@ -251,12 +251,6 @@ def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db),
             rows=list(db.scalars(conflict_insert(V3MilkCollection).values(values)
                 .on_conflict_do_nothing().returning(V3MilkCollection)).all())
             created={r.client_request_id:r for r in rows}
-            if rows:
-                notes=[dict(dairy_id=dairy_id,farmer_id=r.farmer_id,collection_id=r.id,
-                    kind='MILK_COLLECTED',title='दूध स्वीकारले',
-                    message=f'{r.shift}: {r.quantity_litres} L; FAT/SNF तपासणी बाकी') for r in rows]
-                note_ids=db.execute(insert(V3Notification).values(notes).returning(V3Notification.id)).scalars().all()
-                db.execute(insert(V3OutboxEvent),[dict(dairy_id=dairy_id,notification_id=n,event_type='MILK_COLLECTED') for n in note_ids])
             rejected=[str(e.client_request_id) for e in candidates if str(e.client_request_id) not in created]
             # A concurrent same-UUID winner returns the persisted ID; natural
             # key conflicts without the same UUID stay conflicts.
@@ -304,8 +298,6 @@ def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db),
                             client_request_id=key, client_payload_sha256=digest(item), state='RECEIVED')
                         db.add(row)
                         db.flush()
-                        notify(db, ctx, row, 'MILK_COLLECTED', 'दूध स्वीकारले',
-                               f'{row.shift}: {row.quantity_litres} L; FAT/SNF तपासणी बाकी')
                     else:
                         row = corrections.get(item.collection_id)
                         if row is None or (row.farmer_id, row.collection_date, row.shift, row.milk_type) != (
@@ -334,8 +326,6 @@ def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db),
                                          'v3_milk_collection', row.id,
                                          {'from': old, 'to': str(row.quantity_litres), 'version': row.version,
                                           'before':before,'after':correction_values(row)})
-                            notify(db, ctx, row, f'MILK_CORRECTED_V{row.version}', 'दूध नोंद दुरुस्त',
-                                   f'{old} L → {row.quantity_litres} L')
                     # Read only application-side fields (no post-commit ORM refresh).
                     value = collection_json(row)
                     if item.operation == 'CORRECT':

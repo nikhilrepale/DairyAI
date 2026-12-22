@@ -80,6 +80,7 @@ class MilkRateChartIn(BaseModel):
 class SaveActiveRateChartIn(MilkRateChartIn):
     # Required by the client even when null (first chart) for optimistic concurrency.
     expected_active_id: Optional[int] = Field(..., ge=1)
+    reprice_term: bool = False
 
 
 class DairyFinancialPolicyIn(BaseModel):

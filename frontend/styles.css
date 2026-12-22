@@ -383,9 +383,9 @@ body:has(.studio-page) .workspace{max-width:none;width:100%;padding-inline:clamp
 .auth-card .auth-login-error[hidden]{display:none}
 
 /* Nonblocking volume alerts on the owner's primary checking screen. */
-.workflow-row-vague{background:#fff1ee!important;}
-.workflow-volume-vague{border:2px solid #c6392e!important;background:#fff4f0!important;color:#922b21!important;}
-.workflow-volume-hint{display:block;color:#ad3026;font-size:11px;line-height:1.4;margin-top:5px;font-weight:800;max-width:150px;}
+.workflow-row-vague{background:#fff8e9!important;}
+.workflow-volume-vague{border:2px solid #be841d!important;background:#fff4d9!important;color:#74470a!important;}
+.workflow-volume-hint{display:block;color:#80510b;font-size:11px;line-height:1.4;margin-top:5px;font-weight:800;max-width:150px;}
 .workflow-volume-hint[hidden]{display:none;}
 
 /* v360: one entity per workflow, collectors shown within each centre. */

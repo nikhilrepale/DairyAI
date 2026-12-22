@@ -348,7 +348,7 @@ class SettlementService:
         # Platform fees are a split of that cost, NOT an additional expense.
         milk_cost=(dec(preview['totals']['milk_amount'])+dec(preview['totals'].get('difference_amount'))
                    +dec(preview['totals'].get('annual_rebate')))
-        sales=self.db.query(MilkDispatch).filter(MilkDispatch.dairy_id==self.dairy_id, MilkDispatch.dispatch_date.between(start,end)).all()
+        sales=self.db.query(MilkDispatch).filter(MilkDispatch.dairy_id==self.dairy_id, MilkDispatch.voided_at.is_(None), MilkDispatch.dispatch_date.between(start,end)).all()
         expenses=self.db.query(OperatingExpense).filter(OperatingExpense.dairy_id==self.dairy_id,OperatingExpense.expense_date.between(start,end)).all()
         feed_items=self.db.query(FeedSaleItem).join(FeedSale).filter(
             FeedSale.dairy_id==self.dairy_id,FeedSale.sale_date.between(start,end),

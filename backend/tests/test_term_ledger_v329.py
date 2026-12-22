@@ -95,7 +95,7 @@ def test_sent_milk_correction_revalues_and_notifies_atomically(dairy_data):
     assert db.query(V3Notification).count()==1
 
 
-def test_unpriced_milk_stays_unapproved_on_correction(dairy_data):
+def test_unpriced_milk_is_approved_on_complete_owner_correction(dairy_data):
     db,ctx,farmer,row,*_=dairy_data
     row.state='RECEIVED';row.delivery_state='CHECK'
     db.query(V3MilkValuation).filter_by(collection_id=row.id).delete()
@@ -103,11 +103,11 @@ def test_unpriced_milk_stays_unapproved_on_correction(dairy_data):
     db.commit()
     result=correct_milk(row.id,MilkCorrection(expected_version=row.version,litres='11',
         fat='4.5',snf='8.6',reason='Measure updated'),ctx,db)
-    assert result['row']['state']=='CHECK'
-    assert not result['row']['quality_approved']
-    assert db.query(V3MilkQualityTest).count()==0
-    assert db.query(V3Notification).count()==1  # Quantity correction reaches farmer even before pricing.
-    assert db.get(V3MilkCollection,row.id).collector_fat==Decimal('4.5')
+    assert result['row']['state']=='SENT'
+    assert result['row']['quality_approved']
+    assert db.query(V3MilkQualityTest).count()==1
+    assert db.query(V3Notification).count()==1
+    assert db.query(V3MilkQualityTest).one().fat==Decimal('4.5')
 
 
 def test_feed_correction_posts_delta_without_double_counting(dairy_data):
@@ -121,7 +121,9 @@ def test_feed_correction_posts_delta_without_double_counting(dairy_data):
     assert product.stock_quantity==Decimal('5.000')
     assert db.query(StockMovement).filter_by(reason='sale_correction').count()==1
     assert LedgerService(db,ctx.dairy.id).balance(farmer.id)==Decimal('-630.00')
-    assert SettlementService(db,ctx.dairy.id).customer_preview(farmer,DAY,DAY)['feed_amount']=='630.00'
+    bill=SettlementService(db,ctx.dairy.id).customer_preview(farmer,DAY,DAY)
+    assert bill['feed_purchase_amount']=='630.00'
+    assert bill['feed_amount']=='400.00'
     assert db.query(V3Notification).filter_by(dairy_id=ctx.dairy.id,feed_sale_id=sale.id,farmer_id=farmer.id).count()==1
     assert db.query(V3OutboxEvent).count()==1
     with pytest.raises(HTTPException) as duplicate:
@@ -238,20 +240,20 @@ def test_v446_notice_correction_preserves_each_sent_revision_and_scope(dairy_dat
     first_id = first_note.id
     edit(11, True)
     edit(12, True)
-    assert db.query(V3Notification).count() == 1
-    assert send_ready(SendIn(collection_date=DAY, shift="morning"), ctx, db)["sent"] == 1
+    assert db.query(V3Notification).count() == 3
+    assert send_ready(SendIn(collection_date=DAY, shift="morning"), ctx, db)["sent"] == 0
     inbox = notifications(reader, limit=40, db=db)["notifications"]
-    assert len(inbox) == 2
+    assert len(inbox) == 3
     corrections = {note["kind"]:note["correction"] for note in inbox}
     first = corrections["MILK_CORRECTED_V3"]
-    latest = corrections["EARNINGS_SENT_V5"]
+    latest = corrections["MILK_CORRECTED_V5"]
     assert Decimal(first["before"]["amount"]) == 400
     assert Decimal(first["after"]["amount"]) == 360
     assert Decimal(first["before"]["rate"]) == 40
-    assert Decimal(latest["before"]["amount"]) == 360
+    assert Decimal(latest["before"]["amount"]) == 440
     assert Decimal(latest["after"]["amount"]) == 480
     assert notification_entry(first_id, reader, db)["correction"] == first
-    assert db.query(V3Notification).count() == 2
+    assert db.query(V3Notification).count() == 3
 
     stranger = Customer(dairy_id=ctx.dairy.id, code="999", name="Other farmer", active=True)
     db.add(stranger); db.commit()

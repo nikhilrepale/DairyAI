@@ -122,9 +122,13 @@ def save_current_rate_chart(
     db: Session = Depends(get_db),
 ):
     try:
-        chart = _service(db, context).save_and_activate(
-            body.model_dump(exclude={"expected_active_id"}), body.expected_active_id,
-        )
+        service = _service(db, context)
+        values = body.model_dump(exclude={"expected_active_id", "reprice_term"})
+        if body.reprice_term:
+            from ..services.term_rate_update import replace_term_chart
+            chart = replace_term_chart(service, values, body.expected_active_id)
+        else:
+            chart = service.save_and_activate(values, body.expected_active_id)
         record_audit(db, context.dairy.id, context.user.id,
                      "milk_rate_chart_replaced", "milk_rate_chart", chart.id,
                      {"milk_type": chart.milk_type, "version": chart.version,

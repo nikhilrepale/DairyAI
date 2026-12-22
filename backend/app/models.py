@@ -587,6 +587,7 @@ class MilkDispatch(Base):
     request_id = Column(String(64), nullable=True)
     request_fingerprint = Column(String(64), nullable=True)
     version = Column(Integer, nullable=False, default=1, server_default='1')
+    voided_at = Column(DateTime(timezone=True), nullable=True)
     __table_args__ = (
         CheckConstraint('litres > 0 AND amount >= 0', name='ck_dispatch_values'),
         CheckConstraint("shift IS NULL OR shift IN ('morning','evening')", name='ck_dispatch_shift'),

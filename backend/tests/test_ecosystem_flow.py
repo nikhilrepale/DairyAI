@@ -47,9 +47,20 @@ def setup(env, code='D01'):
             'role':role, 'farmer_id':fid,
         })
         assert res.status_code==201,res.text
-        login=env.post('/api/auth/login',json={'identifier':email,'password':'sample-password-123'})
-        assert login.status_code==200,login.text
-        users[role]={'Authorization':'Bearer '+login.json()['access_token']}
+        if role == 'FARMER':
+            # Passwordless is intentional since v460; domain fixtures use a
+            # signed scoped test token, never a production password bypass.
+            from app.database import SessionLocal
+            from app.models import User, DairyMembership
+            from app.security import create_access_token
+            with SessionLocal() as session:
+                user=session.get(User,res.json()['user_id'])
+                member=session.query(DairyMembership).filter_by(user_id=user.id).one()
+                users[role]={'Authorization':'Bearer '+create_access_token(user.id,member.dairy_id,password_hash=user.password_hash)}
+        else:
+            login=env.post('/api/auth/login',json={'identifier':email,'password':'sample-password-123'})
+            assert login.status_code==200,login.text
+            users[role]={'Authorization':'Bearer '+login.json()['access_token']}
     center=env.post('/api/v3/centers',headers=token,json={'code':'C01','name':'Main Center'})
     assert center.status_code==201,center.text
     center_id=center.json()['id']
@@ -89,18 +100,18 @@ def test_two_shifts_individual_quality_and_inbox(env):
     after=env.get('/api/v3/day-summary?collection_date=2026-11-08',headers=owner).json()
     assert after['pending_quality']==1 and after['confirmed_amount']=='340.00'
     rows=env.get('/api/v3/collections?start=2026-11-08&end=2026-11-08',headers=actors['FARMER'])
-    assert rows.status_code==200 and rows.json()['count']==2,rows.text
-    assert {x['status'] for x in rows.json()['rows']}=={'RECEIVED','PRICED'}
+    assert rows.status_code==200 and rows.json()['count']==1,rows.text
+    assert {x['status'] for x in rows.json()['rows']}=={'PRICED'}
     notes=env.get('/api/v3/notifications',headers=actors['FARMER'])
     assert [n['kind'] for n in notes.json()['notifications']]==[
-        'QUALITY_CONFIRMED','MILK_COLLECTED','MILK_COLLECTED'
+        'QUALITY_CONFIRMED'
     ]
     summary=env.get('/api/v3/farmer/summary?start=2026-11-08&end=2026-11-08',headers=actors['FARMER'])
     assert summary.json()['milk_earnings']=='340.00'
     from app.database import SessionLocal
     from app.models import V3OutboxEvent
     with SessionLocal() as db:
-        assert db.query(V3OutboxEvent).count()==3
+        assert db.query(V3OutboxEvent).count()==1
 
 
 def test_retry_duplicate_and_conflicting_payload(env):

@@ -43,7 +43,7 @@ PHONE_RE = re.compile(r'^[6-9][0-9]{9}$')
 MAX_OTP_ATTEMPTS = 5
 OTP_LIFETIME = timedelta(minutes=5)
 INVITE_LIFETIME = timedelta(hours=24)
-SESSION_LIFETIME = timedelta(days=30)
+SESSION_LIFETIME = timedelta(days=365)
 
 
 def now():
@@ -661,6 +661,10 @@ def create_farmer_account(db:Session,challenge:FarmerOtpChallenge):
 
 
 def set_refresh_cookie(response:Response,value:str):
+    response.set_cookie('dairyai_farmer_device', value, httponly=True,
+                        secure=(os.getenv('DAIRYAI_ENV','production')!='development' or
+                                os.getenv('PUBLIC_APP_BASE_URL','').startswith('https://')),
+                        samesite='lax', path='/', max_age=int(SESSION_LIFETIME.total_seconds()))
     response.set_cookie('dairyai_farmer_refresh', value,httponly=True,
                         secure=(os.getenv('DAIRYAI_ENV','production')!='development' or
                                 os.getenv('PUBLIC_APP_BASE_URL','').startswith('https://')),
@@ -728,7 +732,7 @@ def otp_verify(body:OtpVerify,response:Response,db:Session=Depends(get_db)):
 
 
 def valid_refresh(request:Request,db:Session):
-    raw=request.cookies.get('dairyai_farmer_refresh','')
+    raw=request.cookies.get('dairyai_farmer_device') or request.cookies.get('dairyai_farmer_refresh','')
     if not raw:
         raise HTTPException(401,'Sign in required')
     session=db.query(FarmerRefreshSession).filter_by(token_hash=token_digest(raw)).with_for_update().first()
@@ -839,18 +843,20 @@ def refresh(request:Request,response:Response,db:Session=Depends(get_db)):
     access_token=create_access_token(session.user_id,session.dairy_id,password_hash=db.get(User,session.user_id).password_hash)
     session.expires_at=now()+SESSION_LIFETIME
     db.commit()
-    set_refresh_cookie(response,request.cookies['dairyai_farmer_refresh'])
+    set_refresh_cookie(response,request.cookies.get('dairyai_farmer_device') or request.cookies['dairyai_farmer_refresh'])
     response.headers['Cache-Control']='no-store'
     return {'access_token':access_token,'token_type':'bearer','role':'FARMER'}
 
 
 @router.post('/session/logout')
 def logout(request:Request,response:Response,db:Session=Depends(get_db)):
-    raw=request.cookies.get('dairyai_farmer_refresh','')
-    if raw:
-        db.query(FarmerRefreshSession).filter_by(token_hash=token_digest(raw)).update(
+    credentials={request.cookies.get('dairyai_farmer_device'),request.cookies.get('dairyai_farmer_refresh')}-{None,''}
+    if credentials:
+        db.query(FarmerRefreshSession).filter(FarmerRefreshSession.token_hash.in_([token_digest(raw) for raw in credentials])).update(
             {'revoked_at':now()},synchronize_session=False)
         db.commit()
+    response.delete_cookie('dairyai_farmer_device',path='/',httponly=True, samesite='lax',
+        secure=(os.getenv('DAIRYAI_ENV','production')!='development' or os.getenv('PUBLIC_APP_BASE_URL','').startswith('https://')))
     response.delete_cookie('dairyai_farmer_refresh',path='/api/v3/onboarding/session',
         httponly=True, secure=(os.getenv('DAIRYAI_ENV','production')!='development' or
                                 os.getenv('PUBLIC_APP_BASE_URL','').startswith('https://')), samesite='strict')

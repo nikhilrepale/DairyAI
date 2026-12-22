@@ -66,7 +66,7 @@
       ${seen?'':'<span class="farmer-unread-dot" aria-label="न वाचलेला संदेश"></span>'}<span class="farmer-message-chevron" aria-hidden="true">›</span></button>`;
   }
   const noticeCategory=n=>n.feed_sale_id||/^FEED/i.test(n.kind||'')?'feed':
-    n.collection_id||/^(MILK_|QUALITY_|EARNINGS_SENT)/i.test(n.kind||'')?'milk':'general';
+    n.collection_id||/^(MILK_|QUALITY_|EARNINGS_SENT|RATE_CHANGED)/i.test(n.kind||'')?'milk':'general';
   function inboxItems(items,messages=[]){
     return [...inboxRecent(messages).map(m=>({...m,uid:'b-'+m.id,kind:'OWNER_MESSAGE',title:'डेअरीचा संदेश'})),
       ...inboxRecent(items).map(n=>({...n,uid:'n-'+n.id}))].sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
@@ -181,6 +181,7 @@
       ${feed.length?`<table class="receipt-feed-table" aria-label="पशुखाद्य तपशील"><thead><tr><th>दि.</th><th>पशुखाद्य</th><th>प्रमाण</th><th>खरेदी ₹</th></tr></thead><tbody>${feed.map(item=>`<tr><td>${esc(feedDate(item.date))}</td><td>${esc(item.product)}</td><td>${item.quantity==null?'—':esc(compactMetric(item.quantity)+' '+marathiNotice(item.unit||''))}</td><td>${esc(compactMetric(item.amount))}</td></tr>`).join('')}</tbody></table>`:''}
       ${(b.legacy_unknown_deduction||[b.credit_detail_difference,b.deduction_detail_difference,b.net_difference,b.outstanding_detail_difference,b.recovery_detail_difference].some(gap))?`<p class="farmer-notice">जुन्या बिलाचा संपूर्ण तपशील उपलब्ध नाही. मूळ अंतिम रक्कम कायम आहे; डेअरीकडे पडताळा.</p>`:''}
       ${row(payable<0?'डेअरीला द्यायची रक्कम':payable>0||b.version===458?'तुम्हाला मिळणारी रक्कम':'हिशोब शून्य',Math.abs(payable),payable<0?'receipt-owed':'receipt-payable')}
+      ${snapshot.payable_in_words?`<p class="small-muted">अक्षरी: ${esc(snapshot.payable_in_words)}</p>`:''}
       </section>`;
   }
   function correctionMarkup(c,correction){
@@ -852,9 +853,9 @@
         <h2>तुमचे खाते उघडा</h2>
         <p id="farmerLogoutNotice" role="status">${transient?'इंटरनेट तपासा आणि पुन्हा प्रयत्न करा.':'डेअरीकडून आलेली वैयक्तिक WhatsApp लिंक उघडा.'}</p>
         ${transient?'<button class="primary" id="farmerRetry" type="button">पुन्हा प्रयत्न करा</button>':''}
-        <a class="primary farmer-link-request" href="${esc(wa)}" target="_blank" rel="noopener noreferrer">WhatsApp वर नवीन लिंक मागवा</a>
+        <div ${transient?'hidden':''}><a class="primary farmer-link-request" href="${esc(wa)}" target="_blank" rel="noopener noreferrer">WhatsApp वर नवीन लिंक मागवा</a>
         <details class="farmer-recovery-paste"><summary>वैयक्तिक लिंक टाका</summary><form id="farmerRecoveryLink"><label for="farmerInviteInput">WhatsApp मधील लिंक कॉपी करून येथे टाका.</label><input type="url" id="farmerInviteInput" autocomplete="off" required placeholder="https://…"><button class="primary" type="submit">लिंक उघडा</button><p id="farmerInviteError" role="alert" hidden>या डेअरी अ‍ॅपची वैध लिंक टाका.</p></form></details>
-        <p class="sub">${validPhone?'लिंक मिळाल्यावर ती WhatsApp मधून उघडा.':'WhatsApp मध्ये आपल्या डेअरी मालकाचा संपर्क निवडा.'} आधीचे अ‍ॅप काढण्याची किंवा पुन्हा इन्स्टॉल करण्याची गरज नाही.</p></main>`;
+        <p class="sub">${validPhone?'लिंक मिळाल्यावर ती WhatsApp मधून उघडा.':'WhatsApp मध्ये आपल्या डेअरी मालकाचा संपर्क निवडा.'} आधीचे अ‍ॅप काढण्याची किंवा पुन्हा इन्स्टॉल करण्याची गरज नाही.</p></div></main>`;
     root.querySelector('#farmerRetry')?.addEventListener('click',()=>{void loadRole()});
     root.querySelector('#farmerRecoveryLink').onsubmit=event=>{
       event.preventDefault();
@@ -885,17 +886,16 @@
     if(demo){state.session={role:role.toUpperCase()};state.farmers=sampleFarmers;state.rows=role==='farmer'?sampleRows.filter(r=>r.farmer_id===105):sampleRows;state.pending=sampleRows.filter(r=>r.status==='RECEIVED');state.pendingCursor=null;state.daySummary={litres:'24.450',confirmed_amount:'327.25',pending_quality:2};state.farmerId=105;state.notifications=demoNotes.map(n=>({...n,created_at:new Date().toISOString()}));state.profile={name:'सुनिता पाटील',code:'105',milk_category:'COW1',bachat_per_litre:'1.00',government_farmer_id:'MH-SAMPLE-105',cow_ids:['COW-SAMPLE-01'],verified:true};state.summary={litres:'23.700',milk_earnings:'908.85'};state.finance={available:false,advance_rates:[]};
     } else {
       if(role==='farmer'&&farmerSignedOut){if(await window.DairyAIActivation?.check(root,'farmer',loginPage))return;loginPage();return}
-      if(role==='farmer'&&!state.token&&!authRevision&&await window.DairyAIActivation?.check(root,'farmer'))return;
       if(!state.token && role==='farmer'){
         if(navigator.onLine===false){state.session=readFarmerOfflineSession();if(!state.session){loginPage(true);return}}
         else try{await refreshFarmerToken()}catch(err){
           if(err.status===401||err.status===403){if(await window.DairyAIActivation?.check(root,'farmer'))return;expireFarmerSession();return}
-          loginPage(true,err);return;
+          state.session=readFarmerOfflineSession();if(!state.session){loginPage(true,err);return;}state.offlineDataUsed=true;
         }
       }
       if(!state.token&&!state.session){loginPage();return}
       try{
-        if(role==='farmer'&&navigator.onLine===false){
+        if(role==='farmer'&&(navigator.onLine===false||state.offlineDataUsed&&!state.token)){
           state.session=state.session||readFarmerOfflineSession();
           if(!validFarmerSession(state.session))throw new Error('ऑफलाइन वापरासाठी या फोनवर खाते माहिती उपलब्ध नाही. इंटरनेट जोडून अॅप एकदा उघडा.');
           state.offlineDataUsed=true;

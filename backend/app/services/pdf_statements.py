@@ -275,16 +275,14 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False):
     for label, amount in breakdown['credits']:
         data.append([_label(label,body),_label(_number(amount),cell),''])
     credit_end = len(data)
-    data.append([_label('एकूण जमा',green_text),_label(_number(breakdown['total_earnings']),cell),''])
     for row in breakdown['finance_deductions']:
-        data.append([_label(recovery_row_label(row),body),_label(_number(row['recovered']),red_cell),
+        data.append([_label(recovery_row_label(row),body),_label(('−' if dec(row['recovered'])>0 else '+' if dec(row['recovered'])<0 else '')+_number(abs(dec(row['recovered']))),red_cell),
                      _label(_number(row['outstanding']),due_cell)])
-    data.append([_label('एकूण कपात / बाकी',red_text),_label(_number(breakdown['total_deductions']),red_cell),
-                 _label(_number(breakdown['total_outstanding']),due_cell)])
+    if dec(breakdown['total_outstanding']):
+        data.append([_label('येणे बाकी',red_text),'',_label(_number(breakdown['total_outstanding']),due_cell)])
     story.extend([Spacer(1,3),line_table(data,[width*.54,width*.23,width*.23],[
         ('BACKGROUND',(0,0),(1,0),_PALE),('BACKGROUND',(2,0),(2,-1),due_bg),
         ('LINEAFTER',(0,0),(1,-1),.45,colors.HexColor('#bacdc0')),
-        ('BACKGROUND',(0,credit_end),(1,credit_end),_PALE),
         ('BACKGROUND',(0,-1),(1,-1),debit_bg)])])
     feed = breakdown['feed_register']
     if feed:
@@ -308,6 +306,7 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False):
     final_amount_style = ParagraphStyle('FinalAmount',parent=heading,alignment=TA_RIGHT)
     story.append(line_table([[_label(final_label,heading),_label(_money(abs(payable)),final_amount_style)]],
                             [width*.68,width*.32],[('BACKGROUND',(0,0),(-1,-1),_PALE)]))
+    story.append(_label('अक्षरी: '+marathi_rupees(abs(payable)),body))
     if compact:
         story.append(_label('शेतकरी सही: __________________',body))
     return story

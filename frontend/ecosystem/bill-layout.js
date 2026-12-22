@@ -49,13 +49,13 @@
    return {rows,outstanding};
  }
  function financeLabel(row){
-   return esc(row.label)+(Number(row.due)!==Number(row.recovered)?`<small>देय ₹${esc(number(row.due))}</small>`:'')+
+   return esc(String(row.label).replace(/उचलीचे व्याज/g,'इतर कपात'))+(Number(row.due)!==Number(row.recovered)?`<small>देय ₹${esc(number(row.due))}</small>`:'')+
      (Number(row.previous_due||0)?`<small>मागील देय ₹${esc(number(row.previous_due))}</small>`:'');
  }
  function financeTable(b,snapshot={}){
    const {rows,outstanding}=financeRows(b,snapshot);
    const total=(label,amount,owing,cls)=>`<tr class="${cls}"><th scope="row">${label}</th><td>${number(amount)}</td><td>${owing==null?'':number(owing)}</td></tr>`;
-   return `<div class="v458-finance"><table class="v458-finance-table" aria-label="बिलाचा हिशोब व येणे बाकी"><colgroup><col style="width:46%"><col style="width:27%"><col style="width:27%"></colgroup><thead><tr><th>तपशील</th><th>जमा / कपात ₹</th><th>येणे बाकी ₹</th></tr></thead><tbody>${(b.credits||[]).map(([label,value])=>`<tr class="v458-credit"><th scope="row">${esc(label)}</th><td>${number(value)}</td><td></td></tr>`).join('')}${total('एकूण जमा',b.total_earnings,null,'v458-credit-total')}${rows.map(row=>`<tr class="v458-deduction"><th scope="row">${financeLabel(row)}</th><td>${number(row.recovered)}</td><td>${number(row.outstanding)}</td></tr>`).join('')}${total('एकूण कपात / बाकी',b.total_deductions,outstanding,'v458-debit-total')}</tbody></table></div>`;
+   return `<div class="v458-finance"><table class="v458-finance-table" aria-label="बिलाचा हिशोब व येणे बाकी"><colgroup><col style="width:46%"><col style="width:27%"><col style="width:27%"></colgroup><thead><tr><th>तपशील</th><th>जमा / कपात ₹</th><th>येणे बाकी ₹</th></tr></thead><tbody>${(b.credits||[]).map(([label,value])=>`<tr class="v458-credit"><th scope="row">${esc(label)}</th><td>${number(value)}</td><td></td></tr>`).join('')}${rows.map(row=>`<tr class="v458-deduction"><th scope="row">${financeLabel(row)}</th><td>${Number(row.recovered)>0?'−':Number(row.recovered)<0?'+':''}${number(Math.abs(Number(row.recovered)))}</td><td>${number(row.outstanding)}</td></tr>`).join('')}${Number(outstanding)?`<tr class="v458-debit-total"><th scope="row">येणे बाकी</th><td></td><td>${number(outstanding)}</td></tr>`:''}</tbody></table></div>`;
  }
  const api=Object.freeze({milkTable,financeTable,financeRows,compact,number});
  if(typeof module!=='undefined'&&module.exports)module.exports=api;

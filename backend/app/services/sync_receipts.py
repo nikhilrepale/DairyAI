@@ -26,6 +26,8 @@ def digest(item):
 def replay(receipt, user_id, item):
     if receipt.user_id != user_id or receipt.payload_sha256 != digest(item):
         raise HTTPException(409, 'Request ID belongs to a different operation')
+    if receipt.result.get("cancelled"):
+        raise HTTPException(409, "This milk entry was cancelled")
     return receipt.result
 
 

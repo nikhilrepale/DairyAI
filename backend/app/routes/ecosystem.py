@@ -219,8 +219,10 @@ def record_collection(body: CollectionIn, context: CollectRole, db: Session = De
     try:
         db.add(record)
         db.flush()
-        notify(db, context, record, 'MILK_COLLECTED', 'दूध स्वीकारले',
-               f'{record.shift}: {record.quantity_litres} L; FAT/SNF तपासणी बाकी')
+        if context.membership.role in ('OWNER','MANAGER'):
+            from .owner_workflow import _prepare_impl, PrepareIn
+            _prepare_impl(record.id,PrepareIn(expected_version=record.version,quantity_litres=record.quantity_litres,
+                fat=body.collector_fat,snf=body.collector_snf),context,db,send=True,commit=False)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -233,7 +235,7 @@ def record_collection(body: CollectionIn, context: CollectRole, db: Session = De
         ):
             return collection_json(existing)
         raise HTTPException(409, 'A collection already exists for this farmer, shift, date and milk type') from exc
-    return collection_json(record)
+    return collection_json(record,db.query(V3MilkQualityTest).filter_by(collection_id=record.id).first(),db.query(V3MilkValuation).filter_by(collection_id=record.id).first())
 
 
 class CollectionCorrectionIn(BaseModel):
@@ -269,7 +271,7 @@ def correct_unpriced_collection(collection_id:int, body:CollectionCorrectionIn,
     if (record.quantity_litres == body.quantity_litres
         and (not change_fat or record.collector_fat == body.collector_fat)
         and (not change_snf or record.collector_snf == body.collector_snf)):
-        return collection_json(record)
+        return collection_json(record,db.query(V3MilkQualityTest).filter_by(collection_id=record.id).first(),db.query(V3MilkValuation).filter_by(collection_id=record.id).first())
     from ..services.audit import record_audit
     old=str(record.quantity_litres)
     before = correction_values(record)
@@ -280,10 +282,12 @@ def correct_unpriced_collection(collection_id:int, body:CollectionCorrectionIn,
     record_audit(db,context.dairy.id,context.user.id,'v3_collection_quantity_corrected',
                  'v3_milk_collection',record.id,{'from':old,'to':str(record.quantity_litres),
                                                  'version':record.version, 'before':before, 'after':correction_values(record)})
-    notify(db, context, record, f'MILK_CORRECTED_V{record.version}', 'दूध नोंद दुरुस्त',
-           f'{old} L → {record.quantity_litres} L')
+    if context.membership.role in ('OWNER','MANAGER'):
+        from .owner_workflow import _prepare_impl, PrepareIn
+        _prepare_impl(record.id,PrepareIn(expected_version=record.version,quantity_litres=record.quantity_litres,
+            fat=record.collector_fat,snf=record.collector_snf),context,db,send=True,commit=False)
     db.commit()
-    return collection_json(record)
+    return collection_json(record,db.query(V3MilkQualityTest).filter_by(collection_id=record.id).first(),db.query(V3MilkValuation).filter_by(collection_id=record.id).first())
 
 
 class QualityIn(BaseModel):
@@ -293,6 +297,8 @@ class QualityIn(BaseModel):
 
 @router.post('/collections/{collection_id}/quality', status_code=201)
 def approve_quality(collection_id: int, body: QualityIn, context: QualityRole, db: Session = Depends(get_db)):
+    from ..services.sync_receipts import lock_dairy_for_collection
+    lock_dairy_for_collection(db,context.dairy.id)
     collection = db.query(V3MilkCollection).filter_by(
         dairy_id=context.dairy.id, id=collection_id
     ).with_for_update().first()
@@ -405,6 +411,8 @@ def list_collections(
         V3MilkCollection.dairy_id == context.dairy.id,
         V3MilkCollection.collection_date.between(start, end),
     )
+    if context.membership.role=='FARMER':
+        q=q.filter(V3MilkCollection.delivery_state=='SENT')
     if f_id is not None:
         q = q.filter(V3MilkCollection.farmer_id == f_id)
     if cursor:
@@ -706,6 +714,8 @@ def notification_entry(notification_id: int, context: EcosystemDep,
                                          'quantity': str(item.quantity),
                                          'unit': item.product.unit,
                                          'line_amount': str(item.line_total)} for item in items]}}
+    if note.collection_id is None:
+        return {'notification_id':note.id,'kind':note.kind,'message':note.message,'cancelled':note.kind.startswith('MILK_CANCELLED')}
     row = db.query(V3MilkCollection).filter_by(
         id=note.collection_id, dairy_id=context.dairy.id, farmer_id=farmer_id).first()
     if not row:
@@ -857,6 +867,7 @@ def farmer_summary(context: EcosystemDep, start: date, end: date, db: Session = 
     ).filter(
         V3MilkCollection.dairy_id == context.dairy.id,
         V3MilkCollection.farmer_id == farmer_id,
+        V3MilkCollection.delivery_state == 'SENT',
         V3MilkCollection.collection_date.between(start, end),
     ).one()
     return {'start': str(start), 'end': str(end), 'litres': str(aggregates[0]),

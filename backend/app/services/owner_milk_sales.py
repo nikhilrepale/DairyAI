@@ -41,7 +41,7 @@ def daily_owner_summary(db, dairy_id: int, day: date) -> dict:
             pending += 1
     outgoing_litres, outgoing_amount = db.query(
         func.sum(MilkDispatch.litres), func.sum(MilkDispatch.amount)
-    ).filter_by(dairy_id=dairy_id, dispatch_date=day).one()
+    ).filter_by(dairy_id=dairy_id, dispatch_date=day, voided_at=None).one()
     outstanding = db.query(func.sum(Advance.outstanding)).filter_by(dairy_id=dairy_id).scalar()
     # Incurred = interest posted in finalized bills whose term ends in this
     # month. Draft estimates and actual cash collection are not conflated.

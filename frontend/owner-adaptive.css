@@ -1436,7 +1436,7 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell .v456-feed-details{border-top:1px solid #dde9dd;margin-top:5px;padding:3px 0}
 #shell .v456-feed-details>summary{min-height:44px;align-content:center;color:#286445;font-weight:600;font-size:13px;cursor:pointer}
 #shell .v456-edit-history{margin-bottom:5px}
-#shell .compact-term-table input:not(:focus),#shell .review-register .workflow-table input:not(:focus):not(.workflow-volume-vague){background:white;border-color:var(--dai-input-border,#c8dacf);box-shadow:none}
+#shell .compact-term-table input:not(:focus):not(.workflow-volume-vague),#shell .review-register .workflow-table input:not(:focus):not(.workflow-volume-vague){background:white;border-color:var(--dai-input-border,#c8dacf);box-shadow:none}
 #shell .compact-term-table input:hover,#shell .review-register .workflow-table input:hover{border-color:#bcd4c3}
 #shell .compact-term-footer.term-no-drafts:not(:has(#termSaveNext:not([hidden]))){display:none}
 #shell .compact-term-footer.term-no-drafts #compactTermSave{display:none}
@@ -1505,3 +1505,6 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #shell.owner-review-edit .review-register>.actions{display:none}
 }
 @media(prefers-reduced-motion:reduce){#shell .dai-register-row,#shell .dai-register-grid:has(.just-saved) .recent-older{animation:none!important}}
+
+/* v462: amber advisory, never a blocking validation. */
+#shell input.workflow-volume-vague{border:2px solid #be841d!important;background:#fff4d9!important;color:#74470a!important}

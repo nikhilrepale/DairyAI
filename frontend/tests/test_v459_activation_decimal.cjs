@@ -56,3 +56,13 @@ test('farmer does not initialize the staff PIN lock or fetch wrapper',()=>{
  vm.runInNewContext(read('device-session.js'),{window:win});
  assert.equal(win.fetch,fetch);assert.equal(win.DairyAISession,undefined);
 });
+
+test('v462 stale farmer home-screen activation URL restores canonical app',async()=>{
+ const host={innerHTML:''};let destination='';
+ const win={matchMedia:()=>({matches:true})};
+ vm.runInNewContext(read('install-flow.js'),{window:win,document:{querySelector:()=>host},
+   navigator:{standalone:true},location:{replace(url){destination=url}},
+   fetch:async()=>({ok:false,status:410,json:async()=>({detail:'Invitation already used'})})});
+ await win.DairyAIActivation.invitation('farmer','used-invite');
+ assert.equal(destination,'/farmer/');
+});

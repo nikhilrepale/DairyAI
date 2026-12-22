@@ -723,9 +723,13 @@ def owner_summary(day: date, context: OwnerManagerDep, db: Session = Depends(get
 
 
 @router.get('/milk-sales')
-def milk_sales(day: date, context: OwnerManagerDep, db: Session = Depends(get_db)):
-    rows = db.query(MilkDispatch).filter_by(dairy_id=context.dairy.id, dispatch_date=day).order_by(
-        MilkDispatch.shift, MilkDispatch.id).all()
+def milk_sales(day: date, context: OwnerManagerDep, db: Session = Depends(get_db),
+               start: date | None = None, end: date | None = None):
+    first,last=start or day,end or day
+    if first>last or (last-first).days>34:raise HTTPException(422,'Choose a range of at most 35 days')
+    rows = db.query(MilkDispatch).filter(MilkDispatch.dairy_id==context.dairy.id,
+        MilkDispatch.voided_at.is_(None),MilkDispatch.dispatch_date.between(first,last)).order_by(
+        MilkDispatch.dispatch_date,MilkDispatch.shift, MilkDispatch.id).all()
     return {'rows': [_sale_payload(item) for item in rows]}
 
 
@@ -734,7 +738,7 @@ def milk_sale_preview(body: MilkSaleIn, context: OwnerManagerDep,
                       sale_id: int | None = Query(None, gt=0), db: Session = Depends(get_db)):
     existing = None
     if sale_id is not None:
-        existing = db.query(MilkDispatch).filter_by(id=sale_id, dairy_id=context.dairy.id).first()
+        existing = db.query(MilkDispatch).filter_by(id=sale_id, dairy_id=context.dairy.id,voided_at=None).first()
         if existing is None:
             raise HTTPException(404, 'Milk sale not found')
     chart, rate, amount = _sale_price(db, context, body, existing)
@@ -748,6 +752,7 @@ def create_milk_sale(body: MilkSaleCreate, context: OwnerManagerDep, db: Session
     existing = db.query(MilkDispatch).filter_by(dairy_id=context.dairy.id, request_id=body.request_id).first()
     fingerprint = _sale_fingerprint(body)
     if existing:
+        if existing.voided_at is not None:raise HTTPException(409,'This milk sale was cancelled')
         if existing.request_fingerprint != fingerprint:
             raise HTTPException(409, 'Request already used for another milk sale')
         return _sale_payload(existing)
@@ -770,7 +775,7 @@ def update_milk_sale(sale_id: int, body: MilkSaleUpdate, context: OwnerManagerDe
                      db: Session = Depends(get_db)):
     from ..models import Dairy
     db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
-    item = db.query(MilkDispatch).filter_by(id=sale_id, dairy_id=context.dairy.id).with_for_update().first()
+    item = db.query(MilkDispatch).filter_by(id=sale_id, dairy_id=context.dairy.id,voided_at=None).with_for_update().first()
     if item is None:
         raise HTTPException(404, 'Milk sale not found')
     if item.version != body.expected_version:
@@ -787,6 +792,21 @@ def update_milk_sale(sale_id: int, body: MilkSaleUpdate, context: OwnerManagerDe
                  'milk_dispatch', item.id, {'before': before, 'after': _sale_payload(item)})
     db.commit()
     return _sale_payload(item)
+
+
+@router.delete('/milk-sales/{sale_id}')
+def cancel_milk_sale(sale_id:int, context:OwnerManagerDep, expected_version:int=Query(...,ge=1),
+                     db:Session=Depends(get_db)):
+    from ..models import Dairy
+    from datetime import datetime,timezone
+    db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
+    item=db.query(MilkDispatch).filter_by(id=sale_id,dairy_id=context.dairy.id).with_for_update().first()
+    if not item:raise HTTPException(404,'Milk sale not found')
+    if item.voided_at is not None:return {'deleted':True}
+    if item.version!=expected_version:raise HTTPException(409,'Milk sale changed; refresh')
+    record_audit(db,context.dairy.id,context.user.id,'milk_sale_cancelled','milk_dispatch',item.id,_sale_payload(item))
+    item.voided_at=datetime.now(timezone.utc);item.version+=1;db.commit()
+    return {'deleted':True}
 
 
 @router.post('/dispatch',status_code=201)

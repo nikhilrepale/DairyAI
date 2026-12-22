@@ -169,10 +169,10 @@
 .feedFarmerItem:focus-visible,.feedFarmerItem:hover{background:#edf8f0;}
 .feedFarmerItem .farmer-identity{flex:1;}
 .feedEstimate{border-radius:10px;background:#e9f7ec;color:#19593b;font-weight:800;padding:12px;}
-.collectorApp .litres.vague-volume{border:2px solid #c33a30!important;background:#fff0ed!important;color:#8f2b24;}
+.collectorApp .litres.vague-volume{border:2px solid #be841d!important;background:#fff4d9!important;color:#74470a;}
 .vagueHint{background:#fff0ed;color:#9b2c22;border:1px solid #e7a8a2;border-radius:10px;padding:11px;font-size:12px;font-weight:800;line-height:1.6;margin:10px 12px;}
 .vagueHint[hidden]{display:none;}
-.todayRecord.vague-record{background:#fff2ef;border-left:4px solid #c64131;}
+.todayRecord.vague-record{background:#fff4d9;border-left:4px solid #be841d;}
 @media(max-width:390px){.collectorFeedAction{font-size:11px;padding:8px}.collectorDayHead h1{font-size:21px;}}
 
 /* Feed-sales: show the selected farmer and a visible server error inside the sheet. */
@@ -204,7 +204,7 @@
 .activityStatus.review,.activityStatus.voided{background:#fbe8e6;color:#9b382b}
 .activityStatus.final,.activityStatus.feed-ok{background:#dff4e7;color:#146c42}
 .activityEdit{align-self:flex-start;min-height:40px;border:1px solid #b6d8c2;border-radius:9px;padding:7px;color:#0f6b43;background:#f4fbf5;font-weight:750;font-size:11px}
-.todayFarmerCard .vague-record{border-left:4px solid #c64131;background:#fff3f0}
+.todayFarmerCard .vague-record{border-left:4px solid #be841d;background:#fff4d9}
 .collectorApp #todayRecords{background:transparent;border:none;overflow:visible}
 .collectorApp.feed-view .collectorTabs{margin-bottom:14px}
 @media(max-width:390px){.collectorApp .collectorTabs button{font-size:11px;padding:8px 2px;gap:2px}.activityRow{flex-wrap:wrap}.activityStatus{max-width:70px}}

@@ -23,6 +23,7 @@ def three_day_baselines(db: Session, dairy_id: int, on, farmer_ids, *, shift=Non
     ).filter(
         V3MilkCollection.dairy_id == dairy_id,
         V3MilkCollection.farmer_id.in_(ids),
+        V3MilkCollection.delivery_state == 'SENT',
         V3MilkCollection.collection_date >= on - timedelta(days=3),
         V3MilkCollection.collection_date < on,
     )

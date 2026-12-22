@@ -104,3 +104,23 @@ def test_former_pin_farmer_can_use_fresh_invite_after_old_cookie_expires(pilot):
     invite = make_invite(Session,ids)
     assert_farmer(c,c.post(BASE+'/claim',json={'invite':invite}))
     assert_farmer(c,c.post(REFRESH))
+
+
+def test_v462_install_migrates_path_cookie_and_survives_relaunch(pilot):
+    c, Session, ids = pilot
+    invite = make_invite(Session,ids)
+    assert_farmer(c,c.post(BASE+'/claim',json={'invite':invite}))
+    old=c.cookies.get('dairyai_farmer_refresh')
+    assert old and c.cookies.get('dairyai_farmer_device')==old
+    # Independently exercise migration from the path cookie and a cold launch
+    # retaining only the new root cookie (no JWT/sessionStorage).
+    with TestClient(app,base_url='https://my-temporary.trycloudflare.com') as launch:
+        launch.cookies.set('dairyai_farmer_refresh',old,path='/api/v3/onboarding/session')
+        assert_farmer(launch,launch.post(REFRESH))
+        root=launch.cookies.get('dairyai_farmer_device')
+        assert root==old
+    with TestClient(app,base_url='https://my-temporary.trycloudflare.com') as launch:
+        launch.cookies.set('dairyai_farmer_device',root,path='/')
+        assert_farmer(launch,launch.post(REFRESH))
+        assert launch.post('/api/v3/onboarding/session/logout').status_code==200
+        assert launch.post(REFRESH).status_code==401

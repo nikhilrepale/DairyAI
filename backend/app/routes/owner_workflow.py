@@ -348,7 +348,9 @@ def farmer_previous_entry(farmer_id: int, ctx: Staff, before: date,
                 V3MilkCollection.state.in_(['RECEIVED','PRICED']))
         .order_by(V3MilkCollection.collection_date.desc(), V3MilkCollection.id.desc())
         .first())
-    return {'entry': _row(*record) if record else None}
+    from ..services.quantity_alerts import three_day_baselines
+    avg=three_day_baselines(db,ctx.dairy.id,before,[farmer_id],shift=shift).get((farmer_id,milk_type,shift))
+    return {'entry': _row(*record) if record else None, 'volume_baseline':str(avg) if avg is not None else None}
 
 
 @router.get('/farmers/{farmer_id}/entry')
@@ -400,6 +402,8 @@ def confirm_and_send_collection(collection_id:int,body:PrepareIn,ctx:Manager,
 
 def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
                   send: bool=False, commit: bool=True, prepared=None):
+    if not prepared:
+        lock_dairy_for_collection(db,ctx.dairy.id)
     row = prepared[0] if prepared else db.query(V3MilkCollection).filter_by(
         dairy_id=ctx.dairy.id, id=collection_id).with_for_update().first()
     if row is None: raise HTTPException(404, 'Collection not found')
@@ -423,7 +427,8 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
         farmer = db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
         return _row(row, farmer, test, valuation)
     if not changed and was_sent:
-        raise HTTPException(409, 'Already sent; no change to prepare')
+        farmer = prepared[3] if prepared else db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
+        return _row(row,farmer,test,valuation)
     if not changed and row.delivery_state == 'READY' and send:
         notify(db,ctx,row,f'EARNINGS_SENT_V{row.version}','दुधाची नोंद पुष्टी झाली',
                f'{row.collection_date} · {row.shift} · {row.quantity_litres} L | FAT {test.fat} | SNF {test.snf} | ₹{valuation.amount}')
@@ -478,7 +483,8 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
                   'version':row.version, 'sent_correction': was_sent,
                   'reason': body.correction_reason.strip()})
     if send:
-        notify(db,ctx,row,f'EARNINGS_SENT_V{row.version}','दुधाची नोंद पुष्टी झाली',
+        notify(db,ctx,row,f'{"MILK_CORRECTED" if was_sent else "EARNINGS_SENT"}_V{row.version}',
+               'दूध नोंद दुरुस्त झाली' if was_sent else 'दुधाची नोंद पुष्टी झाली',
                f'{row.collection_date} · {row.shift} · {row.quantity_litres} L | FAT {body.fat} | SNF {body.snf} | ₹{amount}')
         record_audit(db,ctx.dairy.id,ctx.user.id,'v3_confirmed_and_sent','v3_milk_collection',row.id,
                      {'amount':str(amount),'revision':row.version})
@@ -871,12 +877,18 @@ def _manual_to_check(body, ctx, db, *, commit=True, existing=None, replay_checke
                      'v3_milk_collection',row.id,{'roll':c.code,'quantity':str(row.quantity_litres),
                       'fat':str(body.fat) if body.fat is not None else None,
                       'snf':str(body.snf) if body.snf is not None else None})
+        try:
+            chart=RateChartService(db,ctx.dairy.id,ctx.user.id).get_active_chart(milk_type,body.collection_date)
+        except RateChartError as exc:
+            raise HTTPException(422,str(exc)) from exc
+        priced = _prepare_impl(row.id, PrepareIn(expected_version=row.version,quantity_litres=body.quantity_litres,
+            fat=body.fat,snf=body.snf),ctx,db,send=True,commit=False,prepared=(row,None,None,c,chart))
         if commit: db.commit()
         else: db.flush()
     except IntegrityError as exc:
         if not commit: raise
         db.rollback();raise HTTPException(409,'This milk entry already exists for that date and shift') from exc
-    return _manual_receipt(row, True)
+    return {**_manual_receipt(row, True), 'rate':priced['rate'], 'amount':priced['amount']}
 
 
 

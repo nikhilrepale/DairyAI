@@ -118,6 +118,9 @@
      main.querySelector('#d459Copy').onclick=async()=>{try{await navigator.clipboard.writeText(link);main.querySelector('#d459CopyStatus').textContent='लिंक कॉपी झाली.'}catch{main.querySelector('#d459CopyStatus').textContent='WhatsApp मधील मूळ लिंक कॉपी करा.'}};
      window.DairyAIInstall?.activationReady('farmer',{...data,link});
    }catch(e){
+     // Saved home-screen shortcuts may retain the already-consumed invite URL.
+     // Restore the existing verified device session from the canonical home.
+     if(e.status===410){location.replace('/farmer/');return;}
      main.innerHTML=card('farmer','खाते उघडता आले नाही','', '<p role="alert"></p><button type="button" id="d459Retry">पुन्हा प्रयत्न करा</button><a class="d459-link" href="/farmer/">माझी डेअरी उघडा</a>');
      main.querySelector('[role=alert]').textContent=[401,403,410].includes(e.status)?'WhatsApp मधील लिंक वापरा किंवा डेअरीकडून नवीन लिंक मागवा.':'इंटरनेट तपासून पुन्हा प्रयत्न करा.';
      main.querySelector('#d459Retry').onclick=()=>farmerInvitation(main,invite);
