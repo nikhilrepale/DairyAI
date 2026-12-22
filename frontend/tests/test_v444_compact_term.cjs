@@ -21,12 +21,12 @@ test('keyboard navigation reveals target original input before moving focus',()=
  const doc={activeElement:null},rows=[];
  const body={querySelectorAll:()=>rows.filter(r=>r.classes.has('term-active-row'))};
  for(let i=0;i<3;i++){
-  const classes=new Set(),r={classes,parentElement:body,classList:{add:x=>classes.add(x),remove:x=>classes.delete(x)}};
+  const classes=new Set(),r={classes,dataset:{termKey:String(i)},parentElement:body,classList:{add:x=>classes.add(x),remove:x=>classes.delete(x)}};
   r.input={closest:()=>r,focus:()=>{assert(classes.has('term-active-row'));doc.activeElement=r.input;}};
   rows.push(r);
  }
  doc.activeElement=rows[0].input;rows[0].classes.add('term-active-row');
- const c=vm.createContext({document:doc});vm.runInContext(extract('function termMarkActiveRow','function termPaintRows'),c);
+ const c=vm.createContext({document:doc,termUI:{}});vm.runInContext(extract('function termMarkActiveRow','function termPaintRows'),c);
  c.termFocusCell(rows[1].input);
  assert.equal(doc.activeElement,rows[1].input);assert.equal(body.querySelectorAll().length,1);
  assert.equal(rows[0].classes.size,0);assert.equal(rows[1].classes.size,1);

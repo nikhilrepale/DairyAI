@@ -8,7 +8,7 @@ async function run(fail){
  const row={dataset:{workflowRow:'1'},querySelector:()=>({value:'5'}),remove:()=>{removed=true}};
  const el={disabled:true,dataset:{row:'1'},closest:()=>row,setAttribute(){},removeAttribute(){}};
  const state={workflowRows:[{id:1,version:2}],workflowSeq:1,page:'check',pendingReviewCount:1};
- const ctx={state,$:()=>({querySelectorAll:()=>[row]}),t:(a,b)=>b,clean:String,post:async()=>{calls++;if(fail)throw Error('server error')},updatePendingBadge(){},toast(){}};
+ const ctx={state,reviewRegisterSaved:[],$:()=>({querySelectorAll:()=>[row]}),t:(a,b)=>b,clean:String,post:async()=>{calls++;if(fail)throw Error('server error')},updatePendingBadge(){},toast(){}};
  const fn=vm.runInNewContext(handler+'\nprepareRow',ctx);
  if(fail)await assert.rejects(fn(el),/server error/);else await fn(el);
  assert.equal(calls,1);assert.equal(removed,!fail);assert.equal(state.pendingReviewCount,fail?1:0);

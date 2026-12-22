@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v455-live-register";
+const CACHE_NAME = "dairyai-shell-v456-flowing-register";
 const SHELL_ASSETS = [
   "/ecosystem/branding.css",
   "/ecosystem/pwa-dialog.css",

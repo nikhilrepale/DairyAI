@@ -15,7 +15,7 @@ test('new feed type asks only for name and unit and stock arrival collects price
  assert.match(code,/input\('fpName'/);
  assert.match(code,/select\('fpUnit'/);
  for(const removed of ['fpCategory','fpLow','fpPurchase','fpSell','fpCode'])assert.doesNotMatch(code,new RegExp(removed));
- assert.match(code,/bulkStockDialog\(created\.id\)/);
+ assert.match(code,/feedQuickUI\.stockProduct=String\(created\.id\)/);
  assert.match(code,/stock-buy/);
  assert.match(code,/stock-sell/);
  assert.match(code,/prefillStockRates/);

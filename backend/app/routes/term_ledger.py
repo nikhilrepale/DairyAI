@@ -354,7 +354,7 @@ def milk_amount_preview(collection_id: int, body: MilkAmountPreview, ctx: OwnerM
             'rate_per_litre': str(rate), 'chart_id': chart.id}
 
 def _feed_row(sale, item, farmer, product, editable):
-    return {'sale_id':sale.id,'item_id':item.id,'farmer_id':farmer.id,
+    return {'sale_id':sale.id,'item_id':item.id,'farmer_id':farmer.id,'client_request_id':sale.idempotency_key,
             'code':farmer.code,'name':farmer.name,'date':sale.sale_date.isoformat(),
             'product':product.product_name,'unit':product.unit,
             'quantity':str(item.quantity),'price':str(item.selling_price),

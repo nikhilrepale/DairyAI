@@ -63,6 +63,8 @@ def test_feed_filter_distinguishes_shared_rolls_and_tenants(env):
     result = client.get(path, headers=tokens['OWNER'])
     assert result.status_code == 200, result.text
     assert len(result.json()['rows']) == 2
+    assert len({row['client_request_id'] for row in result.json()['rows']}) == 2
+    assert all(row['client_request_id'] for row in result.json()['rows'])
     for farmer_id in [ids[0], duplicate_id]:
         rows = client.get(path + f'&farmer_id={farmer_id}', headers=tokens['OWNER']).json()['rows']
         assert [row['farmer_id'] for row in rows] == [farmer_id]
