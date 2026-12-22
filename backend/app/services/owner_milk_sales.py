@@ -75,6 +75,9 @@ def daily_owner_summary(db, dairy_id: int, day: date) -> dict:
     return {'date': day.isoformat(), 'incoming_litres': str(incoming_litres),
             'incoming_amount': str(cash(incoming_amount)), 'pending_prices': pending,
             'outgoing_litres': str(dec(outgoing_litres)), 'outgoing_amount': str(cash(outgoing_amount)),
+            # Operational spread only, not inventory-adjusted profit. Pending
+            # purchase prices must not inflate today's margin.
+            'milk_margin': None if pending else str(cash(dec(outgoing_amount) - incoming_amount)),
             'advance_outstanding': str(cash(outstanding)), 'month_billed_interest': str(cash(interest)),
             'feed_sales_amount': str(cash(feed_amount)),
             'feed_sales_quantities': [{'unit': unit, 'quantity': str(dec(qty))}

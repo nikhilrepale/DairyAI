@@ -90,7 +90,7 @@ def test_all_role_shells_and_assets_are_served(pilot):
         if role!='farmer':files.append('/device-session.js')
         else:assert '/device-session.js?' not in html.text
         for file in files:
-            assert file+'?v=462' in html.text
+            assert file+'?v=463' in html.text
             assert client.get(file).status_code==200
     worker=client.get('/service-worker.js')
-    assert worker.status_code==200 and 'v462-direct-workflows' in worker.text
+    assert worker.status_code==200 and 'v463-install-compatibility' in worker.text

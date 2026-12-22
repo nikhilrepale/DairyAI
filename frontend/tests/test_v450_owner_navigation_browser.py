@@ -17,7 +17,7 @@ def main():
                                       service_workers='block')
         page = context.new_page()
         errors, writes, requests = [], [], []
-        sales = []
+        sales = [{'id': 10, 'dispatch_date': '2026-01-01', 'buyer': 'Previous buyer', 'shift': 'evening', 'milk_type': 'cow', 'litres': '25', 'fat': '3.5', 'snf': '8.5', 'rate_per_litre': '43.5', 'amount': '1087.50', 'version': 1, 'chart_id': 2}]
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('dialog', lambda d: d.accept())
 
@@ -40,6 +40,7 @@ def main():
                     data = {'incoming_litres':'63.5', 'incoming_amount':'2540',
                             'outgoing_litres':sum(float(x['litres']) for x in rows),
                             'outgoing_amount':sum(float(x['amount']) for x in rows),
+                            'milk_margin':sum(float(x['amount']) for x in rows)-2540,
                             'advance_outstanding':'10000', 'month_billed_interest':'125',
                             'feed_sales_amount':'2820', 'feed_sales_quantities':[
                                 {'unit':'BAG', 'quantity':'2'}, {'unit':'KG','quantity':'5.5'}],
@@ -48,18 +49,28 @@ def main():
                     data = {'total_inventory_value':'100', 'products':[], 'low_stock_alerts':[{}]}
                 elif p.endswith('/term-ledger/feed'):
                     data = {'rows':[], 'next_offset':None}
+                elif p == '/api/v2/milk-sales/buyers':
+                    data = {'buyers': list(dict.fromkeys(x['buyer'] for x in sales))}
                 elif p == '/api/v2/milk-sales' and method == 'GET':
-                    data = {'rows':[x for x in sales if x['dispatch_date'] == q['day'][0]]}
+                    start, end = q.get('start', q['day'])[0], q.get('end', q['day'])[0]
+                    data = {'rows':[x for x in sales if start <= x['dispatch_date'] <= end]}
+                elif p.startswith('/api/v2/milk-sales/') and method == 'DELETE':
+                    idx = int(p.rsplit('/', 1)[-1])
+                    target = next(x for x in sales if x['id'] == idx)
+                    assert q['expected_version'][0] == str(target['version'])
+                    sales.remove(target)
+                    writes.append((p, {'delete':idx}))
+                    data = {'deleted':True}
                 elif p == '/api/v2/milk-sales/preview':
                     data = {'chart_id':2, 'rate_per_litre':'43.5',
                             'amount':str(float(r.request.post_data_json['litres'])*43.5)}
                 elif p.startswith('/api/v2/milk-sales') and method in ('POST', 'PUT'):
                     body = r.request.post_data_json
                     writes.append((p, body))
-                    idx = int(p.rsplit('/', 1)[-1]) if method == 'PUT' else len(sales)+1
+                    idx = int(p.rsplit('/', 1)[-1]) if method == 'PUT' else max((x['id'] for x in sales), default=0)+1
                     row = {**body, 'id':idx, 'chart_id':2, 'version':2 if method=='PUT' else 1,
                            'rate_per_litre':'43.5', 'amount':str(float(body['litres'])*43.5)}
-                    if method=='PUT': sales[idx-1] = row
+                    if method=='PUT': sales[sales.index(next(x for x in sales if x['id']==idx))] = row
                     else: sales.append(row)
                     data = row
                 elif p == '/api/rate-charts/current':
@@ -149,46 +160,46 @@ def main():
         assert page.locator('#quickRegister [data-rank="1"]').is_visible()
         page.locator('.milk-work-back').click()
         page.locator('.outgoing').click()
-        page.locator('#milkSaleBuyer').wait_for()
+        page.locator('#milkSaleForm').wait_for()
+        assert page.locator('.milk-work-tabs [role=tab]').count() == 2
+        page.locator('#milkSaleBuyerPick option[value="Previous buyer"]').wait_for(state='attached')
+        assert page.locator('#milkSaleBuyerPick').is_visible()
         width_check()
-        page.locator('[data-action=milkSaleCancel]').click()
-        day = page.locator('#milkSaleListDay').input_value()
-        page.locator('[data-action=milkSalePrev]').click()
-        page.locator('[data-action=milkSaleNew]:enabled').wait_for()
-        assert page.locator('#milkSaleListDay').input_value() != day
-        page.locator('[data-action=milkSaleNext]').click()
-        page.locator('[data-action=milkSaleNew]:enabled').click()
+        page.locator('#milkSaleBuyerPick').select_option('Previous buyer')
+        assert page.locator('#milkSaleBuyer').input_value()=='Previous buyer'
+        assert not page.locator('#milkSaleBuyer').is_visible()
+        page.locator('#milkSaleBuyerPick').select_option('')
         page.locator('#milkSaleBuyer').fill('Buyer A')
         page.locator('[data-action=milkSaleFormShift][data-value=morning]').click()
-        assert page.locator('#milkSaleShift').input_value()=='morning'
         page.locator('#milkSaleLitres').fill('30')
         page.locator('#milkSaleFat').fill('3.5')
         page.locator('#milkSaleSnf').fill('8.5')
         page.wait_for_function("document.querySelector('#milkSalePrice')?.textContent.includes('1,305')")
-        width_check()
-        page.locator('[data-action=milkSaleSave]').click()
+        page.locator('#milkSaleForm button[type=submit]').click()
         page.locator('#milkSaleHistory [data-rank="0"]').wait_for()
         page.wait_for_function("document.querySelector('#milkSaleLitres')?.value === ''")
-        page.locator('[data-action=milkSaleCancel]').click()
-        page.locator('.v450-sale-buyer').wait_for()
-        assert '1,305' in page.locator('.v450-sale-summary').inner_text()
-        assert not page.locator('#milkSaleBuyer').count()
-        page.locator('.v450-sale-buyer').click()
+        assert page.locator('#milkSaleBuyerPick').input_value()=='Buyer A'
+        page.locator('[data-action=milkSaleAll]').click()
+        page.locator('.v464-sale-table').wait_for()
+        assert page.locator('.v464-sale-table th').all_inner_texts()==['Date','Shift','Buyer','Type','Litres','FAT','SNF','Rate ₹/L','Amount ₹','Actions']
+        assert '1,305' in page.locator('#saleAllRows').inner_text()
+        width_check()
+        page.locator('#saleAllQuery').fill('missing')
+        assert 'No records' in page.locator('#saleAllRows').inner_text()
+        page.locator('#saleAllQuery').fill('Buyer A')
+        page.locator('[data-action=milkSaleEdit]').click()
         assert page.locator('#milkSaleLitres').input_value()=='30'
         page.locator('#milkSaleLitres').fill('31')
-        page.locator('[data-action=milkSaleSave]').click()
-        page.locator('#milkSaleHistory [data-rank="0"]').wait_for()
-        page.wait_for_function("document.querySelector('#milkSaleLitres')?.value === ''")
-        page.locator('[data-action=milkSaleCancel]').click()
-        page.locator('.v450-sale-buyer').wait_for()
-        assert '1,348.50' in page.locator('.v450-sale-summary').inner_text()
-        page.locator('[data-action=milkSaleShiftFilter][data-value=evening]').click()
-        assert not page.locator('.v450-sale-buyer').count()
-        page.locator('[data-action=milkSaleShiftFilter][data-value=morning]').click()
-        assert page.locator('.v450-sale-buyer').count()==1
-        page.locator('.dai-register-date [data-page=home]').click()
-        page.wait_for_function("document.querySelector('.outgoing b')?.textContent.includes('1,348.50')")
-        assert len(writes)==2
+        page.locator('#milkSaleForm button[type=submit]').click()
+        page.locator('.v464-sale-table').wait_for()
+        assert '1,348.50' in page.locator('#saleAllRows').inner_text()
+        assert page.locator('#saleAllQuery').input_value()=='Buyer A'
+        page.locator('[data-action=milkSaleDeleteRow]').click()
+        page.wait_for_function("document.querySelector('#saleAllRows')?.textContent.includes('No records')")
+        assert len(writes)==3
+        page.locator('.milk-work-back').click()
+        page.wait_for_function("document.querySelector('.v464-margin strong')?.textContent.includes('2,540')")
+        assert page.locator('.v464-margin-negative').count()==1
 
         page.locator('#mobileNav [data-action=mobileMenu]').click()
         page.locator('#view [data-page=rates]').click()
@@ -213,7 +224,7 @@ def main():
         page.locator('[data-action=studioGenerateApply]').click()
         page.locator('#studioScroll').wait_for()
         assert page.locator('[data-studio-rate][data-fat="3.6"][data-snf="8.5"]').input_value()=='43.8000'
-        assert len(writes)==2
+        assert len(writes)==3
         width_check()
         assert not errors, errors
         browser.close()

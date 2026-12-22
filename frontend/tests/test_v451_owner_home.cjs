@@ -5,7 +5,7 @@ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
 const source=app.slice(app.indexOf('const ownerDashboardNumber='),app.indexOf('function renderOwnerHome'));
 const payload={incoming_litres:68,incoming_amount:2670,outgoing_litres:0,outgoing_amount:0,
- advance_outstanding:10000,month_billed_interest:125,feed_sales_amount:2820,
+ advance_outstanding:10000,month_billed_interest:125,feed_sales_amount:2820,milk_margin:-2670,
  feed_sales_quantities:[{unit:'BAG',quantity:'2'},{unit:'KG',quantity:'5.5'}],
  pending_review_count:3,low_stock_count:1};
 function harness({snapshot,online=true,fresh=true,data=payload,lang='en'}={}){
@@ -57,7 +57,7 @@ test('complete fresh cache avoids extra reads; a forced refresh loads new counts
 test('compact cards display familiar numerals, nonzero fractions and Marathi labels',async()=>{
  const h=harness({lang:'mr',data:{...payload,incoming_litres:'23.500',outgoing_litres:'0',incoming_amount:'2670.75',advance_outstanding:'12345678.56',pending_prices:2}});
  await h.c.homePage();const html=h.html();
- assert.match(html,/दूध जमा/);assert.match(html,/23\.5 <span class="dai-metric-unit">लि\.<\/span>/);
+ assert.match(html,/दूध खरेदी/);assert.match(html,/23\.5 <span class="dai-metric-unit">लि\.<\/span>/);
  assert.match(html,/0\.0 <span class="dai-metric-unit">लि\.<\/span>/);
  assert.match(html,/₹2,670\.75/);assert.match(html,/₹1,23,45,678\.56/);
  assert.match(html,/dai-value-long/);assert.match(html,/महिन्याचे व्याज/);assert.match(html,/या महिन्यातील बिलातील व्याज/);
@@ -71,4 +71,9 @@ test('unknown balances do not become zero and whole rupees are not abbreviated',
  assert.match(h.html(),/data-page="milk"[\s\S]*?<strong class="dai-metric-value">—<\/strong>[\s\S]*?<b class="dai-metric-secondary">—<\/b>/);
  assert.match(h.html(),/₹10,000<\/strong>/);
  assert.doesNotMatch(h.html(),/₹10K/);
+});
+
+test('daily margin is signed, and pending values are not fabricated',async()=>{
+ const h=harness();await h.c.homePage();assert.match(h.html(),/Today’s milk margin/);assert.match(h.html(),/v464-margin-negative/);assert.match(h.html(),/2,670\.00/);
+ const p=harness({data:{...payload,milk_margin:null,pending_prices:1}});await p.c.homePage();assert.match(p.html(),/margin not yet available/);assert.match(p.html(),/Today’s milk margin<\/span><strong>—/);
 });

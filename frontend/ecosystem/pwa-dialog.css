@@ -1,7 +1,7 @@
 /* Shared first-run / update experience, independent of the role's layout. */
-.dai-pwa-dialog{position:fixed!important;z-index:2147483000;inset:50% auto auto 50%!important;transform:translate(-50%,-50%);margin:0!important;width:min(410px,calc(100% - 30px))!important;max-width:none!important;max-height:calc(100dvh - 32px);overflow:auto;box-sizing:border-box;background:#fff;color:#183c2b;border:1px solid #d4e3d7;border-radius:19px;padding:24px 21px 12px!important;text-align:center;box-shadow:0 16px 54px #09291c44;font:15px/1.5 system-ui,sans-serif}
+.dai-pwa-dialog{position:fixed!important;z-index:2147483000;top:50%!important;left:50%!important;right:auto!important;bottom:auto!important;inset:50% auto auto 50%!important;transform:translate(-50%,-50%);margin:0!important;width:calc(100% - 30px)!important;max-width:410px!important;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow:auto;box-sizing:border-box;background:#fff;color:#183c2b;border:1px solid #d4e3d7;border-radius:19px;padding:24px 21px 12px!important;text-align:center;box-shadow:0 16px 54px #09291c44;font:15px/1.5 system-ui,sans-serif}
 .dai-pwa-dialog::backdrop{background:#102c2180}
-.dai-pwa-fallback{position:fixed;inset:0;background:#102c2180;z-index:2147482999}
+.dai-pwa-fallback{position:fixed;top:0;right:0;bottom:0;left:0;inset:0;background:#102c2180;z-index:2147482999}
 .dai-pwa-dialog .dai-pwa-logo{display:block;width:72px;height:72px;border-radius:17px;margin:0 auto 12px;object-fit:contain}
 .dai-pwa-dialog h2{font-size:21px;line-height:1.35;color:#155137;margin:0 0 8px}
 .dai-pwa-dialog p{font:inherit;margin:0 0 12px;color:#536b5b}

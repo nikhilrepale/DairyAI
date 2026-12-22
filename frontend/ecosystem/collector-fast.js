@@ -183,7 +183,7 @@
       <div id="syncProgress" class="syncProgress" role="status" aria-live="polite" hidden></div><div id="syncReceipt" class="syncReceipt" role="status" aria-live="polite" hidden></div>
     </section>
     <div id="advancedTools" class="collectorAdvanced" hidden><h3>अधिक साधने</h3>
-      <div class="collectorAdvancedActions"><button type="button" id="changeCollectorPassword" class="outline">PIN बदला</button><button type="button" id="collectorCheckUpdate" class="outline">↻ अ‍ॅप अपडेट तपासा</button><button id="backupCsv" class="outline" type="button">CSV बॅकअप</button><button id="restoreCsv" class="outline" type="button">बॅकअप परत</button><button id="reviewIssues" class="outline" type="button">संघर्ष तपासा</button><button id="machineHelp" class="outline" type="button">CSV आयात</button></div>
+      <div class="collectorAdvancedActions"><button type="button" id="changeCollectorPassword" class="outline">PIN बदला</button>${!window.DairyAIInstall?.installed?.()?'<button type="button" id="collectorInstallApp" class="outline">↓ ॲप इन्स्टॉल करा</button>':''}<button type="button" id="collectorCheckUpdate" class="outline">↻ अ‍ॅप अपडेट तपासा</button><button id="backupCsv" class="outline" type="button">CSV बॅकअप</button><button id="restoreCsv" class="outline" type="button">बॅकअप परत</button><button id="reviewIssues" class="outline" type="button">संघर्ष तपासा</button><button id="machineHelp" class="outline" type="button">CSV आयात</button></div>
       <input id="restoreFile" type="file" accept=".csv,text/csv" hidden><input id="csvFile" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" hidden>
     </div>
     <div id="feedPanel" hidden><div class="todayHeader"><div><h2>पशुखाद्य विक्री</h2><p>नवीन विक्री · बदल फक्त मालक करेल</p></div></div>
@@ -195,6 +195,7 @@
   <div id="dialog" class="overlay" hidden><div id="dialogBody" class="sheet" role="dialog" aria-modal="true"></div></div></div>`;
  document.querySelectorAll('[data-collector-view]').forEach(b=>b.onclick=()=>setCollectorView(b.dataset.collectorView));
  $('#changeCollectorPassword').onclick=changeCollectorPassword;
+ if($('#collectorInstallApp'))$('#collectorInstallApp').onclick=()=>window.DairyAIInstall?.show();
  $('#collectorCheckUpdate').onclick=()=>window.DairyAIUpdate?.check(true);
  $('#advancedToggle').onclick=()=>{const el=$('#advancedTools');el.hidden=!el.hidden;$('#advancedToggle').setAttribute('aria-expanded',String(!el.hidden));};
  $('#feedFarmerSearch').oninput=e=>{state.feedTerm=e.target.value.trim();renderFeedFarmers();};

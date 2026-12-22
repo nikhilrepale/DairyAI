@@ -3,6 +3,7 @@
 The handoff is a separate, short-lived bearer credential. The original private
 invite is never stored in browser storage or placed in the installed start URL.
 """
+import logging
 import re
 import secrets
 from datetime import timedelta
@@ -10,7 +11,7 @@ from types import SimpleNamespace
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -26,6 +27,30 @@ router = APIRouter(prefix='/api/auth/install', tags=['installed account setup'])
 Role = Literal['owner', 'collector', 'farmer']
 CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
 HANDOFF_LIFETIME = timedelta(minutes=30)
+logger = logging.getLogger('dairyai.api.install')
+
+
+class InstallDiagnostic(BaseModel):
+    # Fixed, low-cardinality fields only. No invitation, URL, IP or raw UA.
+    model_config = ConfigDict(extra='forbid')
+    role: Role
+    platform: Literal['android', 'ios', 'desktop']
+    browser: Literal['chrome', 'edge', 'samsung', 'firefox', 'safari', 'embedded', 'other']
+    os_major: int | None = Field(default=None, ge=0, le=999)
+    browser_major: int | None = Field(default=None, ge=0, le=999)
+    secure: bool
+    manifest: bool
+    service_worker: Literal['unavailable', 'registering', 'registered', 'failed']
+    native_prompt: bool
+    outcome: Literal['browser_continue', 'installed', 'accepted', 'dismissed', 'prompt_failed', 'manual_help']
+
+
+@router.post('/diagnostic', status_code=204)
+async def install_diagnostic(body: InstallDiagnostic):
+    # Best-effort diagnostics. Do not obtain a database connection or block
+    # installation if observability is unavailable.
+    logger.info('pwa_install_diagnostic %s', body.model_dump_json())
+    return Response(status_code=204, headers={'Cache-Control': 'no-store'})
 
 
 def fail():

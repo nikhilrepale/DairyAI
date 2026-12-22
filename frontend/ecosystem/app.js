@@ -752,6 +752,7 @@
            <div><dt>पडताळणी</dt><dd>${p.verified?'✓ पूर्ण':'बाकी'}</dd></div>
            </dl><p class="farmer-helper">माहिती चुकीची असल्यास डेअरी मालकाशी संपर्क साधा.</p></section>
          <section class="farmer-section"><h2>मदत आणि खाते</h2><p class="farmer-helper">या मोबाईलवर खाते चालू राहील. सामायिक मोबाईलवर वापरून झाल्यावर लॉगआउट करा.</p>
+           ${!demo&&!window.DairyAIInstall?.installed?.()?'<button id="farmerInstallApp" class="farmer-inline-link" type="button">होम स्क्रीनवर ॲप जोडा</button><details><summary>इन्स्टॉल केलेल्या ॲपमध्ये खाते उघडा</summary><p class="farmer-helper">वेगळ्या ॲपमध्ये खाते दिसत नसल्यास खालील वैयक्तिक लिंक वापरा. ही लिंक कोणालाही पाठवू नका.</p><button id="farmerTransferLink" class="farmer-inline-link" type="button">वैयक्तिक लिंक कॉपी करा</button><p id="farmerTransferStatus" role="status" class="farmer-helper"></p><input id="farmerTransferValue" aria-label="वैयक्तिक लिंक" type="url" readonly hidden></details>':''}
            <button id="farmerLogout" class="farmer-logout" type="button">या फोनमधून लॉगआउट</button></section>
        </section>
        </main><nav class="farmer-bottom-nav" aria-label="शेतकरी मेनू" role="tablist">
@@ -801,6 +802,18 @@
         document.getElementById('farmerPushStatus').textContent='✓ चाचणी सूचना रांगेत आहे. अ‍ॅप मागे ठेवा आणि थोडे थांबा; Render बंद असेल तर सूचना उशिरा येईल.';
       }catch(e){document.getElementById('farmerPushStatus').textContent='सूचना चाचणी अयशस्वी: '+(e.message||e)}
       finally{const button=document.getElementById('farmerTestPush');if(button)button.disabled=false}
+    });
+    root.querySelector('#farmerInstallApp')?.addEventListener('click',()=>window.DairyAIInstall?.show());
+    root.querySelector('#farmerTransferLink')?.addEventListener('click',async event=>{
+      const button=event.currentTarget,status=root.querySelector('#farmerTransferStatus'),field=root.querySelector('#farmerTransferValue');
+      if(button.disabled)return;button.disabled=true;field.hidden=true;field.value='';status.textContent='लिंक तयार होत आहे…';
+      try{
+        const result=await api('/api/v3/onboarding/session/install-link','POST',{});
+        const copied=await window.DairyAIInstall?.copyText?.(result.url);
+        if(!copied){field.value=result.url;field.hidden=false;field.select()}
+        status.textContent=(copied?'लिंक कॉपी झाली. ':'खालील लिंक कॉपी करा. ')+'होम स्क्रीनवरील ॲप उघडा आणि वैयक्तिक लिंक टाका. लिंक १० मिनिटे वैध आहे.';
+      }catch{status.textContent='लिंक तयार झाली नाही. इंटरनेट तपासून पुन्हा प्रयत्न करा.'}
+      finally{button.disabled=false}
     });
     root.querySelector('#farmerCheckUpdate')?.addEventListener('click',()=>window.DairyAIUpdate?.check(true));
     root.querySelector('#farmerRefresh').onclick=()=>{if(!demo){invalidateFarmerReads();void loadRole(true)}};
@@ -854,15 +867,15 @@
         <p id="farmerLogoutNotice" role="status">${transient?'इंटरनेट तपासा आणि पुन्हा प्रयत्न करा.':'डेअरीकडून आलेली वैयक्तिक WhatsApp लिंक उघडा.'}</p>
         ${transient?'<button class="primary" id="farmerRetry" type="button">पुन्हा प्रयत्न करा</button>':''}
         <div ${transient?'hidden':''}><a class="primary farmer-link-request" href="${esc(wa)}" target="_blank" rel="noopener noreferrer">WhatsApp वर नवीन लिंक मागवा</a>
-        <details class="farmer-recovery-paste"><summary>वैयक्तिक लिंक टाका</summary><form id="farmerRecoveryLink"><label for="farmerInviteInput">WhatsApp मधील लिंक कॉपी करून येथे टाका.</label><input type="url" id="farmerInviteInput" autocomplete="off" required placeholder="https://…"><button class="primary" type="submit">लिंक उघडा</button><p id="farmerInviteError" role="alert" hidden>या डेअरी अ‍ॅपची वैध लिंक टाका.</p></form></details>
+        <details class="farmer-recovery-paste"><summary>वैयक्तिक लिंक टाका</summary><form id="farmerRecoveryLink"><label for="farmerInviteInput">वैयक्तिक लिंक कॉपी करून येथे टाका.</label><input type="url" id="farmerInviteInput" autocomplete="off" required placeholder="https://…"><button class="primary" type="submit">लिंक उघडा</button><p id="farmerInviteError" role="alert" hidden>या डेअरी अ‍ॅपची वैध लिंक टाका.</p></form></details>
         <p class="sub">${validPhone?'लिंक मिळाल्यावर ती WhatsApp मधून उघडा.':'WhatsApp मध्ये आपल्या डेअरी मालकाचा संपर्क निवडा.'} आधीचे अ‍ॅप काढण्याची किंवा पुन्हा इन्स्टॉल करण्याची गरज नाही.</p></div></main>`;
     root.querySelector('#farmerRetry')?.addEventListener('click',()=>{void loadRole()});
     root.querySelector('#farmerRecoveryLink').onsubmit=event=>{
       event.preventDefault();
       try{
-        const link=new URL(root.querySelector('#farmerInviteInput').value.trim()),invite=link.searchParams.get('invite')||'';
+        const link=new URL(root.querySelector('#farmerInviteInput').value.trim()),invite=new URLSearchParams(link.hash.slice(1)).get('invite')||link.searchParams.get('invite')||'';
         if(link.origin!==location.origin||!['/farmer/activate','/farmer/','/onboarding/join.html','/ecosystem/farmer.html'].includes(link.pathname)||!/^[A-Za-z0-9_-]{20,200}$/.test(invite))throw Error('Invalid invitation');
-        location.assign('/farmer/activate?invite='+encodeURIComponent(invite));
+        location.assign('/farmer/activate?invite=1#invite='+encodeURIComponent(invite));
       }catch(_error){root.querySelector('#farmerInviteError').hidden=false;}
     };
     return;}root.innerHTML=`<div class="panel login"><div class="logo"><img class="dairy-brand dairy-login-logo" src="/icons/brand.svg" width="40" height="40" alt=""><span>DairyAI</span></div><h2 style="margin-top:32px">${role==='collector'?'Collector':role==='owner'?'Dairy owner / Tester':'Farmer'} login</h2><p class="sub">Use a pilot account created by the dairy owner.</p>${state.error?`<div class="alert error">${esc(state.error)}</div>`:""}<form id="login"><div class="field"><label>Email</label><input name="identifier" required type="email" autocomplete="username"></div><div class="field"><label>Password</label><input name="password" required type="password" autocomplete="current-password"></div><button type="submit" class="primary">Sign in</button><div class="alert error" id="login-error" hidden></div></form><div class="sep"></div><a class="link" href="${role}.html?demo=1">Preview sample interface →</a></div>`;

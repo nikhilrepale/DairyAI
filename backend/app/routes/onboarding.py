@@ -848,6 +848,43 @@ def refresh(request:Request,response:Response,db:Session=Depends(get_db)):
     return {'access_token':access_token,'token_type':'bearer','role':'FARMER'}
 
 
+@router.post('/session/install-link')
+def farmer_install_link(request: Request, response: Response, context: EcosystemDep,
+                        db: Session = Depends(get_db)):
+    """Explicit, short-lived transfer from an authenticated browser to an isolated PWA.
+
+    The original invitation remains single-use. Require the current farmer JWT
+    AND the verified device cookie; never issue a transfer by roll or phone.
+    """
+    if context.membership.role != 'FARMER':
+        raise HTTPException(403, 'Farmer account required')
+    if not (allow_farmer_magic_link() or allow_local_link_claim()):
+        raise HTTPException(404, 'Invitation activation is not configured')
+    session = valid_refresh(request, db)
+    if session.user_id != context.user.id or session.dairy_id != context.dairy.id:
+        raise HTTPException(403, 'Device session does not match this account')
+    customer = db.query(Customer).filter_by(dairy_id=session.dairy_id,
+        id=session.farmer_id, active=True).with_for_update().first()
+    if not customer or customer.phone != context.user.phone:
+        raise HTTPException(403, 'Farmer access must be reverified')
+    origin, _ = invitation_origin()
+    instant = now()
+    # One live self-issued transfer per farmer. Do not revoke a dairy-issued
+    # invitation. All links still pass the existing locked single-use claim.
+    db.query(FarmerInvite).filter_by(dairy_id=session.dairy_id,
+        farmer_id=session.farmer_id, created_by=session.user_id, used_at=None).update(
+        {'used_at': instant}, synchronize_session=False)
+    raw = secrets.token_urlsafe(32)
+    db.add(FarmerInvite(dairy_id=session.dairy_id, farmer_id=session.farmer_id,
+        created_by=session.user_id, token_hash=token_digest(raw),
+        recipient_phone=customer.phone, expires_at=instant+timedelta(minutes=10)))
+    record_audit(db, session.dairy_id, session.user_id, 'farmer_install_transfer_created',
+                 'customer', session.farmer_id, {})
+    db.commit()
+    response.headers['Cache-Control'] = 'no-store'
+    return {'url': f'{origin}/farmer/activate?invite=1#invite={quote(raw)}', 'expires_in_seconds': 600}
+
+
 @router.post('/session/logout')
 def logout(request:Request,response:Response,db:Session=Depends(get_db)):
     credentials={request.cookies.get('dairyai_farmer_device'),request.cookies.get('dairyai_farmer_refresh')}-{None,''}

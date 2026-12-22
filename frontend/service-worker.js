@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v462-direct-workflows";
+const CACHE_NAME = "dairyai-shell-v464-milk-register";
 const SHELL_ASSETS = [
   "/device-session.js", "/install-flow.js", "/ecosystem/milk-decimal.js", "/ecosystem/activation-v459.css",
   "/ecosystem/branding.css",

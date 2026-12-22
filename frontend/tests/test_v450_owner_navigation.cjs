@@ -30,25 +30,19 @@ test('actual owner home resolver uses the four-card summary and no late override
  assert.doesNotMatch(app,/\bhomePage\s*=\s*async/);
  c.state.session.role='OPERATOR';await c.homePage();assert.equal(calls.at(-1),'collector');
 });
-test('standalone sales register loads date and preserves only three milk tabs; stale response is ignored',async()=>{
- const pending=[];
- const c=context({api:async p=>new Promise(resolve=>pending.push({p,resolve}))});
- vm.runInContext(extract('function flowingRegisterMarkup','function paintQuickRegister')+extract('function milkTabs(active)','function milkCenterSummaryMarkup'),c);
+test('purchase/sale tabs share layout and history keeps separate typed columns',()=>{
+ const c=context();
+ vm.runInContext(extract('function milkTabs(active)','function milkCenterSummaryMarkup'),c);
  assert.equal((c.milkTabs('milk').match(/role="tab"/g)||[]).length,3);
- assert.doesNotMatch(c.milkTabs('milk'),/milkSales/);
- c.state.page='milkSales';
- const first=c.milkSalesPage();assert.match(c.$('#view').innerHTML,/Loading/);assert.doesNotMatch(c.$('#view').innerHTML,/milkSaleBuyer/);
- const second=c.milkSaleMove(-1);
- pending[1].resolve({rows:[{id:2,dispatch_date:'2026-12-20',buyer:'Morning <Buyer>',shift:'morning',milk_type:'cow',fat:3.5,snf:8.5,litres:12.5,amount:537.5,rate_per_litre:43},{id:3,dispatch_date:'2026-12-20',buyer:'Evening Buyer',shift:'evening',litres:10,amount:430,rate_per_litre:43}]});await second;
- pending[0].resolve({rows:[{id:4,dispatch_date:'2026-12-21',buyer:'Stale buyer',shift:'morning',litres:99,amount:9900}]});await first;
- const html=c.$('#view').innerHTML;
- assert.match(html,/12\.5 L/);assert.match(html,/₹537\.50/);assert.match(html,/Morning &lt;Buyer&gt;/);assert.doesNotMatch(html,/Evening Buyer/);
- assert.doesNotMatch(html,/Stale buyer|milkSaleBuyer|milkSaleRates|milk-work-tabs/);
- assert.match(html,/data-action="milkSaleEdit" data-id="2"/);
- assert.equal(pending[1].p,'/api/v2/milk-sales?day=2026-12-20');
- vm.runInContext("saleUI.shift='evening'",c);c.renderMilkSaleRegister();assert.match(c.$('#view').innerHTML,/10 L/);assert.doesNotMatch(c.$('#view').innerHTML,/Morning &lt;Buyer&gt;/);
- c.milkSaleNew();assert.match(c.$('#view').innerHTML,/id="milkSaleShift" value="evening"/);assert.match(c.$('#view').innerHTML,/id="milkSaleBuyer"/);assert.doesNotMatch(c.$('#view').innerHTML,/v450-sale-table/);
- c.$('#milkSaleDay').value='2026-12-20';c.$('#milkSaleShift').value='evening';c.milkSaleCancel();assert.match(c.$('#view').innerHTML,/Evening Buyer/);
+ const sale=c.saleRegisterTabs(true);
+ assert.equal((sale.match(/role="tab"/g)||[]).length,2);
+ assert.doesNotMatch(sale,/Checking/);
+ const rows=[{id:2,dispatch_date:'2026-12-20',buyer:'Morning <Buyer>',shift:'morning',milk_type:'cow',fat:3.5,snf:8.5,litres:12.5,amount:537.5,rate_per_litre:43}];
+ const html=c.saleRecordTable(rows);
+ assert.match(html,/<th>Date<\/th><th>Shift<\/th><th>Buyer<\/th><th>Type<\/th><th>Litres<\/th><th>FAT<\/th><th>SNF<\/th><th>Rate ₹\/L<\/th><th>Amount ₹<\/th>/);
+ assert.match(html,/Morning &lt;Buyer&gt;/);assert.match(html,/₹537\.50/);
+ assert.match(html,/data-action="milkSaleEdit"/);assert.match(html,/data-action="milkSaleDeleteRow"/);
+ c.navigator.onLine=false;assert.match(c.saleRecordTable(rows),/data-id="2" disabled/);
 });
 test('rule inputs derive an actual chart draft, never publish directly, and start without implicit rate increments',()=>{
  const state={lang:'en',page:'rates',rateMilk:'cow',ratePurpose:'SALE',session:{role:'OWNER'}};

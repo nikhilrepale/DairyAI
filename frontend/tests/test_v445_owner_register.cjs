@@ -13,7 +13,7 @@ function fixture(){
  const c=vm.createContext({state:{customers:farmers,ledgerStart:'2026-12-11',ledgerEnd:'2026-12-20'},navigator:{onLine:true},
   dairyDay:()=> '2026-12-21',centerLabel:id=>id===1?'Nimbhere':'Kandgaon',termDates:()=>['2026-12-19','2026-12-20'],
   clean:v=>String(v??''),t});
- vm.runInContext(extract('function milkDecimal','function quickFarmer')+extract('const termUI=','function termUpdateShiftProgress'),c);
+ vm.runInContext(extract('function milkDecimal','function quickFarmer')+extract('function workflowVague','function workflowVolumeBlur')+extract('const termUI=','function termUpdateShiftProgress'),c);
  const run=s=>vm.runInContext(s,c);
  run("termUI.day='2026-12-19';termUI.farmer='1';termUI.masterById=new Map(state.customers.map(f=>[f.id,f]));termUI.visible=new Map();");
  return run;

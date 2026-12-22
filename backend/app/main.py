@@ -6,10 +6,10 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from .observability import RELEASE, install_api_monitoring
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
@@ -1356,10 +1356,18 @@ if _eco_ui.exists():
 @app.get('/owner/activate', include_in_schema=False)
 @app.get('/collector/activate', include_in_schema=False)
 @app.get('/onboarding/staff.html', include_in_schema=False)
-def staff_onboarding_page():
-    return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'onboarding' / 'staff.html',
-        headers={'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
-                 'X-Content-Type-Options': 'nosniff'})
+def staff_onboarding_page(request: Request):
+    page = FRONTEND / 'onboarding' / 'staff.html'
+    headers = {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+               'X-Content-Type-Options': 'nosniff'}
+    role = {'/owner/activate': 'owner', '/collector/activate': 'collector'}.get(request.url.path)
+    if role:
+        # Browser install eligibility can be evaluated before deferred JS runs.
+        html = page.read_text(encoding='utf-8').replace('</head>',
+            f'<link rel="manifest" href="/{role}/manifest.webmanifest">'
+            f'<link rel="apple-touch-icon" href="/icons/{role}-192.png"></head>', 1)
+        return HTMLResponse(html, headers=headers)
+    return FileResponse(page, headers=headers)
 
 @app.get('/farmer/activate', include_in_schema=False)
 @app.get('/onboarding/join.html', include_in_schema=False)
@@ -1400,6 +1408,18 @@ def activation_install_script():
     # Bypass an older shell worker's cached installation script on private invitation pages.
     return FileResponse(FRONTEND / 'pwa-install.js', media_type='application/javascript',
                         headers={'Cache-Control':'no-store', 'X-Content-Type-Options':'nosniff'})
+
+
+@app.get('/onboarding/pwa-dialog.js', include_in_schema=False)
+def activation_dialog_script():
+    return FileResponse(FRONTEND / 'ecosystem' / 'pwa-dialog.js', media_type='application/javascript',
+                        headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+
+
+@app.get('/onboarding/pwa-dialog.css', include_in_schema=False)
+def activation_dialog_styles():
+    return FileResponse(FRONTEND / 'ecosystem' / 'pwa-dialog.css', media_type='text/css',
+                        headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
 
 
 _onboarding_ui = Path(__file__).resolve().parents[2] / 'frontend' / 'onboarding'

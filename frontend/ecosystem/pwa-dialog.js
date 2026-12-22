@@ -27,7 +27,7 @@
      dialog.remove();shade?.remove();active=null;
    };
    const handle={dialog,button,secondary,later,help,title,detail,close,showHelp(text,warning=false){help.textContent=text;help.hidden=false;help.className='dai-pwa-help'+(warning?' warning':'');}};
-   const dismiss=()=>{if(button.disabled||later.hidden)return;options.onDismiss?.();close();};
+   const dismiss=()=>{if((options.kind!=='install'&&button.disabled)||later.hidden)return;options.onDismiss?.();close();};
    button.addEventListener('click',()=>options.onAction?.(handle));secondary.addEventListener('click',()=>options.onSecondary?.(handle));later.addEventListener('click',dismiss);
    dialog.addEventListener('cancel',event=>{event.preventDefault();dismiss();});
    dialog.append(logo,title,detail,button,secondary,help,later);document.body.append(dialog);active=handle;

@@ -53,11 +53,11 @@ test('previous entry shows the true date, shift and values, not an average',()=>
 test('previous lookups ignore superseded farmer responses and deduplicate focus',async()=>{
  let farmer={id:1},requests=[];
  const host={isConnected:true,hidden:true,textContent:''};
- const c=vm.createContext({t:(_mr,en)=>en,milkDecimal:context.milkDecimal,quickFarmer:()=>farmer,$:()=>host,
+ const c=vm.createContext({t:(_mr,en)=>en,milkDecimal:context.milkDecimal,quickFarmer:()=>farmer,$:q=>q==='#quickPrevious'?host:null,
  state:{entryDay:'2026-12-21',entryShift:'morning'},ownerOfflineScope:()=> 'tenant',navigator:{onLine:true},
  defaultMilkType:()=> 'cow',qs:obj=>new URLSearchParams(obj).toString(),setTimeout,clearTimeout,
  api:url=>new Promise(resolve=>requests.push({url,resolve}))});
- vm.runInContext(app.slice(app.indexOf('let quickPreviousSeq'),app.indexOf('function quickPrice()')),c);
+ vm.runInContext(app.slice(app.indexOf('let quickBaseline'),app.indexOf('function quickPrice()'))+app.slice(app.indexOf('function workflowVague'),app.indexOf('function workflowVolumeBlur')),c);
  c.quickPrevious(true);c.quickPrevious(true);assert.equal(requests.length,1);
  farmer={id:2};c.quickPrevious(true);assert.equal(requests.length,2);
  const entry={date:'2026-12-20',shift:'morning',litres:'5',fat:'3.5',snf:'8.5'};

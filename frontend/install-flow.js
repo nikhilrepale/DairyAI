@@ -1,4 +1,4 @@
-/* Staff use installed PIN setup; farmers activate with their private invitation. */
+/* v463: verified invitation activation works in the browser or installed app. */
 (()=>{
  'use strict';
  const names={owner:'डेअरी मालक',collector:'दूध संकलक',farmer:'शेतकरी'};
@@ -10,8 +10,12 @@
  function suppressCollectorInstall(){collectorInstallSuppressed=true;window.DairyAIInstall?.suppress?.();}
 
  async function api(path,body,token){
-   const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),signal:globalThis.AbortSignal?.timeout?.(15000)});
-   const data=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(Error(typeof data.detail==='string'?data.detail:'HTTP '+r.status),{status:r.status});return data;
+   const controller=typeof AbortController==='function'?new AbortController():null;
+   const timer=controller?setTimeout(()=>controller.abort(),15000):null;
+   try{
+     const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),...(controller?{signal:controller.signal}:{})});
+     const data=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(Error(typeof data.detail==='string'?data.detail:'HTTP '+r.status),{status:r.status});return data;
+   }finally{if(timer!==null)clearTimeout(timer)}
  }
  function save(r,result){
    for(const key of slots[r])try{sessionStorage.setItem(key,result.access_token)}catch{}
@@ -31,6 +35,7 @@
  function pinForm(host,r,info,code){
    if(r==='farmer')return;
    if(r==='collector')suppressCollectorInstall();
+   else window.DairyAIInstall?.suppress?.();
    const length=r==='collector'?6:4;
    host.innerHTML=card(r,'नमस्कार, '+(info.name||names[r]),(info.dairy_name||'')+' · '+names[r],'<form id="d459PinForm"><label>नवीन PIN<input id="d459Pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="'+length+'" pattern="'+(r==='collector'?'[0-9]{4}|[0-9]{6}':'[0-9]{4}')+'" required></label><label>PIN पुन्हा टाका<input id="d459Confirm" type="password" inputmode="numeric" autocomplete="new-password" maxlength="'+length+'" required></label><button type="submit">खाते सुरू करा</button><p role="alert" hidden></p></form><button type="button" class="d459-link" id="d459Other">'+(r==='collector'?'दुसरी वैयक्तिक लिंक':'दुसरे खाते / कोड')+'</button>');
    const form=host.querySelector('form'),error=form.querySelector('[role=alert]'),button=form.querySelector('button'),pin=form.querySelector('#d459Pin'),confirmation=form.querySelector('#d459Confirm');
@@ -79,7 +84,7 @@
  async function check(host,r,onBack){
    // Some installed Android shortcuts open with display-mode: browser. The
    // verified HttpOnly handoff, not display mode, is the security boundary.
-   if((r!=='collector'&&!standalone())||(r!=='collector'&&gateChecked)||navigator.onLine===false)return false;
+   if((r!=='collector'&&gateChecked)||navigator.onLine===false)return false;
    if(gatePromise)return gatePromise;
    gateChecked=true;
    gatePromise=(async()=>{try{
@@ -111,12 +116,22 @@
    try{
      if(standalone()){await claimFarmer({invite});return}
      const data=await api('/api/auth/install/farmer/prepare',{invite});
-     const link=location.origin+'/farmer/activate?invite='+encodeURIComponent(invite);
-     main.innerHTML=card('farmer','ॲप मोबाईलमध्ये इन्स्टॉल करा',data.dairy_name+' · '+data.name,
-       '<button id="d459Install" type="button">↓ ॲप इन्स्टॉल करा</button><p>होम स्क्रीनवरून ॲप उघडा. खाते उघडले नाही तर ही वैयक्तिक लिंक ॲपमध्ये उघडा.</p><button type="button" class="d459-link" id="d459Copy">वैयक्तिक लिंक कॉपी करा</button><p role="status" id="d459CopyStatus"></p>');
+     const link=location.origin+'/farmer/activate?invite=1#invite='+encodeURIComponent(invite);
+     main.innerHTML=card('farmer','माझी डेअरी',data.dairy_name+' · '+data.name,
+       '<button id="d463Continue" type="button">खाते सुरू करा</button><button class="d459-link" id="d459Install" type="button">होम स्क्रीनवर ॲप जोडा</button><button type="button" class="d459-link" id="d459Copy">वैयक्तिक लिंक कॉपी करा</button><p role="status" id="d459CopyStatus"></p><p role="alert" hidden></p>');
+     const button=main.querySelector('#d463Continue'),error=main.querySelector('[role=alert]');
+     const proceed=async()=>{
+       if(button.disabled)return;button.disabled=true;error.hidden=true;
+       window.DairyAIInstall?.suppress?.();
+       try{await claimFarmer({invite})}
+       catch(e){if(e.status===410){location.replace('/farmer/');return}
+         error.textContent=[401,403,404].includes(e.status)?'डेअरीकडून नवीन वैयक्तिक लिंक मागवा.':'खाते सुरू झाले नाही. इंटरनेट तपासून पुन्हा प्रयत्न करा.';error.hidden=false;}
+       finally{button.disabled=false;}
+     };
+     button.onclick=proceed;
      main.querySelector('#d459Install').onclick=()=>window.DairyAIInstall?.show();
-     main.querySelector('#d459Copy').onclick=async()=>{try{await navigator.clipboard.writeText(link);main.querySelector('#d459CopyStatus').textContent='लिंक कॉपी झाली.'}catch{main.querySelector('#d459CopyStatus').textContent='WhatsApp मधील मूळ लिंक कॉपी करा.'}};
-     window.DairyAIInstall?.activationReady('farmer',{...data,link});
+     main.querySelector('#d459Copy').onclick=async()=>{const copied=await window.DairyAIInstall?.copyText?.(link);main.querySelector('#d459CopyStatus').textContent=copied?'लिंक कॉपी झाली.':'WhatsApp मधील मूळ लिंक कॉपी करा.'};
+     window.DairyAIInstall?.activationReady('farmer',{...data,link},proceed);
    }catch(e){
      // Saved home-screen shortcuts may retain the already-consumed invite URL.
      // Restore the existing verified device session from the canonical home.
@@ -134,23 +149,25 @@
      const data=await api('/api/auth/install/'+r+'/prepare',{invite});
      // Clear bearer-like invitation from visible history after preparation.
      if(standalone()){history.replaceState(null,'',location.pathname);pinForm(main,r,data,null);return}
-     if(r==='collector'){
-       const link=location.origin+'/collector/activate?invite=1#invite='+encodeURIComponent(invite);
-       main.innerHTML=card(r,'ॲप मोबाईलमध्ये इन्स्टॉल करा',data.dairy_name+' · '+data.name,
-         '<button id="d459Install" type="button">↓ ॲप इन्स्टॉल करा</button><p>होम स्क्रीनवरील दूध संकलक ॲप उघडा आणि नवीन PIN तयार करा.</p><button type="button" class="d459-link" id="d461OpenCollector">ॲप आधीच इन्स्टॉल केले आहे? खाते सुरू करा</button><button type="button" class="d459-link" id="d459Copy">वैयक्तिक लिंक कॉपी करा</button><p role="status" id="d459CopyStatus"></p>');
-       main.querySelector('#d459Install').onclick=()=>window.DairyAIInstall?.show();
-       main.querySelector('#d461OpenCollector').onclick=()=>{if(/iPhone|iPad|iPod/i.test(navigator.userAgent)||(/Macintosh/i.test(navigator.userAgent)&&navigator.maxTouchPoints>1)){main.querySelector('#d459CopyStatus').textContent='होम स्क्रीनवर जाऊन दूध संकलक चिन्हावर दाबा.';}else location.replace('/collector/')};
-       main.querySelector('#d459Copy').onclick=async()=>{try{await navigator.clipboard.writeText(link);main.querySelector('#d459CopyStatus').textContent='लिंक कॉपी झाली.'}catch{main.querySelector('#d459CopyStatus').textContent='WhatsApp मधील मूळ लिंक कॉपी करा.'}};
-       window.DairyAIInstall?.activationReady(r,{...data,link});return;
-     }
-     main.innerHTML=card(r,'ॲप मोबाईलमध्ये इन्स्टॉल करा',data.dairy_name+' · '+data.name,
-       '<button id="d459Install" type="button">↓ ॲप इन्स्टॉल करा</button><p>होम स्क्रीनवरून ॲप उघडा. आधी इन्स्टॉल केले असल्यास तेच ॲप उघडा. कोड विचारल्यास हा कोड टाका.</p><div class="d459-code">'+esc(data.code)+'</div><button type="button" class="d459-link" id="d459Copy">कोड कॉपी करा</button><p role="status" id="d459CopyStatus"></p>');
+     const collector=r==='collector';
+     const link=collector?location.origin+'/collector/activate?invite=1#invite='+encodeURIComponent(invite):null;
+     main.innerHTML=card(r,'ॲप सुरू करा',data.dairy_name+' · '+data.name,
+       '<button id="d463Continue" type="button">खाते सुरू करा</button><button class="d459-link" id="d459Install" type="button">होम स्क्रीनवर ॲप जोडा</button>'+
+       (collector?'':'<p>वेगळ्या ब्राउझरमध्ये ॲप उघडल्यास हा कोड वापरा.</p><div class="d459-code">'+esc(data.code)+'</div>')+
+       '<button type="button" class="d459-link" id="d459Copy">'+(collector?'वैयक्तिक लिंक कॉपी करा':'कोड कॉपी करा')+'</button><p role="status" id="d459CopyStatus"></p>');
+     const proceed=()=>{
+       window.DairyAIInstall?.suppress?.();
+       // The verified handoff code also works when the browser blocks cookies.
+       // Staff must still set and confirm their PIN before account activation.
+       pinForm(main,r,data,data.code||null);
+     };
+     main.querySelector('#d463Continue').onclick=proceed;
      main.querySelector('#d459Install').onclick=()=>window.DairyAIInstall?.show();
-     main.querySelector('#d459Copy').onclick=async()=>{try{await navigator.clipboard.writeText(data.code);main.querySelector('#d459CopyStatus').textContent='कोड कॉपी झाला.'}catch{main.querySelector('#d459CopyStatus').textContent='वरील कोड लक्षात ठेवा.'}};
-     window.DairyAIInstall?.activationReady(r,data);
+     main.querySelector('#d459Copy').onclick=async()=>{const copied=await window.DairyAIInstall?.copyText?.(collector?link:data.code);main.querySelector('#d459CopyStatus').textContent=copied?'कॉपी झाले.':collector?'WhatsApp मधील मूळ लिंक कॉपी करा.':'वरील कोड लक्षात ठेवा.'};
+     window.DairyAIInstall?.activationReady(r,{...data,...(collector?{link}:{})},proceed);
    }catch(e){
      // Older OS shortcuts may reopen the original activation URL on every launch.
-     if(r==='collector'&&e.status===410){location.replace('/collector/');return}
+     if(e.status===410){location.replace(loggedPath(r));return}
      main.innerHTML=card(r,'लिंक तपासा',names[r],'<p role="alert"></p><button type="button" id="d459Retry">पुन्हा प्रयत्न करा</button>');showError(main.querySelector('[role=alert]'),e);main.querySelector('#d459Retry').onclick=()=>invitation(r,invite);
    }
  }

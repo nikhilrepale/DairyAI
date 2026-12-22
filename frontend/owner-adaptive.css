@@ -1508,3 +1508,64 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 
 /* v462: amber advisory, never a blocking validation. */
 #shell input.workflow-volume-vague{border:2px solid #be841d!important;background:#fff4d9!important;color:#74470a!important}
+
+/* v464: same purchase/sales navigation and entry grid, distinct financial columns. */
+#shell .v464-register-tabs{max-width:1060px;width:100%;margin-inline:0}
+#shell .milk-work-tabset.v464-two-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+#shell .v464-milk-entry{max-width:1060px}
+#shell .v464-milk-entry .manual-milk-panel{margin:0;max-width:none}
+#shell .v464-sale-form{max-width:none;padding:0;margin:0;width:100%;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#shell .v464-sale-form>:is(.entry-shifts,.dai-live-register,.quick-identity,.v464-edit-head,.dai-register-action,.v464-sale-note){grid-column:1/-1;width:100%;max-width:none;justify-self:stretch}
+#shell .v464-sale-form .quick-identity{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+#shell .v464-sale-form .field{min-width:0;grid-column:auto;grid-row:auto}
+#shell .v464-sale-form .v464-buyer-field{display:grid;gap:4px;align-content:start}
+#shell .v464-sale-form .v464-buyer-field label{font-size:12px}
+#shell .v464-sale-form .entry-shifts{grid-template-columns:minmax(0,1fr) minmax(0,.5fr) minmax(0,.5fr)}
+#shell .v464-sale-form .entry-shifts input[type=hidden]{display:none}
+#shell .v464-sale-form .entry-shifts .chip{width:100%;padding:5px 2px;min-width:0}
+#shell .v464-sale-form .dai-register-action .btn{width:100%}
+#shell .v464-edit-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#shell .v464-edit-head strong{min-width:0;overflow-wrap:anywhere}
+#shell .v464-sale-daily-summary:empty{display:none}
+#shell .v464-sale-ledger{max-width:1060px;padding:14px;min-width:0;display:grid;gap:10px}
+#shell .v464-sale-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#shell .v464-sale-filters label{display:grid;gap:4px;min-width:0;font-size:12px;color:#536b5b}
+#shell .v464-sale-filters :is(input,select){width:100%;min-width:0;min-height:44px;box-sizing:border-box;font-size:16px}
+#shell .v464-table-scroll{max-width:100%;overflow:auto;border:1px solid #dbe6dc;border-radius:8px;margin-top:8px}
+#shell .v464-sale-table{border-collapse:collapse;width:100%;min-width:820px;font-size:13px;font-variant-numeric:tabular-nums}
+#shell .v464-sale-table :is(th,td){padding:8px 7px;border-bottom:1px solid #dbe6dc;text-align:right;white-space:nowrap;vertical-align:middle}
+#shell .v464-sale-table :is(th,td):nth-child(-n+4){text-align:left}
+#shell .v464-sale-table th{background:#e8f3ea;color:#345a43}
+#shell .v464-sale-table td:nth-child(3){white-space:normal;min-width:110px;max-width:240px;overflow-wrap:anywhere}
+#shell .v464-sale-table tbody tr:nth-child(even){background:#f0f5f0}
+#shell .v464-sale-row-actions{display:flex;gap:4px;justify-content:flex-end}
+#shell .v464-sale-row-actions .btn{font-size:12px;min-height:40px;padding:4px 7px}
+#shell .v464-margin{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:16px 18px;border:1px solid #b8d7c5;background:#e6f2e9;color:#174b30;border-radius:12px}
+#shell .v464-margin>div{display:grid;gap:3px;min-width:0}
+#shell .v464-margin strong{font-size:clamp(26px,4vw,40px);line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#shell .v464-margin small,#shell .v464-margin p{font-size:12px;margin:0;line-height:1.4}
+#shell .v464-margin-negative{background:#fbefec;border-color:#edc6bb;color:#91392e}
+#shell .compact-term-table :is(th,td):first-child{width:30%}
+#shell .compact-term-table :is(th,td):nth-child(2),#shell .compact-term-table :is(th,td):nth-child(3),#shell .compact-term-table :is(th,td):nth-child(4){width:12%}
+#shell .compact-term-table :is(th,td):nth-child(5){width:15%;text-align:right}
+#shell .compact-term-table :is(th,td):nth-child(6){width:19%;text-align:right}
+#shell #termCancelSelected[hidden]{display:none!important}
+@media(max-width:720px){
+ #shell .v464-sale-form{gap:4px}
+ #shell .v464-sale-form .quick-identity{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+ #shell .v464-sale-ledger{padding:8px}
+ #shell .v464-sale-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #shell .v464-margin{padding:12px}
+ #shell .compact-term-panel .compact-term-scroll{overflow-x:auto}
+ #shell:not(.owner-term-edit) .compact-term-panel .compact-term-table{min-width:450px}
+ #shell.owner-term-edit .compact-term-panel .compact-term-table th:nth-child(5){display:none}
+ #shell.owner-term-edit .compact-term-panel .compact-term-table td:nth-child(5){grid-column:1/2;text-align:left;font-size:13px}
+ #shell.owner-term-edit .compact-term-panel .compact-term-table td:nth-child(6){grid-column:2/-1}
+ #shell.owner-term-edit .compact-term-panel .compact-term-table td:nth-child(5)::before{content:"₹/L ";font-weight:500;font-size:11px}
+ #shell.owner-register-form-edit #milkSaleDailySummary{display:none}
+}
+
+#shell .compact-term-footer.term-no-drafts:has(#termCancelSelected:not([hidden])){display:flex}
+#shell .v451-home .dai-metric-card{min-height:100px;padding:10px;gap:4px}
+#shell .v451-home .dai-metric-value{font-size:clamp(19px,3vw,28px)}
+#shell .v451-home .dai-metric-value.dai-value-long{font-size:clamp(16px,2vw,22px)}

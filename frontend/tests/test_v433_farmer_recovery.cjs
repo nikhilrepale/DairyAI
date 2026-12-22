@@ -113,7 +113,9 @@ test('existing icon can activate a pasted link without switching browser or acce
  f.el('farmerInviteInput').value='https://other.test/farmer/activate?invite=ABCDEFGHIJKLMNOPQRST';submit();
  assert.equal(f.navigated,'');assert.equal(f.el('farmerInviteError').hidden,false);
  f.el('farmerInviteInput').value='https://example.test/onboarding/join.html?invite=ABCDEFGHIJKLMNOPQRST';submit();
- assert.equal(f.navigated,'/farmer/activate?invite=ABCDEFGHIJKLMNOPQRST');
+ assert.equal(f.navigated,'/farmer/activate?invite=1#invite=ABCDEFGHIJKLMNOPQRST');
+ f.el('farmerInviteInput').value='https://example.test/farmer/activate?invite=1#invite=ZYXWVUTSRQPONMLKJIHG';submit();
+ assert.equal(f.navigated,'/farmer/activate?invite=1#invite=ZYXWVUTSRQPONMLKJIHG');
 });
 test('service worker never intercepts private activation navigations or new public referral assets',async()=>{
  const listeners={};

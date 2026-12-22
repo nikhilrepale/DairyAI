@@ -733,6 +733,20 @@ def milk_sales(day: date, context: OwnerManagerDep, db: Session = Depends(get_db
     return {'rows': [_sale_payload(item) for item in rows]}
 
 
+@router.get('/milk-sales/buyers')
+def milk_sale_buyers(context: OwnerManagerDep, db: Session = Depends(get_db)):
+    """Recent distinct buyers for the current dairy, independent of the entry day."""
+    name = func.trim(MilkDispatch.buyer)
+    rows = (db.query(name)
+            .filter(MilkDispatch.dairy_id == context.dairy.id,
+                    MilkDispatch.voided_at.is_(None), name != '')
+            .group_by(name)
+            .order_by(func.max(MilkDispatch.dispatch_date).desc(),
+                      func.max(MilkDispatch.id).desc())
+            .limit(100).all())
+    return {'buyers': [buyer for (buyer,) in rows]}
+
+
 @router.post('/milk-sales/preview')
 def milk_sale_preview(body: MilkSaleIn, context: OwnerManagerDep,
                       sale_id: int | None = Query(None, gt=0), db: Session = Depends(get_db)):
