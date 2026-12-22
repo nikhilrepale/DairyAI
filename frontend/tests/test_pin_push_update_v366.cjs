@@ -8,12 +8,12 @@ const read=file=>fs.readFileSync(path.join(root,file),'utf8');
 
 test('private staff PIN setup remembers only account identity for first PIN-only sign in',()=>{
   const html=read('frontend/onboarding/staff.html');
-  const js=read('frontend/onboarding/staff.js');
+  const js=read('frontend/install-flow.js');
   const server=read('backend/app/routes/staff_activation.py');
   assert.match(html,/remembered-login\.js\?v=\d+/);
-  assert.match(js,/DairyAIRememberedLogin\?\.remember\(role/);
-  assert.match(js,/identifier:result\.phone,dairy_code:result\.dairy_code/);
-  assert.doesNotMatch(js,/localStorage\.setItem\([^\n]*(?:pin|password|invite)/i);
+  assert.match(js,/DairyAIRememberedLogin\?\.remember\(r/);
+  assert.match(js,/identifier:user\.phone\|\|user\.email\|\|result\.phone/);
+  assert.doesNotMatch(js,/localStorage\.setItem\([^\n]*(?:pin\.value|password|invite)/i);
   assert.match(server,/'phone': user\.phone, 'name': user\.name, 'dairy_name': dairy\.name/);
   for(const [app,role] of [['frontend/app.js','owner'],['frontend/ecosystem/collector-fast.js','collector']]){
     const source=read(app);

@@ -52,16 +52,7 @@ def _jwt_secret() -> str:
 
 def ensure_auth_configured() -> None:
     _jwt_secret()
-    try:
-        token_hours = int(os.getenv("JWT_ACCESS_TOKEN_HOURS", "12"))
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=503, detail="JWT_ACCESS_TOKEN_HOURS must be an integer"
-        ) from exc
-    if token_hours < 1:
-        raise HTTPException(
-            status_code=503, detail="JWT_ACCESS_TOKEN_HOURS must be at least 1"
-        )
+    # v459 access JWT is fixed at ten minutes. Session renewal is separate.
 
 
 def validate_regular_password(password: str) -> str:
@@ -99,17 +90,19 @@ def _credential_version(password_hash: str) -> str:
     return hashlib.sha256(password_hash.encode('utf-8')).hexdigest()
 
 
-def create_access_token(user_id: int, dairy_id: int, *, password_hash: str | None = None) -> str:
+def create_access_token(user_id: int, dairy_id: int, *, password_hash: str | None = None, session_id: str | None = None, session_role: str | None = None) -> str:
     now = datetime.now(timezone.utc)
     ensure_auth_configured()
-    token_hours = int(os.getenv("JWT_ACCESS_TOKEN_HOURS", "12"))
     payload = {
         "sub": str(user_id),
         "dairy_id": dairy_id,
         "iat": now,
-        "exp": now + timedelta(hours=token_hours),
+        "exp": now + timedelta(minutes=10),
         "type": "access",
     }
+    if session_id is not None:
+        payload['sid'] = session_id
+        payload['role'] = session_role
     if password_hash is not None:
         payload['pwdv'] = _credential_version(password_hash)
     return jwt.encode(payload, _jwt_secret(), algorithm="HS256")
@@ -159,8 +152,19 @@ def get_ecosystem_context(
         if (membership.role == 'COLLECTOR' or activated or 'pwdv' in payload) and not hmac.compare_digest(
                 str(payload.get('pwdv', '')), _credential_version(user.password_hash)):
             raise unauthorized
+    if payload.get('sid'):
+        from .models import DeviceAuthSession
+        from .services.device_sessions import aware
+        device = db.get(DeviceAuthSession, str(payload['sid']))
+        if (not device or device.revoked_at or device.user_id != user_id or device.dairy_id != dairy_id
+                or device.role != membership.role or aware(device.idle_until) <= datetime.now(timezone.utc) or aware(device.expires_at) <= datetime.now(timezone.utc)
+                or not hmac.compare_digest(device.password_version, _credential_version(user.password_hash))):
+            raise unauthorized
     if membership.role == 'FARMER':
-        from .models import Customer, V3FarmerLogin
+        from .models import Customer, V3FarmerLogin, StaffPinState
+        pin_enabled = db.query(StaffPinState.id).filter_by(user_id=user.id).first() is not None
+        if pin_enabled and not hmac.compare_digest(str(payload.get('pwdv', '')), _credential_version(user.password_hash)):
+            raise unauthorized
         link = db.query(V3FarmerLogin).filter_by(dairy_id=dairy_id, user_id=user_id).first()
         customer = db.query(Customer).filter_by(dairy_id=dairy_id, id=link.farmer_id, active=True).first() if link else None
         # Changing a farmer's phone or deactivating their record immediately blocks old sessions.

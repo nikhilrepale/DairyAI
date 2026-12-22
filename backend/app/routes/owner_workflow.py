@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import and_, case, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -378,9 +378,9 @@ def farmer_existing_entry(farmer_id: int, ctx: Manager, collection_date: date,
 
 class PrepareIn(BaseModel):
     expected_version: int = Field(ge=1)
-    quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
-    fat: Decimal = Field(gt=0, le=15, max_digits=6, decimal_places=3)
-    snf: Decimal = Field(gt=0, le=20, max_digits=6, decimal_places=3)
+    quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=1)
+    fat: Decimal = Field(gt=0, le=15, max_digits=6, decimal_places=1)
+    snf: Decimal = Field(gt=0, le=20, max_digits=6, decimal_places=1)
     correction_reason: str = Field('', max_length=200)
 
 
@@ -779,12 +779,20 @@ class ManualCreateIn(BaseModel):
     expected_farmer_id: int | None = Field(None, ge=1)
     center_id: int | None = Field(None, ge=1)
     roll: str = Field(min_length=1, max_length=30)
+    input_precision: Literal[1] | None = None
     quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
     collection_date: date
     shift: Literal['morning','evening']
     client_request_id: str = Field(min_length=16,max_length=64)
     fat: Decimal | None = Field(None, gt=0, le=15, max_digits=6, decimal_places=3)
     snf: Decimal | None = Field(None, gt=0, le=20, max_digits=6, decimal_places=3)
+
+    @model_validator(mode='after')
+    def input_precision_policy(self):
+        if self.input_precision == 1 and any(v is not None and v*10 != (v*10).to_integral_value()
+            for v in (self.quantity_litres, self.fat, self.snf)):
+            raise ValueError('Milk entries permit only one decimal place')
+        return self
 
 
 @router.post('/manual', status_code=201)

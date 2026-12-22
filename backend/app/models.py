@@ -1169,3 +1169,32 @@ class ReportJob(Base):
     output = Column(LargeBinary, nullable=True)
     media_type = Column(String(100), nullable=True)
     disposition = Column(String(240), nullable=True)
+
+
+class DeviceAuthSession(Base):
+    """Revocable role-scoped server session; only refresh digests are stored."""
+    __tablename__ = 'device_auth_sessions'
+    id = Column(String(36), primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False, index=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    role = Column(String(20), nullable=False)
+    password_version = Column(String(64), nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    previous_hash = Column(String(64), nullable=True, index=True)
+    rotated_at = Column(DateTime(timezone=True), nullable=True)
+    idle_until = Column(DateTime(timezone=True), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class AppInstallHandoff(Base):
+    """Short-lived single-use installation bridge, never the original invite."""
+    __tablename__ = 'app_install_handoffs'
+    id = Column(Integer, primary_key=True)
+    role = Column(String(20), nullable=False)
+    staff_invite_id = Column(Integer, ForeignKey('staff_activation_invites.id'), nullable=True, index=True)
+    farmer_invite_id = Column(Integer, ForeignKey('farmer_invites.id'), nullable=True, index=True)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    code_hash = Column(String(64), nullable=False, unique=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    consumed_at = Column(DateTime(timezone=True), nullable=True)

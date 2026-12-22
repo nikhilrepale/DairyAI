@@ -38,9 +38,9 @@ test('owner PIN-only screen is restored from both activation and existing login 
   assert.match(owner,/quickLogin\?'':input\('loginDairy'/);
   assert.match(owner,/ownerQuickLogin/);
   assert.match(auth,/"phone": context\.user\.phone, "email": context\.user\.email/);
-  assert.match(activation,/destination\.hash=identity/);
-  assert.match(activation,/staffLoginLink'\);link\.href=destination\.pathname\+destination\.search\+destination\.hash/);
-  assert.match(activation,/staffInstallLink'\)\.href=destination\.pathname\+destination\.search\+destination\.hash/);
+  assert.match(activation,/DairyAIActivation\.invitation\(role,invite\)/);
+  const flow=read('frontend/install-flow.js');assert.match(flow,/save\(r,result\);location\.replace\(loggedPath/);
+  assert.match(flow,/DairyAIRememberedLogin\?\.remember\(r/);
   assert.match(html,asset('app.js'));
 });
 

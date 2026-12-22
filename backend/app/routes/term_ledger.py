@@ -155,9 +155,9 @@ class MilkTermCreate(BaseModel):
     collection_date: date
     shift: str = Field(pattern='^(morning|evening)$')
     milk_type: str = Field(pattern='^(cow|buffalo)$')
-    litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
-    fat: Decimal | None = Field(default=None, gt=0, le=15, max_digits=6, decimal_places=3)
-    snf: Decimal | None = Field(default=None, gt=0, le=20, max_digits=6, decimal_places=3)
+    litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=1)
+    fat: Decimal | None = Field(default=None, gt=0, le=15, max_digits=6, decimal_places=1)
+    snf: Decimal | None = Field(default=None, gt=0, le=20, max_digits=6, decimal_places=1)
     request_id: str = Field(min_length=16, max_length=64)
 
 
@@ -208,9 +208,9 @@ def add_missing_term_milk(body: MilkTermCreate, ctx: OwnerManagerDep,
 
 class MilkCorrection(BaseModel):
     expected_version: int = Field(ge=1)
-    litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
-    fat: Decimal | None = Field(default=None, gt=0, le=15, max_digits=6, decimal_places=3)
-    snf: Decimal | None = Field(default=None, gt=0, le=20, max_digits=6, decimal_places=3)
+    litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=1)
+    fat: Decimal | None = Field(default=None, gt=0, le=15, max_digits=6, decimal_places=1)
+    snf: Decimal | None = Field(default=None, gt=0, le=20, max_digits=6, decimal_places=1)
     reason: str = Field(min_length=3, max_length=200)
     review: bool = False
 

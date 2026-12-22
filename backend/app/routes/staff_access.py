@@ -19,6 +19,7 @@ from .onboarding import (safe_phone, now, otp_digest, is_dev_echo, send_otp)
 from .platform_v39 import PlatformDep
 from ..security import hash_password
 from ..services.staff_pin_auth import verify_staff_credential
+from ..services import device_sessions
 from ..services.staff_device_hint import set_device_hint
 from .staff_activation import valid_pin
 from ..services.audit import record_audit
@@ -75,7 +76,7 @@ def collector_start(body:CollectorStart,db:Session=Depends(get_db)):
 
 
 @router.post('/verify')
-def collector_verify(body:CollectorVerify,db:Session=Depends(get_db)):
+def collector_verify(body:CollectorVerify,response:Response,db:Session=Depends(get_db)):
     if os.getenv('COLLECTOR_OTP_ENABLED','0')!='1':raise HTTPException(404,'Collector password login is enabled')
     challenge=db.query(CollectorOtpChallenge).filter_by(id=body.challenge_id).with_for_update().first()
     if not challenge or challenge.used_at or _utc(challenge.expires_at)<datetime.now(timezone.utc) or challenge.attempts>=5:
@@ -94,7 +95,7 @@ def collector_verify(body:CollectorVerify,db:Session=Depends(get_db)):
             id=assignment.center_id,dairy_id=dairy.id,active=True).first():
         challenge.used_at=now();db.commit();raise HTTPException(403,'Collector not active')
     challenge.used_at=now();db.commit()
-    return {'access_token':create_access_token(user.id,dairy.id,password_hash=user.password_hash),'token_type':'bearer','role':'COLLECTOR'}
+    return device_sessions.issue(db,response,user,dairy,member)
 
 
 # Single-instance pilot login throttle; upgrade to distributed rate limiting when
@@ -136,7 +137,7 @@ def collector_password_login(body:CollectorPasswordLogin,response:Response,db:Se
     if not active_center:raise HTTPException(403,'Collector not assigned to an active center')
     with _LOGIN_LOCK:_LOGIN_ATTEMPTS.pop(key,None)
     set_device_hint(response, 'collector', user, dairy)
-    return {'access_token':create_access_token(user.id,dairy.id,password_hash=user.password_hash),'token_type':'bearer','role':'COLLECTOR'}
+    return device_sessions.issue(db,response,user,dairy,device_sessions.active_identity(db,user.id,dairy.id,'COLLECTOR')[2])
 
 
 class CollectorChangeOwnPassword(BaseModel):
@@ -145,7 +146,7 @@ class CollectorChangeOwnPassword(BaseModel):
 
 
 @router.post('/change-password')
-def collector_change_own_password(body:CollectorChangeOwnPassword,
+def collector_change_own_password(body:CollectorChangeOwnPassword, response:Response,
                                   credentials=Depends(get_ecosystem_context),
                                   db:Session=Depends(get_db)):
     if credentials.membership.role!='COLLECTOR':raise HTTPException(403,'Collector account required')
@@ -164,8 +165,8 @@ def collector_change_own_password(body:CollectorChangeOwnPassword,
     user.password_hash=hash_password(body.new_password)
     record_audit(db,credentials.dairy.id,user.id,'collector_password_self_changed','user',user.id,{})
     db.commit()
-    return {'access_token':create_access_token(user.id,credentials.dairy.id,
-        password_hash=user.password_hash),'token_type':'bearer'}
+    set_device_hint(response, 'collector', user, credentials.dairy)
+    return device_sessions.issue(db,response,user,credentials.dairy,credentials.membership)
 
 
 class CenterCreate(BaseModel):

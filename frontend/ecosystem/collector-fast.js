@@ -38,7 +38,7 @@
      return;
    }
    const requestedDairy=(new URLSearchParams(location.search).get('dairy_code')||'').trim().toUpperCase();
-   const quickLogin=!collectorUseFullLogin&&!!remembered&&(!requestedDairy||requestedDairy===remembered.dairy_code);
+   const quickLogin=!collectorUseFullLogin&&!!remembered;
    const rememberedPhone=remembered?.identifier||sessionStorage.getItem('dairyai-collector-phone')||'';
    const dairyCode=requestedDairy||remembered?.dairy_code||sessionStorage.getItem('dairyai-collector-dairy')||'';
    root.innerHTML=`<div class="loginShell"><div class="collector-brand"><img class="dairy-brand dairy-login-logo" src="/icons/brand.svg" width="48" height="48" alt=""><h1>DairyAI <small>दूध संकलक</small></h1></div>
@@ -55,6 +55,8 @@
      <button type="button" id="openOffline" class="outline">फोनवरील जतन नोंदवही उघडा (ऑफलाइन)</button>
      <p class="smallWarn">पहिल्यांदा लॉगिन करत आहात? प्रशासकाने पाठवलेल्या WhatsApp लिंकवर PIN तयार करा. PIN विसरलात तर प्रशासकाकडून नवीन लिंक मागा. फोनवरील ऑफलाइन नोंदी हटवू नका.</p><p class="smallWarn">आवृत्ती: loginfix-v355</p></div>`;
    $('#openOffline').onclick=()=>startOffline();
+   $('#openOffline').hidden=!state.token;
+   if(window.DairyAIActivation?.standalone()){const activate=document.createElement('button');activate.type='button';activate.className='login-switch';activate.textContent='पहिल्यांदा खाते सुरू करा / कोड';activate.onclick=()=>window.DairyAIActivation.codeForm(root,'collector',login);root.querySelector('.loginShell').append(activate);}
    if(quickLogin)$('#collectorSwitchAccount').onclick=()=>{
      window.DairyAIRememberedLogin?.forget('collector');
      sessionStorage.removeItem('dairyai-collector-phone');sessionStorage.removeItem('dairyai-collector-dairy');
@@ -95,10 +97,12 @@
      try{
        const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
        let response;
-       try{response=await fetch('/api/auth/collector-otp/password-login',{
-         method:'POST',headers:{'Content-Type':'application/json'},
-         body:JSON.stringify({phone,dairy_code,password}),signal:controller.signal,cache:'no-store'
-       });}finally{clearTimeout(timeout);}
+       try{
+         if(quickLogin)response=await fetch('/api/auth/device-pin-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'collector',pin:password}),signal:controller.signal,cache:'no-store'});
+         if(!quickLogin||response.status===404)response=await fetch('/api/auth/collector-otp/password-login',{
+           method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone,dairy_code,password}),signal:controller.signal,cache:'no-store'
+         });
+       }finally{clearTimeout(timeout);}
        const out=await response.json().catch(()=>({detail:'HTTP '+response.status}));
        if(!response.ok){
          const ref=response.headers.get('x-request-id')||out.request_id||'';
@@ -125,7 +129,7 @@
        window.DairyAIRememberedLogin?.remember('collector',{identifier:phone,dairy_code,
          dairy_name:remembered?.identifier===phone&&remembered?.dairy_code===dairy_code?remembered.dairy_name:dairy_code});
        collectorUseFullLogin=false;
-       state.authRequired=false;state.token=out.access_token;sessionStorage.setItem('dairyai-collector-token',state.token);
+       state.authRequired=false;state.token=out.access_token;window.DairyAISession?.markLogin(state.token);sessionStorage.setItem('dairyai-collector-token',state.token);
        await start();
      }catch(error){
        displayError(error.name==='AbortError'?'सर्व्हरकडून १५ सेकंदांत प्रतिसाद आला नाही. इंटरनेट आणि सर्व्हर तपासा.':
@@ -144,7 +148,7 @@
    $('#changePwForm').onsubmit=async e=>{
      e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;
      try{const out=await api('/api/auth/collector-otp/change-password','POST',Object.fromEntries(new FormData(e.target)));
-       state.authRequired=false;state.token=out.access_token;sessionStorage.setItem('dairyai-collector-token',state.token);
+       state.authRequired=false;state.token=out.access_token;window.DairyAISession?.markLogin(state.token);sessionStorage.setItem('dairyai-collector-token',state.token);
        closeOverlay();notification('PIN बदलला. तुमचे सत्र सुरक्षितपणे सुरू आहे.');
      }catch(ex){notification(ex.message,true)}finally{btn.disabled=false}
    };
@@ -227,7 +231,8 @@
  async function start(){
    if(demo){state.center={id:1,name:'लोणी केंद्र'};state.directory=structuredClone(sample);shell();state.rows=structuredClone(sample);renderRows();return;}
    try{await initializeCache();state.cacheAvailable=true;}catch(e){state.cacheAvailable=false;state.storageError=e.message;}
-   if(!state.token){if(navigator.onLine===false){await startOffline();return;}login();return;}
+   if(window.DairyAISession)state.token=await window.DairyAISession.resume()||null;
+   if(!state.token){if(await window.DairyAIActivation?.check(root,'collector',login))return;login();return;}
    const cached=await cachedDevice();let verified=null;
    if(navigator.onLine===false){
      const approved=cached&&store.scopeId(cached)===sessionStorage.getItem('dairyai-v312-approved-scope');
@@ -244,7 +249,7 @@
      if(state.cacheAvailable)store.askForDurableStorage().catch(()=>{});
      void syncAllQueues();
    }catch(e){
-     if(e.status===401||e.status===403){state.token=null;sessionStorage.removeItem('dairyai-collector-token');sessionStorage.removeItem('dairyai-v312-approved-scope');login();$('#authError').hidden=false;$('#authError').textContent=e.status===401?'सत्र संपले. PIN टाकून पुन्हा लॉगिन करा.':e.message;return;}
+     if(e.status===401||e.status===403){window.DairyAISession?.clear();state.token=null;sessionStorage.removeItem('dairyai-collector-token');sessionStorage.removeItem('dairyai-v312-approved-scope');login();$('#authError').hidden=false;$('#authError').textContent=e.status===401?'सत्र संपले. PIN टाकून पुन्हा लॉगिन करा.':e.message;return;}
      const approved=verified ? (cached && verified.user_id===cached.user_id && verified.dairy_id===cached.dairy_id)
        : (cached && store.scopeId(cached)===sessionStorage.getItem('dairyai-v312-approved-scope'));
      if(approved&&state.cacheAvailable){loadDevice(cached);state.server='unreachable';shell();await load();notification('सर्व्हर बंद आहे. फोनवर ऑफलाइन काम सुरू ठेवता येईल.');}
@@ -569,7 +574,7 @@
    state.directory=device.farmers;
  }
  async function startOffline() {
-   if(!state.cacheAvailable) return login();
+   if(!state.token||!state.cacheAvailable) return login();
    const device=await cachedDevice();
    if(!device || !Array.isArray(device.farmers) || !device.farmers.length) return login();
    if(store.scopeId(device)!==sessionStorage.getItem('dairyai-v312-approved-scope')){
@@ -629,7 +634,7 @@
    const prev=pendingFor(row);
    const next={key:rowIdentity(row),scope:state.scope,farmer_id:row.id,
      code:row.code,name:row.name,collection_date:state.date,shift:state.shift,
-     milk_type:row.milk_category==='BUFFALO'?'buffalo':'cow',quantity_litres:q.toFixed(3),
+     milk_type:row.milk_category==='BUFFALO'?'buffalo':'cow',quantity_litres:q.toFixed(3),input_precision:1,
      collector_fat:fat,collector_snf:snf,
      operation:row.collection_id?'CORRECT':'CREATE',collection_id:row.collection_id||null,
      expected_version:row.collection_id?row.version:null,
@@ -654,7 +659,7 @@
    const identity=[state.date,state.shift,row.id,row.collection_id||0,row.version||0].join(':');
    const clientId=state.requestKeys.get(identity)||uuid();state.requestKeys.set(identity,clientId);
    const payload={client_request_id:clientId,farmer_id:row.id,collection_date:state.date,shift:state.shift,
-     milk_type:row.milk_category==='BUFFALO'?'buffalo':'cow',quantity_litres:n.toFixed(3),
+     milk_type:row.milk_category==='BUFFALO'?'buffalo':'cow',quantity_litres:n.toFixed(3),input_precision:1,
      collector_fat:fat,collector_snf:snf,
      operation:row.collection_id?'CORRECT':'CREATE',
      ...(row.collection_id?{collection_id:row.collection_id,expected_version:row.version}:{})};
@@ -685,7 +690,7 @@
    const drafts=state.rows.filter(x=>x.localState==='draft').length;
    el.textContent='';
    const banner=$('#syncBanner');
-   if(banner){const down=!navigator.onLine||(!state.cacheAvailable&&state.server==='unreachable')||state.authRequired;banner.hidden=!down;banner.className='syncBanner offline';banner.textContent=state.authRequired?'नोंदी सुरक्षित आहेत. पाठवण्यासाठी पुन्हा लॉगिन करा किंवा परवानगी तपासा.':down?(state.cacheAvailable?'इंटरनेट जोडणी उपलब्ध नाही.':'फोनवर जतन उपलब्ध नाही. इंटरनेट जोडून नोंद जतन करा.'):'';if(state.authRequired&&navigator.onLine){const loginButton=document.createElement('button');loginButton.type='button';loginButton.className='outline';loginButton.textContent='PIN टाका';loginButton.onclick=()=>{state.token=null;sessionStorage.removeItem('dairyai-collector-token');login();};banner.append(loginButton);}}
+   if(banner){const down=!navigator.onLine||(!state.cacheAvailable&&state.server==='unreachable')||state.authRequired;banner.hidden=!down;banner.className='syncBanner offline';banner.textContent=state.authRequired?'नोंदी सुरक्षित आहेत. पाठवण्यासाठी पुन्हा लॉगिन करा किंवा परवानगी तपासा.':down?(state.cacheAvailable?'इंटरनेट जोडणी उपलब्ध नाही.':'फोनवर जतन उपलब्ध नाही. इंटरनेट जोडून नोंद जतन करा.'):'';if(state.authRequired&&navigator.onLine){const loginButton=document.createElement('button');loginButton.type='button';loginButton.className='outline';loginButton.textContent='PIN टाका';loginButton.onclick=()=>{window.DairyAISession?.clear();state.token=null;sessionStorage.removeItem('dairyai-collector-token');login();};banner.append(loginButton);}}
  }
  async function saveAll() {
    if(state.syncing)return;
@@ -849,7 +854,7 @@
    return {client_request_id:p.client_request_id,farmer_id:p.farmer_id,
      collection_date:p.collection_date,shift:p.shift,milk_type:p.milk_type,
      collector_fat:p.collector_fat??null,collector_snf:p.collector_snf??null,
-     quantity_litres:p.quantity_litres,operation:p.operation,
+     quantity_litres:p.quantity_litres,operation:p.operation,...(p.input_precision===1?{input_precision:1}:{}),
      ...(p.operation==='CORRECT'?{collection_id:p.collection_id,expected_version:p.expected_version}:{})};
  }
  async function confirmLocal(p,record) {

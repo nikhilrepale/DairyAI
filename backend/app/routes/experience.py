@@ -74,7 +74,7 @@ class BulkStockIn(BaseModel):
 
 class DispatchIn(BaseModel):
     dispatch_date:date
-    litres:Decimal=Field(gt=0,max_digits=14,decimal_places=3)
+    litres:Decimal=Field(gt=0,max_digits=14,decimal_places=1)
     amount:Decimal=Field(ge=0,max_digits=12,decimal_places=2)
     buyer:str=Field(default='',max_length=160)
 
@@ -652,9 +652,9 @@ class MilkSaleIn(BaseModel):
     shift: Literal['morning', 'evening']
     milk_type: Literal['cow', 'buffalo']
     buyer: str = Field(min_length=1, max_length=160)
-    litres: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
-    fat: Decimal = Field(gt=0, le=15, max_digits=8, decimal_places=4)
-    snf: Decimal = Field(gt=0, le=20, max_digits=8, decimal_places=4)
+    litres: Decimal = Field(gt=0, max_digits=14, decimal_places=1)
+    fat: Decimal = Field(gt=0, le=15, max_digits=8, decimal_places=1)
+    snf: Decimal = Field(gt=0, le=20, max_digits=8, decimal_places=1)
 
     @model_validator(mode='after')
     def valid_buyer(self):

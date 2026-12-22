@@ -47,7 +47,7 @@ function installPage(pathname,options={}){
       remove(){this.removed=true;}};
   };
   const body={append(el){created.push(el);}};
-  const document={readyState:'complete',body,createElement:element,addEventListener(){}};
+  const document={readyState:'complete',body,head:{querySelector:()=>null,append(){}},createElement:element,addEventListener(){}};
   const pathnameOnly=pathname.split('?')[0];
   const location={pathname:pathnameOnly,search:pathname.includes('?')?'?'+pathname.split('?')[1]:'',
     origin:'https://dairy.example',assign(value){this.navigated=value;}};
@@ -73,7 +73,8 @@ test('owner install button calls browser install prompt from user action',async(
   button.trigger('click');
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(prompted,true);
-  assert.equal(view.created[0].removed,true);
+  assert.notEqual(view.created[0].removed,true);
+  view.handlers.appinstalled();assert.ok(view.created[0].children.some(x=>String(x.textContent).includes('यशस्वीपणे')));
 });
 
 test('legacy app points to its own canonical install URL',()=>{

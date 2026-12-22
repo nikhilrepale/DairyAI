@@ -1,0 +1,42 @@
+/* Decimal entry policy, shared by all milk entry registers. Never round an
+ * already saved reading; reject additional decimals at the point of entry. */
+(function(root){
+ 'use strict';
+ const digits=s=>String(s??'').replace(/[०-९]/g,c=>String(c.charCodeAt(0)-0x966)).replace(',','.');
+ const normalize=(raw,prior='',kind='litres',inputType='')=>{
+   raw=digits(raw);prior=String(prior??'');
+   const quality=kind!=='litres',max=kind==='fat'?15:kind==='snf'?20:Infinity;
+   if(raw==='')return '';
+   if(!/^\d+(?:\.\d?)?$/.test(raw)||Number(raw)>max)return prior;
+   if(quality&&/^\d$/.test(raw)&&!inputType.startsWith('delete')&&!inputType.includes('Paste')&&!inputType.includes('Replacement'))return raw+'.';
+   return raw;
+ };
+ const finish=raw=>/^\d+\.$/.test(raw)?raw+'0':raw;
+ const kind=input=>{
+   if(!input?.matches?.('input:not([readonly]):not([disabled])'))return null;
+   if(input.matches('#quickLitres,#milkSaleLitres,#activeLitres,#sentL,#mQuantity,#cmQuantity,[data-litre],[data-cell="litres"],[data-term-field="litres"],[data-term-input="litres"],#collectionForm input[name="quantity"]'))return 'litres';
+   if(input.matches('#quickFat,#milkSaleFat,#sentF,#mFat,#cmFat,[data-cell="fat"],[data-term-field="fat"],[data-term-input="fat"],[data-field="fat"],[data-fat]:not([data-studio-rate])'))return 'fat';
+   if(input.matches('#quickSnf,#milkSaleSnf,#sentS,#mSnf,#cmSnf,[data-cell="snf"],[data-term-field="snf"],[data-term-input="snf"],[data-field="snf"],[data-snf]:not([data-studio-rate])'))return 'snf';
+   return null;
+ };
+ const prior=new WeakMap();
+ function setup(input){if(!kind(input))return;if(input.type==='number'){input.type='text';input.inputMode='decimal';}
+   if(!prior.has(input))prior.set(input,input.value);
+ }
+ function finalize(input){if(!kind(input))return;const value=finish(input.value);if(value!==input.value){input.value=value;prior.set(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}}
+ if(root.document){
+   document.addEventListener('focusin',e=>{setup(e.target);if(kind(e.target))prior.set(e.target,e.target.value)},true);
+   document.addEventListener('beforeinput',e=>setup(e.target),true);
+   document.addEventListener('input',e=>{
+     const k=kind(e.target);if(!k||e.isComposing)return;
+     const input=e.target;if(!prior.has(input))prior.set(input,input.defaultValue||'');
+     const result=normalize(input.value,prior.get(input),k,e.inputType||'');
+     if(result!==input.value)input.value=result;
+     prior.set(input,result);
+   },true);
+   document.addEventListener('focusout',e=>finalize(e.target),true);
+   document.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Tab')finalize(e.target)},true);
+   document.addEventListener('submit',e=>e.target.querySelectorAll('input').forEach(finalize),true);
+ }
+ root.DairyAIMilkDecimal=Object.freeze({normalize,finish,valid:raw=>/^\d+(?:\.\d)?$/.test(String(raw))});
+})(typeof window!=='undefined'?window:globalThis);

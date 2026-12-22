@@ -7,58 +7,25 @@ const vm=require('node:vm');
 const root=path.resolve(__dirname,'../..');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8');
 
-test('farmer activation uses the existing user tap to ask Android notification permission',async()=>{
-  const source=read('frontend/onboarding/join.js');
-  let activationHandler,permissionRequested=0,redirected='';
-  const eventLog=[];
-  const nodes=new Map();
-  const el=id=>{
-    if(!nodes.has(id))nodes.set(id,{hidden:false,style:{},dataset:{},addEventListener(name,handler){
-      if(id==='claimLink'&&name==='click')activationHandler=handler;
-    }});
-    return nodes.get(id);
-  };
-  const store=new Map();
-  const context={
-    URLSearchParams,Promise,setTimeout,clearTimeout,
-    location:{search:'?invite=test-invite',replace(url){redirected=url}},
-    history:{replaceState(){}},
-    window:{isSecureContext:true,Notification:null},
-    Notification:{permission:'default',requestPermission(){permissionRequested++;eventLog.push('permission');return Promise.resolve('granted')}},
-    localStorage:{removeItem(){}},sessionStorage:{removeItem(){},setItem(key,value){store.set(key,value)}},
-    navigator:{},
-    document:{getElementById:el},
-    fetch:async(url)=>{
-      if(url.startsWith('/api/v3/onboarding/invite/preview'))return {
-        ok:true,json:async()=>({farmer_name:'Farmer',dairy:'Demo',magic_link_activation:true})
-      };
-      eventLog.push('activate');
-      return {ok:true,json:async()=>({access_token:'fake-test-token'})};
-    }
-  };
-  context.window.Notification=context.Notification;
-  vm.runInNewContext(source,context);
-  await Promise.resolve();await Promise.resolve();
-  await activationHandler({currentTarget:el('claimLink')});
-  assert.equal(permissionRequested,1);
-  assert.deepEqual(eventLog,['permission','activate']);
-  assert.equal(redirected,'/farmer/?welcome=1');
-  assert.equal(store.get('dairyai-farmer-token'),'fake-test-token');
+async function activateWithNotification(available) {
+  const log=[],store=new Map();let destination='';
+  const error={hidden:true},button={disabled:false},pin={value:'6492',focus(){}},confirm={value:'6492'};
+  const form={querySelector(q){return ({'[role=alert]':error,button,'#d459Pin':pin,'#d459Confirm':confirm})[q]},reset(){}};
+  const host={querySelector(q){return q==='form'?form:{}}};
+  const notification={permission:'default',requestPermission(){log.push('permission');return Promise.resolve('granted')}};
+  const window={isSecureContext:true,Notification:available?notification:undefined};
+  vm.runInNewContext(read('frontend/install-flow.js'),{window,Notification:notification,
+    navigator:{},location:{replace(url){destination=url}},sessionStorage:{setItem(k,v){store.set(k,v)},removeItem(){}},
+    localStorage:{setItem(){},removeItem(){}},fetch:async url=>{assert.equal(url,'/api/auth/install/farmer/activate');log.push('activate');return {ok:true,json:async()=>({access_token:'test-token'})}}});
+  window.DairyAIActivation.pinForm(host,'farmer',{name:'Farmer'},'TEST-CODE');
+  await form.onsubmit({preventDefault(){}});
+  assert.equal(destination,'/farmer/?welcome=1');assert.equal(store.get('dairyai-farmer-token'),'test-token');return log;
+}
+test('farmer activation requests notification permission on the actual PIN submission gesture',async()=>{
+  assert.deepEqual(await activateWithNotification(true),['permission','activate']);
 });
-
 test('activation still succeeds when notification API is unavailable',async()=>{
-  const source=read('frontend/onboarding/join.js');
-  const els=new Map();let activate,redirected='';
-  const el=id=>{if(!els.has(id))els.set(id,{dataset:{},style:{},addEventListener(_type,fn){if(id==='claimLink')activate=fn}});return els.get(id)};
-  const context={URLSearchParams,Promise,setTimeout,clearTimeout,
-    location:{search:'?invite=abc',replace(url){redirected=url}},history:{replaceState(){}},
-    window:{isSecureContext:true},navigator:{},document:{getElementById:el},
-    localStorage:{removeItem(){}},sessionStorage:{setItem(){},removeItem(){}},fetch:async(url)=>({ok:true,json:async()=>
-      url.includes('/invite/preview')?{farmer_name:'F',dairy:'D',magic_link_activation:true}:{access_token:'token'}})};
-  vm.runInNewContext(source,context);
-  await Promise.resolve();await Promise.resolve();
-  await activate({currentTarget:el('claimLink')});
-  assert.equal(redirected,'/farmer/?welcome=1');
+  assert.deepEqual(await activateWithNotification(false),['activate']);
 });
 
 test('farmer has no separate notification enable button, and registration is automatic after permission',()=>{

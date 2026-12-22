@@ -2,7 +2,7 @@
 (()=>{
  'use strict';
  if(!('serviceWorker' in navigator)||!window.isSecureContext)return;
- const RELEASE='458'; // Keep in sync with /api/version.
+ const RELEASE='459'; // Keep in sync with /api/version.
  const ui=window.DairyAIPrompt;
  const role=ui?.roleFor()||'owner';
  let pending=null,available='',reloadPending=false,activating=false,lastCheck=0,registration=null,dialog=null,dismissed='',checking=false,presenting=false;

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import Dairy, DairyMembership, User
 from ..services.staff_pin_auth import verify_staff_credential
+from ..services import device_sessions
 from ..services.staff_device_hint import cookie_name, read_device_hint, set_device_hint, valid_for_user
 from ..schemas import LoginIn, MembershipIn, RegisterDairyIn, SelectDairyIn
 from ..security import (
@@ -27,6 +28,7 @@ router = APIRouter(prefix="/api/auth", tags=["authentication"])
 class DevicePinIn(BaseModel):
     # Existing six-digit PINs remain valid; all new owner activations use four.
     pin: str = Field(pattern=r"^(?:[0-9]{4}|[0-9]{6})$")
+    role: str = Field(default="owner", pattern=r"^(owner|collector|farmer)$")
 
 
 def _remembered_membership(role: str, request: Request, db: Session):
@@ -43,11 +45,11 @@ def _remembered_membership(role: str, request: Request, db: Session):
         DairyMembership.user_id == user.id,
         DairyMembership.dairy_id == dairy.id,
         DairyMembership.active.is_(True),
-        DairyMembership.role.in_(('OWNER', 'MANAGER') if role == 'owner' else ('COLLECTOR',)),
+        DairyMembership.role.in_(device_sessions.ROLES[role]),
     ).first()
     if not membership:
         raise HTTPException(status_code=404, detail='Remembered membership is no longer available')
-    return user, dairy, membership
+    return device_sessions.active_identity(db, user.id, dairy.id, membership.role)
 
 
 def _session_response(user: User, dairy: Dairy, membership: DairyMembership) -> dict:
@@ -62,7 +64,7 @@ def _session_response(user: User, dairy: Dairy, membership: DairyMembership) -> 
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-def register_dairy(body: RegisterDairyIn, db: Session = Depends(get_db)):
+def register_dairy(body: RegisterDairyIn, response: Response, db: Session = Depends(get_db)):
     ensure_auth_configured()
     # Quick Tunnel exposes a development server to the public internet. Do not
     # let an anonymous visitor provision new dairies through that public URL.
@@ -92,7 +94,7 @@ def register_dairy(body: RegisterDairyIn, db: Session = Depends(get_db)):
         db.refresh(user)
         db.refresh(dairy)
         db.refresh(membership)
-        return _session_response(user, dairy, membership)
+        return device_sessions.issue(db, response, user, dairy, membership)
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(
@@ -152,9 +154,9 @@ def login(body: LoginIn, response: Response, db: Session = Depends(get_db)):
             )
         raise HTTPException(status_code=403, detail="No active dairy membership")
     membership, dairy = selected
-    if membership.role in ('OWNER', 'MANAGER', 'COLLECTOR'):
-        set_device_hint(response, 'collector' if membership.role == 'COLLECTOR' else 'owner', user, dairy)
-    return _session_response(user, dairy, membership)
+    if membership.role in ('OWNER', 'MANAGER', 'COLLECTOR', 'FARMER'):
+        set_device_hint(response, device_sessions.app_role(membership.role), user, dairy)
+    return device_sessions.issue(db, response, user, dairy, membership)
 
 
 @router.get('/device-hint')
@@ -176,11 +178,11 @@ def owner_device_pin_login(body: DevicePinIn, request: Request, response: Respon
     """
     ensure_auth_configured()
     response.headers['Cache-Control'] = 'no-store'
-    user, dairy, membership = _remembered_membership('owner', request, db)
+    user, dairy, membership = _remembered_membership(body.role, request, db)
     if not verify_staff_credential(db, user, body.pin):
         raise HTTPException(status_code=401, detail='Invalid PIN')
-    set_device_hint(response, 'owner', user, dairy)
-    return _session_response(user, dairy, membership)
+    set_device_hint(response, body.role, user, dairy)
+    return device_sessions.issue(db, response, user, dairy, membership)
 
 
 @router.delete('/device-hint', status_code=204)
@@ -230,6 +232,7 @@ def current_session(context: TenantDep, response: Response):
 def select_dairy(
     body: SelectDairyIn,
     context: TenantDep,
+    response: Response,
     db: Session = Depends(get_db),
 ):
     result = (
@@ -246,7 +249,7 @@ def select_dairy(
     if result is None:
         raise HTTPException(status_code=403, detail="No active membership for this dairy")
     membership, dairy = result
-    return _session_response(context.user, dairy, membership)
+    return device_sessions.issue(db, response, context.user, dairy, membership)
 
 
 @router.get("/memberships")
@@ -298,3 +301,13 @@ def add_membership(
         db.add(membership)
     db.commit()
     return {"id": membership.id, "user_id": user.id, "role": membership.role}
+
+@router.post('/device-session/{role}/refresh')
+def renew_device_session(role: str, request: Request, response: Response, db: Session = Depends(get_db)):
+    return device_sessions.refresh(db, request, response, role)
+
+
+@router.post('/device-session/{role}/logout')
+def end_device_session(role: str, request: Request, response: Response, db: Session = Depends(get_db)):
+    device_sessions.revoke(db, request, response, role)
+    return {'ok': True}

@@ -22,6 +22,7 @@ from ..models import (
 from ..security import OwnerManagerDep, ensure_auth_configured, hash_password
 from ..services.audit import record_audit
 from ..services.staff_device_hint import set_device_hint
+from ..services import device_sessions
 from .onboarding import invitation_origin, safe_phone
 from .platform_v39 import PlatformDep
 
@@ -164,8 +165,8 @@ def issue_staff_invite(dairy_id: int, user_id: int, actor_id: int,
     role_mr = 'डेअरी मालक' if member.role == 'OWNER' else 'दूध संकलक'
     message = (f'नमस्कार {user.name},\n{dairy.name} · DairyAI ({role_mr}) खाते सुरू करण्यासाठी:\n'
                f'{url}\n\nनोंदणीकृत मोबाइल: {phone}\n'
-               'लिंक २४ तास वैध आहे आणि एकदाच वापरता येते. लिंक उघडून '
-               '४ किंवा ६ अंकी PIN तयार करा. OTP किंवा कोड लागत नाही. '
+               'लिंक २४ तास वैध आहे आणि एकदाच वापरता येते. ॲप होम स्क्रीनवर जोडा. '
+               'होम स्क्रीनवरून ॲप उघडून तुमचा PIN तयार करा. '
                'कृपया हा खासगी मेसेज दुसऱ्याला पाठवू नका.')
     return {'phone': phone, 'name': user.name, 'role': member.role, 'url': url,
             'message': message, 'expires_in_hours': 24,
@@ -223,6 +224,10 @@ def activate_staff(body: ActivateIn, response: Response, db: Session = Depends(g
     response.headers['Cache-Control'] = 'no-store'
     ensure_auth_configured()
     invite = get_invite(db, body.invite, lock=True)
+    return activate_invite_row(body, invite, response, db)
+
+
+def activate_invite_row(body, invite, response, db):
     membership, user = member_for(db, invite.dairy_id, invite.user_id, lock=True)
     if membership.role != invite.role:
         raise HTTPException(410, 'Invitation role changed')
@@ -248,8 +253,9 @@ def activate_staff(body: ActivateIn, response: Response, db: Session = Depends(g
     invite.used_at = instant()
     record_audit(db, dairy.id, user.id, 'staff_pin_activated', 'user', user.id,
                  {'role': invite.role, 'method': 'one_time_whatsapp_invitation'})
-    db.commit()
+    # The invite redemption, PIN and renewable session commit together.
+    session = device_sessions.issue(db, response, user, dairy, membership)
     set_device_hint(response, 'owner' if invite.role == 'OWNER' else 'collector', user, dairy)
-    return {'ok': True, 'role': invite.role, 'dairy_code': dairy.dairy_code,
+    return {**session, 'ok': True, 'role': invite.role, 'dairy_code': dairy.dairy_code,
             'phone': user.phone, 'name': user.name, 'dairy_name': dairy.name,
             'login_url': ('/owner/?dairy_code=' if invite.role == 'OWNER' else '/collector/?dairy_code=') + quote(dairy.dairy_code, safe='')}

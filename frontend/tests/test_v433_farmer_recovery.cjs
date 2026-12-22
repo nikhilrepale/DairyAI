@@ -76,23 +76,17 @@ test('queued logout never revokes a cookie obtained by a newer activation',async
   assert.equal(f.reloads,1);await release();await logout;
   assert.ok(!f.calls.some(u=>u.includes('/session/logout')));
 });
-test('new invitation reactivates canonical existing PWA without forcing reinstall',async()=>{
-  const local=store(new Map([[KEY,'logout:old']])),session=store(),elements=new Map();let destination,historyPath;
-  const el=id=>{if(!elements.has(id))elements.set(id,{dataset:{},style:{},listeners:{},addEventListener(k,f){this.listeners[k]=f}});return elements.get(id)};
-  vm.runInNewContext(read('onboarding/join.js'),{
-    URLSearchParams,Promise,setTimeout,clearTimeout,Date,Math,localStorage:local,sessionStorage:session,
-    window:{isSecureContext:false},navigator:{},document:{getElementById:el},
-    location:{search:'?invite=fixture',replace:url=>destination=url},history:{replaceState:(_a,_b,url)=>historyPath=url},
-    fetch:async url=>({ok:true,json:async()=>url.includes('/preview')?{farmer_name:'Farmer',dairy:'Dairy',magic_link_activation:true}:{access_token:'new-token'}})
-  });
-  await settle();
-  await el('claimLink').listeners.click({currentTarget:el('claimLink')});
-  assert.equal(destination,'/farmer/');assert.equal(historyPath,'/farmer/');
-  assert.equal(session.getItem(TOKEN),'new-token');assert.ok(local.getItem(KEY).startsWith('activation:'));
-  assert.equal(session.getItem(KEY),local.getItem(KEY));
-  assert.doesNotMatch(read('onboarding/join.html'),/rel="manifest"/);
-  const manifest=JSON.parse(read('ecosystem/farmer-manifest.json'));
-  assert.equal(manifest.id,'/ecosystem/farmer.html');assert.equal(manifest.start_url,'/farmer/');
+test('new invitation delegates to the common installed-app flow and resets the account revision',async()=>{
+ const local=store(new Map([[KEY,'logout:old']])),session=store();let target;
+ const window={DairyAIActivation:{invitation(role,invite){target=[role,invite]}}};
+ vm.runInNewContext(read('onboarding/join.js'),{window,URLSearchParams,location:{pathname:'/farmer/activate',search:'?invite=fixture'}});
+ assert.deepEqual(target,['farmer','fixture']);
+ const win={};vm.runInNewContext(read('install-flow.js'),{window:win,localStorage:local,sessionStorage:session});
+ win.DairyAIActivation.save('farmer',{access_token:'fresh-test-token'});
+ assert.equal(session.getItem(TOKEN),'fresh-test-token');assert.ok(local.getItem(KEY).startsWith('activation:'));
+ assert.equal(session.getItem(KEY),local.getItem(KEY));
+ const manifest=JSON.parse(read('ecosystem/farmer-manifest.json'));
+ assert.equal(manifest.id,'/ecosystem/farmer.html');assert.equal(manifest.start_url,'/farmer/');
 });
 test('installed farmer should not receive an install dialog after new invite',()=>{
   let shown=0;

@@ -15,7 +15,8 @@ test('farmers see one-use invitation and remembered session, never an OTP form',
   assert.doesNotMatch(html, /id="(?:phoneForm|codeForm|code|phone)"/);
   assert.doesNotMatch(join, /\/otp\/(?:start|verify)/);
   assert.doesNotMatch(app, /\/otp\/(?:start|verify)/);
-  assert.match(join, /\/invite\/activate/);
+  assert.match(join, /DairyAIActivation\.invitation\('farmer',invite\)/);
+  assert.match(read('frontend/install-flow.js'), /\/activate/);
   assert.match(app, /\/api\/v3\/onboarding\/session\/refresh/);
   assert.match(routes, /FARMER_MAGIC_LINK_ENABLED','1'/);
   assert.match(routes, /'mode': 'invite'/);
@@ -28,7 +29,8 @@ test('owner and collector activation only requires the private link and a PIN', 
   const routes = read('backend/app/routes/staff_activation.py');
   assert.doesNotMatch(html, /id="staff(?:Phone|Code)"/);
   assert.doesNotMatch(js, /staff(?:Phone|Code)/);
-  assert.match(js, /\{invite,pin,confirm_pin\}/);
+  assert.match(js, /DairyAIActivation\.invitation\(role,invite\)/);
+  assert.match(read('frontend/install-flow.js'), /pin:pin\.value,confirm_pin:confirmation\.value/);
   const activateInput = routes.split('class ActivateIn(BaseModel):')[1].split('def valid_pin')[0];
   assert.match(activateInput, /invite: str/);
   assert.match(activateInput, /confirm_pin: str/);

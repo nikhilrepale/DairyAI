@@ -41,12 +41,16 @@ class SyncItem(BaseModel):
     # Provisional readings; owner will confirm before pricing/settlement.
     collector_fat: Decimal | None = Field(None, gt=0, le=15, max_digits=6, decimal_places=3)
     collector_snf: Decimal | None = Field(None, gt=0, le=20, max_digits=6, decimal_places=3)
+    input_precision: Literal[1] | None = None
     operation: Literal['CREATE', 'CORRECT']
     collection_id: int | None = Field(default=None, gt=0)
     expected_version: int | None = Field(default=None, ge=1)
 
     @model_validator(mode='after')
     def check_operation(self):
+        if self.input_precision == 1 and any(v is not None and v * 10 != (v * 10).to_integral_value()
+            for v in (self.quantity_litres, self.collector_fat, self.collector_snf)):
+            raise ValueError('Milk entries permit only one decimal place')
         if self.operation == 'CREATE' and (self.collection_id is not None or self.expected_version is not None):
             raise ValueError('CREATE cannot contain a collection ID or version')
         if self.operation == 'CORRECT' and (self.collection_id is None or self.expected_version is None):

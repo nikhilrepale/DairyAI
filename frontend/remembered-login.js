@@ -3,7 +3,7 @@
 (function (scope) {
   'use strict';
   const PREFIX = 'dairyai-remembered-login-v1-';
-  const roles = new Set(['owner', 'collector']);
+  const roles = new Set(['owner', 'collector', 'farmer']);
   const key = role => roles.has(role) ? PREFIX + role : null;
   const short = (value, limit) => String(value ?? '').trim().slice(0, limit);
   const inFlight = Object.create(null);

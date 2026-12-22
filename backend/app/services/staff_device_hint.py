@@ -15,7 +15,7 @@ from fastapi import Response
 from ..security import _jwt_secret
 
 _TTL = 180 * 24 * 60 * 60
-_COOKIE_NAMES = {'owner': 'dairyai_owner_device_v1', 'collector': 'dairyai_collector_device_v1'}
+_COOKIE_NAMES = {'owner': 'dairyai_owner_device_v1', 'collector': 'dairyai_collector_device_v1', 'farmer': 'dairyai_farmer_device_v1'}
 
 
 def _sign(payload: str) -> str:

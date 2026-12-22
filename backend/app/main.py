@@ -140,6 +140,8 @@ app.include_router(referrals_router)
 from .routes.staff_activation import (admin_router as staff_activation_admin,
                                       owner_router as staff_activation_owner,
                                       join_router as staff_activation_join)
+from .routes import install as install_routes
+app.include_router(install_routes.router)
 app.include_router(staff_activation_admin)
 app.include_router(staff_activation_owner)
 app.include_router(staff_activation_join)
@@ -1365,6 +1367,18 @@ def onboarding_join_page():
     return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'onboarding' / 'join.html',
         headers={'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer',
                  'X-Content-Type-Options':'nosniff'})
+
+@app.get('/device-session.js', include_in_schema=False)
+def device_session_script():
+    return FileResponse(FRONTEND / 'device-session.js', media_type='application/javascript',
+                        headers={'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff'})
+
+
+@app.get('/install-flow.js', include_in_schema=False)
+def install_flow_script():
+    return FileResponse(FRONTEND / 'install-flow.js', media_type='application/javascript',
+                        headers={'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff'})
+
 
 @app.get('/farmer/activation.js', include_in_schema=False)
 def farmer_activation_script():

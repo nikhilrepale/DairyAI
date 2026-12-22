@@ -12,6 +12,8 @@ def digest(item):
     # and omitted measurements are identical; corrections preserve presence.
     from decimal import Decimal
     payload = item.model_dump(mode='python', exclude_unset=getattr(item,'operation',None)=='CORRECT')
+    # Precision is input-policy metadata, not an accounting value or receipt identity.
+    payload.pop('input_precision', None)
     # v429 manual receipts must remain replayable after the optional v430 term milk type.
     if 'roll' in payload and payload.get('milk_type') is None:
         payload.pop('milk_type', None)

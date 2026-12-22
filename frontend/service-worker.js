@@ -1,5 +1,6 @@
-const CACHE_NAME = "dairyai-shell-v458-recovery";
+const CACHE_NAME = "dairyai-shell-v459-activation";
 const SHELL_ASSETS = [
+  "/device-session.js", "/install-flow.js", "/ecosystem/milk-decimal.js", "/ecosystem/activation-v459.css",
   "/ecosystem/branding.css",
   "/ecosystem/input-controls.css",
   "/ecosystem/bill-layout.css",
@@ -70,6 +71,7 @@ const SHELL_ASSETS = [
 // The new worker must have all three role shells and their startup code before
 // it can activate. A failed update keeps the previous worker and cache usable.
 const REQUIRED_SHELL_ASSETS = [
+  "/device-session.js", "/install-flow.js", "/ecosystem/milk-decimal.js", "/ecosystem/activation-v459.css",
   "/ecosystem/branding.css",
   "/ecosystem/input-controls.css",
   "/ecosystem/bill-layout.css",

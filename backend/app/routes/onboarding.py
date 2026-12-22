@@ -717,6 +717,9 @@ def valid_refresh(request:Request,db:Session):
                                                  role='FARMER',active=True).first()
     link=db.query(V3FarmerLogin).filter_by(dairy_id=session.dairy_id,farmer_id=session.farmer_id,
                                             user_id=session.user_id).first()
+    from ..models import StaffPinState
+    if user and db.query(StaffPinState.id).filter_by(user_id=user.id).first():
+        raise HTTPException(401,'PIN required')
     if not farmer or not user or not user.active or not member or not link or farmer.phone!=user.phone:
         session.revoked_at=now()
         db.commit()

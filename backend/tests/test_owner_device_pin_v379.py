@@ -18,6 +18,9 @@ def _actor(monkeypatch):
         def filter(self, *_args):
             return self
 
+        def filter_by(self, **_kwargs):
+            return self
+
         def first(self):
             return member
 
@@ -25,6 +28,12 @@ def _actor(monkeypatch):
         def get(self, model, identifier):
             return user if model is auth.User and identifier == user.id else (
                 dairy if model is auth.Dairy and identifier == dairy.id else None)
+
+        def add(self, row):
+            self.session = row
+
+        def commit(self):
+            pass
 
         def query(self, *_args):
             return Query()
@@ -34,7 +43,7 @@ def _actor(monkeypatch):
     cookie = response.headers['set-cookie'].split(';', 1)[0]
     request = Request({'type': 'http', 'method': 'POST',
                        'headers': [(b'cookie', cookie.encode())]})
-    monkeypatch.setattr(auth, 'create_access_token', lambda *_args, **_kw: 'test-token')
+    monkeypatch.setattr(auth.device_sessions, 'create_access_token', lambda *_args, **_kw: 'test-token')
     return DB(), user, request
 
 
