@@ -9,8 +9,6 @@ img.dairy-brand.brandmark,img.dairy-brand.farmer-mark{padding:3px;background:#ed
 #shell .nav-subitem .dairy-icon{width:18px;height:18px}
 #shell .mobile-nav .dairy-icon{width:24px;height:24px}
 .management-link .dairy-icon{width:21px;height:21px}
-#shell .v451-card-title .dairy-icon{width:24px;height:24px}
-#shell .v451-card-title .v452-icon-tile{width:36px;height:36px;display:inline-grid;place-items:center;background:#e7f1e8;color:#176646;border-radius:9px;flex:none}
 #shell .v451-home-alert>span{display:flex;align-items:center;gap:7px}
 #shell .v451-home-alert .dairy-icon{width:20px;height:20px}
 .owner-heading{display:flex;align-items:center;gap:8px;min-width:0}
@@ -25,15 +23,68 @@ body[data-view="farmer"] .farmer-topbar .farmer-mark.dairy-brand{object-fit:cont
 .farmer-message-tabs .dairy-icon{margin-inline-end:4px}
 @media (max-width:720px){
   .owner-heading .dairy-brand{display:block}
-  #shell .v451-card-title .v452-icon-tile{width:29px;height:29px;border-radius:8px}
-  #shell .v451-card-title .dairy-icon{width:20px;height:20px}
-  #shell .v451-card-title{gap:5px}
   #shell .mobile-nav .dairy-icon{width:22px;height:22px}
   .collector-brand .dairy-brand{width:32px;height:32px}
   .collectorTabs .dairy-icon{width:20px;height:20px}
 }
 @media(max-width:360px){
-  #shell .v451-card-title .v452-icon-tile{width:25px;height:25px}
-  #shell .v451-card-title .dairy-icon{width:18px;height:18px}
   .owner-heading .dairy-brand{width:25px;height:25px}
 }
+
+/* DairyAI design tokens: 4px half-step, 8px rhythm, semantic accent colors.
+   Shared visual primitives do not impose new dimensions on existing registers. */
+:root{
+ --dai-space-1:4px;--dai-space-2:8px;--dai-space-3:12px;--dai-space-4:16px;--dai-space-6:24px;
+ --dai-radius-md:8px;--dai-radius-lg:12px;--dai-touch-target:48px;
+ --dai-surface:#fff;--dai-ink:#143d2d;--dai-muted:#526a5c;--dai-border:#d6e3d9;
+ --dai-green:#176548;--dai-green-soft:#e0f2e5;
+ --dai-blue:#326481;--dai-blue-soft:#e4eff7;
+ --dai-amber:#80551d;--dai-amber-soft:#f9edda;
+ --dai-violet:#654a85;--dai-violet-soft:#ede8f5;
+ --dai-font:'Noto Sans Devanagari','Nirmala UI',system-ui,-apple-system,sans-serif;
+ --dai-label-size:16px;--dai-detail-size:13px;--dai-value-size:clamp(23px,7vw,28px);
+}
+.dai-metric-card{
+ --dai-accent:var(--dai-green);--dai-icon-bg:var(--dai-green-soft);
+ display:flex;flex-direction:column;align-items:stretch;gap:var(--dai-space-1);width:100%;min-width:0;
+ min-height:120px;padding:var(--dai-space-3);border:1px solid var(--dai-border);border-radius:var(--dai-radius-lg);
+ background:var(--dai-surface);color:var(--dai-ink);font-family:var(--dai-font);text-align:start;white-space:normal;
+ box-sizing:border-box;cursor:pointer;line-height:1.4;
+}
+.dai-metric-outgoing{--dai-accent:var(--dai-blue);--dai-icon-bg:var(--dai-blue-soft)}
+.dai-metric-feed{--dai-accent:var(--dai-amber);--dai-icon-bg:var(--dai-amber-soft)}
+.dai-metric-advance{--dai-accent:var(--dai-violet);--dai-icon-bg:var(--dai-violet-soft)}
+.dai-metric-heading{display:flex;align-items:center;gap:var(--dai-space-2);min-width:0;font-size:var(--dai-label-size);font-weight:700;line-height:1.35}
+.dai-metric-heading>span:last-child{min-width:0;overflow-wrap:anywhere}
+.dai-metric-icon{display:inline-grid;place-items:center;flex:none;width:36px;height:36px;border-radius:var(--dai-radius-md);color:var(--dai-accent);background:var(--dai-icon-bg)}
+.dai-metric-icon .dairy-icon{width:24px;height:24px}
+.dai-metric-value{display:block;min-width:0;font-size:var(--dai-value-size);font-weight:750;line-height:1.3;letter-spacing:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.dai-metric-value.dai-value-medium{font-size:clamp(19px,5.4vw,24px)}
+.dai-metric-value.dai-value-long{font-size:clamp(16px,4.5vw,21px)}
+.dai-metric-unit{color:var(--dai-muted);font-size:14px;font-weight:600}
+.dai-metric-footer{display:flex;align-items:center;gap:var(--dai-space-1);margin-top:auto;min-width:0}
+.dai-metric-detail{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 var(--dai-space-1);flex:1;min-width:0}
+.dai-metric-secondary{color:var(--dai-accent);font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;min-width:0;overflow-wrap:anywhere}
+.dai-metric-label,.dai-metric-note,.dai-metric-warning{font-size:var(--dai-detail-size);line-height:1.4;color:var(--dai-muted);min-width:0;overflow-wrap:anywhere}
+.dai-metric-advance .dai-metric-label{font-size:12px}
+.dai-metric-note,.dai-metric-warning{display:block}
+.dai-metric-warning{color:var(--dai-amber);font-weight:600}
+.dai-metric-arrow{margin-inline-start:auto;display:inline-grid;place-items:center;color:var(--dai-accent);flex:none}
+.dai-metric-arrow .dairy-icon{width:18px;height:18px}
+.dai-metric-card:focus-visible{outline:3px solid var(--dai-green);outline-offset:2px}
+.dai-metric-card:active{background:var(--dai-icon-bg)}
+@media (hover:hover){.dai-metric-card:hover{border-color:var(--dai-accent);background:#fbfdfb}}
+@media(max-width:360px){
+ .dai-metric-card{padding:var(--dai-space-2);min-height:112px;--dai-label-size:14px;--dai-value-size:23px;--dai-detail-size:12px}
+ .dai-metric-heading{gap:var(--dai-space-1)}
+ .dai-metric-icon{width:32px;height:32px}
+ .dai-metric-icon .dairy-icon{width:22px;height:22px}
+ .dai-metric-secondary{font-size:16px}
+}
+@media(min-width:1200px){
+ .dai-metric-card{padding:var(--dai-space-4);min-height:140px;--dai-label-size:17px;--dai-value-size:clamp(26px,2.4vw,34px)}
+ .dai-metric-icon{width:40px;height:40px}
+ .dai-metric-icon .dairy-icon{width:28px;height:28px}
+ .dai-metric-secondary{font-size:20px}
+}
+@media(forced-colors:active){.dai-metric-icon{border:1px solid currentColor}.dai-metric-card:focus-visible{outline-color:Highlight}}

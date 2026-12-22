@@ -523,6 +523,28 @@ function previousCompletedTerm(){
 }
 function termControls(){return `<div class="filterbar auto-range"><div class="field"><label for="periodStart">${t('पासून','From')}</label><input id="periodStart" type="date" value="${state.start}"></div><div class="field"><label for="periodEnd">${t('पर्यंत','To')}</label><input id="periodEnd" type="date" value="${state.end}"></div>${btn(t('सध्याचा हिशोब','Current term'),'currentTerm')}<p class="date-range-error" id="periodRangeError" role="status" aria-live="polite" hidden></p></div>`}
 function actionTile(symbol,label,note,page){return `<button class="action-tile" data-page="${page}"><span class="big">${symbol}</span><b>${label}</b><small>${note}</small></button>`}
+// One native, keyboard-accessible card for each daily workflow. Keep precise values,
+// not shortened K/L figures; missing API fields are unknown rather than zero.
+const ownerDashboardNumber=new Intl.NumberFormat('en-IN',{minimumFractionDigits:1,maximumFractionDigits:3});
+const ownerDashboardQuantity=new Intl.NumberFormat('en-IN',{maximumFractionDigits:3});
+const ownerDashboardMoney=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:2,maximumFractionDigits:2});
+const ownerDashboardWholeMoney=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0});
+function ownerDashboardValue(value,formatter){
+ if(value==null||String(value).trim()===''||!Number.isFinite(Number(value)))return '—';
+ return formatter.format(Number(value));
+}
+function ownerDashboardCard({page,kind,legacy='',icon,label,value,unit='',secondary='',secondaryLabel='',note='',warning='',description=''}){
+ const primary=clean(value),hasUnit=value!=='—'&&unit;
+ // Long balances keep every digit; only their font size is reduced, never their precision.
+ const valueClass=primary.length>13?' dai-value-long':primary.length>10?' dai-value-medium':'';
+ return `<button type="button" class="v451-home-card dai-metric-card dai-metric-${kind} ${legacy}" data-page="${page}" title="${clean(description)}">
+  <span class="dai-metric-heading"><span class="dai-metric-icon" aria-hidden="true">${dairyNavIcon(icon)}</span><span>${clean(label)}</span></span>
+  <strong class="dai-metric-value${valueClass}">${primary}${hasUnit?` <span class="dai-metric-unit">${clean(unit)}</span>`:''}</strong>
+  <span class="dai-metric-footer"><span class="dai-metric-detail">${secondaryLabel?`<small class="dai-metric-label">${clean(secondaryLabel)}</small>`:''}${secondary!==''?`<b class="dai-metric-secondary">${clean(secondary)}</b>`:''}</span><span class="dai-metric-arrow" aria-hidden="true">${dairyNavIcon('chevron-right')}</span></span>
+  ${note?`<small class="dai-metric-note">${clean(note)}</small>`:''}
+  ${warning?`<small class="dai-metric-warning">${clean(warning)}</small>`:''}
+ </button>`;
+}
 let ownerHomeSeq=0;
 async function ownerSummaryPage(force=false){
  const day=dairyDay(),scope=ownerOfflineScope(),token=state.token,seq=++ownerHomeSeq,rev=ownerDataRevision;
@@ -530,9 +552,9 @@ async function ownerSummaryPage(force=false){
  const current=()=>seq===ownerHomeSeq&&scope===ownerOfflineScope()&&token===state.token&&state.page==='home'&&rev===ownerDataRevision;
  const paint=(data,cached=false)=>{
   if(!current())return;
-  const qty=v=>v==null?'—':milkSaleQuantity(v)+' '+t('लि.','L'),amount=v=>v==null?'—':money(v);
-  const feedQty=Array.isArray(data?.feed_sales_quantities)?(data.feed_sales_quantities.length?
-   data.feed_sales_quantities.map(r=>clean(feedQuantity(r.quantity))+' '+clean(feedUnit(r.unit))).join(' · '):t('आज विक्री नाही','No sales today')):'—';
+  const qty=v=>ownerDashboardValue(v,ownerDashboardNumber);
+  const amount=(v,whole=false)=>ownerDashboardValue(v,whole&&Number.isInteger(Number(v))?ownerDashboardWholeMoney:ownerDashboardMoney);
+  const feedQty=Array.isArray(data?.feed_sales_quantities)?data.feed_sales_quantities.map(r=>ownerDashboardValue(r.quantity,ownerDashboardQuantity)+' '+feedUnit(r.unit)).join(' · '):'';
   const pending=Number(data?.pending_review_count)||0,lowStock=Number(data?.low_stock_count)||0;
   const alerts=[
    pending>0?'<button type="button" class="v451-home-alert" data-action="openCheck"><span><svg class="dairy-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#check"/></svg>'+t('दूध तपासणी बाकी','Milk review pending')+'</span><b>'+num(pending)+' ›</b></button>':'',
@@ -541,27 +563,11 @@ async function ownerSummaryPage(force=false){
   $('#view').innerHTML=`<section class="v451-home" aria-label="${t('आजचा हिशोब','Today’s totals')}">
    <div class="v449-day">${clean(day.split('-').reverse().join('-'))}${cached?` <small>${t('जतन केलेली माहिती','Cached data')}</small>`:''}</div>
    <div class="v451-home-grid">
-    <button type="button" class="v451-home-card v449-milk-box incoming" data-page="milk">
-     <span class="v451-card-title"><span class="v452-icon-tile" aria-hidden="true"><svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#milk-in"/></svg></span>${t('दूध जमा','Milk collected')}</span>
-     <strong>${qty(data?.incoming_litres)}</strong><b>${amount(data?.incoming_amount)}</b>
-     ${data?.pending_prices?`<small class="v451-pending-rate">${t('दर तपासणी बाकी','Rates pending')} · ${num(data.pending_prices)}</small>`:''}
-     <span class="v450-home-route">${t('दूध नोंदी','Milk entries')} ›</span>
-    </button>
-    <button type="button" class="v451-home-card v449-milk-box outgoing" data-page="milkSales">
-     <span class="v451-card-title"><span class="v452-icon-tile" aria-hidden="true"><svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#milk-out"/></svg></span>${t('दूध विक्री','Milk sold')}</span>
-     <strong>${qty(data?.outgoing_litres)}</strong><b>${amount(data?.outgoing_amount)}</b>
-     <span class="v450-home-route">${t('विक्री नोंदी','Sales records')} ›</span>
-    </button>
-    <button type="button" class="v451-home-card v451-feed-card" data-page="feed">
-     <span class="v451-card-title"><span class="v452-icon-tile" aria-hidden="true"><svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#feed"/></svg></span>${t('पशुखाद्य','Cattle feed')}</span>
-     <small>${t('आजची विक्री','Today’s sales')}</small><strong>${amount(data?.feed_sales_amount)}</strong><span class="v451-feed-qty">${feedQty}</span>
-     <span class="v450-home-route">${t('विक्री व साठा','Sales & stock')} ›</span>
-    </button>
-    <button type="button" class="v451-home-card v449-advance-box" data-page="advances">
-     <span class="v451-card-title"><span class="v452-icon-tile" aria-hidden="true"><svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#advance"/></svg></span>${t('एकूण बाकी उचल','Outstanding advance')}</span>
-     <strong>${amount(data?.advance_outstanding)}</strong><small>${t('या महिन्यातील बिलातील व्याज','Interest billed this month')}</small><b>${amount(data?.month_billed_interest)}</b>
-     <span class="v450-home-route">${t('उचल तपशील','Advance details')} ›</span>
-    </button>
+    ${ownerDashboardCard({page:'milk',kind:'incoming',legacy:'v449-milk-box incoming',icon:'milk-in',label:t('दूध जमा','Milk collected'),value:qty(data?.incoming_litres),unit:t('लि.','L'),secondary:amount(data?.incoming_amount),
+       warning:data?.pending_prices?t('दर तपासणी बाकी','Rates pending')+' · '+ownerDashboardValue(data.pending_prices,ownerDashboardQuantity):'',description:t('दूध नोंदी','Milk entries')})}
+    ${ownerDashboardCard({page:'milkSales',kind:'outgoing',legacy:'v449-milk-box outgoing',icon:'truck',label:t('दूध विक्री','Milk sold'),value:qty(data?.outgoing_litres),unit:t('लि.','L'),secondary:amount(data?.outgoing_amount),description:t('विक्री नोंदी','Sales records')})}
+    ${ownerDashboardCard({page:'feed',kind:'feed',legacy:'v451-feed-card',icon:'feed',label:t('पशुखाद्य','Cattle feed'),value:amount(data?.feed_sales_amount),secondaryLabel:t('आजची विक्री','Today’s sales'),note:feedQty,description:t('विक्री व साठा','Sales & stock')})}
+    ${ownerDashboardCard({page:'advances',kind:'advance',legacy:'v449-advance-box',icon:'advance',label:t('बाकी उचल','Outstanding advance'),value:amount(data?.advance_outstanding,true),secondaryLabel:t('महिन्याचे व्याज','Billed interest this month'),secondary:amount(data?.month_billed_interest),description:t('उचल तपशील · या महिन्यातील बिलातील व्याज','Advance details · interest billed this month')})}
    </div>
    ${alerts?`<div class="v451-home-alerts">${alerts}</div>`:''}
    </section>`;

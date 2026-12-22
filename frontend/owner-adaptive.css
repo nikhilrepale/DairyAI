@@ -1268,32 +1268,17 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #shell.owner-keyboard-edit .studio-purpose,#shell.owner-keyboard-edit .studio-page>[data-action="studioGenerate"],#shell.owner-keyboard-edit .v450-studio-save{display:none}
 }
 
-/* v451: four actionable home cards, conditional review/stock alerts. */
-#shell .v451-home{display:grid;gap:12px;width:100%;max-width:900px;margin-inline:auto;min-width:0;box-sizing:border-box}
-#shell .v451-home-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:stretch}
-#shell .v451-home-card{display:flex;flex-direction:column;align-items:stretch;gap:5px;min-width:0;min-height:158px;padding:12px;text-align:left;border:1px solid #d4e3d8;border-radius:12px;background:#fff;color:#173c2f;box-sizing:border-box;white-space:normal}
-#shell .v451-home-card.outgoing{background:#f0f6f3}
-#shell .v451-home-card.v451-feed-card{background:#e8f3e9}
-#shell .v451-home-card.v449-advance-box{background:#fff}
-#shell .v451-card-title{display:flex;align-items:center;gap:6px;font-weight:750;font-size:14px;line-height:1.35}
-#shell .v451-card-icon{flex:none;display:grid;place-items:center;width:20px;height:20px;color:#25734e;font-size:21px;line-height:1;font-weight:700}
-#shell .v451-home-card strong{font-size:clamp(19px,5vw,27px);line-height:1.28;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-#shell .v451-home-card b{font-size:clamp(15px,4vw,20px);color:#176747;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-#shell .v451-home-card small,#shell .v451-feed-qty{font-size:12px;line-height:1.4;color:#536b5b;overflow-wrap:anywhere}
-#shell .v451-home-card .v451-pending-rate{color:#865b16}
-#shell .v451-home-card .v450-home-route{display:block;border-top:1px solid #d4e3d8;padding-top:9px;margin-top:auto;color:#176747;font-size:13px;font-weight:700;line-height:1.4}
-#shell .v451-home-alerts{display:grid;gap:6px}
-#shell .v451-home-alert{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 12px;border:1px solid #ead9ac;background:#fff6e2;border-radius:9px;color:#78551b;text-align:left;font-size:13px}
+/* Compact daily dashboard: layout is owner-specific, visual primitives are shared
+   in ecosystem/branding.css. Two columns on phones/tablets, four when room permits. */
+#shell .v451-home{display:grid;gap:var(--dai-space-2);width:100%;max-width:900px;margin-inline:auto;min-width:0;box-sizing:border-box}
+#shell .v451-home-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--dai-space-2);align-items:stretch}
+#shell .v451-home-alerts{display:grid;gap:var(--dai-space-2)}
+#shell .v451-home-alert{display:flex;align-items:center;justify-content:space-between;gap:var(--dai-space-2);min-height:var(--dai-touch-target);padding:var(--dai-space-2) var(--dai-space-3);border:1px solid #ead9ac;background:#fff6e2;border-radius:var(--dai-radius-md);color:#78551b;text-align:left;font-size:14px;line-height:1.4}
 #shell .v451-home-alert b{flex:none;font-variant-numeric:tabular-nums}
-@media(max-width:360px){#shell .v451-home-grid{gap:7px}#shell .v451-home-card{padding:9px;min-height:150px}#shell .v451-card-title{font-size:13px;gap:4px}#shell .v451-card-icon{width:17px;height:17px;font-size:18px}}
-
-/* v452: use the available laptop width instead of enlarging the phone grid.
-   Intermediate/tablet widths keep the two columns, with the same four actions. */
+#shell .v451-home .v449-day{font-size:13px;gap:var(--dai-space-2);flex-wrap:wrap}
+#shell #view[data-owner-page="home"]:has(.v451-home){max-width:none}
 @media (min-width:1200px){
  #shell .v451-home{max-width:none;margin-inline:0}
- #shell .v451-home-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
- #shell .v451-home-card{min-height:184px;padding:14px}
- #shell .v451-home-card strong{font-size:clamp(19px,2vw,27px)}
- #shell .v451-home-card b{font-size:clamp(15px,1.5vw,20px)}
+ #shell .v451-home-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--dai-space-4)}
  #shell .v451-home-alerts{grid-template-columns:repeat(2,minmax(0,1fr))}
 }

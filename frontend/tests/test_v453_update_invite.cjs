@@ -2,6 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const read=f=>fs.readFileSync(path.resolve(__dirname,'..',f),'utf8');
+const {release}=require('./release_contract.js');
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 function fixture({first=false,home=true,blocked=false,staged=true}={}){
  const events={},opened=[],posted=[];let reloads=0,safe={home,blocked},active=null;
@@ -17,7 +18,7 @@ function fixture({first=false,home=true,blocked=false,staged=true}={}){
  const document={hidden:false,activeElement:null,querySelector:()=>null,getElementById:()=>null,
   createElement:()=>({style:{},setAttribute(){},remove(){}}),body:{append(){}},addEventListener(){}};
  vm.runInNewContext(read('pwa-update.js'),{window,document,navigator:{serviceWorker:sw,onLine:true},
-  location:{reload(){reloads++}},fetch:async()=>({ok:true,json:async()=>({pwa_release:first?'453':'454'})}),
+  location:{reload(){reloads++}},fetch:async()=>({ok:true,json:async()=>({pwa_release:first?release:String(Number(release)+1)})}),
   setTimeout(){return 1},clearTimeout(){},setInterval(){},Date,Promise});
  return {events,opened,posted,sw,registration,worker,window,get reloads(){return reloads},
   setSafe(next){safe=next}};

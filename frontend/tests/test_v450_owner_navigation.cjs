@@ -19,13 +19,13 @@ function context(extra={}){
 }
 test('actual owner home resolver uses the four-card summary and no late override',async()=>{
  const calls=[];
- const c=context({api:async p=>{calls.push(p);return {incoming_litres:'63.5',incoming_amount:2540,outgoing_litres:30,outgoing_amount:1305,advance_outstanding:10000,month_billed_interest:125};},milkSaleQuantity:x=>String(x),roleDailyHomePage:()=>{calls.push('collector');}});
- vm.runInContext(extract('let ownerHomeSeq=0','function renderOwnerHome'),c);
+ const c=context({dairyNavIcon:name=>'<svg><use href="/icons/ui.svg#'+name+'"/></svg>',api:async p=>{calls.push(p);return {incoming_litres:'63.5',incoming_amount:2540,outgoing_litres:30,outgoing_amount:1305,advance_outstanding:10000,month_billed_interest:125};},milkSaleQuantity:x=>String(x),roleDailyHomePage:()=>{calls.push('collector');}});
+ vm.runInContext(extract('const ownerDashboardNumber=','function renderOwnerHome'),c);
  await c.homePage();
  const html=c.$('#view').innerHTML;
- assert.match(html,/63\.5 L/);assert.match(html,/₹2540\.00/);assert.match(html,/₹1305\.00/);
- assert.match(html,/data-page="milk"[\s\S]*Milk entries ›/);assert.match(html,/data-page="milkSales"[\s\S]*Sales records ›/);
- assert.match(html,/Outstanding advance/);assert.match(html,/Interest billed this month/);assert.match(html,/data-page="feed"/);
+ assert.match(html,/63\.5 <span class="dai-metric-unit">L<\/span>/);assert.match(html,/₹2,540\.00/);assert.match(html,/₹1,305\.00/);
+ assert.match(html,/data-page="milk" title="Milk entries"/);assert.match(html,/data-page="milkSales" title="Sales records"/);
+ assert.match(html,/Outstanding advance/);assert.match(html,/Billed interest this month/);assert.match(html,/data-page="feed"/);
  assert.deepEqual(calls,['/api/v2/owner-summary?day=2026-12-21']);
  assert.doesNotMatch(app,/\bhomePage\s*=\s*async/);
  c.state.session.role='OPERATOR';await c.homePage();assert.equal(calls.at(-1),'collector');

@@ -91,8 +91,8 @@ def main():
         page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');localStorage.setItem('dairyai_language','en');")
         page.goto('http://localhost:8765/owner/')
         page.wait_for_function("document.querySelector('.incoming strong')?.textContent.includes('63.5')")
-        assert page.locator('.incoming .v450-home-route').inner_text() == 'Milk entries ›'
-        assert page.locator('.outgoing .v450-home-route').inner_text() == 'Sales records ›'
+        assert page.locator('.incoming').get_attribute('title') == 'Milk entries'
+        assert page.locator('.outgoing').get_attribute('title') == 'Sales records'
         assert '10,000' in page.locator('.v449-advance-box').inner_text()
         assert not any(p.endswith('/daily-summary') for p,_,_ in requests)
 
@@ -106,6 +106,22 @@ def main():
         assert '2 bags · 5.5 kg' in page.locator('.v451-feed-card').inner_text()
         assert page.locator('.v451-home-alert').count() == 2
         width_check()
+        assert page.locator('.v450-home-route').count() == 0
+        cards = page.locator('.dai-metric-card')
+        for width, columns in ((320, 2), (360, 2), (390, 2), (768, 2), (1024, 2), (1280, 4), (1440, 4)):
+            page.set_viewport_size({'width': width, 'height': 800})
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'), width
+            grid = page.locator('.v451-home-grid')
+            assert len(grid.evaluate('(e)=>getComputedStyle(e).gridTemplateColumns.split(" ")')) == columns
+            assert cards.count() == 4
+            for card in cards.all():
+                assert card.bounding_box()['height'] >= 48
+                assert card.evaluate('(e)=>e.scrollWidth <= e.clientWidth+1'), width
+                assert card.locator('.dai-metric-value').evaluate('(e)=>e.scrollWidth <= e.clientWidth+1'), width
+            assert grid.bounding_box()['height'] < 400, width
+        page.set_viewport_size({'width': 360, 'height': 800})
+        cards.first.focus()
+        assert cards.first.evaluate('(e)=>getComputedStyle(e).outlineStyle') != 'none'
         page.locator('.v451-feed-card').click()
         page.locator('[data-action=feedTab][data-value=sales][aria-selected=true]').wait_for()
         page.locator('#mobileNav [data-page=home]').click()

@@ -1,4 +1,4 @@
-const CACHE_NAME = "dairyai-shell-v453-install-invite-update";
+const CACHE_NAME = "dairyai-shell-v454-compact-dashboard";
 const SHELL_ASSETS = [
   "/ecosystem/branding.css",
   "/ecosystem/pwa-dialog.css",

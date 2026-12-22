@@ -4,6 +4,7 @@ import struct
 
 from fastapi.testclient import TestClient
 from app.main import app
+from app.observability import RELEASE
 
 
 def test_role_manifests_and_icons():
@@ -34,7 +35,7 @@ def test_role_manifests_and_icons():
         html = client.get(f"/{role}/")
         assert html.status_code == 200
         assert f'/icons/{role}-192.png' in html.text
-        assert '/ecosystem/branding.css?v=453' in html.text
+        assert f'/ecosystem/branding.css?v={RELEASE}' in html.text
     assert len(hashes) == 6
 
 

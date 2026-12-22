@@ -1,6 +1,7 @@
 """Invitation entry points stay outside service-worker caches and preserve role identity."""
 from fastapi.testclient import TestClient
 from app.main import app
+from app.observability import RELEASE
 
 
 def test_private_activation_pages_are_not_cacheable():
@@ -10,7 +11,7 @@ def test_private_activation_pages_are_not_cacheable():
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
         assert response.headers["referrer-policy"] == "no-referrer"
-        assert "/onboarding/pwa-install.js?v=453" in response.text
+        assert f"/onboarding/pwa-install.js?v={RELEASE}" in response.text
         manifest = client.get(f"/{role}/manifest.webmanifest").json()
         assert manifest["start_url"] == f"/{role}/"
         assert "invite" not in str(manifest)
