@@ -552,7 +552,12 @@
     farmerRefreshPromise=(navigator.locks?.request ? navigator.locks.request('dairyai-farmer-refresh',refresh) : refresh()).finally(()=>{farmerRefreshPromise=null});
     return farmerRefreshPromise;
   }
+  let farmerWritesInFlight=0;
   async function api(path, method='GET', body){
+    if(method==='GET')return apiImpl(path,method,body);
+    farmerWritesInFlight++;try{return await apiImpl(path,method,body);}finally{farmerWritesInFlight--;}
+  }
+  async function apiImpl(path, method='GET', body){
     if(method!=='GET'&&navigator.onLine===false)throw new Error('ही कृती करण्यासाठी इंटरनेट जोडणी आवश्यक आहे.');
     if(role!=='farmer')return requestApi(path,method,body);
     if(method!=='GET'){
@@ -970,6 +975,6 @@
     if(role==='farmer'&&!demo)void loadBillHistory();
     if(role==='collector')collectorPage();else if(role==='owner')ownerPage();else farmerPage();
   }
-  if(role==='farmer')window.DairyAIUpdateGuard=()=>({home:state.farmerTab==='home'&&!!state.session,blocked:!!document.querySelector('.farmer-modal:not([hidden]),.farmer-sheet:not([hidden])')});
+  if(role==='farmer')window.DairyAIUpdateGuard=()=>({home:state.farmerTab==='home'&&!!state.session,blocked:!!farmerWritesInFlight||!!document.querySelector('.farmer-modal:not([hidden]),.farmer-sheet:not([hidden])')});
   loadRole();
 })();

@@ -20,7 +20,7 @@ function fixture({first=false,home=true,blocked=false,staged=true}={}){
  vm.runInNewContext(read('pwa-update.js'),{window,document,navigator:{serviceWorker:sw,onLine:true},
   location:{reload(){reloads++}},fetch:async()=>({ok:true,json:async()=>({pwa_release:first?release:String(Number(release)+1)})}),
   setTimeout(){return 1},clearTimeout(){},setInterval(){},Date,Promise});
- return {events,opened,posted,sw,registration,worker,window,get reloads(){return reloads},
+ return {events,opened,posted,sw,registration,worker,window,document,get reloads(){return reloads},
   setSafe(next){safe=next}};
 }
 test('first service worker install is not treated as a version update',async()=>{
@@ -28,24 +28,25 @@ test('first service worker install is not treated as a version update',async()=>
  await f.events.controllerchange();await settle();
  assert.equal(f.opened.length,0);assert.equal(f.reloads,0);
 });
-test('update is offered only on home when a new worker is staged',async()=>{
- const f=fixture({home:false});await settle();assert.equal(f.opened.length,0);
+test('automatic update is requested only when the role reports safe and worker is staged',async()=>{
+ const f=fixture({home:false});await settle();assert.deepEqual(f.posted,[]);
  f.setSafe({home:true,blocked:false});await f.window.DairyAIUpdate.check(true);await settle();
- assert.equal(f.opened.length,1);
- const unstaged=fixture({staged:false});await settle();assert.equal(unstaged.opened.length,0);
+ assert.ok(f.posted.includes('DAIRYAI_REQUEST_SAFE_UPDATE'));assert.equal(f.opened.length,0);
+ const unstaged=fixture({staged:false});await settle();assert.deepEqual(unstaged.posted,[]);
 });
-test('pending offline entries prevent activation; safe consent permits one reload',async()=>{
- const f=fixture({blocked:true});await settle();assert.equal(f.opened.length,1);
- const first=f.opened[0];assert.ok(first.h.help);await first.opts.onAction(first.h);
- assert.deepEqual(f.posted,[]);assert.equal(f.reloads,0);
- f.setSafe({home:true,blocked:false});await f.window.DairyAIUpdate.check(true);await settle();
- const ready=f.opened[1];assert.ok(ready);await ready.opts.onAction(ready.h);
- assert.deepEqual(f.posted,['DAIRYAI_ACTIVATE_UPDATE']);
- await f.events.controllerchange();assert.equal(f.reloads,1);
+test('pending writes veto silently; safe tab freezes and reloads after worker activation',async()=>{
+ const f=fixture({blocked:true});await settle();
+ const votes=[];const event={source:f.worker,data:{type:'DAIRYAI_PREPARE_UPDATE',protocol:1,id:'1'},ports:[{postMessage:v=>votes.push(v.ok)}]};
+ await f.events.message(event);assert.deepEqual(votes,[false]);assert.equal(f.reloads,0);
+ f.setSafe({home:true,blocked:false});await f.events.message(event);assert.deepEqual(votes,[false,true]);
+ assert.equal(f.document.body.inert,true);
+ await f.events.controllerchange();await settle();assert.equal(f.reloads,1);assert.equal(f.opened.length,0);
 });
-test('activation in another tab does not reload this tab without consent',async()=>{
- const f=fixture({home:false});await settle();await f.events.controllerchange();
+test('foreign activation during editing defers reload, then resumes without consent dialog',async()=>{
+ const f=fixture({home:false});await settle();await f.events.controllerchange();await settle();
  assert.equal(f.reloads,0);assert.equal(f.opened.length,0);
+ f.setSafe({home:true,blocked:false});await f.window.DairyAIUpdate.check(true);await settle();
+ assert.equal(f.reloads,1);
 });
 test('WhatsApp action opens the validated recipient URL and supports a popup-blocked fallback',()=>{
  let target='',closed=false;

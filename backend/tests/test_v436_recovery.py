@@ -42,7 +42,8 @@ def test_milk_commit_boundary_503_then_same_id(env, monkeypatch, after_commit):
         assert failed
         with session() as db:
             assert db.query(V3MilkCollection).count()==(2 if after_commit else 0)
-            assert db.query(V3Notification).count()==(2 if after_commit else 0)
+            # v462+ collector writes remain provisional until owner approval.
+            assert db.query(V3Notification).count()==0
         retry=client.post('/api/v3/collector/collections/batch?include_dispositions=true',
                           headers=tokens['COLLECTOR'],json=payload)
         assert retry.status_code==200,retry.text
@@ -53,8 +54,8 @@ def test_milk_commit_boundary_503_then_same_id(env, monkeypatch, after_commit):
         assert repeat.json()['dispositions']['replayed']==2
         with session() as db:
             assert db.query(V3MilkCollection).count()==2
-            assert db.query(V3Notification).filter_by(kind='MILK_COLLECTED').count()==2
-            assert db.query(V3OutboxEvent).count()==2
+            assert db.query(V3Notification).count()==0
+            assert db.query(V3OutboxEvent).count()==0
     finally:
         if engine.dialect.name == 'sqlite':
             event.remove(engine,'begin',begin)

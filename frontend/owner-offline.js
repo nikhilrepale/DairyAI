@@ -369,5 +369,20 @@
     const timer=setInterval(()=>{void update().catch(()=>{})},15000);
     try{await run();return true;}finally{clearInterval(timer);await update(true).catch(()=>{});}
   }
-  window.DairyAIOwnerOffline = Object.freeze({get, getSnapshot, revision, put, affectsRead, invalidateWrite, invalidateFinancial, queueAcknowledgeMany, queueAndAcks, ackRetire, getSession, putSession, clearScope, clearSession, queueWrite, enqueueMilk, findMilk, rememberMilk, queueList, queueRemove, draftWrite, draftList, withSyncLock});
+  async function recoverySnapshot(scope){
+    if(!scope)throw Error('Missing account scope');
+    const database=await db();
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readonly'),store=tx.objectStore(STORE);
+      const rows=kind=>store.getAll(IDBKeyRange.bound(kind+'|'+scope+'|',kind+'|'+scope+'|\uffff'));
+      const queue=rows('outbox'),drafts=rows('draft'),receipts=rows('ack');
+      tx.oncomplete=()=>resolve({format:'dairyai-recovery-v1',scope,
+        queue:queue.result,drafts:drafts.result,receipts:receipts.result,exported_at:new Date().toISOString()});
+      tx.onerror=tx.onabort=()=>reject(tx.error||Error('Recovery read failed'));
+    });
+  }
+  async function askForDurableStorage(){
+    return navigator.storage?.persist ? !!(await navigator.storage.persist()) : false;
+  }
+  window.DairyAIOwnerOffline = Object.freeze({get, getSnapshot, revision, put, affectsRead, invalidateWrite, invalidateFinancial, queueAcknowledgeMany, queueAndAcks, ackRetire, getSession, putSession, clearScope, clearSession, queueWrite, enqueueMilk, findMilk, rememberMilk, queueList, queueRemove, draftWrite, draftList, withSyncLock, recoverySnapshot, askForDurableStorage});
 })();

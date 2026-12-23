@@ -1,4 +1,5 @@
-const CACHE_NAME = "dairyai-shell-v464-milk-register";
+const CACHE_NAME = "dairyai-shell-v466-safe-update";
+const RELEASE = "466";
 const SHELL_ASSETS = [
   "/device-session.js", "/install-flow.js", "/ecosystem/milk-decimal.js", "/ecosystem/activation-v459.css",
   "/ecosystem/branding.css",
@@ -98,6 +99,29 @@ const REQUIRED_SHELL_ASSETS = [
   "/ecosystem/collector-offline.js", "/ecosystem/collector-fast.js"
 ];
 
+async function deploymentReady() {
+  const response = await fetch('/api/version', {cache:'no-store'});
+  const version = response.ok ? await response.json() : null;
+  if (String(version?.pwa_release) !== RELEASE || version?.schema_ready !== true ||
+      !version.offline_payload_versions?.includes(1)||!version.offline_payload_versions?.includes(2))
+    throw Error('DairyAI release or database migration not yet ready');
+  return version.assets;
+}
+const verifiedAssets = {
+  '/owner/':'owner_html','/collector/':'collector_html','/farmer/':'farmer_html',
+  '/app.js':'owner_dashboard','/owner-offline.js':'owner_offline','/owner-adaptive.css':'owner_adaptive_css',
+  '/pwa-update.js':'update_manager','/ecosystem/collector-fast.js':'collector_login',
+  '/ecosystem/collector-offline.js':'collector_offline','/ecosystem/app.js':'farmer_dashboard',
+  '/ecosystem/sync-policy.js':'sync_policy'
+};
+async function verifyAsset(url,response,manifest){
+  const key=verifiedAssets[url];
+  if(!key)return;
+  const bytes=await response.clone().arrayBuffer();
+  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('').slice(0,12);
+  if(hash!==manifest?.[key])throw Error('Mixed or incomplete DairyAI asset: '+url);
+}
+
 self.addEventListener("install", event => {
   // One missing optional file must not abort service-worker installation;
   // otherwise navigator.serviceWorker.ready never resolves and Firebase cannot
@@ -105,9 +129,17 @@ self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
     try {
+      const manifest=await deploymentReady();
       await Promise.all(REQUIRED_SHELL_ASSETS.map(async url => {
         const response = await fetch(url, {cache: 'reload'});
         if (!response.ok) throw new Error(`Required offline shell failed: ${url} (${response.status})`);
+        await verifyAsset(url,response,manifest);
+        if (['/owner/','/collector/','/farmer/'].includes(url) &&
+            !(await response.clone().text()).includes('/pwa-update.js?v='+RELEASE))
+          throw Error('Mixed DairyAI role shell: '+url);
+        if (url === '/pwa-update.js' &&
+            !(await response.clone().text()).includes("const RELEASE='"+RELEASE+"'"))
+          throw Error('Mixed DairyAI update manager');
         await cache.put(url, response);
       }));
       await Promise.all(SHELL_ASSETS.filter(url => !REQUIRED_SHELL_ASSETS.includes(url)).map(async url => {
@@ -118,12 +150,14 @@ self.addEventListener("install", event => {
           console.warn('DairyAI optional offline asset unavailable:', url, error);
         }
       }));
+      const finalManifest=await deploymentReady();
+      if(Object.values(verifiedAssets).some(k=>finalManifest?.[k]!==manifest?.[k]))throw Error('Deployment changed during shell download');
     } catch (error) {
       await caches.delete(CACHE_NAME);
       throw error;
     }
   })());
-  // Wait for an explicit update request; do not interrupt an active collection.
+  // Wait for all live clients to approve, or for the normal browser lifecycle.
 });
 
 self.addEventListener("activate", event => {
@@ -133,11 +167,11 @@ self.addEventListener("activate", event => {
         const version = key => Number(key.match(/-v(\d+)-/)?.[1] || 0);
         return version(b) - version(a);
       });
-    // Keep one prior shell for tabs that are still running the previous app.
+    // Keep two prior shells for tabs that are still running the previous app.
     // The current cache is fully staged during install before this activates.
-    await Promise.all(older.slice(1).map(key => caches.delete(key)));
+    await Promise.all(older.slice(2).map(key => caches.delete(key)));
   }));
-  event.waitUntil(self.clients.claim());
+  // Do not claim uncontrolled windows: they may be editing an older shell.
 });
 
 // Role application routes are navigation entry points, not server-rendered
@@ -191,6 +225,17 @@ self.addEventListener("fetch", event => {
 
   if (!SHELL_ASSETS.includes(url.pathname)) return;
   event.respondWith((async()=>{
+    const requested=url.searchParams.get('v');
+    if(requested && /^\d+$/.test(requested) && requested!==RELEASE && Number(requested)<Number(RELEASE)){
+      // An old window must not receive newer code just because its worker changed.
+      const prior=(await caches.keys()).find(key=>key.startsWith('dairyai-shell-v'+requested+'-')||key==='dairyai-shell-v'+requested);
+      if(prior){
+        const old=await caches.open(prior);
+        const hit=await old.match(request)||await old.match(url.pathname);
+        if(hit)return hit;
+      }
+      return new Response('Reopen DairyAI to load this version.',{status:503});
+    }
     const cache=await caches.open(CACHE_NAME);
     const hit=await cache.match(request) || await cache.match(url.pathname);
     if(hit)return hit;
@@ -202,7 +247,7 @@ self.addEventListener("fetch", event => {
     }
     return response;
   }).catch(async () => {
-    const cached = await caches.match(request) || await caches.match(request, {ignoreSearch: true});
+    const cached = await (await caches.open(CACHE_NAME)).match(request);
     if (cached) return cached;
     return new Response("DairyAI लोड करण्यासाठी इंटरनेटशी पुन्हा जोडणी करा.", {
       status: 503, headers: {"Content-Type": "text/plain; charset=utf-8"}
@@ -236,9 +281,41 @@ self.addEventListener('notificationclick', event => {
   }));
 });
 
-// The user explicitly accepts an update from the in-app prompt.
-self.addEventListener('message', event => {
-  if (event.data && event.data.type === 'DAIRYAI_ACTIVATE_UPDATE') {
-    event.waitUntil(self.skipWaiting());
+// A stopped, hidden, old or unknown client is a veto (no reply = no approval).
+// This also ignores the v453-v464 legacy single-tab activation message.
+let coordinating = false;
+function askClient(client,id) {
+  return new Promise(resolve=>{
+    const channel=new MessageChannel();
+    const done=ok=>{clearTimeout(timer);channel.port1.close();resolve(ok);};
+    const timer=setTimeout(()=>done(false),2500);
+    channel.port1.onmessage=e=>done(e.data?.id===id&&e.data?.ok===true);
+    try{client.postMessage({type:'DAIRYAI_PREPARE_UPDATE',protocol:1,id},[channel.port2]);}
+    catch{done(false);}
+  });
+}
+async function coordinateUpdate(){
+  if(coordinating)return;
+  coordinating=true;
+  let windows=[],approved=false;
+  const id=Date.now()+'-'+Math.random();
+  const live=()=>self.clients.matchAll({type:'window',includeUncontrolled:true});
+  try{
+    windows=await live();
+    if(!windows.length)return;
+    const votes=await Promise.all(windows.map(client=>askClient(client,id)));
+    if(!votes.every(Boolean))return;
+    const current=await live();
+    const original=new Set(windows.map(w=>w.id));
+    if(current.length!==windows.length||current.some(w=>!original.has(w.id)))return;
+    // Clients have frozen new input and rechecked their durable stores.
+    await self.skipWaiting();approved=true;
+  }finally{
+    if(!approved)for(const client of windows)try{client.postMessage({type:'DAIRYAI_RELEASE_UPDATE',id});}catch{}
+    coordinating=false;
   }
+}
+self.addEventListener('message',event=>{
+  if(event.data?.type==='DAIRYAI_REQUEST_SAFE_UPDATE'&&event.data.protocol===1)
+    event.waitUntil(coordinateUpdate());
 });

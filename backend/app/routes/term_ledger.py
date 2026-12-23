@@ -231,6 +231,7 @@ class MilkCorrection(BaseModel):
     snf: Decimal | None = Field(default=None, gt=0, le=20, max_digits=6, decimal_places=1)
     reason: str = Field(min_length=3, max_length=200)
     review: bool = False
+    preserve_pending: bool = False
 
 
 @router.put('/milk/{collection_id}')
@@ -319,18 +320,18 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
     else:
         from .owner_workflow import _prepare_impl, PrepareIn
         _prepare_impl(row.id,PrepareIn(expected_version=row.version,quantity_litres=body.litres,
-            fat=body.fat,snf=body.snf,correction_reason=body.reason),ctx,db,send=True,commit=False)
+            fat=body.fat,snf=body.snf,correction_reason=body.reason),ctx,db,send=not body.preserve_pending,commit=False)
         db.commit()
         quality=db.query(V3MilkQualityTest).filter_by(collection_id=row.id).one()
         valuation=db.query(V3MilkValuation).filter_by(collection_id=row.id).one()
-        return {'changed':True,'farmer_notified':True,'row':_milk_line(row,farmer,quality,valuation)}
+        return {'changed':True,'farmer_notified':not body.preserve_pending,'row':_milk_line(row,farmer,quality,valuation)}
     row.quantity_litres = body.litres
     row.version += 1
     before_delivery = row.delivery_state
     # The compact register explicitly asks for revalidation; the historical
     # correction API retains its immediate-notification behavior by default.
-    should_notify = True
-    row.delivery_state = 'SENT'
+    should_notify = before_delivery == 'SENT' or not body.preserve_pending
+    row.delivery_state = 'SENT' if should_notify else 'READY'
     if should_notify:
         previous_amount = f'₹{old["amount"]}' if old['amount'] is not None else 'तपासणी प्रलंबित'
         revised_amount = f'₹{valuation.amount}' if valuation else 'तपासणी प्रलंबित'

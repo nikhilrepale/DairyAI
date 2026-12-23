@@ -17,7 +17,7 @@ def chart(c, auth, purpose, rate, expected=None, day='2026-12-01'):
     return response.json()['id']
 
 
-def test_sale_and_purchase_isolation_retry_edit_summary(setup):
+def test_sale_and_purchase_isolation_retry_edit_summary(setup, monkeypatch):
     c, auth, session, fid, uid, did = setup
     day='2026-12-12'
     purchase = chart(c, auth, 'PURCHASE', '40')
@@ -43,6 +43,7 @@ def test_sale_and_purchase_isolation_retry_edit_summary(setup):
     assert c.post('/api/v2/milk-sales',headers=auth,json={**create,'request_id':'unique-milk-sale-00002','litres':'10'}).status_code==201
     new_sale=chart(c,auth,'SALE','51',sale,day)
     assert new_sale!=sale
+    monkeypatch.setattr('app.services.platform_remittance.india_today',lambda:date.fromisoformat(day))
     edited={**body,'litres':'110','expected_version':1,'expected_chart_id':sale}
     edited_response=c.put('/api/v2/milk-sales/'+str(item['id']),headers=auth,json=edited)
     assert edited_response.status_code==200,edited_response.text

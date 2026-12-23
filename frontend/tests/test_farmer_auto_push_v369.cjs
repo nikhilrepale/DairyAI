@@ -42,14 +42,19 @@ test('V386 advertises a new PWA version to installed clients',()=>{
 });
 
 test('one missing optional cached asset does not prevent service worker from installing',async()=>{
-  const listeners=new Map(),cached=[];
+  const listeners=new Map(),cached=[],{webcrypto,createHash}=require('node:crypto');
+  const manifest={},files={'/owner/':'index.html','/collector/':'ecosystem/collector.html','/farmer/':'ecosystem/farmer.html'};
+  const keys={'/owner/':'owner_html','/collector/':'collector_html','/farmer/':'farmer_html','/app.js':'owner_dashboard','/owner-offline.js':'owner_offline','/owner-adaptive.css':'owner_adaptive_css','/pwa-update.js':'update_manager','/ecosystem/collector-fast.js':'collector_login','/ecosystem/collector-offline.js':'collector_offline','/ecosystem/app.js':'farmer_dashboard','/ecosystem/sync-policy.js':'sync_policy'};
+  const file=url=>read('frontend/'+(files[url]||url.slice(1)));
+  for(const [url,key] of Object.entries(keys))manifest[key]=createHash('sha256').update(file(url)).digest('hex').slice(0,12);
   const worker={addEventListener(name,callback){listeners.set(name,callback)}};
   vm.runInNewContext(read('frontend/service-worker.js'),{
-    self:worker,Promise,console:{warn(){}},
-    caches:{open:async()=>({put:async(url)=>cached.push(url)})},
+    self:worker,Promise,console:{warn(){}},crypto:webcrypto,Uint8Array,
+    caches:{open:async()=>({put:async(url)=>cached.push(url)}),delete:async()=>{}},
     fetch:async(url)=>{
+      if(url==='/api/version')return {ok:true,json:async()=>({pwa_release:release,schema_ready:true,offline_payload_versions:[1,2],assets:manifest})};
       if(url==='/icons/icon-512.png')throw Error('optional offline asset unavailable');
-      return {ok:true};
+      return new Response(keys[url]?file(url):'test');
     }
   });
   let installation;

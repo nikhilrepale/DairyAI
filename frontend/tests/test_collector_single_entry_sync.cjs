@@ -8,10 +8,12 @@ const end=source.indexOf(' async function recoverBackup(',begin);
 assert(begin>=0&&end>begin,'syncQueue implementation should remain extractable for its integration regression');
 const syncQueueSource=source.slice(begin,end);
 
+
 function fixture({failFirstBatch=false,view='milk',reconcileState='confirmed',legacyCorrection=false}={}){
   const pending={key:'d:1:2026-12-10:morning:7',scope:'d:1:2',farmer_id:7,client_request_id:'request-7',
     collection_date:'2026-12-10',shift:'morning',milk_type:'cow',quantity_litres:'8.000',operation:legacyCorrection?'CORRECT':'CREATE',status:'QUEUED',sync_attempted:legacyCorrection};
-  let clock=Date.now();class Clock extends Date{static now(){return clock}};
+  let clock=Date.now();class Clock extends Date{static now(){return clock}}
+  const policyWindow={};require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname,'../ecosystem/sync-policy.js'),'utf8'),{window:policyWindow,Date:Clock,Math});;
   const calls=[];let fail=failFirstBatch,confirmed=0,progressReads=0;
   const store={
     async withSyncLock(_scope,run){return run(async()=>true)},
@@ -42,7 +44,7 @@ ${syncQueueSource}\nreturn syncQueue;`)(
       async()=>{confirmed++;await store.remove('pending');state.queueItems=[];state.queueMap.clear();},
       async()=>{throw new Error('unexpected review state');},()=>{},async()=>{progressReads++;},async()=>{},()=>{},()=>{},()=>{},()=>{},
       ()=>null,p=>({client_request_id:p.client_request_id,farmer_id:p.farmer_id,collection_date:p.collection_date,shift:p.shift,
-        milk_type:p.milk_type,quantity_litres:p.quantity_litres,operation:p.operation}),async()=>{},()=>{},()=>2000,{},Clock,cb=>cb());
+        milk_type:p.milk_type,quantity_litres:p.quantity_litres,operation:p.operation}),async()=>{},()=>{},()=>2000,{DairyAISyncPolicy:{...policyWindow.DairyAISyncPolicy,batchDelay:()=>0}},Clock,cb=>cb());
   return {run,advance:()=>clock+=10000,calls:()=>calls,pending,counts:()=>({confirmed,progressReads}),state};
 }
 

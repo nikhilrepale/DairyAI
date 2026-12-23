@@ -37,12 +37,12 @@ test('purchase/sale tabs share layout and history keeps separate typed columns',
  const sale=c.saleRegisterTabs(true);
  assert.equal((sale.match(/role="tab"/g)||[]).length,2);
  assert.doesNotMatch(sale,/Checking/);
- const rows=[{id:2,dispatch_date:'2026-12-20',buyer:'Morning <Buyer>',shift:'morning',milk_type:'cow',fat:3.5,snf:8.5,litres:12.5,amount:537.5,rate_per_litre:43}];
+ const rows=[{id:2,dispatch_date:'2026-12-21',buyer:'Morning <Buyer>',shift:'morning',milk_type:'cow',fat:3.5,snf:8.5,litres:12.5,amount:537.5,rate_per_litre:43}];
  const html=c.saleRecordTable(rows);
  assert.match(html,/<th>Date<\/th><th>Shift<\/th><th>Buyer<\/th><th>Type<\/th><th>Litres<\/th><th>FAT<\/th><th>SNF<\/th><th>Rate ₹\/L<\/th><th>Amount ₹<\/th>/);
  assert.match(html,/Morning &lt;Buyer&gt;/);assert.match(html,/₹537\.50/);
  assert.match(html,/data-action="milkSaleEdit"/);assert.match(html,/data-action="milkSaleDeleteRow"/);
- c.navigator.onLine=false;assert.match(c.saleRecordTable(rows),/data-id="2" disabled/);
+ c.navigator.onLine=false;assert.doesNotMatch(c.saleRecordTable(rows),/data-action="milkSaleEdit"/);
 });
 test('rule inputs derive an actual chart draft, never publish directly, and start without implicit rate increments',()=>{
  const state={lang:'en',page:'rates',rateMilk:'cow',ratePurpose:'SALE',session:{role:'OWNER'}};

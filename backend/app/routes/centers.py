@@ -415,6 +415,15 @@ class OwnerFarmerCreate(FarmerProfileUpdate):
     payout_method: Literal['BANK', 'CASH'] = 'BANK'
 
 
+def _verify_saved_branch(db, dairy_id, raw, details):
+    selected=raw.get('saved_branch_ifsc')
+    if selected is None:
+        return
+    row=db.query(DairyBankBranch).filter_by(dairy_id=dairy_id,ifsc=selected).with_for_update().first()
+    if not row or (row.ifsc,row.bank_name,row.branch_name)!=(details['ifsc'],details['bank_name'],details['branch_name']):
+        raise HTTPException(409,'Saved bank branch changed; reopen the bank picker and verify the details')
+
+
 @router.post('/owner/farmers',status_code=201)
 def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get_db)):
     """One transaction for farmer, center, verified identity metadata and optional encrypted bank data."""
@@ -434,7 +443,10 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
     if body.pan or body.bank_details:
         try:
             pan_encrypted=encrypt_details({'pan':body.pan}) if body.pan else None
-            bank_encrypted=encrypt_details(validate_details(body.bank_details)) if body.bank_details else None
+            bank_details=validate_details(body.bank_details) if body.bank_details else None
+            if bank_details:
+                _verify_saved_branch(db,ctx.dairy.id,body.bank_details,bank_details)
+            bank_encrypted=encrypt_details(bank_details) if bank_details else None
         except BankConfigurationError as exc:
             raise HTTPException(422,str(exc)) from exc
     else:
@@ -694,6 +706,7 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
     if body.bank_details is not None:
         try:
             normalized_bank = validate_details(body.bank_details)
+            _verify_saved_branch(db,did,body.bank_details,normalized_bank)
             bank_encrypted = encrypt_details(normalized_bank)
         except BankConfigurationError as exc:
             raise HTTPException(422, str(exc)) from exc

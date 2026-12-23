@@ -40,22 +40,22 @@ test('offline uses scoped snapshot without network and marks history cached',asy
  assert.equal(hits,0);assert.equal(vm.runInContext('saleUI.cached',c),true);
  assert.equal(vm.runInContext('saleUI.rows[0].id',c),7);
 });
-test('historical correction uses chart and record version; duplicate submit is suppressed',async()=>{
+test('today correction uses chart and record version; duplicate submit is suppressed',async()=>{
  let release,updates=0,backs=0;
  const {c}=setup({put:(p,b)=>{updates++;assert.equal(p,'/api/v2/milk-sales/19');assert.equal(b.expected_version,3);assert.equal(b.expected_chart_id,8);return new Promise(r=>{release=r;});},post:async(p)=>{assert.match(p,/preview\?sale_id=19/);return {chart_id:8,rate_per_litre:45,amount:450};}});
  c.back=()=>{backs++;};
- vm.runInContext("saleUI.all=true;saleUI.edit={id:19,version:3};milkSaleAll=async()=>back();",c);
+ vm.runInContext("saleUI.all=true;saleUI.edit={id:19,version:3,dispatch_date:'2026-12-21'};milkSaleAll=async()=>back();",c);
  const first=c.milkSaleSave();await Promise.resolve();await Promise.resolve();
  await c.milkSaleSave();
  assert.equal(updates,1);release({id:19});await first;
  assert.equal(backs,1);
  assert.equal(vm.runInContext('saleUI.saving',c),false);
 });
-test('historical cancellation sends the expected version and reloads only after acknowledgement',async()=>{
+test('today cancellation sends the expected version and reloads only after acknowledgement',async()=>{
  let release,backs=0;
  const {c}=setup({api:(p,m)=>{assert.equal(p,'/api/v2/milk-sales/5?expected_version=2');assert.equal(m,'DELETE');return new Promise(r=>release=r);}});
  c.back=()=>backs++;
- vm.runInContext("saleUI.all=true;saleUI.allRows=[{id:5,version:2}];milkSaleAll=async()=>back();",c);
+ vm.runInContext("saleUI.all=true;saleUI.allRows=[{id:5,version:2,dispatch_date:'2026-12-21'}];milkSaleAll=async()=>back();",c);
  const work=c.milkSaleDeleteRow(5);
  assert.equal(backs,0);release({deleted:true});await work;assert.equal(backs,1);
 });

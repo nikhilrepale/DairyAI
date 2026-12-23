@@ -251,7 +251,20 @@
     if (!navigator.storage?.persist) return false;
     return !!(await navigator.storage.persist());
   }
+  async function recoverySnapshot(scope){
+    if(!scope)throw Error('Missing account scope');
+    const database=await open();
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(['pending','drafts','feed_pending'],'readonly');
+      const prefix=IDBKeyRange.bound(scope+'|',scope+'|\uffff');
+      const pending=tx.objectStore('pending').getAll(prefix),drafts=tx.objectStore('drafts').getAll(prefix);
+      const feed=tx.objectStore('feed_pending').getAll();
+      tx.oncomplete=()=>resolve({format:'dairyai-recovery-v1',scope,queue:pending.result,drafts:drafts.result,
+        feed:feed.result.filter(row=>row.scope===scope),exported_at:new Date().toISOString()});
+      tx.onerror=tx.onabort=()=>reject(tx.error||Error('Recovery read failed'));
+    });
+  }
   global.DairyAICollectorOffline = Object.freeze({ open, get, put, remove, scopeId, rowKey, baseKey,
-    saveRows, snapshots, drafts, allDrafts, pending, enqueue, markAttempt, acknowledge, withSyncLock, feedPending, enqueueFeed, removeFeed, exportBackup, askForDurableStorage,
+    saveRows, snapshots, drafts, allDrafts, pending, enqueue, markAttempt, acknowledge, withSyncLock, feedPending, enqueueFeed, removeFeed, exportBackup, recoverySnapshot, askForDurableStorage,
     snapshotRetentionDays: SNAPSHOT_RETENTION_DAYS });
 })(window);

@@ -387,7 +387,24 @@ def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(..
             'bill_count':len(snapshots),'status':'FINALIZED','period_id':existing.id,
             'owner_subscription_due':str(__import__('app.services.finance_v39',fromlist=['TermAdjustments']).TermAdjustments(db,context.dairy.id,start,end).owner_subscription)}
     service=SettlementService(db,context.dairy.id)
-    preview=service.term_preview(start,end)
+    preview=service.term_preview(start,end,isolate_issues=True)
+    from ..services.bill_presentation import bill_breakdown
+    valid=[]
+    for item in preview['bills']:
+        detail=bill_breakdown(item)
+        if detail['legacy_unknown_deduction'] or any(dec(detail.get(k)) for k in
+                ('credit_detail_difference','deduction_detail_difference','net_difference','outstanding_detail_difference','recovery_detail_difference')):
+            preview['settlement_issues'].append({
+                'kind':'BILL_RECONCILIATION','customer_id':item['customer_id'],'code':item['code'],
+                'name':item['name'],'center_name':item['center_name'],
+                'message':'Bill details do not reconcile; review settlement before finalizing'})
+        else:
+            valid.append(item)
+    if preview['settlement_issues']:
+        preview['bills']=valid
+        preview['bill_count']=len(valid)
+        preview['totals_partial']=True
+        preview['totals']={k:str(sum((dec(b.get(k,0)) for b in valid),ZERO)) for k in preview['totals']}
     for key in ('total_deductions','total_earnings'):
         preview['totals'][key]=str(sum((dec(b.get(key,0)) for b in preview['bills']),ZERO))
     if summary:
@@ -416,10 +433,11 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
     from ..models import Dairy
     db.query(Dairy).filter_by(id=context.dairy.id).with_for_update().first()
     existing=db.query(BillingPeriod).filter_by(dairy_id=context.dairy.id,start_date=body.start,end_date=body.end).first()
-    if body.end > date.today():
-        raise HTTPException(409,'Cannot finalize a period that has not ended yet')
+    from ..services.platform_remittance import india_today
     if existing and existing.status=='FINALIZED':
         return {'period_id':existing.id,'already_finalized':True}
+    if body.end > india_today():
+        raise HTTPException(409,'Cannot finalize a period that has not ended yet')
     overlapping=db.query(BillingPeriod).filter(
         BillingPeriod.dairy_id==context.dairy.id,BillingPeriod.status=='FINALIZED',
         BillingPeriod.start_date<=body.end,BillingPeriod.end_date>=body.start).first()
@@ -695,7 +713,16 @@ def _sale_fingerprint(body):
                                else str(v) for k, v in values.items()})
 
 
+def _assert_today_sale(item, proposed_date=None):
+    from ..services.platform_remittance import india_today
+    day=india_today()
+    if item.dispatch_date != day or (proposed_date is not None and proposed_date != day):
+        raise HTTPException(409, 'Only today’s milk sales can be edited or cancelled')
+
+
 def _sale_price(db, context, body, existing=None):
+    if existing is not None:
+        _assert_today_sale(existing, body.dispatch_date)
     from ..models import MilkRateChart
     from ..services.rate_charts import RateChartService, RateChartError
     service = RateChartService(db, context.dairy.id, context.user.id)
@@ -817,6 +844,7 @@ def cancel_milk_sale(sale_id:int, context:OwnerManagerDep, expected_version:int=
     item=db.query(MilkDispatch).filter_by(id=sale_id,dairy_id=context.dairy.id).with_for_update().first()
     if not item:raise HTTPException(404,'Milk sale not found')
     if item.voided_at is not None:return {'deleted':True}
+    _assert_today_sale(item)
     if item.version!=expected_version:raise HTTPException(409,'Milk sale changed; refresh')
     record_audit(db,context.dairy.id,context.user.id,'milk_sale_cancelled','milk_dispatch',item.id,_sale_payload(item))
     item.voided_at=datetime.now(timezone.utc);item.version+=1;db.commit()
@@ -994,5 +1022,41 @@ def save_credit_register(kind:Literal['ANAMAT','REBATE'],body:CreditBatch,contex
     db.query(SettlementCreditDraft).filter_by(dairy_id=did,start_date=body.start,end_date=body.end,kind=kind).delete()
     for r in body.rows:
         db.add(SettlementCreditDraft(dairy_id=did,customer_id=r.farmer_id,start_date=body.start,end_date=body.end,kind=kind,value=r.value,created_by=context.user.id))
+    db.commit()
+    return {'saved':True}
+
+
+class AnamatReviewIn(DateRange):
+    customer_id: int = Field(gt=0)
+    expected_value: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    value: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+
+
+@router.post('/billing/anamat-review')
+def review_anamat_distribution(body: AnamatReviewIn, context: OwnerDep, db: Session = Depends(get_db)):
+    from ..models import Dairy, SettlementCreditDraft
+    from ..routes.bonus_messages import _assert_payout_unlocked
+    did=context.dairy.id
+    db.query(Dairy.id).filter_by(id=did).with_for_update().one()
+    if (body.start,body.end)!=term_for(body.start):
+        raise HTTPException(422,'Choose a complete settlement term')
+    _assert_payout_unlocked(db,did,body.start,body.end)
+    row=db.query(SettlementCreditDraft).filter_by(dairy_id=did,customer_id=body.customer_id,
+        start_date=body.start,end_date=body.end,kind='ANAMAT').with_for_update().first()
+    if row is None or cash(row.value)!=body.expected_value:
+        raise HTTPException(409,'Distribution changed; refresh the settlement')
+    if body.value>body.expected_value:
+        raise HTTPException(422,'Review cannot increase the scheduled distribution')
+    if body.value:
+        available=SettlementService(db,did).available_anamat(body.start,body.end).get(body.customer_id,ZERO)
+        if body.value>available:
+            raise HTTPException(409,'Anamat balance changed; refresh the settlement')
+    record_audit(db,did,context.user.id,'anamat_distribution_review','settlement_credit_draft',row.id,
+                 {'customer_id':body.customer_id,'before':str(row.value),'after':str(body.value),
+                  'start':str(body.start),'end':str(body.end)})
+    if body.value:
+        row.value=body.value
+    else:
+        db.delete(row)
     db.commit()
     return {'saved':True}

@@ -41,7 +41,7 @@ test('billing renders register immediately, queries full preview once, and keeps
  let paths=[],rendered=[],navigation=[];
  const preview={status:'DRAFT',bills:[{customer_id:1,code:'1',name:'Farmer',payable:80}],unreconciled_v3_count:2,totals:{total_earnings:100,total_deductions:20,payable:80}};
  const c=vm.createContext({state:{page:'billing',lang:'en',start:'2026-12-01',end:'2026-12-10',session:{role:'OWNER'}},t,clean,money,num:x=>x,
- window:{DairyAIOwnerOffline:null},navigator:{onLine:true},ownerOfflineScope:()=> 'tenant',today:()=> '2026-12-20',
+ window:{DairyAIOwnerOffline:null},navigator:{onLine:true},ownerOfflineScope:()=> 'tenant',today:()=> '2026-12-20',dairyDay:()=> '2026-12-20',$$:()=>[],
  $:x=>nodes[x],btn:(label,action,css,extra='')=>'<button data-action="'+action+'" '+extra+'>'+label+'</button>',stat:(k,v)=>k+v,panel:()=>'',go:x=>navigation.push(x),
  api:async p=>{paths.push(p);if(p.includes('/billing/preview'))return preview;if(p.includes('/billing/history'))return [];if(p.includes('platform-fees'))return {dairy_pricing:[],farmer_overrides:[]};throw Error(p);},
  renderSettlementRegister:(_root,rows)=>rendered=rows,alertError:e=>{throw e;}});

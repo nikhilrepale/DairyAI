@@ -213,11 +213,23 @@ def deployment_version(response: Response):
         'service_worker': 'service-worker.js',
         'update_manager': 'pwa-update.js',
         'farmer_html': 'ecosystem/farmer.html',
+        'owner_html': 'index.html', 'collector_html': 'ecosystem/collector.html',
+        'collector_offline': 'ecosystem/collector-offline.js', 'sync_policy': 'ecosystem/sync-policy.js',
     }
     def digest(relative):
         file = root / relative
         return hashlib.sha256(file.read_bytes()).hexdigest()[:12] if file.is_file() else 'MISSING'
-    return {'release': RELEASE, 'pwa_release': RELEASE,
+    # A release must not activate against a partially migrated backend.
+    # Change this required head whenever an expand migration is added.
+    from sqlalchemy import text
+    required_revision = 'a46200000001'
+    try:
+        with engine.connect() as conn:
+            ready = set(conn.execute(text('SELECT version_num FROM alembic_version')).scalars()) == {required_revision}
+    except Exception:
+        ready = False
+    return {'release': RELEASE, 'pwa_release': RELEASE, 'schema_ready': ready,
+            'required_schema_revision': required_revision, 'offline_payload_versions': [1, 2],
             'commit': os.getenv('RENDER_GIT_COMMIT', ''),
             'assets': {name: digest(path) for name, path in assets.items()}}
 

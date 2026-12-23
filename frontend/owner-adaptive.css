@@ -1569,3 +1569,33 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell .v451-home .dai-metric-card{min-height:100px;padding:10px;gap:4px}
 #shell .v451-home .dai-metric-value{font-size:clamp(19px,3vw,28px)}
 #shell .v451-home .dai-metric-value.dai-value-long{font-size:clamp(16px,2vw,22px)}
+
+/* v466: separate mobile sale cards from the desktop register. */
+#shell .v466-sale-cards{display:none}
+#shell .v466-settlement-issue{display:grid;gap:8px;border:1px solid #ead1a4;border-radius:10px;background:#fffaf0;padding:12px;margin:8px 0;min-width:0;overflow-wrap:anywhere}
+#shell .v466-settlement-issue .actions{flex-wrap:wrap}
+#dialog .v466-farmer-single{display:grid;gap:12px}
+#dialog .v466-farmer-single .profile-section{border:1px solid #dbe8df;border-radius:10px;background:white;padding:12px;min-width:0}
+#dialog .v466-farmer-single h3{margin:0 0 10px;color:#214f36;font-size:16px}
+#dialog .v466-farmer-single summary{font-weight:650;cursor:pointer;color:#214f36}
+#dialog .v466-farmer-single details[open]>summary{margin-bottom:10px}
+#dialog .v466-bank-picker{grid-column:1/-1;display:grid;gap:6px;min-width:0}
+#dialog .v466-bank-options{display:grid;max-height:230px;overflow:auto;border:1px solid #cbded0;border-radius:8px;background:white}
+#dialog .v466-bank-choice{display:grid;text-align:left;gap:3px;background:white;color:#1b422d;border:0;border-bottom:1px solid #e4eee7;min-height:48px;padding:8px;overflow-wrap:anywhere}
+#dialog .v466-bank-choice:focus-visible{outline:2px solid #216449;outline-offset:-2px}
+#dialog .v466-bank-choice small{color:#61736a}
+#dialog .v466-bank-add{justify-self:start}
+#dialog .v466-bank-options[hidden],#dialog .v466-farmer-single [hidden],#dialog .farmer-profile .field[hidden]{display:none!important}
+@media(max-width:720px){
+ #shell #view[data-owner-page="milkSales"],#shell #view[data-owner-page="milkSales"] .v464-sale-ledger{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+ #shell .v466-sale-desktop{display:none!important}
+ #shell .v466-sale-cards{display:grid;gap:8px;min-width:0;width:100%}
+ #shell .v466-sale-cards h3{font-size:14px;margin:8px 0 0;color:#214f36}
+ #shell .v466-sale-card{display:grid;gap:5px;padding:12px;border:1px solid #d7e6db;border-radius:10px;background:white;min-width:0;overflow-wrap:anywhere;font-size:15px}
+ #shell .v466-sale-card small{font-size:12px;color:#526c5d}
+ #shell .v466-sale-amount{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:18px;color:#175438}
+ #shell .v466-sale-card .v464-sale-row-actions{border-top:1px solid #e1e9e3;padding-top:8px;justify-content:stretch}
+ #shell .v466-sale-card .v464-sale-row-actions .btn{flex:1;font-size:14px;min-height:44px}
+ #dialog .v466-farmer-single .formgrid{grid-template-columns:minmax(0,1fr)}
+ #dialog .v466-farmer-single input,#dialog .v466-farmer-single select{font-size:16px;min-height:44px}
+}

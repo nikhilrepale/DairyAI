@@ -10,7 +10,7 @@ test('owner and collector get server-assigned rolls without manual code fields',
   assert.match(owner,/function previewFarmerRoll\(/);
   assert.match(owner,/\/api\/v3\/centers\/\$\{Number\(selected\)\}\/next-roll/);
   assert.doesNotMatch(owner,/input\('cCode'/);
-  assert.match(owner,/\{roll,center_id,quantity_litres:quantity/);
+  assert.match(owner,/\{submission_mode:\x27REVIEW\x27,roll,center_id,quantity_litres:quantity/);
   assert.match(collector,/collectorRollPreview/);
   assert.match(collector,/state\.term=created\.code/);
   assert.doesNotMatch(collector,/name="code" maxlength="30"/);

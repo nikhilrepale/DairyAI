@@ -29,7 +29,7 @@ def test_buyer_directory_distinct_historical_and_tenant_isolated(setup):
     assert response.json()['buyers'] == ['Repeat', 'Older Buyer']
 
 
-def test_margin_positive_negative_void_and_pending(setup):
+def test_margin_positive_negative_void_and_pending(setup, monkeypatch):
     client, auth, make, fid, uid, did = setup
     day = date(2026, 12, 12)
     with make() as db:
@@ -51,6 +51,7 @@ def test_margin_positive_negative_void_and_pending(setup):
         return response.json()
 
     assert Decimal(summary()['milk_margin']) == Decimal('180.00')
+    monkeypatch.setattr('app.services.platform_remittance.india_today',lambda:day)
     deletion = client.delete(f'/api/v2/milk-sales/{sale_id}?expected_version=1', headers=auth)
     assert deletion.status_code == 200, deletion.text
     assert Decimal(summary()['milk_margin']) == Decimal('-400.00')

@@ -32,6 +32,7 @@ Collector = Annotated[TenantContext, Depends(require_v3_roles('COLLECTOR'))]
 
 
 class SyncItem(BaseModel):
+    payload_schema_version: Literal[1] | None = Field(None, exclude=True)
     client_request_id: UUID
     farmer_id: int = Field(gt=0)
     collection_date: date

@@ -386,6 +386,15 @@ class PrepareIn(BaseModel):
     correction_reason: str = Field('', max_length=200)
 
 
+class StoredPrepareIn(PrepareIn):
+    # Old offline payloads and persisted measurements may have 3 decimals.
+    # Only the internal approval path accepts them; new interactive edits
+    # still validate with the public one-decimal PrepareIn contract.
+    quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
+    fat: Decimal = Field(gt=0, le=15, max_digits=6, decimal_places=3)
+    snf: Decimal = Field(gt=0, le=20, max_digits=6, decimal_places=3)
+
+
 @router.post('/collections/{collection_id}/prepare')
 @router.post('/collections/{collection_id}/prepare')
 def prepare_collection(collection_id: int, body: PrepareIn, ctx: Staff,
@@ -570,7 +579,7 @@ def confirm_send_eligible(body: BulkCheckIn,ctx:Manager,db:Session=Depends(get_d
     values = {r.collection_id:r for r in db.query(V3MilkValuation).filter(V3MilkValuation.dairy_id==ctx.dairy.id,V3MilkValuation.collection_id.in_(ids)).all()} if ids else {}
     farmers = {r.id:r for r in db.query(Customer).filter(Customer.dairy_id==ctx.dairy.id,Customer.id.in_({r.farmer_id for r in ready})).all()} if ids else {}
     for row in ready:
-        _prepare_impl(row.id,PrepareIn(expected_version=row.version,
+        _prepare_impl(row.id,StoredPrepareIn(expected_version=row.version,
             quantity_litres=row.quantity_litres,fat=row.collector_fat,snf=row.collector_snf),
             ctx,db,send=True,commit=False,prepared=(row,tests.get(row.id),values.get(row.id),farmers[row.farmer_id],charts[(row.milk_type,row.collection_date)]))
     db.commit()
@@ -584,6 +593,7 @@ class PendingBatchIn(BaseModel):
 
 @router.post('/pending-confirm')
 def pending_confirm(body: PendingBatchIn, ctx: Manager, db: Session = Depends(get_db)):
+    lock_dairy_for_collection(db,ctx.dairy.id)
     c = V3MilkCollection
     records = db.query(c, Customer, V3MilkQualityTest, V3MilkValuation).join(
         Customer, and_(Customer.id == c.farmer_id, Customer.dairy_id == ctx.dairy.id)).outerjoin(
@@ -610,7 +620,7 @@ def pending_confirm(body: PendingBatchIn, ctx: Manager, db: Session = Depends(ge
         # a term correction calculated on its original chart). Send it as-is;
         # no active-chart lookup or repricing is needed to acknowledge it.
         if row.state == 'PRICED' and row.delivery_state == 'READY':
-            _prepare_impl(row.id, PrepareIn(expected_version=row.version,
+            _prepare_impl(row.id, StoredPrepareIn(expected_version=row.version,
                 quantity_litres=row.quantity_litres, fat=fat, snf=snf),
                 ctx, db, send=True, commit=False, prepared=(row,quality,valuation,farmer,None))
             sent.append(row.id)
@@ -624,7 +634,7 @@ def pending_confirm(body: PendingBatchIn, ctx: Manager, db: Session = Depends(ge
             service.calculate(charts[key], row.quantity_litres, fat, snf)
         except RateChartError:
             skipped.append(row.id); continue
-        _prepare_impl(row.id, PrepareIn(expected_version=row.version, quantity_litres=row.quantity_litres, fat=fat, snf=snf),
+        _prepare_impl(row.id, StoredPrepareIn(expected_version=row.version, quantity_litres=row.quantity_litres, fat=fat, snf=snf),
             ctx, db, send=True, commit=False, prepared=(row,quality,valuation,farmer,charts[key]))
         sent.append(row.id)
     db.commit()
@@ -780,6 +790,9 @@ def scan_to_check(batch_id:int,body:ScanToCheckIn,ctx:Manager,db:Session=Depends
 
 
 class ManualCreateIn(BaseModel):
+    submission_mode: Literal['REVIEW'] | None = None
+    payload_schema_version: Literal[1, 2] | None = Field(None, exclude=True)
+    offline_replay: bool = Field(False, exclude=True)
     # Full-term entry permits a milk type override, as the original term editor did.
     milk_type: Literal['cow','buffalo'] | None = None
     expected_farmer_id: int | None = Field(None, ge=1)
@@ -795,6 +808,10 @@ class ManualCreateIn(BaseModel):
 
     @model_validator(mode='after')
     def input_precision_policy(self):
+        if self.payload_schema_version == 2 and self.submission_mode != 'REVIEW':
+            raise ValueError('Manual payload v2 requires REVIEW intent')
+        if self.submission_mode == 'REVIEW' and self.payload_schema_version != 2:
+            raise ValueError('Review intent requires manual payload v2')
         if self.input_precision == 1 and any(v is not None and v*10 != (v*10).to_integral_value()
             for v in (self.quantity_litres, self.fat, self.snf)):
             raise ValueError('Milk entries permit only one decimal place')
@@ -819,6 +836,10 @@ def _manual_to_check(body, ctx, db, *, commit=True, existing=None, replay_checke
         if existing.collector_id!=ctx.user.id or existing.client_payload_sha256!=digest(body):
             raise HTTPException(409,'Request ID used for different data')
         return _manual_receipt(existing, False)
+    # Never guess historical farmer/type after roll reuse or a category change.
+    # Exact committed receipts above remain replayable.
+    if body.offline_replay and not existing and (body.expected_farmer_id is None or body.milk_type is None):
+        raise HTTPException(409, 'Legacy offline entry needs farmer and milk type verification; preserve the original')
     if prepared is None:
         _open_term(db,ctx.dairy.id,body.collection_date)
         query=db.query(Customer,FarmerMasterProfile,CenterFarmer).outerjoin(
@@ -881,8 +902,11 @@ def _manual_to_check(body, ctx, db, *, commit=True, existing=None, replay_checke
             chart=RateChartService(db,ctx.dairy.id,ctx.user.id).get_active_chart(milk_type,body.collection_date)
         except RateChartError as exc:
             raise HTTPException(422,str(exc)) from exc
-        priced = _prepare_impl(row.id, PrepareIn(expected_version=row.version,quantity_litres=body.quantity_litres,
-            fat=body.fat,snf=body.snf),ctx,db,send=True,commit=False,prepared=(row,None,None,c,chart))
+        # ManualCreateIn already validates bounds and the versioned input precision.
+        # Public PrepareIn is one-decimal for NEW edits, but historical queued
+        # measurements may have three decimals. Preserve them without rounding.
+        priced = _prepare_impl(row.id, StoredPrepareIn(expected_version=row.version,quantity_litres=body.quantity_litres,
+            fat=body.fat,snf=body.snf),ctx,db,send=body.submission_mode != 'REVIEW',commit=False,prepared=(row,None,None,c,chart))
         if commit: db.commit()
         else: db.flush()
     except IntegrityError as exc:

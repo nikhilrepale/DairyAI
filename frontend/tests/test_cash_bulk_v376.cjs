@@ -47,7 +47,7 @@ test('bulk milk approval prices stored readings with rate charts and skips incom
  assert.match(owner,/@router.post\('\/confirm-send-eligible'\)/);
  assert.match(owner,/V3MilkCollection.collector_fat.isnot\(None\)/);
  assert.match(owner,/V3MilkCollection.collector_snf.isnot\(None\)/);
- assert.match(owner,/_prepare_impl\(row.id,PrepareIn/);
+ assert.match(owner,/_prepare_impl\(row.id,StoredPrepareIn/);
  assert.match(owner,/ctx,db,send=True,commit=False/);
  assert.match(app,/data-review-amount/);
  assert.match(app,/workflowSendEligible:sendEligibleReview/);

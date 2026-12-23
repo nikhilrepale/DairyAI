@@ -25,6 +25,14 @@ def term_for(day: date) -> tuple[date, date]:
     end = 10 if start == 1 else 20 if start == 11 else last
     return date(day.year, day.month, start), date(day.year, day.month, end)
 
+class SettlementIssue(HTTPException):
+    """An expected farmer-specific financial conflict, not a programming/DB error."""
+    def __init__(self, kind, customer, center_name, message, **details):
+        self.issue = dict(kind=kind, customer_id=customer.id, code=customer.code,
+                          name=customer.name, center_name=center_name, message=message, **details)
+        super().__init__(409, self.issue)
+
+
 class SettlementService:
     def __init__(self, db: Session, dairy_id: int):
         self.db, self.dairy_id = db, dairy_id
@@ -98,7 +106,7 @@ class SettlementService:
         self._ignore_distribution = True
         try:
             return {b['customer_id']: max(ZERO, cash(b['anamat_balance']))
-                    for b in self.term_preview(start, end, include_inactive=True)['bills']}
+                    for b in self.term_preview(start, end, include_inactive=True, isolate_issues=True)['bills']}
         finally:
             self._ignore_distribution = False
 
@@ -194,7 +202,7 @@ class SettlementService:
         try:
             recovery = allocate(total_earnings, current, prior, planned, self.recovery_priority(), end)
         except ValueError as exc:
-            raise HTTPException(409, str(exc)) from exc
+            raise SettlementIssue('RECOVERY_REVIEW', customer, self._center_name(customer.center_id), str(exc)) from exc
         repayments = recovery['repayments']
         categories = recovery['categories']
         def recovered(category):
@@ -217,8 +225,11 @@ class SettlementService:
         if distribution:
             # Do not let a distribution finance its own savings deposit.
             without_distribution = allocate(total_earnings-distribution, current, prior, planned, self.recovery_priority(), end)
-            if distribution > cash(accumulated) + cash(without_distribution['categories']['anamat']['recovered']):
-                raise HTTPException(409, 'Anamat distribution exceeds actually funded savings; review distribution or recovery priority')
+            funded = max(ZERO, cash(accumulated) + cash(without_distribution['categories']['anamat']['recovered']))
+            if distribution > funded:
+                raise SettlementIssue('ANAMAT_SHORTFALL', customer, self._center_name(customer.center_id),
+                    'Anamat distribution exceeds actually funded savings; review distribution or recovery priority',
+                    requested=str(distribution), available=str(funded), shortfall=str(cash(distribution-funded)))
         difference_lines = additional.get('difference_lines') or []
         if litres > ZERO and difference_lines:
             weighted_difference = sum((dec(line.get('per_litre',0)) * dec(next((r['litres'] for r in milk_lines if r['scan_row_id'] == line.get('scan_row_id')),0)) for line in difference_lines),ZERO)
@@ -290,15 +301,22 @@ class SettlementService:
         group('credits', drafts(self.db,self.dairy_id,start,end), 'customer_id')
         return data
 
-    def term_preview(self, start:date, end:date, *, include_inactive=False):
+    def term_preview(self, start:date, end:date, *, include_inactive=False, isolate_issues=False):
         # Include recently inactive farmers with historical/financial activity.
         # An inactive farmer must not lose their earned settlement.
         customers=self.db.query(Customer).filter_by(dairy_id=self.dairy_id).order_by(Customer.code).all()
         bills=[]
+        issues=[]
         self._batch = self._prefetch(start,end)
         try:
             for c in customers:
-                bill=self.customer_preview(c,start,end)
+                try:
+                    bill=self.customer_preview(c,start,end)
+                except SettlementIssue as exc:
+                    if not isolate_issues:
+                        raise
+                    issues.append(exc.issue)
+                    continue
                 if include_inactive or c.active or bill['has_activity']:
                     bills.append(bill)
         finally:
@@ -306,7 +324,7 @@ class SettlementService:
         if (start,end) not in self._term_adjustments:
             from .finance_v39 import TermAdjustments
             self._term_adjustments[(start,end)]=TermAdjustments(self.db,self.dairy_id,start,end)
-        return {'start':iso(start),'end':iso(end),'bills':bills,
+        return {'start':iso(start),'end':iso(end),'bills':bills,'settlement_issues':issues,'totals_partial':bool(issues),
             **self.reconciliation(start,end).details(),
             'totals':{key:str(sum((dec(b[key]) for b in bills),ZERO)) for key in
               ('litres','milk_amount','feed_amount','advance_principal','advance_interest','anamat_amount',
@@ -343,7 +361,8 @@ class SettlementService:
         return sorted(results,key=lambda r:(r['date'],str(r['code'])),reverse=True)
 
     def business_report(self,start,end):
-        preview=self.term_preview(start,end)
+        preview=self.term_preview(start,end,isolate_issues=True)
+        partial=preview['totals_partial']
         # Per-litre differences and annual rebates change the dairy's milk procurement cost.
         # Platform fees are a split of that cost, NOT an additional expense.
         milk_cost=(dec(preview['totals']['milk_amount'])+dec(preview['totals'].get('difference_amount'))
@@ -358,10 +377,11 @@ class SettlementService:
         milk_revenue=sum((cash(x.amount) for x in sales),ZERO)
         other_cost=sum((cash(x.amount) for x in expenses),ZERO)
         other_cost+=dec(preview.get('owner_subscription_due',0))
-        return {'start':iso(start),'end':iso(end),'litres':preview['totals']['litres'],
-            'milk_cost':str(milk_cost),'milk_revenue':str(milk_revenue),
+        return {'start':iso(start),'end':iso(end),'litres':None if partial else preview['totals']['litres'],
+            'milk_cost':None if partial else str(milk_cost),'milk_revenue':str(milk_revenue),
             'feed_revenue':str(feed_rev),'feed_cost':str(feed_cost),
             'feed_margin':str(cash(feed_rev-feed_cost)), 'expenses':str(other_cost),
-            'estimated_surplus':str(cash(milk_revenue-milk_cost+feed_rev-feed_cost-other_cost)) if sales else None,
-            'complete':bool(sales),'milk_dispatch_count':len(sales),
-            'note':'Estimated operating surplus, not audited profit. Enter all sales and expenses.' if sales else 'Add milk dispatch/sales to calculate margin.'}
+            'estimated_surplus':str(cash(milk_revenue-milk_cost+feed_rev-feed_cost-other_cost)) if sales and not partial else None,
+            'settlement_issues':preview['settlement_issues'],
+            'complete':bool(sales) and not partial,'milk_dispatch_count':len(sales),
+            'note':'Resolve the settlement issues before calculating surplus.' if partial else 'Estimated operating surplus, not audited profit. Enter all sales and expenses.' if sales else 'Add milk dispatch/sales to calculate margin.'}

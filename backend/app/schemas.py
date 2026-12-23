@@ -223,6 +223,7 @@ class FeedSaleItemIn(BaseModel):
 
 
 class FeedSaleIn(BaseModel):
+    payload_schema_version: Literal[1] | None = Field(None, exclude=True)
     customer_id: int = Field(gt=0)
     sale_date: date
     idempotency_key: str = Field(min_length=8, max_length=100)

@@ -183,7 +183,7 @@
       <div id="syncProgress" class="syncProgress" role="status" aria-live="polite" hidden></div><div id="syncReceipt" class="syncReceipt" role="status" aria-live="polite" hidden></div>
     </section>
     <div id="advancedTools" class="collectorAdvanced" hidden><h3>अधिक साधने</h3>
-      <div class="collectorAdvancedActions"><button type="button" id="changeCollectorPassword" class="outline">PIN बदला</button>${!window.DairyAIInstall?.installed?.()?'<button type="button" id="collectorInstallApp" class="outline">↓ ॲप इन्स्टॉल करा</button>':''}<button type="button" id="collectorCheckUpdate" class="outline">↻ अ‍ॅप अपडेट तपासा</button><button id="backupCsv" class="outline" type="button">CSV बॅकअप</button><button id="restoreCsv" class="outline" type="button">बॅकअप परत</button><button id="reviewIssues" class="outline" type="button">संघर्ष तपासा</button><button id="machineHelp" class="outline" type="button">CSV आयात</button></div>
+      <div class="collectorAdvancedActions"><button type="button" id="changeCollectorPassword" class="outline">PIN बदला</button>${!window.DairyAIInstall?.installed?.()?'<button type="button" id="collectorInstallApp" class="outline">↓ ॲप इन्स्टॉल करा</button>':''}<button type="button" id="collectorCheckUpdate" class="outline">↻ अ‍ॅप अपडेट तपासा</button><button id="backupCsv" class="outline" type="button">CSV बॅकअप</button><button id="backupAll" class="outline" type="button">सर्व प्रलंबित नोंदींचा बॅकअप</button><button id="restoreCsv" class="outline" type="button">बॅकअप परत</button><button id="reviewIssues" class="outline" type="button">संघर्ष तपासा</button><button id="machineHelp" class="outline" type="button">CSV आयात</button></div>
       <input id="restoreFile" type="file" accept=".csv,text/csv" hidden><input id="csvFile" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" hidden>
     </div>
     <div id="feedPanel" hidden><div class="todayHeader"><div><h2>पशुखाद्य विक्री</h2><p>नवीन विक्री · बदल फक्त मालक करेल</p></div></div>
@@ -204,7 +204,7 @@
  $('#farmerSearch').oninput=e=>{state.term=e.target.value.trim();void loadLocalSearch()};
  $('#clearSearch').onclick=()=>{if(!canDiscard())return;$('#farmerSearch').value='';state.term='';void loadLocalSearch()};
  $('#more').onclick=()=>void loadLocalSearch(true);$('#saveNext').onclick=()=>void saveActive(true);
- $('#backupCsv').onclick=downloadBackup;$('#reviewIssues').onclick=showConflicts;
+ $('#backupCsv').onclick=downloadBackup;$('#backupAll').onclick=async()=>{try{const scope=state.scope,snapshot=await store.recoverySnapshot(scope);if(scope!==state.scope)throw Error('Account changed');window.DairyAISyncPolicy.downloadRecovery(snapshot,'collector');}catch(e){notification(e.message,true);}};$('#reviewIssues').onclick=showConflicts;
  $('#restoreCsv').onclick=()=>$('#restoreFile').click();$('#restoreFile').onchange=e=>{if(e.target.files[0])recoverBackup(e.target.files[0]);e.target.value=''};
  $('#addFarmer').onclick=registerModal;$('#machineHelp').onclick=()=>$('#csvFile').click();$('#csvFile').onchange=e=>{if(e.target.files[0])importCsv(e.target.files[0]);e.target.value=''};
  $('#todayRefresh').onclick=()=>void refreshToday(true);$('#todaySearch').oninput=renderToday;
@@ -651,7 +651,7 @@
      collector_fat:fat,collector_snf:snf,
      operation:row.collection_id?'CORRECT':'CREATE',collection_id:row.collection_id||null,
      expected_version:row.collection_id?row.version:null,
-     client_request_id:prev?.client_request_id||uuid(),sync_attempted:false,sync_protocol:429,created_at:prev?.created_at||new Date().toISOString(),retry_count:0,updated_at:new Date().toISOString(),
+     client_request_id:prev?.client_request_id||uuid(),sync_attempted:false,sync_protocol:429,payload_schema_version:1,created_at:prev?.created_at||new Date().toISOString(),retry_count:0,updated_at:new Date().toISOString(),
      status:'QUEUED',last_error:''};
    await store.enqueue(next); // Resolves only after IndexedDB commit.
    state.queueMap.set(row.id,next);
@@ -804,7 +804,11 @@
    try {
      const ran=await store.withSyncLock(scope,async renew=>{
        while(same()){
-         const queue=(await store.feedPending(scope)).filter(x=>x.status==='QUEUED')
+         const records=await store.feedPending(scope);
+         for(const row of records.filter(x=>x.status==='QUEUED'&&!policy.supported(x))){
+           row.status='REVIEW';row.last_error='Unsupported offline payload; preserve original';await store.enqueueFeed(row);
+         }
+         const queue=records.filter(x=>x.status==='QUEUED')
            .sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
          if(!queue.length)break;
          const wait=Math.max(0,(queue[0].next_attempt_at||0)-Date.now());
@@ -814,7 +818,7 @@
            .map(x=>({...x,retry_count:(x.retry_count||0)+1,last_attempt_at:new Date().toISOString()}));
          for(const row of chunk)await store.enqueueFeed(row);
          let response,error;
-         try{response=await api('/api/v3/collector/feed-sales/batch','POST',{sales:chunk.map(x=>x.payload)});}
+         try{response=await policy.isolate422(sales=>api('/api/v3/collector/feed-sales/batch','POST',{sales}),chunk.map(x=>policy.wire(x,x.payload)),'idempotency_key');}
          catch(e){error=e;}
          // Never remove a row without a matching positive acknowledgement.
          let deferred=false;
@@ -864,7 +868,7 @@
    }
  }
  function syncPayload(p) {
-   return {client_request_id:p.client_request_id,farmer_id:p.farmer_id,
+   return {payload_schema_version:1,client_request_id:p.client_request_id,farmer_id:p.farmer_id,
      collection_date:p.collection_date,shift:p.shift,milk_type:p.milk_type,
      collector_fat:p.collector_fat??null,collector_snf:p.collector_snf??null,
      quantity_litres:p.quantity_litres,operation:p.operation,...(p.input_precision===1?{input_precision:1}:{}),
@@ -934,6 +938,9 @@
              await store.put('pending',allQueue[i]);
            }
          }
+         for(const row of allQueue.filter(x=>x.status==='QUEUED'&&!window.DairyAISyncPolicy.supported(x))){
+           row.status='REVIEW';row.last_error='Unsupported offline payload; preserve original';row.retry_exhausted=false;await store.put('pending',row);
+         }
          const queue=allQueue.filter(x=>x.status==='QUEUED')
            .sort((a,b)=>String(a.created_at||a.updated_at).localeCompare(String(b.created_at||b.updated_at)));
          const held=new Set((await store.allDrafts(scope)).map(x=>x.key));
@@ -964,7 +971,7 @@
            if(row&&p.collection_date===state.date&&p.shift===state.shift){row.localState='syncing';paintStatus(state.rows.indexOf(row));}
          }
          try{
-           const response=await api('/api/v3/collector/collections/batch','POST',{entries:attempted.map(syncPayload),queue_metrics:window.DairyAISyncPolicy?.summarize(allQueue,drainStarted)});
+           const response=await window.DairyAISyncPolicy.isolate422(entries=>api('/api/v3/collector/collections/batch','POST',{entries,queue_metrics:window.DairyAISyncPolicy?.summarize(allQueue,drainStarted)}),attempted.map(syncPayload),'client_request_id');
            let missing=false;
            for(const p of attempted){
              const out=response.results?.find(x=>x.client_request_id===p.client_request_id);
@@ -1247,7 +1254,7 @@
        button.disabled=true;button.textContent='विक्री जतन करत आहोत…';error.hidden=true;
        try{
          if(!state.cacheAvailable||!state.scope)throw Error('या फोनवर सुरक्षित ऑफलाइन जतन उपलब्ध नाही. इंटरनेट जोडून पुन्हा प्रयत्न करा.');
-         const pending={key:body.idempotency_key,scope:state.scope,payload:body,status:'QUEUED',created_at:new Date().toISOString(),farmer_name:farmer.name,farmer_code:farmer.code,product_name:order.product.name,quantity:order.quantity,unit:order.product.unit,estimated_amount:order.amount};
+         const pending={key:body.idempotency_key,scope:state.scope,payload:body,payload_schema_version:1,status:'QUEUED',created_at:new Date().toISOString(),farmer_name:farmer.name,farmer_code:farmer.code,product_name:order.product.name,quantity:order.quantity,unit:order.product.unit,estimated_amount:order.amount};
          await store.enqueueFeed(pending);
          state.feedQueue=await store.feedPending(state.scope);
          closeOverlay();
@@ -1262,13 +1269,13 @@
  window.DairyAIUpdateGuard=async()=>{
    // Unauthenticated login/setup pages are safe to update (IDB is untouched).
    if(!state.token)return {home:!!$('#collectorPassword')||!!$('#d461CollectorSetup'),blocked:!!$('#collectorLoginSubmit')?.disabled||!!$('#d461CollectorSetup button[type=submit]')?.disabled};
-   const home=!!state.token&&!!state.scope&&['milk','today'].includes(state.view)&&!state.writes.size&&!state.busy.size;
+   const home=!!state.token&&!!state.scope&&['milk','today'].includes(state.view)&&!state.rows.some(r=>r.dirty)&&!state.writes.size&&!state.busy.size&&!!$('#dialog')?.hidden;
    if(!home)return {home:false,blocked:true};
    if(!state.cacheAvailable)return {home:true,blocked:true,message:'या फोनवरील नोंदी तपासता आल्या नाहीत. आधी नोंदी सुरक्षित करा.'};
    const scope=state.scope;
    const [pending,drafts,feed]=await Promise.all([store.pending(scope),store.allDrafts(scope),store.feedPending(scope)]);
    const count=pending.length+drafts.length+feed.length;
-   return {home:state.scope===scope&&['milk','today'].includes(state.view),blocked:!!(count||state.syncing||state.feedSyncing||state.writes.size||state.busy.size),message:count?count+' नोंदी जतन / Sync करणे बाकी आहे.':undefined};
+   return {home:state.scope===scope&&['milk','today'].includes(state.view)&&!state.rows.some(r=>r.dirty)&&!!$('#dialog')?.hidden,blocked:!!(count||state.syncing||state.feedSyncing||state.writes.size||state.busy.size),message:count?count+' नोंदी जतन / Sync करणे बाकी आहे.':undefined};
  };
  if('serviceWorker' in navigator)navigator.serviceWorker.register('/service-worker.js',{updateViaCache:'none'}).catch(()=>{});
  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&!e.defaultPrevented){e.preventDefault();saveAll();}});

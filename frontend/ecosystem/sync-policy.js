@@ -31,5 +31,38 @@
     return {...row,...(row.status==='REVIEW'?{status:'QUEUED'}:{}),
       retry_exhausted:false,error:null,last_error:'',next_attempt_at:Math.max(Date.now(),row.next_attempt_at||0)};
   }
-  window.DairyAISyncPolicy=Object.freeze({...config,summarize,batchDelay,reconnectDelay,retryDelay,classify,deferred,recover});
+  // Missing version is the original v1 wire contract. Never rewrite an unknown version.
+  const payloadSchemaVersion=1;
+  const supported=row=>row.payload_schema_version===undefined||row.payload_schema_version===payloadSchemaVersion||
+    (row.payload_schema_version===2&&row.path==='/api/v3/owner/workflow/manual'&&row.body?.submission_mode==='REVIEW');
+  function wire(row,body){
+    if(!supported(row))throw Object.assign(Error('Unsupported offline payload version; keep original'),{status:422});
+    return {...body,payload_schema_version:row.payload_schema_version??payloadSchemaVersion};
+  }
+  function ownerWire(row){
+    if(row.path==='/api/v3/owner/workflow/manual')return {...wire(row,row.body),offline_replay:true};
+    if(row.path==='/api/feed/sales')return wire(row,row.body);
+    if(row.path==='/api/feed/sales/bulk')return {...row.body,sales:row.body.sales.map(body=>wire(row,body))};
+    throw Object.assign(Error('Unsupported offline endpoint; keep original'),{status:422});
+  }
+  // A single malformed old entry can fail Pydantic validation before the
+  // per-row handler. Split only on 422; never on ambiguous network failures.
+  async function isolate422(send,items,key){
+    try{return await send(items);}
+    catch(error){
+      if(error.status!==422)throw error;
+      if(items.length===1)return {results:[{[key]:items[0][key],state:'invalid',status_code:422,error:error.message}]};
+      const middle=Math.ceil(items.length/2);
+      const first=await isolate422(send,items.slice(0,middle),key);
+      const second=await isolate422(send,items.slice(middle),key);
+      return {results:[...(first.results||[]),...(second.results||[])]};
+    }
+  }
+  function downloadRecovery(snapshot,role){
+    const blob=new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download='DairyAI-'+role+'-pending-'+new Date().toISOString().slice(0,10)+'.json';
+    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+  }
+  window.DairyAISyncPolicy=Object.freeze({...config,summarize,batchDelay,reconnectDelay,retryDelay,classify,deferred,recover,payloadSchemaVersion,supported,wire,ownerWire,isolate422,downloadRecovery});
 })();

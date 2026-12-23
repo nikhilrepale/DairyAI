@@ -1,106 +1,100 @@
-/* DairyAI safe updates: stage first, then reload only the consenting idle client. */
+/* v466: routine updates are silent. A waiting worker must obtain permission
+   from every live window; old/unknown pages veto and use the normal SW lifecycle. */
 (()=>{
  'use strict';
  if(!('serviceWorker' in navigator)||!window.isSecureContext)return;
- const RELEASE='464'; // Keep in sync with /api/version.
- const ui=window.DairyAIPrompt;
- const role=ui?.roleFor()||'owner';
- let pending=null,available='',reloadPending=false,activating=false,lastCheck=0,registration=null,dialog=null,dismissed='',checking=false,presenting=false;
- let retryTimer=null,waitForClear=false,hadController=!!navigator.serviceWorker.controller;
- function editing(){
-   const a=document.activeElement;
-   return !!(a&&a.matches?.('input:not([type="button"]):not([type="submit"]),textarea,select,[contenteditable="true"]'));
- }
+ const RELEASE='466'; // Keep in sync with /api/version and the shell cache.
+ const sw=navigator.serviceWorker;
+ let registration=null,checking=false,lastCheck=0,reloadPending=false,reloading=false;
+ let lease=null,timer=null,hadController=!!sw.controller;
+ // inert prevents pointer/focus interaction; capture document shortcuts too.
+ for(const type of ['keydown','click','submit','beforeinput','pointerdown'])
+   document.addEventListener(type,event=>{if(lease||reloading){event.preventDefault();event.stopImmediatePropagation();}},true);
+ const editing=()=>!!document.activeElement?.matches?.('input:not([type="button"]):not([type="submit"]),textarea,select,[contenteditable="true"]');
  async function guard(){
    try{
-     const detail=window.DairyAIUpdateGuard?await window.DairyAIUpdateGuard():{home:true,blocked:false};
-     return {...detail,home:detail.home&&!editing()&&!document.querySelector('dialog[open]:not(.dai-pwa-dialog)')};
-   }catch{return {home:false,blocked:true};}
+     if(!window.DairyAIUpdateGuard||editing()||window.DairyAIPrompt?.busy()||
+        document.querySelector('dialog[open],.farmer-modal:not([hidden]),.farmer-sheet:not([hidden])'))return false;
+     const detail=await window.DairyAIUpdateGuard();
+     return !!detail.home&&!detail.blocked&&!editing()&&!window.DairyAIPrompt?.busy()&&!document.querySelector('dialog[open]');
+   }catch{return false;}
  }
+ function release(id){
+   if(!lease||lease.id!==id)return;
+   clearTimeout(lease.timer);
+   document.body.inert=lease.wasInert;
+   lease=null;
+ }
+ function defer(){
+   if(timer)return;
+   timer=setTimeout(()=>{timer=null;void attempt();},5000);
+ }
+ async function reloadWhenSafe(){
+   if(reloading||!reloadPending||document.hidden)return;
+   if(!await guard()){defer();return;}
+   // Freeze input while doing the final async local-storage check.
+   const previous=document.body.inert;
+   document.body.inert=true;
+   if(!await guard()){document.body.inert=previous;defer();return;}
+   reloading=true;location.reload();
+ }
+ async function attempt(){
+   if(document.hidden||!navigator.onLine||reloading)return;
+   if(reloadPending){await reloadWhenSafe();return;}
+   if(!registration?.waiting||!sw.controller)return;
+   if(!await guard()){defer();return;}
+   // The waiting worker coordinates all tabs; never tell it to skipWaiting directly.
+   registration.waiting?.postMessage({type:'DAIRYAI_REQUEST_SAFE_UPDATE',protocol:1});
+   defer();
+ }
+ sw.addEventListener('message',async event=>{
+   const msg=event.data||{};
+   if(msg.type==='DAIRYAI_RELEASE_UPDATE'){release(msg.id);defer();return;}
+   if(msg.type!=='DAIRYAI_PREPARE_UPDATE'||msg.protocol!==1||!event.ports?.[0])return;
+   const reply=ok=>event.ports[0].postMessage({id:msg.id,ok});
+   // Only our current waiting worker can ask to freeze the app.
+   if(event.source!==registration?.waiting||lease||reloadPending||!navigator.onLine||!await guard()){reply(false);return;}
+   if(lease||event.source!==registration?.waiting||reloadPending){reply(false);return;}
+   const wasInert=document.body.inert;
+   document.body.inert=true;
+   lease={id:msg.id,wasInert,timer:setTimeout(()=>{release(msg.id);defer();},12000)};
+   // Recheck after preventing new input. No update is approved on IDB failure.
+   if(!await guard()||lease?.id!==msg.id){release(msg.id);reply(false);return;}
+   reply(true);
+ });
+ sw.addEventListener('controllerchange',()=>{
+   if(!hadController){hadController=true;return;} // Initial installation.
+   reloadPending=true;
+   if(lease){const id=lease.id;void (async()=>{if(await guard()&&lease?.id===id){reloading=true;location.reload();}else{release(id);void reloadWhenSafe();}})();}
+   else void reloadWhenSafe();
+ });
  function status(message){
-   document.getElementById('dairyai-update-status')?.remove();
-   const toast=document.createElement('div');toast.id='dairyai-update-status';toast.setAttribute('role','status');
-   toast.style.cssText='position:fixed;z-index:2147483647;top:12px;right:12px;max-width:340px;padding:11px 14px;border-radius:10px;background:#114d35;color:#fff;box-shadow:0 4px 18px #0004;font:14px system-ui,sans-serif';
-   toast.textContent=message;document.body.append(toast);setTimeout(()=>toast.remove(),5000);
+   const toast=document.createElement('div');toast.setAttribute('role','status');
+   toast.style.cssText='position:fixed;z-index:2147483647;top:12px;right:12px;max-width:340px;padding:11px 14px;border-radius:10px;background:#114d35;color:#fff;font:14px system-ui,sans-serif';
+   toast.textContent=message;document.body.append(toast);setTimeout(()=>toast.remove(),4000);
  }
- const releaseKey=()=>available||'waiting';
- const defer=()=>{if(retryTimer||(!pending&&!available&&!reloadPending))return;retryTimer=setTimeout(()=>{retryTimer=null;void present();},3000)};
- async function present(){
-   if(presenting||dialog||activating||(!pending&&!reloadPending)||document.hidden||dismissed===releaseKey())return;
-   if(ui?.busy()){defer();return;}
-   presenting=true;
-   try{
-     const safe=await guard();
-     if(!safe.home||(waitForClear&&safe.blocked)){defer();return;}
-     waitForClear=false;
-     if(!ui)return;
-     dialog=ui.open({kind:'update',role,title:'नवीन अपडेट उपलब्ध',detail:ui.names[role]+' ची नवीन आवृत्ती तयार आहे.',
-       action:'↓ ॲप अपडेट करा',later:'नंतर अपडेट करा',
-       onAction:applyUpdate,onDismiss:()=>{dismissed=releaseKey();dialog=null;}});
-     if(!dialog){defer();return;}
-     if(safe.blocked){dialog.showHelp(safe.message||'अपूर्ण किंवा ऑफलाइन नोंदी आधी जतन व Sync करा.',true);dialog.button.textContent='आधी नोंदी पूर्ण करा';}
-   }finally{presenting=false;}
- }
- async function applyUpdate(h){
-   if(activating)return;
-   activating=true;h.button.disabled=true;
-   const safe=await guard();
-   if(!safe.home||safe.blocked){activating=false;waitForClear=true;dialog=null;h.close();defer();return;}
-   if(!navigator.onLine){activating=false;h.button.disabled=false;h.showHelp('इंटरनेट जोडून पुन्हा अपडेट करा.',true);return;}
-   h.button.disabled=true;h.button.textContent='अपडेट सुरू आहे…';
-   let sentActivation=false;
-   try{
-     const reg=registration||await navigator.serviceWorker.getRegistration('/');
-     if(!reg)throw Error('No registration');
-     await reg.update();
-     pending=reg.waiting||pending;
-     if(pending&&pending.state==='installed'){
-       pending.postMessage({type:'DAIRYAI_ACTIVATE_UPDATE'});sentActivation=true;
-       // If activation fails, do not leave the dialog stuck forever.
-       setTimeout(()=>{if(activating){activating=false;h.button.disabled=false;h.button.textContent='↓ ॲप अपडेट करा';h.showHelp('अपडेट पूर्ण झाले नाही. पुन्हा प्रयत्न करा.',true);}},20000);
-       return;
-     }
-     if(reg.installing){h.showHelp('नवीन आवृत्ती डाउनलोड होत आहे. थोड्या वेळाने पुन्हा अपडेट करा.');return;}
-     // A different tab may already have activated the new worker.
-     const finalGuard=await guard();
-     if(reloadPending&&finalGuard.home&&!finalGuard.blocked){location.reload();return;}
-     h.showHelp(reloadPending?'नोंदी आधी जतन करा.':'नवीन आवृत्ती अजून तयार नाही. थोड्या वेळाने पुन्हा प्रयत्न करा.',true);
-   }catch{h.showHelp('अपडेट तपासता आले नाही. इंटरनेट तपासा.',true);}
-   finally{if(!sentActivation){activating=false;h.button.disabled=false;h.button.textContent='↓ ॲप अपडेट करा';}}
- }
- function waiting(worker){if(!worker||!navigator.serviceWorker.controller)return;pending=worker;void present();}
  async function check(manual=false){
-   if(!navigator.onLine){if(manual)status('इंटरनेट उपलब्ध नाही. ऑनलाइन झाल्यावर अपडेट तपासा.');return;}
-   if(checking||(!manual&&Date.now()-lastCheck<60000))return;
+   if(!navigator.onLine){if(manual)status('इंटरनेट उपलब्ध नाही.');return;}
+   if(checking||(!manual&&Date.now()-lastCheck<60000)){void attempt();return;}
    checking=true;lastCheck=Date.now();
    try{
-     const reg=registration||await navigator.serviceWorker.getRegistration('/');
-     if(!reg){if(manual)status('ऑफलाइन सेवा अजून सक्रिय नाही. पान पुन्हा उघडा.');return;}
+     const reg=registration||await sw.getRegistration('/');
+     if(!reg)return;
      registration=reg;await reg.update();
-     const response=await fetch('/api/version',{cache:'no-store'});
-     if(response.ok){const deployed=await response.json();if(deployed.pwa_release&&String(deployed.pwa_release)!==RELEASE){available=String(deployed.pwa_release);if(dismissed==='waiting')dismissed=available;}}
-     if(manual)dismissed='';
-     if(reg.waiting)waiting(reg.waiting);
-     else if(available||reloadPending)void present();
-     else if(manual)status(reg.installing?'नवीन आवृत्ती डाउनलोड होत आहे…':'✓ नवीन अपडेट नाही. DairyAI v'+RELEASE+' चालू आहे.');
-   }catch{if(registration?.waiting)waiting(registration.waiting);else if(manual)status('अपडेट तपासता आले नाही. इंटरनेट आणि सर्व्हर तपासा.');}
-   finally{checking=false;}
+     if(manual)status(reg.waiting||reg.installing||reloadPending?'नवीन आवृत्ती सुरक्षितपणे आपोआप सुरू होईल.':'DairyAI v'+RELEASE+' चालू आहे.');
+   }catch{if(manual)status('अपडेट तपासता आले नाही. इंटरनेट तपासा.');}
+   finally{checking=false;void attempt();}
  }
- const versionLabel=document.createElement('small');versionLabel.id='dairyai-version-label';versionLabel.textContent='DairyAI v'+RELEASE;
- versionLabel.style.cssText='position:fixed;top:2px;right:5px;z-index:1000;font:10px system-ui;color:#64748b;pointer-events:none';document.body.append(versionLabel);
+ const label=document.createElement('small');label.id='dairyai-version-label';label.textContent='DairyAI v'+RELEASE;
+ label.style.cssText='position:fixed;top:2px;right:5px;z-index:1000;font:10px system-ui;color:#64748b;pointer-events:none';document.body.append(label);
  window.DairyAIUpdate=Object.freeze({check,version:RELEASE});
- navigator.serviceWorker.addEventListener('controllerchange',async()=>{
-   if(!hadController){hadController=true;return;}
-   const requested=activating;activating=false;pending=null;reloadPending=true;
-   if(requested){const safe=await guard();if(safe.home&&!safe.blocked){location.reload();return;}}
-   if(dialog){dialog.button.disabled=false;dialog.button.textContent='↓ ॲप अपडेट करा';}
-   void present();
- });
- navigator.serviceWorker.register('/service-worker.js',{scope:'/',updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(reg=>{
-   registration=reg;if(reg.waiting)waiting(reg.waiting);
-   reg.addEventListener('updatefound',()=>{const worker=reg.installing;if(worker)worker.addEventListener('statechange',()=>{if(worker.state==='installed'&&navigator.serviceWorker.controller)waiting(reg.waiting||worker);});});
-   void check();window.addEventListener('online',()=>void check());window.addEventListener('focus',()=>void check());
-   document.addEventListener('visibilitychange',()=>{if(!document.hidden){void check();void present();}});
+ sw.register('/service-worker.js',{scope:'/',updateViaCache:'none'}).then(()=>sw.ready).then(reg=>{
+   registration=reg;
+   reg.addEventListener('updatefound',()=>{const worker=reg.installing;worker?.addEventListener('statechange',()=>{if(worker.state==='installed')void attempt();});});
+   void check();
+   window.addEventListener('online',()=>{void check();void attempt();});
+   window.addEventListener('focus',()=>{void check();void attempt();});
+   document.addEventListener('visibilitychange',()=>{if(!document.hidden){void check();void attempt();}});
    setInterval(()=>void check(),30*60*1000);
  }).catch(()=>{});
 })();
