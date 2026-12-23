@@ -103,7 +103,7 @@ def main():
             else: r.fulfill(status=404, body='missing')
 
         page.route('http://localhost:8765/**', route)
-        page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');localStorage.setItem('dairyai_language','en');")
+        page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');localStorage.setItem('dairyai_language','en');localStorage.setItem('dairyai-install-choice-v463-owner','later');")
         page.goto('http://localhost:8765/owner/')
         page.wait_for_function("document.querySelector('.incoming strong')?.textContent.includes('63.5')")
         assert page.locator('.incoming').get_attribute('title') == 'Milk entries'
@@ -158,7 +158,7 @@ def main():
         page.set_viewport_size({'width':360,'height':800})
         page.wait_for_function("!document.querySelector('#shell').classList.contains('owner-register-tight')")
         assert page.locator('#quickRegister [data-rank="1"]').is_visible()
-        page.locator('.milk-work-back').click()
+        page.locator('#ownerPageBack').click()
         page.locator('.outgoing').click()
         page.locator('#milkSaleForm').wait_for()
         assert page.locator('.milk-work-tabs [role=tab]').count() == 2
@@ -180,24 +180,28 @@ def main():
         page.wait_for_function("document.querySelector('#milkSaleLitres')?.value === ''")
         assert page.locator('#milkSaleBuyerPick').input_value()=='Buyer A'
         page.locator('[data-action=milkSaleAll]').click()
-        page.locator('.v464-sale-table').wait_for()
+        page.locator('.v466-sale-card').first.wait_for()
+        assert not page.locator('.v464-sale-table').is_visible()
+        page.set_viewport_size({'width':1024,'height':800})
+        assert page.locator('.v464-sale-table').is_visible()
         assert page.locator('.v464-sale-table th').all_inner_texts()==['Date','Shift','Buyer','Type','Litres','FAT','SNF','Rate ₹/L','Amount ₹','Actions']
+        page.set_viewport_size({'width':360,'height':800})
         assert '1,305' in page.locator('#saleAllRows').inner_text()
         width_check()
         page.locator('#saleAllQuery').fill('missing')
         assert 'No records' in page.locator('#saleAllRows').inner_text()
         page.locator('#saleAllQuery').fill('Buyer A')
-        page.locator('[data-action=milkSaleEdit]').click()
+        page.locator('[data-action=milkSaleEdit]:visible').click()
         assert page.locator('#milkSaleLitres').input_value()=='30'
         page.locator('#milkSaleLitres').fill('31')
         page.locator('#milkSaleForm button[type=submit]').click()
-        page.locator('.v464-sale-table').wait_for()
+        page.locator('.v466-sale-card').first.wait_for()
         assert '1,348.50' in page.locator('#saleAllRows').inner_text()
         assert page.locator('#saleAllQuery').input_value()=='Buyer A'
-        page.locator('[data-action=milkSaleDeleteRow]').click()
+        page.locator('[data-action=milkSaleDeleteRow]:visible').click()
         page.wait_for_function("document.querySelector('#saleAllRows')?.textContent.includes('No records')")
         assert len(writes)==3
-        page.locator('.milk-work-back').click()
+        page.locator('#ownerPageBack').click()
         page.wait_for_function("document.querySelector('.v464-margin strong')?.textContent.includes('2,540')")
         assert page.locator('.v464-margin-negative').count()==1
 

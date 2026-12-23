@@ -1,4 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <symbol id="back" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6M8 12h12"/></symbol>
+  <symbol id="send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4 20-7zM22 2 11 13"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <!-- DairyAI's shared functional pictograms. Inherit the surrounding text color. -->
   <symbol id="milk" viewBox="0 0 24 24"><path d="M7 3h10M8 6h8v3l3 4v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7l3-4zM5 14h14"/></symbol>
   <symbol id="milk-in" viewBox="0 0 24 24"><path d="M5 3h8M6 6h6v3l3 3v1M6 6v3l-3 3v8a1 1 0 0 0 1 1h8M3 14h9M19 12v9m-4-4 4 4 4-4"/></symbol>

@@ -1,26 +1,26 @@
 <!doctype html>
 <html lang="mr">
-<head><meta name="dairyai-release" content="v468-safe-update">
+<head><meta name="dairyai-release" content="v470-compact-navigation">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#123b2b"><meta name="description" content="मराठी डेअरी व्यवस्थापन — दूध, पशुखाद्य आणि १० दिवसांचा हिशोब">
 <link rel="icon" href="/icons/owner-192.png"><link rel="apple-touch-icon" href="/icons/owner-192.png"><link rel="manifest" href="/owner/manifest.webmanifest">
-    <title>DairyAI · सोपी डेअरी व्यवस्थापन</title><link rel="stylesheet" href="/styles.css?v=469">
-    <link rel="stylesheet" href="/owner-mobile-v364.css?v=469">
-    <link rel="stylesheet" href="/remembered-login.css?v=469">
-    <script src="/ecosystem/marathi-typing.js?v=469" defer></script>
-    <link rel="stylesheet" href="/scan-review-v328.css?v=469">
-    <script src="/print-bills.js?v=469" defer></script>
-    <script src="/remembered-login.js?v=469" defer></script>
-    <script src="/offline-status.js?v=469" defer></script>
-    <script src="/ecosystem/sync-policy.js?v=469" defer></script>
-    <script src="/owner-offline.js?v=469" defer></script>
-    <script src="/ecosystem/report-download.js?v=469" defer></script>
-    <script src="/ecosystem/bill-layout.js?v=469" defer></script><script src="/device-session.js?v=469" defer></script><script src="/install-flow.js?v=469" defer></script><script src="/ecosystem/milk-decimal.js?v=469" defer></script><script src="/app.js?v=469" defer></script>
-    <script src="/owner-keyboard-navigation.js?v=469" defer></script>
-    <link rel="stylesheet" href="/owner-adaptive.css?v=469">
-    <link rel="stylesheet" href="/ecosystem/branding.css?v=469">
-    <script src="/ecosystem/pwa-dialog.js?v=469" defer></script><script src="/pwa-install.js?v=469" defer></script>
-<link rel="stylesheet" href="/ecosystem/pwa-dialog.css?v=469"><link rel="stylesheet" href="/ecosystem/input-controls.css?v=469"><link rel="stylesheet" href="/ecosystem/bill-layout.css?v=469"><link rel="stylesheet" href="/ecosystem/activation-v459.css?v=469"><meta name="apple-mobile-web-app-capable" content="yes"></head>
+    <title>DairyAI · सोपी डेअरी व्यवस्थापन</title><link rel="stylesheet" href="/styles.css?v=470">
+    <link rel="stylesheet" href="/owner-mobile-v364.css?v=470">
+    <link rel="stylesheet" href="/remembered-login.css?v=470">
+    <script src="/ecosystem/marathi-typing.js?v=470" defer></script>
+    <link rel="stylesheet" href="/scan-review-v328.css?v=470">
+    <script src="/print-bills.js?v=470" defer></script>
+    <script src="/remembered-login.js?v=470" defer></script>
+    <script src="/offline-status.js?v=470" defer></script>
+    <script src="/ecosystem/sync-policy.js?v=470" defer></script>
+    <script src="/owner-offline.js?v=470" defer></script>
+    <script src="/ecosystem/report-download.js?v=470" defer></script>
+    <script src="/ecosystem/bill-layout.js?v=470" defer></script><script src="/device-session.js?v=470" defer></script><script src="/install-flow.js?v=470" defer></script><script src="/ecosystem/milk-decimal.js?v=470" defer></script><script src="/app.js?v=470" defer></script>
+    <script src="/owner-keyboard-navigation.js?v=470" defer></script>
+    <link rel="stylesheet" href="/owner-adaptive.css?v=470">
+    <link rel="stylesheet" href="/ecosystem/branding.css?v=470">
+    <script src="/ecosystem/pwa-dialog.js?v=470" defer></script><script src="/pwa-install.js?v=470" defer></script>
+<link rel="stylesheet" href="/ecosystem/pwa-dialog.css?v=470"><link rel="stylesheet" href="/ecosystem/input-controls.css?v=470"><link rel="stylesheet" href="/ecosystem/bill-layout.css?v=470"><link rel="stylesheet" href="/ecosystem/activation-v459.css?v=470"><meta name="apple-mobile-web-app-capable" content="yes"></head>
 <body>
 <div id="auth" class="auth-shell"></div>
 <div id="shell" class="shell" hidden>
@@ -30,7 +30,7 @@
     <div class="side-foot"><span class="online-dot"></span><span id="dairyName">डेअरी</span><small>मराठी · सोपे व्यवस्थापन</small><small title="Arrow keys select; Enter opens; F6 switches menus">↑↓ निवडा · Enter उघडा · F6 बदला</small></div>
   </aside>
   <div class="workspace">
-    <header class="topbar"><div class="owner-heading"><img class="dairy-brand" src="/icons/brand.svg" width="30" height="30" alt=""><h1 id="pageTitle">मुख्यपृष्ठ</h1></div>
+    <header class="topbar"><div class="owner-heading"><button id="ownerPageBack" type="button" class="iconbutton v470-page-back" data-action="ownerPageBack" aria-label="मागे जा" title="मागे जा" hidden><svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="/icons/ui.svg#back"/></svg></button><img class="dairy-brand" src="/icons/brand.svg" width="30" height="30" alt=""><h1 id="pageTitle">मुख्यपृष्ठ</h1></div>
       <div class="header-actions"><span id="topTerm" class="small-muted"></span><button class="iconbutton owner-more-head" id="ownerMoreTop" data-action="mobileMenu" type="button" title="More tools" aria-label="More dairy tools" aria-haspopup="dialog" aria-controls="mobileMoreDialog">☰</button><button class="iconbutton" data-action="language" id="langButton" title="Switch language">EN</button><button class="iconbutton" data-action="logout" title="Log out" aria-label="Log out"><svg class="dairy-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#logout"/></svg></button></div>
     </header>
     <div id="ownerSyncStatus" class="notice" role="status" hidden></div><main id="view" class="view" aria-live="polite"></main>
@@ -45,4 +45,4 @@
 </dialog>
 <dialog id="dialog" aria-label="तपशील"><div id="dialogBody"></div></dialog>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
-<script src="/pwa-update.js?v=469" defer></script></body></html>
+<script src="/pwa-update.js?v=470" defer></script></body></html>

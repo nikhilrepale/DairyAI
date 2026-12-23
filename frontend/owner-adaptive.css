@@ -1155,9 +1155,9 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 .quick-duplicate small{display:block;margin:3px 0;font-variant-numeric:tabular-nums}
 .quick-duplicate[hidden]{display:none}
 @media(max-width:720px){
- #shell.owner-milk-workspace :is(.topbar,.mobile-nav){display:none!important}
+ #shell.owner-milk-workspace .mobile-nav{display:none!important}
  #shell.owner-milk-workspace .workspace{padding:4px 5px 5px;min-height:0}
- #shell.owner-milk-workspace .milk-work-tabs.milk-work-tabs-three{display:grid!important;grid-template-columns:minmax(44px,.65fr) repeat(3,minmax(0,1fr));position:sticky;top:0;z-index:20;background:#edf4ed;margin:0 0 4px}
+ #shell.owner-milk-workspace .milk-work-tabs.milk-work-tabs-three{grid-template-columns:minmax(0,1fr);position:sticky;top:0;z-index:20;background:#edf4ed;margin:0 0 4px}
  #shell.owner-milk-workspace .milk-work-tabs .milk-work-back{color:#205e45}
  #shell.owner-milk-workspace.owner-keyboard-edit .compact-term-scroll{max-height:calc(var(--owner-visible-height,100dvh) - 155px)}
 }
@@ -1285,7 +1285,7 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 
 /* v455 — one register pattern.  Compact mobile controls, a wider desktop ledger,
    and progressive disclosure driven by the actual visual viewport. */
-#shell .milk-work-tabs.milk-work-tabs-three{display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px;align-items:stretch}
+#shell .milk-work-tabs.milk-work-tabs-three{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;align-items:stretch}
 #shell .milk-work-tabset{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;min-width:0}
 #shell .milk-work-tabs .milk-work-back{min-width:44px;min-height:44px;padding:0;font-size:22px;line-height:1;color:#185b42}
 #shell .milk-work-tabset .tab{min-width:0;min-height:44px;white-space:normal;line-height:1.2}
@@ -1360,7 +1360,7 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #shell .feed-sales-register{max-width:1060px}
 }
 @media(max-width:720px){
- #shell.owner-milk-workspace .milk-work-tabs.milk-work-tabs-three{grid-template-columns:44px minmax(0,1fr);gap:3px}
+ #shell.owner-milk-workspace .milk-work-tabs.milk-work-tabs-three{grid-template-columns:minmax(0,1fr);gap:3px}
  #shell .milk-work-tabset{gap:3px}
  #shell .milk-work-tabset .tab{font-size:12px;padding:4px 2px;min-height:44px}
  #shell .dai-register-row:not([data-rank="0"]):not([data-rank="1"]){display:none}
@@ -1633,8 +1633,8 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 }
 
 /* v469: narrow people header, one compact filter row, no horizontal spill. */
-#shell .v469-add-farmer{min-width:40px;min-height:40px;width:40px;padding:0;flex-shrink:0;font-size:24px;line-height:1}
-#shell .farmer-register-panel .compact-directory-tools{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 40px;gap:5px;align-items:center}
+#shell .v470-add-farmer{min-height:36px;padding:4px 9px;gap:4px;flex-shrink:0;font-size:12px;line-height:1.2;white-space:nowrap;border-radius:7px}
+#shell .farmer-register-panel .compact-directory-tools{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:5px;align-items:center}
 #shell .farmer-register-panel .directory-compact-head{min-height:0;margin:0 0 5px;padding:0}
 #shell .farmer-financial-register .v469-roll-col{width:8%}
 #shell .farmer-financial-register .farmer-name-col{width:34%}
@@ -1666,11 +1666,6 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #dialog .v469-effective-row small{padding-bottom:10px;white-space:nowrap}
 #dialog .v469-scheduled-rule{display:block;margin-top:7px;color:#52695a}
 @media(max-width:720px){
- #shell.v469-people-workspace .topbar{min-height:42px!important;padding:2px 6px!important;margin-bottom:3px!important;gap:5px}
- #shell.v469-people-workspace .topbar .dairy-brand{display:none}
- #shell.v469-people-workspace .topbar .owner-heading{gap:0;min-width:0}
- #shell.v469-people-workspace .topbar h1{font-size:16px;line-height:1.2;margin:0}
- #shell.v469-people-workspace .topbar .iconbutton{min-height:40px;height:40px;min-width:40px;width:40px;padding:4px}
  #shell.v469-people-workspace .farmer-register-panel{padding:5px!important;margin:0}
  #shell .farmer-register-panel .directory-compact-head{font-size:11px}
  #shell .farmer-financial-register .compact-directory-table{font-size:11px;line-height:1.2}
@@ -1685,7 +1680,57 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 }
 #shell .v469-farmer-share .v469-share-icon{font-size:10px;font-weight:650;white-space:nowrap}
 #dialog #cCentreDraft{grid-column:1/-1}
+
+/* The desktop sales ledger scrolls its table inside the panel at laptop
+   widths, while v466's mobile-card view stays unchanged. */
+#shell .v464-sale-ledger{grid-template-columns:minmax(0,1fr);width:100%}
+#shell .v464-sale-ledger #saleAllRows{min-width:0;max-width:100%}
+/* v470: one secondary header for all owner workspaces; home retains account
+   controls and branding. Keep the existing keyboard-first compact mode. */
+#shell.v470-secondary-page .topbar{
+ background:#123b2b;color:#fff;border-radius:8px;min-height:44px;
+ margin:0 0 5px;padding:2px 7px;gap:6px;align-items:center;
+}
+#shell.v470-secondary-page .topbar .owner-heading{
+ display:flex;flex-direction:row;align-items:center;gap:5px;min-width:0;
+}
+#shell.v470-secondary-page .topbar h1{
+ color:#fff;font-size:clamp(16px,2.1vw,20px);line-height:1.3;margin:0;letter-spacing:0;
+ overflow-wrap:anywhere;
+}
+#shell.v470-secondary-page .topbar .dairy-brand,
+#shell.v470-secondary-page .sidebar .brand,
+#shell.v470-secondary-page .header-actions #topTerm,
+#shell.v470-secondary-page .header-actions #langButton,
+#shell.v470-secondary-page .header-actions [data-action="logout"],
+#shell.v470-secondary-page #dairyai-version-label,
+#shell.v470-secondary-page .footer{display:none!important}
+#shell .topbar .v470-page-back{
+ display:inline-grid;place-items:center;flex:0 0 44px;width:44px;height:44px;
+ min-width:44px;padding:0;color:#fff;border:0;background:transparent;border-radius:6px;
+}
+#shell .topbar .v470-page-back:hover{background:#ffffff20}
+#shell .topbar .v470-page-back:focus-visible{outline:2px solid #c6efd9;outline-offset:-3px}
+#shell .v470-add-farmer .dairy-icon{width:17px;height:17px}
+#shell .farmer-register-panel .directory-compact-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#shell .farmer-register-panel .farmer-register-footer:has(#farmerRegisterMore[hidden]){display:none}
+#shell .farmer-financial-register .v469-share-col{width:12%}
+#shell .v469-share-icon .dairy-icon{width:20px;height:20px}
+#shell:not(.v470-secondary-page) #dairyai-version-label{
+ position:static!important;font-size:9px!important;line-height:1;color:inherit!important;opacity:.75;white-space:nowrap
+}
 @media(max-width:720px){
- #shell.v469-people-workspace .topbar .owner-heading{flex-direction:column;align-items:flex-start;justify-content:center}
- #shell.v469-people-workspace #dairyai-version-label{position:static!important;font-size:9px!important;line-height:1;color:#d0e4d5!important;white-space:nowrap}
+ #shell.v470-secondary-page .workspace{padding-top:5px;padding-inline:5px}
+ #shell.v470-secondary-page .topbar{display:flex;position:relative;backdrop-filter:none}
+ #shell.v470-secondary-page .topbar .header-actions{display:none}
+ #shell.v470-secondary-page.owner-keyboard-edit .topbar,
+ #shell.v470-secondary-page.owner-term-search .topbar,
+ #shell.owner-keyboard-edit .milk-work-tabs,
+ #shell.owner-term-search .milk-work-tabs{display:none!important}
+ #shell .v470-add-farmer{min-height:36px;font-size:12px}
+ #shell .farmer-register-panel .directory-compact-head{margin-bottom:4px}
+ #shell:not(.v470-secondary-page) .owner-heading{flex-wrap:wrap;gap:4px}
+}
+@media print{
+ #shell.v470-secondary-page .topbar{display:none!important}
 }

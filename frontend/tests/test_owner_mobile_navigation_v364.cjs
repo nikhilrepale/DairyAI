@@ -14,6 +14,7 @@ function ownerNavigation(role = 'OWNER', page = 'home', actions = '') {
     querySelector(selector) {
       if (!nodes.has(selector)) nodes.set(selector, {
         innerHTML:'',textContent:'',hidden:false,open:false,addEventListener(){},
+        classList:{toggle(){}},setAttribute(){},
         showModal(){this.open=true},close(){this.open=false},
       });
       return nodes.get(selector);

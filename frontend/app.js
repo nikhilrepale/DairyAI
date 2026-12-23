@@ -363,8 +363,8 @@ state.moreNavOpen=false;
 state.moreCategory='people';
 function navGroup(page){return paymentPages.includes(page)?'billing':peoplePages.includes(page)?'more':
  page==='milkSales'?'milk':['check','scan'].includes(page)?'milk':extraNavPages.includes(page)?'more':page;}
-const pageLabel=id=>{if(id==='milk')return t('दूध खरेदी','Milk purchase');if(id==='milkSales')return t('दूध विक्री','Milk sales');if(id==='management')return t('व्यवस्थापन','Management');if(id==='customers'&&matchMedia('(max-width:720px)').matches)return t('शेतकरी','Farmers');if(id==='check')return state.workflowStage==='TERM'?t('दूध खरेदी','Milk purchase'):t('दूध तपासणी','Milk checking');if(id==='peopleWorkers')return t('संकलक व कर्मचारी','Collectors & staff');if(id==='payroll')return t('कर्मचारी पगार','Monthly Salaries');
- if(id==='anamat')return t('अनामत वितरण','Anamat distribution');if(id==='rebates')return t('बक्षीस / रिबेट','Bakshis / Rebates');if(id==='centers')return t('संकलन केंद्रे','Collection Centres');
+const pageLabel=id=>{if(id==='milk')return t('दूध खरेदी','Milk purchase');if(id==='milkSales')return t('दूध विक्री','Milk sales');if(id==='management')return t('व्यवस्थापन','Management');if(id==='customers')return t('शेतकरी','Farmers');if(id==='check')return state.workflowStage==='TERM'?t('दूध खरेदी','Milk purchase'):t('दूध तपासणी','Milk checking');if(id==='peopleWorkers')return t('संकलक व कर्मचारी','Collectors & staff');if(id==='payroll')return t('कर्मचारी पगार','Monthly Salaries');
+ if(id==='billing')return t('देयके व पगार','Payments & Salary');if(id==='scan')return t('नोंदी स्कॅन करा','Scan records');if(id==='anamat')return t('अनामत वितरण','Anamat distribution');if(id==='rebates')return t('बक्षीस / रिबेट','Bakshis / Rebates');if(id==='centers')return t('संकलन केंद्रे','Collection Centres');
  const item=navItems.find(x=>x[0]===id);return item?t(item[2],item[3]):id};
 function buildNav(){const current=state.page==='management'?'more':navGroup(state.page);
  const visible=navItems.filter(x=>!extraNavPages.includes(x[0]) && x[0]!=='rates' && (x[0]!=='messages'||['OWNER','MANAGER'].includes(state.session?.role)));
@@ -384,13 +384,34 @@ function buildNav(){const current=state.page==='management'?'more':navGroup(stat
  $('#mobileMoreItems').innerHTML=moreGroups.map(g=>`<section class="management-group"><h3>${g.name}</h3><div class="management-list">${g.tools.filter(([page])=>(page!=='messages'||['OWNER','MANAGER'].includes(state.session?.role))&&(page!=='referrals'||state.session?.role==='OWNER')).map(([page,icon,label])=>`<button type="button" ${page.startsWith('@')?`data-action="${page.slice(1)}"`:`data-page="${page}"`} class="management-link"><span aria-hidden="true">${icon}</span><b>${label}</b><span aria-hidden="true">›</span></button>`).join('')}</div></section>`).join('');
  $('#ownerMoreTitle').textContent=t('व्यवस्थापन','Management');
  $('#ownerMoreDescription').hidden=true;
- $('#pageTitle').textContent=state.page==='billing'?t('हिशोब','Accounts'):current==='billing'?t('देयके व पगार','Payments & Salary'):current==='customers'?t('शेतकरी व कर्मचारी','People & Centres'):pageLabel(state.page);
+ syncOwnerPageHeader();
  $('#langButton').textContent=state.lang==='mr'?'EN':'मराठी';$('#dairyName').textContent=state.session?.dairy?.name||'DairyAI';
  $('#topTerm').textContent=`${state.start} — ${state.end}`;
 }
+// Navigation history contains pages only, never draft data or account identifiers.
+const ownerPageTrail=[];
+function trackOwnerPage(page){
+ if(page==='home'){ownerPageTrail.length=0;return;}
+ if(page===state.page)return; // refreshes and language switches are not navigation
+ const previous=ownerPageTrail.lastIndexOf(page);
+ if(previous!==-1)ownerPageTrail.splice(previous);
+ else ownerPageTrail.push(state.page);
+}
+function syncOwnerPageHeader(){
+ const home=state.page==='home',shell=$('#shell'),back=$('#ownerPageBack');
+ shell.classList.toggle('v470-secondary-page',!home);
+ $('#pageTitle').textContent=pageLabel(state.page);
+ if(back){back.hidden=home;back.title=t('मागे जा','Go back');back.setAttribute('aria-label',back.title);}
+}
+function ownerPageBack(){
+ // The same guards used for navigation tabs also protect the new toolbar.
+ if(!ledgerConfirmDiscard()||!studioConfirmDiscard()||!milkSaleConfirmDiscard())return;
+ if(state.page==='scan'&&scanFastDirty()&&!scanFastClose())return;
+ return go(ownerPageTrail.at(-1)||'home');
+}
 function managementPage(){ $('#view').innerHTML=$('#mobileMoreItems').innerHTML; }
 async function go(page,options={}){if(saleUI.saving||rateStudio.loading||feedQuickUI.busy)return;if(page==='milkSales'&&state.page!=='milkSales'){saleUI.day=dairyDay();saleUI.shift=dairyShift();}if(page==='rates'&&state.page!=='rates'&&!state.studioIncoming){state.ratePurpose='PURCHASE';state.rateMilk='cow';rateStudio.model=null;rateStudio.dirty=false;rateStudio.ruleDraft=null;rateStudio.rulesOpen=false;}if(typeof termUI!=='undefined'&&termUI.saving)return;if(state.page==='milk'&&$('#quickMilkForm')){state.quickDraft=value('quickRoll')||value('quickLitres')||value('quickFat')||value('quickSnf')?{scope:ownerOfflineScope(),roll:value('quickRoll'),center:value('quickCenter'),litres:value('quickLitres'),fat:value('quickFat'),snf:value('quickSnf'),day:state.entryDay,shift:state.entryShift}:null;}
- if(page==='milk'&&state.page!=='milk'&&state.page!=='check'){state.entryDay=dairyDay();state.entryShift=dairyShift();state.reviewTerm=null;}if(page==='milk'&&state.quickDraft?.scope===ownerOfflineScope()){state.entryDay=state.quickDraft.day;state.entryShift=state.quickDraft.shift;}if(page==='feed'&&state.page!=='feed'){state.feedTab='sales';state.feedMode='date';state.feedDay=dairyDay();state.feedFarmerId=null;state.feedStart=termFor(dairyDay()).start;state.feedEnd=dairyDay();}if(page==='feed'&&options.feedTab==='stock')state.feedTab='stock';state.page=page;$('#shell').classList.toggle('v469-people-workspace',['customers','peopleWorkers'].includes(page));$('#shell').classList.toggle('owner-milk-workspace',['milk','check','milkSales'].includes(page));$('#shell').classList.remove('owner-keyboard-edit','owner-term-edit','owner-term-search','owner-quick-edit','owner-register-tight','owner-register-tiny','owner-register-minimal','owner-review-edit','owner-register-form-edit');$('#view').setAttribute('data-owner-page',page);buildNav();$('#view').innerHTML=(page==='milkSales'?saleRegisterTabs(false):['milk','check'].includes(page)?milkTabs(page==='milk'?'milk':state.workflowStage==='TERM'?'term':'check'):'')+loading();window.scrollTo({top:0,behavior:'instant'});
+ if(page==='milk'&&state.page!=='milk'&&state.page!=='check'){state.entryDay=dairyDay();state.entryShift=dairyShift();state.reviewTerm=null;}if(page==='milk'&&state.quickDraft?.scope===ownerOfflineScope()){state.entryDay=state.quickDraft.day;state.entryShift=state.quickDraft.shift;}if(page==='feed'&&state.page!=='feed'){state.feedTab='sales';state.feedMode='date';state.feedDay=dairyDay();state.feedFarmerId=null;state.feedStart=termFor(dairyDay()).start;state.feedEnd=dairyDay();}if(page==='feed'&&options.feedTab==='stock')state.feedTab='stock';trackOwnerPage(page);state.page=page;$('#shell').classList.toggle('v469-people-workspace',['customers','peopleWorkers'].includes(page));$('#shell').classList.toggle('owner-milk-workspace',['milk','check','milkSales'].includes(page));$('#shell').classList.remove('owner-keyboard-edit','owner-term-edit','owner-term-search','owner-quick-edit','owner-register-tight','owner-register-tiny','owner-register-minimal','owner-review-edit','owner-register-form-edit');$('#view').setAttribute('data-owner-page',page);buildNav();$('#view').innerHTML=(page==='milkSales'?saleRegisterTabs(false):['milk','check'].includes(page)?milkTabs(page==='milk'?'milk':state.workflowStage==='TERM'?'term':'check'):'')+loading();window.scrollTo({top:0,behavior:'instant'});
  const routes={referrals:referralsPage,management:managementPage,home:homePage,milk:milkPage,milkSales:milkSalesPage,check:checkPage,scan:scanPage,feed:feedPage,
   customers:customersPage,peopleWorkers:peopleWorkersPage,centers:centersPage,
   messages:messagesPage,billing:billingPage,payroll:payrollPage,rebates:rebatesPage,
@@ -462,7 +483,7 @@ window.addEventListener('online',refreshOwnerPageAfterResume);
 window.addEventListener('pageshow',refreshOwnerPageAfterResume);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOwnerPageAfterResume()});
 let registering=false, ownerUseFullLogin=false, ownerDeviceHintChecked=false, ownerDeviceHintPending=false;
-function authPage(){state.customers=[];state.products=[];state.centers=[];ownerMasterReads.clear();state.session=null;$('#shell').hidden=true;$('#auth').hidden=false;
+function authPage(){ownerPageTrail.length=0;state.customers=[];state.products=[];state.centers=[];ownerMasterReads.clear();state.session=null;$('#shell').hidden=true;$('#auth').hidden=false;
  window.DairyAIRememberedLogin?.consumeHandoff('owner');
  const remembered=window.DairyAIRememberedLogin?.get('owner');
  if(!remembered&&!registering&&!ownerUseFullLogin&&!ownerDeviceHintChecked&&!ownerDeviceHintPending){
@@ -725,7 +746,7 @@ function milkTabs(active){
 }
 function milkRegisterTabs(kind,active){
  const sale=kind==='sale',count=state.pendingReviewCount;
- return `<nav class="tabs milk-work-tabs milk-work-tabs-three v464-register-tabs" aria-label="${sale?t('दूध विक्री','Milk sales'):t('दूध खरेदी','Milk purchase')}"><button type="button" class="tab milk-work-back" data-page="home" aria-label="${t('मुख्यपृष्ठावर जा','Back to home')}">←</button><div class="milk-work-tabset ${sale?'v464-two-tabs':''}" role="tablist">
+ return `<nav class="tabs milk-work-tabs milk-work-tabs-three v464-register-tabs" aria-label="${sale?t('दूध विक्री','Milk sales'):t('दूध खरेदी','Milk purchase')}"><div class="milk-work-tabset ${sale?'v464-two-tabs':''}" role="tablist">
  <button type="button" role="tab" aria-selected="${active==='milk'}" class="tab ${active==='milk'?'active':''}" ${sale?'data-action="milkSaleDaily"':'data-page="milk"'}>${sale?t('विक्री नोंदी','Sales entry'):t('दूध नोंदी','Milk entry')}</button>
  ${sale?'':`<button type="button" role="tab" aria-selected="${active==='check'}" class="tab ${active==='check'?'active':''}" data-action="openCheck">${t('तपासणी','Checking')} <b class="milk-pending-count" data-pending-count>${count??'—'}</b></button>`}
  <button type="button" role="tab" aria-selected="${active==='term'}" class="tab ${active==='term'?'active':''}" data-action="${sale?'milkSaleAll':'openTermLedger'}">${t('सर्व नोंदी','All records')}</button></div></nav>`;
@@ -3361,7 +3382,7 @@ function farmerRegisterRow(f,selectedCentre){
  return `<tr class="farmer-register-row clickable" tabindex="0" data-action="customerDetail" data-id="${Number(f.id)}">
  <td class="v469-farmer-roll"><b>${clean(f.code)}</b></td><td class="farmer-directory-name"><b>${clean(f.name)}</b>${selectedCentre?'':`<small>${clean(f.center_name||'—')}</small>`}</td>
  <td class="numeric">${clean(decimal(f.bachat_per_litre))}</td><td class="numeric">${clean(difference)}</td><td class="numeric">${clean(interest)}</td>
- <td class="v469-farmer-share">${/^[6-9]\d{9}$/.test(String(f.phone||'').trim())?btn(t('पाठवा','Send'),'shareAccount','v469-share-icon',`data-id="${Number(f.id)}" title="${t('WhatsApp लिंक पाठवा','Send WhatsApp link')}" aria-label="${t('WhatsApp लिंक पाठवा','Send WhatsApp link')} · ${clean(f.name)}"`):btn('＋','customerDetail','v469-share-icon v469-missing-phone',`data-id="${Number(f.id)}" title="${t('मोबाईल जोडा','Add phone')}" aria-label="${t('मोबाईल जोडा','Add phone')} · ${clean(f.name)}"`)}</td>
+ <td class="v469-farmer-share">${/^[6-9]\d{9}$/.test(String(f.phone||'').trim())?btn(dairyNavIcon('send'),'shareAccount','v469-share-icon',`data-id="${Number(f.id)}" title="${t('WhatsApp लिंक पाठवा','Send WhatsApp link')}" aria-label="${t('WhatsApp लिंक पाठवा','Send WhatsApp link')} · ${clean(f.name)}"`):btn('＋','customerDetail','v469-share-icon v469-missing-phone',`data-id="${Number(f.id)}" title="${t('मोबाईल जोडा','Add phone')}" aria-label="${t('मोबाईल जोडा','Add phone')} · ${clean(f.name)}"`)}</td>
  </tr>`;
 }
 function renderFarmerRegisterRows(){
@@ -3385,24 +3406,27 @@ async function loadFarmerRegister(append=false){
  }catch(err){if(seq===farmerRegister.seq&&status)status.textContent=err.message;}
 }
 async function customersPage(){
+ const scope=ownerOfflineScope();
+ const current=()=>state.page==='customers'&&ownerOfflineScope()===scope;
 
  // OPERATOR retains the original restricted management view. The complete
  // bank-aware register is OWNER/MANAGER only, enforced by the backend.
  if(!['OWNER','MANAGER'].includes(state.session?.role)){
-  await refreshCustomers();const items=state.customers;
+  await refreshCustomers();if(!current())return;const items=state.customers;
   $('#view').innerHTML=`<div class="sectionline"><span class="small-muted">${t('शेतकऱ्यांची यादी','Farmers')}</span>${btn('＋ '+t('शेतकरी जोडा','Add farmer'),'newCustomer','primary')}</div>${panel(t('शेतकरी','Farmers'),`<div class="filterbar"><input class="search" id="customerSearch" placeholder="${t('नाव किंवा क्रमांक शोधा','Find name or roll')}"></div><div id="customerList">${customersTable(items)}</div>`)}`;
   $('#customerSearch').oninput=()=>{$('#customerList').innerHTML=customersTable(items.filter(x=>farmerDirectoryMatch(x,value('customerSearch'))))};
   return;
  }
- try{state.centers=(await api('/api/v3/centers')).centers||[];}catch{state.centers=[];}
+ let centers=[];try{centers=(await api('/api/v3/centers')).centers||[];}catch{}
+ if(!current())return;state.centers=centers;
  $('#view').innerHTML=`<div class="farmer-register-page">
 
- <section class="panel farmer-register-panel"><div class="directory-compact-head"><div class="directory-count small-muted" id="farmerRegisterCount"></div></div>
- <div class="farmer-register-toolbar compact-directory-tools"><label class="directory-search"><input id="customerSearch" type="search" placeholder="${t('रोल / नाव / केंद्र शोधा','Roll / name / centre')}" value="${clean(farmerRegister.q)}" autocomplete="off"></label><label class="directory-centre"><select id="farmerRegisterCenter" aria-label="${t('केंद्र','Centre')}"><option value="">${t('सर्व केंद्रे','All centers')}</option>${state.centers.map(c=>`<option value="${c.id}" ${String(c.id)===farmerRegister.center?'selected':''}>${clean(c.name)}</option>`).join('')}</select></label>${btn('＋','newCustomer','primary v469-add-farmer',`aria-label="${t('शेतकरी जोडा','Add farmer')}" title="${t('शेतकरी जोडा','Add farmer')}"`)}</div>
+ <section class="panel farmer-register-panel"><div class="directory-compact-head"><div class="directory-count small-muted" id="farmerRegisterCount"></div>${btn(dairyNavIcon('plus')+t('शेतकरी जोडा','Add farmer'),'newCustomer','primary v470-add-farmer')}</div>
+ <div class="farmer-register-toolbar compact-directory-tools"><label class="directory-search"><input id="customerSearch" type="search" placeholder="${t('रोल / नाव / केंद्र शोधा','Roll / name / centre')}" value="${clean(farmerRegister.q)}" autocomplete="off"></label><label class="directory-centre"><select id="farmerRegisterCenter" aria-label="${t('केंद्र','Centre')}"><option value="">${t('सर्व केंद्रे','All centers')}</option>${state.centers.map(c=>`<option value="${c.id}" ${String(c.id)===farmerRegister.center?'selected':''}>${clean(c.name)}</option>`).join('')}</select></label></div>
  <div id="farmerRegisterStatus" role="status" class="small-muted"></div>
  <div class="farmer-register-scroll farmer-financial-register" tabindex="0" aria-label="${t('शेतकरी नोंदवही','Farmer register')}">
  <table class="farmer-register-table compact-directory-table"><colgroup><col class="v469-roll-col"><col class="farmer-name-col"><col class="v469-fin-col"><col class="v469-fin-col"><col class="v469-interest-col"><col class="v469-share-col"></colgroup><thead><tr>
- <th scope="col">${t('क्र.','Roll')}</th><th scope="col">${t('शेतकरी','Farmer')}</th><th scope="col" class="numeric">${t('अनामत','Savings')}<small>${t('₹/लि.','₹/L')}</small></th><th scope="col" class="numeric">${t('फरक','Difference')}<small>${t('₹/लि.','₹/L')}</small></th><th scope="col" class="numeric">${t('व्याज','Interest')}<small>${t('% / टर्म','% / term')}</small></th><th scope="col" class="v469-farmer-share" aria-label="${t('WhatsApp लिंक','WhatsApp link')}">${dairyNavIcon('messages')}</th></tr></thead><tbody id="farmerRegisterBody"></tbody></table></div>
+ <th scope="col">${t('क्र.','Roll')}</th><th scope="col">${t('शेतकरी','Farmer')}</th><th scope="col" class="numeric">${t('अनामत','Savings')}<small>${t('₹/लि.','₹/L')}</small></th><th scope="col" class="numeric">${t('फरक','Difference')}<small>${t('₹/लि.','₹/L')}</small></th><th scope="col" class="numeric">${t('व्याज','Interest')}<small>${t('% / टर्म','% / term')}</small></th><th scope="col" class="v469-farmer-share" aria-label="${t('WhatsApp लिंक','WhatsApp link')}">${dairyNavIcon('send')}</th></tr></thead><tbody id="farmerRegisterBody"></tbody></table></div>
  <div class="farmer-register-footer"><button id="farmerRegisterMore" class="btn outline" hidden>${t('पुढील 250 शेतकरी','Next 250 farmers')} ↓</button></div></section></div>`;
  let timer;$('#customerSearch').addEventListener('input',e=>{clearTimeout(timer);farmerRegister.q=e.target.value.trim();timer=setTimeout(()=>loadFarmerRegister(),150)});
  $('#farmerRegisterCenter').onchange=e=>{farmerRegister.center=e.target.value;loadFarmerRegister()};
@@ -4765,6 +4789,7 @@ async function roleDailyHomePage(){
 };
 
 const handlers={
+ ownerPageBack,
   installOwnerApp:()=>window.DairyAIInstall?.show(),
   checkAppUpdate:()=>window.DairyAIUpdate?.check(true),
   ownerRecoveryBackup:()=>ownerRecoveryBackup(),
