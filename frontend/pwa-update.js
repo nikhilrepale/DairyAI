@@ -1,9 +1,9 @@
-/* v466: routine updates are silent. A waiting worker must obtain permission
-   from every live window; old/unknown pages veto and use the normal SW lifecycle. */
+/* v467: silent updates after local durability checks. Older clients receive a
+   guarded compatibility path in the worker; unsaved edits still veto. */
 (()=>{
  'use strict';
  if(!('serviceWorker' in navigator)||!window.isSecureContext)return;
- const RELEASE='466'; // Keep in sync with /api/version and the shell cache.
+ const RELEASE='468'; // Keep in sync with /api/version and the shell cache.
  const sw=navigator.serviceWorker;
  let registration=null,checking=false,lastCheck=0,reloadPending=false,reloading=false;
  let lease=null,timer=null,hadController=!!sw.controller;
@@ -74,6 +74,9 @@
    toast.textContent=message;document.body.append(toast);setTimeout(()=>toast.remove(),4000);
  }
  async function check(manual=false){
+   // Local-only acknowledgement: release old static caches after all live
+   // clients have reopened on this release, never their offline records.
+   try{sw.controller?.postMessage?.({type:'DAIRYAI_CLIENT_READY',release:RELEASE});}catch{}
    if(!navigator.onLine){if(manual)status('इंटरनेट उपलब्ध नाही.');return;}
    if(checking||(!manual&&Date.now()-lastCheck<60000)){void attempt();return;}
    checking=true;lastCheck=Date.now();

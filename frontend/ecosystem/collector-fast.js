@@ -215,7 +215,7 @@
  };
  $('#keypad').onclick=e=>{const n=e.target.closest('[data-num]');if(n)keypad(n.dataset.num)};
  if(!state.reconnectWired){wireReconnect();state.reconnectWired=true;}updateOnline();
- $('#rows').addEventListener('focusout',e=>{const input=e.target.closest('[data-litre]');if(input)showVagueFeedback(Number(input.dataset.index));});$('#rows').addEventListener('keydown',gridKeys);$('#rows').addEventListener('focusin',e=>{const x=e.target.closest('[data-cell]');if(x)selectCell(x.dataset.index,x.dataset.col)});$('#rows').addEventListener('input',e=>{if(e.target.matches('[data-litre],[data-fat],[data-snf]')){const row=state.rows[Number(e.target.dataset.index)];if(row){if(row.localState==='syncing'||row.localState==='review'||pendingFor(row)?.sync_attempted||row.status==='PRICED'){e.target.value=e.target.matches('[data-fat]')?(row.draftFat??''):e.target.matches('[data-snf]')?(row.draftSnf??''):(row.draft??'');return;}if(e.target.matches('[data-fat]'))row.draftFat=e.target.value;else if(e.target.matches('[data-snf]'))row.draftSnf=e.target.value;else row.draft=e.target.value;row.dirty=true;row.error='';const day=state.date,shift=state.shift;const previous=state.writes.get(row.id)||Promise.resolve();const next=previous.catch(()=>{}).then(()=>draftOnDevice(row,day,shift));state.writes.set(row.id,next);paintStatus(Number(e.target.dataset.index));updateTotal();updateStats();}}});$('#rows').addEventListener('click',e=>{
+ $('#rows').addEventListener('focusout',e=>{const input=e.target.closest('[data-litre]');if(input)showVagueFeedback(Number(input.dataset.index));});$('#rows').addEventListener('keydown',gridKeys);$('#rows').addEventListener('focusin',e=>{const x=e.target.closest('[data-cell]');if(x)selectCell(x.dataset.index,x.dataset.col)});$('#rows').addEventListener('input',e=>{if(e.target.matches('[data-litre],[data-fat],[data-snf]')){const row=state.rows[Number(e.target.dataset.index)];if(row){if(row.localState==='syncing'||row.localState==='review'||pendingFor(row)?.sync_attempted||row.status==='PRICED'){e.target.value=e.target.matches('[data-fat]')?(row.draftFat??''):e.target.matches('[data-snf]')?(row.draftSnf??''):(row.draft??'');return;}if(e.target.matches('[data-fat]'))row.draftFat=e.target.value;else if(e.target.matches('[data-snf]'))row.draftSnf=e.target.value;else row.draft=e.target.value;row.dirty=true;row.error='';trackDraftWrite(row);paintStatus(Number(e.target.dataset.index));updateTotal();updateStats();}}});$('#rows').addEventListener('click',e=>{
    const choice=e.target.closest('[data-pickfarmer]');if(choice){
      const i=Number(choice.dataset.pickfarmer);state.active=i;state.col=1;$('.collectorApp')?.classList.remove('show-keypad');renderRows();focusGrid(i,1);return;
    }
@@ -621,6 +621,16 @@
      else if(saved){row.draft=saved.quantity_litres;row.draftFat=saved.collector_fat??'';row.draftSnf=saved.collector_snf??'';row.localState=saved.status==='REVIEW'?'review':'queued';row.error=saved.status==='REVIEW'?(saved.last_error||'नोंद तपासा'):'';}
    }
    return rows;
+ }
+ function trackDraftWrite(row){
+   const day=state.date,shift=state.shift,scope=state.scope;
+   const previous=state.writes.get(row.id)||Promise.resolve();
+   const next=previous.catch(()=>{}).then(()=>scope===state.scope?draftOnDevice(row,day,shift):undefined);
+   state.writes.set(row.id,next);
+   // Only remove this write if a newer keystroke has not replaced it.
+   const finished=()=>{if(state.writes.get(row.id)===next)state.writes.delete(row.id);};
+   next.then(finished,finished);
+   return next;
  }
  async function draftOnDevice(row,day=state.date,shift=state.shift) {
    if(!state.scope||!state.cacheAvailable||demo)return;
@@ -1136,7 +1146,7 @@
  async function importCsv(file){try{if(file.size>1024*1024)throw Error('CSV फाइल 1 MB पेक्षा लहान असावी');const csv=decodeCsv((await file.text()).replace(/^\ufeff/,''));if(csv.length<2)throw Error('CSV मध्ये नोंदी नाहीत');const head=csv[0].map(x=>x.trim().toLowerCase());const idx=(names)=>head.findIndex(h=>names.some(n=>h===n||h.includes(n)));const code=idx(['roll','code','customer','farmer id','शेतकरी क्रमांक','रोल']),litre=idx(['litre','liter','quantity','milk','लिटर','प्रमाण']);if(code<0||litre<0)throw Error('CSV मध्ये roll/code आणि litres/quantity कॉलम आवश्यक');const items=csv.slice(1,301).map(row=>({code:(row[code]||'').trim(),litres:(row[litre]||'').trim(),needs_review:false})).filter(x=>x.code);reviewSuggestions(items,'CSV आयात · नोंदी तपासा');}catch(ex){notification(ex.message,true)}}
  const devanagari='०१२३४५६७८९';function normalizeDigits(s){return String(s).replace(/[०-९]/g,c=>String(devanagari.indexOf(c)))}
  function parseVoiceCommand(s){const text=normalizeDigits(s.toLowerCase()).replace(/,/g,'.').replace(/रोल\s*क्रमांक/g,'रोल नंबर');const roll=text.match(/(?:रोल(?:\s*नंबर)?|क्रमांक|roll(?:\s*number)?)\s*[:#-]?\s*(\d{1,8})/i);const liters=text.match(/(?:लिटर|litre|liter|दूध|प्रमाण)\s*[:=-]?\s*(\d+(?:\.\d{1,3})?)/i)||text.match(/(\d+(?:\.\d{1,3})?)\s*(?:लिटर|litre|liter)/i);return roll&&liters?{code:roll[1],litres:liters[1]}:null}
- function voiceEntry(){const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SpeechRecognition){notification('या ब्राउझरमध्ये मराठी Speech Recognition उपलब्ध नाही. कीबोर्ड / CSV वापरा.',true);return}let rec=new SpeechRecognition();rec.lang='mr-IN';rec.interimResults=true;rec.continuous=false;overlay('<header><strong>आवाजाने दूध नोंद</strong><button data-close>✕</button></header><p>उदा. “रोल नंबर १०१ लिटर ८.५”</p><div id="voiceText" class="voiceText">ऐकत आहे…</div><p class="sheet-note">बोललेले शब्द दिसतील; तपासूनच सेव्ह करा.</p><button class="saveBtn" id="voiceApply" disabled>स्प्रेडशीटमध्ये भरा</button>');state.voice=rec;let parsed=null;rec.onresult=e=>{let text=Array.from(e.results).map(r=>r[0].transcript).join(' ');$('#voiceText').textContent=text;parsed=parseVoiceCommand(text);$('#voiceApply').disabled=!parsed};rec.onerror=e=>{$('#voiceText').textContent='आवाज ओळखता आला नाही: '+e.error};rec.onend=()=>{state.voice=null};$('#voiceApply').onclick=()=>{if(!parsed)return;const idx=state.rows.findIndex(r=>String(r.code)===String(parsed.code));if(idx<0){notification('या पानावर रोल '+parsed.code+' नाही. प्रथम रोल शोधा.',true);closeOverlay();return}state.rows[idx].draft=parsed.litres;state.rows[idx].dirty=true;draftOnDevice(state.rows[idx]);closeOverlay();renderRows();focusGrid(idx,1);notification('आवाजातील नोंद भरली; खात्री करून जतन करा.');};try{rec.start()}catch(ex){notification(ex.message,true)}}
+ function voiceEntry(){const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SpeechRecognition){notification('या ब्राउझरमध्ये मराठी Speech Recognition उपलब्ध नाही. कीबोर्ड / CSV वापरा.',true);return}let rec=new SpeechRecognition();rec.lang='mr-IN';rec.interimResults=true;rec.continuous=false;overlay('<header><strong>आवाजाने दूध नोंद</strong><button data-close>✕</button></header><p>उदा. “रोल नंबर १०१ लिटर ८.५”</p><div id="voiceText" class="voiceText">ऐकत आहे…</div><p class="sheet-note">बोललेले शब्द दिसतील; तपासूनच सेव्ह करा.</p><button class="saveBtn" id="voiceApply" disabled>स्प्रेडशीटमध्ये भरा</button>');state.voice=rec;let parsed=null;rec.onresult=e=>{let text=Array.from(e.results).map(r=>r[0].transcript).join(' ');$('#voiceText').textContent=text;parsed=parseVoiceCommand(text);$('#voiceApply').disabled=!parsed};rec.onerror=e=>{$('#voiceText').textContent='आवाज ओळखता आला नाही: '+e.error};rec.onend=()=>{state.voice=null};$('#voiceApply').onclick=()=>{if(!parsed)return;const idx=state.rows.findIndex(r=>String(r.code)===String(parsed.code));if(idx<0){notification('या पानावर रोल '+parsed.code+' नाही. प्रथम रोल शोधा.',true);closeOverlay();return}state.rows[idx].draft=parsed.litres;state.rows[idx].dirty=true;trackDraftWrite(state.rows[idx]);closeOverlay();renderRows();focusGrid(idx,1);notification('आवाजातील नोंद भरली; खात्री करून जतन करा.');};try{rec.start()}catch(ex){notification(ex.message,true)}}
  function overlay(content){$('#dialogBody').innerHTML=content;$('#dialog').hidden=false;$('#dialog').onclick=e=>{if(e.target.id==='dialog')closeOverlay()};$('#dialogBody').querySelector('[data-close]')?.addEventListener('click',closeOverlay)}function closeOverlay(){if(state.voice){try{state.voice.stop()}catch{}state.voice=null}$('#dialog').hidden=true}
  // Collector can invite an existing farmer in the assigned centre, including later resends.
  // The authenticated backend produces the link; the device opens WhatsApp only
@@ -1269,13 +1279,26 @@
  window.DairyAIUpdateGuard=async()=>{
    // Unauthenticated login/setup pages are safe to update (IDB is untouched).
    if(!state.token)return {home:!!$('#collectorPassword')||!!$('#d461CollectorSetup'),blocked:!!$('#collectorLoginSubmit')?.disabled||!!$('#d461CollectorSetup button[type=submit]')?.disabled};
-   const home=!!state.token&&!!state.scope&&['milk','today'].includes(state.view)&&!state.rows.some(r=>r.dirty)&&!state.writes.size&&!state.busy.size&&!!$('#dialog')?.hidden;
-   if(!home)return {home:false,blocked:true};
-   if(!state.cacheAvailable)return {home:true,blocked:true,message:'या फोनवरील नोंदी तपासता आल्या नाहीत. आधी नोंदी सुरक्षित करा.'};
-   const scope=state.scope;
-   const [pending,drafts,feed]=await Promise.all([store.pending(scope),store.allDrafts(scope),store.feedPending(scope)]);
-   const count=pending.length+drafts.length+feed.length;
-   return {home:state.scope===scope&&['milk','today'].includes(state.view)&&!state.rows.some(r=>r.dirty)&&!!$('#dialog')?.hidden,blocked:!!(count||state.syncing||state.feedSyncing||state.writes.size||state.busy.size),message:count?count+' नोंदी जतन / Sync करणे बाकी आहे.':undefined};
+   const idle=()=>['milk','today'].includes(state.view)&&!!$('#dialog')?.hidden;
+   const busy=()=>state.syncing||state.feedSyncing||state.writes.size||state.busy.size;
+   if(!state.scope||!idle())return {home:false,blocked:true};
+   if(!state.cacheAvailable||busy())return {home:true,blocked:true,message:'या फोनवरील नोंदी जतन होत आहेत किंवा तपासता आल्या नाहीत.'};
+   const scope=state.scope,token=state.token,day=state.date,shift=state.shift;
+   const [,drafts]=await Promise.all([store.pending(scope),store.allDrafts(scope),store.feedPending(scope)]);
+   const persisted=new Map(drafts.map(d=>[d.key,d]));
+   // A dirty row may already be a durable draft. Verify its current values
+   // rather than requiring it to be sent to the server before the update.
+   const unsaved=state.rows.some(row=>{
+     if(!row.dirty)return false;
+     const d=persisted.get(rowIdentity(row,day,shift));
+     return !d||String(d.quantity_litres??'')!==String(row.draft??'')||
+       String(d.collector_fat??'')!==String(row.draftFat??row.collector_fat??'')||
+       String(d.collector_snf??'')!==String(row.draftSnf??row.collector_snf??'')||
+       d.collection_id!==(row.collection_id||null)||d.expected_version!==(row.version||null)||
+       d.milk_type!==(row.milk_category==='BUFFALO'?'buffalo':'cow');
+   });
+   return {home:state.scope===scope&&state.token===token&&state.date===day&&state.shift===shift&&idle(),
+     blocked:!!(unsaved||busy()||!state.cacheAvailable),message:unsaved?'अपूर्ण नोंदी आधी फोनवर जतन करा.':undefined};
  };
  if('serviceWorker' in navigator)navigator.serviceWorker.register('/service-worker.js',{updateViaCache:'none'}).catch(()=>{});
  document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&!e.defaultPrevented){e.preventDefault();saveAll();}});

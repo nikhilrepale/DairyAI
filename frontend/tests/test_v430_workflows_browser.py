@@ -37,7 +37,7 @@ def main():
                 elif path == '/api/customers/1': data={'customer':FARMERS[0],'entries':[],'balance':0}
                 elif path == '/api/v2/anamat/1': data={'balance':0}
                 elif path == '/api/v2/advances': data=[]
-                elif path == '/api/v2/bank/customers/1': data={'configured':True,'masked_account':'••••1234','beneficiary_name':'Farmer 1','ifsc':'SBIN0000123','bank_name':'Bank','payment_mode':'NEFT'}
+                elif path == '/api/v2/bank/customers/1': data={'configured':True,'masked_account':'••••1234','beneficiary_name':'Farmer 1','ifsc':'SBIN0000123','bank_name':'Bank','branch_name':'Satral','account_type':'CURRENT','payment_mode':'RTGS'}
                 elif path == '/api/v3/farmer-profiles/1': data={'id':1,'center_id':1,'milk_category':'COW1','bachat_per_litre':'2','term_interest_rate':None,'cow_ids':[]}
                 elif path.endswith('/difference'): data={'rules':[]}
                 elif path.endswith('/farmer-register'): data={'rows':FARMERS,'total':len(FARMERS),'next_offset':None}
@@ -196,8 +196,17 @@ def main():
         page.locator('[data-farmer-profile]').wait_for()
         page.locator('#feName').fill('Changed Name')
         page.locator('[data-profile-tab="1"]').click()
+        page.locator('[data-bank-change-account]').click()
         page.locator('#editBankNumber').fill('000012345678')
         page.locator('#editBankConfirm').fill('000012345678')
+        page.locator('[data-bank-add]').click()
+        page.locator('#editBankDraftBank').fill('New Bank')
+        page.locator('#editBankDraftBranch').fill('New Branch')
+        page.locator('#editBankDraftIfsc').fill('ABCD0123456')
+        page.locator('[data-bank-cancel-draft]').first.click()
+        assert page.locator('#editBankBank').input_value()=='Bank'
+        assert page.locator('#editBankBranch').input_value()=='Satral'
+        assert page.locator('#editBankNumber').input_value()=='000012345678'
         page.locator('[data-profile-tab="2"]').click()
         assert page.locator('#feBachat').is_visible()
         page.locator('[data-profile-tab="0"]').click()

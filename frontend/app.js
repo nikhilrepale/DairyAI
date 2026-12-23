@@ -313,11 +313,21 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){scheduleO
 window.DairyAIUpdateGuard=async()=>{
  const home=state.page==='home'&&!!state.session;
  if(!home)return {home:false,blocked:true};
- const scope=ownerOfflineScope(),store=window.DairyAIOwnerOffline;
- const [queue,drafts]=store&&scope?await Promise.all([store.queueList(scope),store.draftList(scope)]):[[],[]];
+ const scope=ownerOfflineScope(),token=state.token,store=window.DairyAIOwnerOffline;
+ if(!store||!scope)return {home:true,blocked:true};
+ // Reading both stores proves the account's durable outbox and drafts are
+ // accessible. Pending, conflicted and retryable records need NOT be synced
+ // before a release; the new app opens the same IDB and replays them unchanged.
+ const [,drafts]=await Promise.all([store.queueList(scope),store.draftList(scope)]);
+ const persisted=new Map(drafts.map(d=>[d.key,d]));
  const busy=ownerWriteInFlight||ownerSyncRunning||ownerSubmitting.size||termUI.saving||termUI.writes.size||saleUI.saving||feedQuickUI.busy||rateStudio.loading||state.reviewBusy;
- const dirty=!!state.quickDraft||termUI.drafts.size||queue.length||drafts.length;
- return {home:state.page==='home'&&scope===ownerOfflineScope(),blocked:!!(busy||dirty||!store||!scope),message:dirty?t('अपूर्ण / ऑफलाइन नोंदी आधी जतन व Sync करा.','Save and sync pending entries before updating.'):busy?t('नोंदी जतन होत आहेत. थोडे थांबा.','Saving records. Please wait.'):undefined};
+ // A quick entry containing only a selected farmer is not an unsaved milk record.
+ const quick=state.quickDraft;
+ const dirty=!!(quick&&['litres','fat','snf'].some(k=>quick[k]!==''&&quick[k]!=null))||
+   !!termUI.errors.size||[...termUI.drafts].some(([key,draft])=>
+     termUI.scope!==scope||JSON.stringify(persisted.get(key))!==JSON.stringify(draft));
+ return {home:state.page==='home'&&scope===ownerOfflineScope()&&state.token===token&&!!state.session,
+   blocked:!!(busy||dirty),message:dirty?t('अपूर्ण नोंदी आधी फोनवर जतन करा.','Save unfinished entries on this device first.'):busy?t('नोंदी जतन होत आहेत. थोडे थांबा.','Saving records. Please wait.'):undefined};
 };
 const post=(p,b)=>api(p,'POST',b),put=(p,b)=>api(p,'PUT',b);
 const run=async fn=>{try{return await fn()}catch(e){alertError(e);return null}};
@@ -3421,13 +3431,6 @@ function payoutChoice(id,existing='BANK'){return select(id,t('पैसे द�
 function farmerSections(prefix,basic,bank,financial,share=''){
  return `<div class="farmer-profile" data-farmer-profile="${prefix}"><nav class="farmer-profile-tabs" role="tablist">${[t('माहिती','Information'),t('बँक खाते','Bank account'),t('दर व कपात','Rates & deductions')].map((label,i)=>`<button type="button" role="tab" aria-selected="${i===0}" aria-controls="${prefix}Section${i}" data-profile-tab="${i}">${label}</button>`).join('')}</nav>${[basic,bank,financial].map((html,i)=>`<section id="${prefix}Section${i}" role="tabpanel" class="profile-section" ${i?'hidden':''}>${i===0?share:''}${html}</section>`).join('')}</div>`;
 }
-function newFarmerSections(basic,bank,financial){
- return `<div class="farmer-profile v466-farmer-single" data-farmer-profile="new">
- <section id="newSection0" class="profile-section"><h3>${t('मूलभूत माहिती','Basic information')}</h3>${basic}</section>
- <section id="newSection1" class="profile-section"><h3>${t('बँक माहिती','Bank information')}</h3>${bank}</section>
- <details id="newSection2" class="profile-section"><summary>${t('कर व कपाती · डेअरीचे दर लागू','Rates & deductions · dairy defaults')}</summary>${financial}</details>
- </div>`;
-}
 function selectFarmerSection(index){
  const profile=$('#dialog [data-farmer-profile]');if(!profile)return;
  const tab=profile.querySelector(`[data-profile-tab="${index}"]`);if(!tab||tab.disabled)return;
@@ -3441,7 +3444,7 @@ function bindFarmerSections(payoutId,phoneId,whatsappId){
  $('#dialog').classList.add('farmer-profile-dialog');
  profile.querySelectorAll('[data-profile-tab]').forEach(b=>b.onclick=()=>selectFarmerSection(Number(b.dataset.profileTab)));
  const payout=$('#'+payoutId),phone=$('#'+phoneId),wa=$('#'+whatsappId);
- const updateBank=()=>{if(profile.classList.contains('v466-farmer-single')){profile.querySelector('#newSection1').hidden=payout.value==='CASH';return;}const tab=profile.querySelector('[data-profile-tab="1"]');tab.disabled=payout.value==='CASH';if(tab.disabled&&tab.getAttribute('aria-selected')==='true')selectFarmerSection(0);};
+ const updateBank=()=>{const tab=profile.querySelector('[data-profile-tab="1"]');tab.disabled=payout.value==='CASH';if(tab.disabled&&tab.getAttribute('aria-selected')==='true')selectFarmerSection(0);};
  payout.addEventListener('change',updateBank);updateBank();
  const same=document.createElement('label');same.className='profile-same-phone';same.innerHTML=`<input type="checkbox"> ${t('WhatsApp साठी हाच नंबर','Same number for WhatsApp')}`;
  const checkbox=same.querySelector('input');checkbox.checked=!wa.value||wa.value===phone.value;
@@ -3449,8 +3452,32 @@ function bindFarmerSections(payoutId,phoneId,whatsappId){
  const updatePhone=()=>{if(checkbox.checked){wa.value='';field.hidden=true;}else field.hidden=false;};
  checkbox.onchange=updatePhone;phone.addEventListener('input',updatePhone);updatePhone();
 }
-function profileFocus(id){const el=$('#'+id),section=el?.closest?.('[role=tabpanel]');if(section){selectFarmerSection(Number(section.id.slice(-1)));const details=el.closest('details');if(details)details.open=true;}const details=el?.closest('details');if(details)details.open=true;el?.focus();el?.scrollIntoView?.({block:'nearest'});}
+function profileFocus(id){
+ // Canonical branch inputs stay private to the form; errors focus the visible picker.
+ const branch=id.match(/^(newBank|editBank)(Bank|Branch|Ifsc)$/);
+ if(branch)id=branch[1]+'BankQuery';
+ const el=$('#'+id),section=el?.closest?.('[role=tabpanel]');
+ if(section)selectFarmerSection(Number(section.id.slice(-1)));
+ for(let parent=el?.parentElement;parent;parent=parent.parentElement)
+  if(parent.tagName==='DETAILS')parent.open=true;
+ const editor=el?.closest?.('[data-bank-account-editor],[data-bank-holder-editor]');
+ if(editor){editor.hidden=false;const bank=editor.closest('[data-profile-bank]');if(editor.hasAttribute('data-bank-account-editor')&&bank)bank.querySelector('[data-bank-mask]').hidden=true;}
+ el?.focus();el?.scrollIntoView?.({block:'nearest'});
+}
+function ensureProfileBankSelection(prefix){
+ const host=$('#'+prefix+'Picker');
+ if(!host)return;
+ if(host.dataset.draftOpen==='true'){
+  profileFocus(prefix+'DraftBank');
+  throw Error(t('नवीन शाखा निवडा किंवा रद्द करा','Select or cancel the new branch'));
+ }
+ if(host.dataset.searchPending==='true'){
+  profileFocus(prefix+'BankQuery');
+  throw Error(t('शाखा निवडा किंवा शोध रद्द करा','Select a branch or cancel the search'));
+ }
+}
 function validateProfileBank(prefix,required){
+ ensureProfileBankSelection(prefix);
  const normalize=v=>v.replace(/[ -]/g,'').trim().toUpperCase();
  if(['newBank','editBank'].includes(prefix)&&(!value(prefix+'Bank').trim()||!value(prefix+'Branch').trim())){profileFocus(prefix+'BankQuery');throw Error(t('बँक व शाखा निवडा किंवा नवीन जोडा','Select or add a bank and branch'));}
  const number=normalize(value(prefix+'Number')),confirmation=normalize(value(prefix+'Confirm'));
@@ -3463,21 +3490,21 @@ function validateProfileBank(prefix,required){
 }
 function customerDialog(){
  const basic=`<div class="formgrid">${select('cCenter',t('दूध संकलन केंद्र','Collection centre'),[['',t('केंद्र निवडा','Select centre')],...state.centers.map(c=>[c.id,c.name])],state.centers.length===1?state.centers[0].id:'')}<div class="field"><label>${t('शेतकरी रोल क्रमांक','Farmer roll number')}</label><div id="cRollPreview" class="notice" aria-live="polite">${t('केंद्र निवडल्यावर क्रमांक दिसेल','Select centre to see the next roll')}</div></div>${input('cName',t('पूर्ण नाव','Full name'),'','','required autofocus autocomplete="off" data-marathi-suggestions="off"')}${input('cPhone',t('मोबाईल (१० अंक)','Mobile (10 digits)'),'','tel','required pattern="[6-9][0-9]{9}" maxlength="10" inputmode="numeric" data-marathi-phonetic="off"')}${input('cVillage',t('गाव','Village'))} ${input('cWhatsapp',t('WhatsApp फोन (ऐच्छिक)','WhatsApp phone (optional)'),'','tel','maxlength="20"')}
- ${select('cCategory',t('दूध / बचत वर्ग','Savings category'),[['COW1',t('गाय 1','Cow 1')],['COW2',t('गाय 2','Cow 2')],['BUFFALO',t('म्हैस','Buffalo')]],'COW1')}${payoutChoice('cPayout')}</div>
+ ${payoutChoice('cPayout')}</div>
 `+ `<details class="profile-more"><summary>${t('अधिक माहिती','Additional information')}</summary><div class="formgrid"> ${input('cGovernmentId',t('शासकीय Farmer ID','Government Farmer ID'))}
  ${input('cCowIds',t('Cow IDs (असल्यास, स्वल्पविरामाने वेगळे)','Official Cow IDs (if available)'))}
  ${input('cPan',t('PAN (ऐच्छिक, सुरक्षित)','PAN (optional)'),'','text','maxlength="10" autocapitalize="characters" autocomplete="off"')}
  ${input('cAadhaar',t('आधार क्रमांक (ऐच्छिक, १२ अंक)','Aadhaar (optional, 12 digits)'),'','text','maxlength="14" inputmode="numeric" autocomplete="off" data-marathi-phonetic="off" placeholder="१२ अंक"')}
  <label class="farmer-aadhaar-consent"><input id="cAadhaarConsent" type="checkbox"> ${t('शेतकऱ्याने ऐच्छिक आधार साठवण्यास संमती दिली आहे','Farmer consents to optional Aadhaar storage')}</label>
 </div></details>`;
- const bank=`<div id="newFarmerBank">${bankAccountFields('newBank')}</div>`;
- const financial=`<div class="formgrid">
+ const bank=profileBankFields('newBank');
+ const financial=`<div class="formgrid v468-rates-grid">
+ ${select('cCategory',t('दूध / बचत वर्ग','Milk savings category'),[['COW1',t('गाय 1','Cow 1')],['COW2',t('गाय 2','Cow 2')],['BUFFALO',t('म्हैस','Buffalo')]],'COW1')}
  ${input('cBachat',t('अनामत (बचत) ₹/लिटर','Anamat / savings per litre'),'0','number','min="0" max="100" step="0.001"')}
- ${input('cInterest',t('अॅडव्हान्स व्याज % / १० दिवस','Advance interest % per term'),'','number','min="0" max="100" step="0.0001"')}
+ ${input('cInterest',t('उचल व्याज % / टर्म','Advance interest % per term'),'','number',`min="0" max="100" step="0.0001" placeholder="${t('डेअरीचा लागू दर','Dairy default rate')}"`)}
 </div>`;
- showModal(t('नवीन शेतकरी','Add farmer'),newFarmerSections(basic,bank,financial),btn(t('शेतकरी जतन करा','Save farmer'),'saveCustomer','primary'));
- attachSavedBankPicker('newBank');$('#newBankType').value='SAVINGS';bindFarmerSections('cPayout','cPhone','cWhatsapp');$('#cCenter').onchange=previewFarmerRoll;previewFarmerRoll();
- let holderEdited=false;$('#newBankName').addEventListener('input',()=>{holderEdited=true;});$('#cName').addEventListener('input',()=>{if(!holderEdited)$('#newBankName').value=value('cName');});
+ showModal(t('नवीन शेतकरी','Add farmer'),farmerSections('new',basic,bank,financial),btn(t('शेतकरी जतन करा','Save farmer'),'saveCustomer','primary'));
+ bindFarmerSections('cPayout','cPhone','cWhatsapp');attachSavedBankPicker('newBank','cName');$('#cCenter').onchange=previewFarmerRoll;previewFarmerRoll();
  $('#cName')?.focus();
 }
 function togglePayoutBank(inputId,detailsId){const bank=$('#'+detailsId);if(bank){bank.hidden=value(inputId)==='CASH';if(bank.hidden)bank.open=false;}}
@@ -3498,6 +3525,47 @@ function bankAccountFields(prefix,existing={}){return `<div class="formgrid" sty
  ${select(prefix+'Type',t('खात्याचा प्रकार','Account type'),[['',t('निवडा','Select')],['SAVINGS','Savings'],['CURRENT','Current']],existing.account_type||'')}
  ${prefix!=='bankDairy'?select(prefix+'PaymentMode',t('पेमेंट प्रकार','Payment mode'),[['NEFT','NEFT'],['FT','FT (bank transfer)'],['RTGS','RTGS']],existing.payment_mode||'NEFT'):''}
  </div><p class="small-muted">${t('खाते क्रमांक सुरक्षित साठवला जातो; फक्त शेवटचे चार अंक दाखवले जातात.','Account number is encrypted and only the last four digits are shown later.')}</p>`}
+// Farmer-profile bank view uses the same canonical IDs and server payload as
+// bankAccountFields; manual branch drafts have independent inputs.
+function profileBankFields(prefix,existing={}){
+ const configured=!!existing.configured||!!existing.masked_account;
+ const bank=existing.bank_name||'',branch=existing.branch_name||'',ifsc=existing.ifsc||'';
+ const title=[bank,branch].filter(Boolean).join(' — ')||ifsc;
+ return `<div class="v468-profile-bank" data-profile-bank="${prefix}" data-configured="${configured}">
+ <div id="${prefix}Picker" class="v468-bank-picker field" data-draft-open="false" data-search-pending="false">
+ <label for="${prefix}BankQuery">${t('बँक व शाखा','Bank and branch')}</label>
+ <div class="v468-bank-search"><input type="search" id="${prefix}BankQuery" value="${clean(title)}" autocomplete="off" data-marathi-phonetic="off" placeholder="${t('जतन केलेली बँक शोधा','Search saved banks')}" aria-controls="${prefix}BankOptions" aria-expanded="false"><button type="button" class="v468-bank-dropdown" data-bank-dropdown aria-label="${t('जतन केलेल्या शाखा','Saved branches')}">▾</button></div>
+ <div id="${prefix}BankOptions" class="v466-bank-options" role="group" aria-label="${t('जतन केलेल्या बँका','Saved banks')}" hidden></div>
+ <button type="button" class="v468-bank-link" data-bank-cancel-search hidden>${t('शोध रद्द करा','Cancel search')}</button>
+ <input type="hidden" id="${prefix}Bank" value="${clean(bank)}"><input type="hidden" id="${prefix}Branch" value="${clean(branch)}"><input type="hidden" id="${prefix}Ifsc" value="${clean(ifsc)}">
+ <div class="v468-bank-ifsc" data-bank-ifsc-card ${ifsc?'':'hidden'}><span>IFSC <b data-bank-ifsc>${clean(ifsc)}</b></span><small data-bank-branch-status>${t('जतन केलेली शाखा','Saved branch')}</small></div>
+ <button type="button" class="v468-bank-link" data-bank-add>${t('＋ नवीन बँक / शाखा','＋ New bank / branch')}</button>
+ <div data-bank-draft class="v468-bank-draft" hidden>
+ <div class="v468-bank-row"><h3>${t('नवीन बँक / शाखा','New bank / branch')}</h3><button type="button" class="v468-bank-link" data-bank-cancel-draft>${t('← परत','← Back')}</button></div>
+ <div class="formgrid">
+ ${input(prefix+'DraftBank',t('बँकेचे नाव','Bank name'),'','text','autocomplete="off" data-marathi-phonetic="off" data-marathi-suggestions="off" maxlength="120"')}
+ ${input(prefix+'DraftBranch',t('शाखा / गाव','Branch / village'),'','text','autocomplete="off" data-marathi-phonetic="off" data-marathi-suggestions="off" maxlength="120"')}
+ ${input(prefix+'DraftIfsc','IFSC','','text','maxlength="11" autocapitalize="characters" autocomplete="off" data-marathi-phonetic="off"')}
+ </div><p class="v468-bank-error" data-bank-draft-error role="alert" hidden></p>
+ <div class="v468-bank-row"><button type="button" class="btn outline" data-bank-cancel-draft>${t('रद्द करा','Cancel')}</button><button type="button" class="btn primary" data-bank-select-draft>${t('शाखा निवडा','Select branch')}</button></div>
+ </div>
+ </div>
+ <div class="v468-bank-divider" data-bank-account>
+ <div data-bank-mask class="v468-bank-mask" ${configured?'':'hidden'}><span><small>${t('खाते क्रमांक','Account number')}</small><b>${clean(existing.masked_account||t('जतन केलेले खाते','Saved account'))}</b></span><button type="button" class="v468-bank-link" data-bank-change-account>${t('खाते बदला','Change account')}</button></div>
+ <div data-bank-account-editor ${configured?'hidden':''}>
+ <div class="v468-bank-row"><h3>${t('खाते क्रमांक','Account number')}</h3>${configured?`<button type="button" class="v468-bank-link" data-bank-cancel-account>${t('रद्द करा','Cancel')}</button>`:''}</div>
+ <div class="formgrid">
+ ${input(prefix+'Number',t('खाते क्रमांक','Account number'),'','text','autocapitalize="characters" autocomplete="off" data-marathi-phonetic="off" inputmode="numeric"')}
+ ${input(prefix+'Confirm',t('खाते क्रमांक पुन्हा लिहा','Confirm account number'),'','text','autocapitalize="characters" autocomplete="off" data-marathi-phonetic="off" inputmode="numeric"')}
+ </div></div>
+ <div class="v468-bank-row v468-bank-holder"><span>${t('खातेदार','Account holder')}: <b data-bank-holder-text>${clean(existing.beneficiary_name||'—')}</b></span><button type="button" class="v468-bank-link" data-bank-change-holder>${t('बदला','Change')}</button></div>
+ <div data-bank-holder-editor hidden>${input(prefix+'Name',t('खातेदाराचे नाव','Account holder name'),existing.beneficiary_name||'','text','autocomplete="off" data-marathi-phonetic="on" data-marathi-suggestions="off"')}</div>
+ </div>
+ <details class="profile-more v468-bank-extra"><summary>${t('इतर बँक तपशील','Other bank details')}</summary><div class="formgrid">
+ ${select(prefix+'Type',t('खात्याचा प्रकार','Account type'),[['',t('निवडा','Select')],['SAVINGS',t('बचत खाते','Savings')],['CURRENT',t('चालू खाते','Current')]],existing.account_type||(!configured?'SAVINGS':''))}
+ ${select(prefix+'PaymentMode',t('पेमेंट प्रकार','Payment mode'),[['NEFT','NEFT'],['FT','FT'],['RTGS','RTGS']],existing.payment_mode||'NEFT')}
+ </div></details></div>`;
+}
 function readBankFields(prefix){return {...($('#'+prefix+'Ifsc')?.dataset.savedBranchIfsc?{saved_branch_ifsc:$('#'+prefix+'Ifsc').dataset.savedBranchIfsc}:{}),beneficiary_name:value(prefix+'Name'),ifsc:value(prefix+'Ifsc').trim().toUpperCase(),account_number:value(prefix+'Number'),confirm_account_number:value(prefix+'Confirm'),bank_name:value(prefix+'Bank'),branch_name:value(prefix+'Branch'),account_type:value(prefix+'Type'),payment_mode:prefix==='bankDairy'?'NEFT':value(prefix+'PaymentMode')}}
 function validateBankIfsc(prefix){
  const el=$('#'+prefix+'Ifsc');if(!el)return;
@@ -3595,36 +3663,109 @@ function bankDirectoryMatches(directory,q,recent=[]){
  return (directory?.branches||[]).filter(r=>r.bank_name&&r.branch_name&&/^[A-Z]{4}0[A-Z0-9]{6}$/.test(r.ifsc)&&terms.every(term=>bankSearchLabel(r).includes(term)))
   .sort((a,b)=>rank(a)-rank(b)||a.bank_name.localeCompare(b.bank_name)||a.branch_name.localeCompare(b.branch_name));
 }
-function attachSavedBankPicker(prefix){
- const bank=$('#'+prefix+'Bank'),branch=$('#'+prefix+'Branch'),ifsc=$('#'+prefix+'Ifsc');if(!bank||!branch||!ifsc)return;
- const scope=ownerOfflineScope(),token=state.token,fields=[bank,branch,ifsc].map(e=>e.closest('.field'));
- const host=document.createElement('div');host.className='v466-bank-picker field';host.innerHTML=`<label for="${prefix}BankQuery">${t('बँक व शाखा','Bank and branch')}</label>
- <input type="search" id="${prefix}BankQuery" autocomplete="off" data-marathi-phonetic="off" placeholder="${t('जतन केलेली बँक शोधा','Search saved banks')}">
- <div class="v466-bank-options" role="group" aria-label="${t('जतन केलेल्या बँका','Saved banks')}" hidden></div>
- <button type="button" class="btn outline v466-bank-add">${t('＋ नवीन बँक / शाखा','＋ New bank / branch')}</button>`;
- fields[0].before(host);const query=host.querySelector('input'),list=host.querySelector('.v466-bank-options'),add=host.querySelector('button');
- let directory=null,selected=null,opened=false;
+function attachSavedBankPicker(prefix,farmerNameId){
+ const root=$('#dialog [data-profile-bank="'+prefix+'"]'),host=$('#'+prefix+'Picker');
+ if(!root||!host)return;
+ const find=s=>root.querySelector(s),bank=$('#'+prefix+'Bank'),branch=$('#'+prefix+'Branch'),ifsc=$('#'+prefix+'Ifsc');
+ const scope=ownerOfflineScope(),token=state.token,query=$('#'+prefix+'BankQuery'),list=find('.v466-bank-options'),
+  draft=find('[data-bank-draft]'),add=find('[data-bank-add]'),dropdown=find('[data-bank-dropdown]'),
+  cancelSearch=find('[data-bank-cancel-search]'),mask=find('[data-bank-mask]'),accountEditor=find('[data-bank-account-editor]'),
+  account=$('#'+prefix+'Number'),confirmation=$('#'+prefix+'Confirm'),holder=$('#'+prefix+'Name'),
+  holderEditor=find('[data-bank-holder-editor]'),holderText=find('[data-bank-holder-text]'),
+  draftError=find('[data-bank-draft-error]');
+ const configured=root.dataset.configured==='true',farmerName=$('#'+farmerNameId);
+ const initial={bank_name:bank.value,branch_name:branch.value,ifsc:ifsc.value};
+ let selected={...initial},directory=null,opened=false,holderEdited=!!holder.value;
  const current=()=>scope===ownerOfflineScope()&&token===state.token&&host.isConnected;
  const recentKey='bank-recent:'+scope;
  let recent=[];try{recent=JSON.parse(storageRead(localStorage,recentKey)||'[]');if(!Array.isArray(recent))recent=[];}catch(_){}
+ const label=r=>[r.bank_name,r.branch_name].filter(Boolean).join(' — ')||r.ifsc||'';
+ const sameBranch=(a,b)=>['bank_name','branch_name','ifsc'].every(k=>a[k]===b[k]);
+ const otherBankChanged=()=>configured&&['Name','Type','PaymentMode'].some(k=>value(prefix+k)!==(state.bankEditInitial?.[k]??value(prefix+k)));
+ function hideList(){opened=false;list.hidden=true;query.setAttribute('aria-expanded','false');}
+ function setSearchPending(pending){host.dataset.searchPending=String(pending);cancelSearch.hidden=!pending;}
+ function showAccount(){mask.hidden=true;accountEditor.hidden=false;}
+ function clearAccount(){account.value='';confirmation.value='';}
+ function restoreSearch(){query.value=label(selected);setSearchPending(false);hideList();}
+ function applyBranch(record,source){
+  const next={bank_name:record.bank_name,branch_name:record.branch_name,ifsc:record.ifsc};
+  const switched=!sameBranch(next,selected);selected=next;
+  bank.value=next.bank_name;branch.value=next.branch_name;ifsc.value=next.ifsc;
+  if(source==='saved')ifsc.dataset.savedBranchIfsc=next.ifsc;
+  else delete ifsc.dataset.savedBranchIfsc;
+  find('[data-bank-ifsc]').textContent=next.ifsc;
+  find('[data-bank-ifsc-card]').hidden=!next.ifsc;
+  find('[data-bank-branch-status]').textContent=source==='manual'?t('जतन करणे बाकी','Pending save'):t('जतन केलेली शाखा','Saved branch');
+  restoreSearch();
+  // An account number entered for a different branch must never be silently
+  // reused. The existing backend validation still requires both numbers.
+  if(switched){
+   clearAccount();
+   if(!configured||!sameBranch(next,initial)||otherBankChanged())showAccount();
+   else{accountEditor.hidden=true;mask.hidden=false;}
+  }
+ }
  function paint(){
-  if(!current()||!opened)return;
-  list.hidden=false;const rows=bankDirectoryMatches(directory,selected?'':query.value,recent).slice(0,30);
+  if(!current()||!opened||host.dataset.draftOpen==='true')return;
+  list.hidden=false;query.setAttribute('aria-expanded','true');
+  const rows=bankDirectoryMatches(directory,host.dataset.searchPending==='true'?query.value:'',recent).slice(0,30);
   list.replaceChildren();
-  for(const r of rows){const b=document.createElement('button');b.type='button';b.className='v466-bank-choice';
+  for(const r of rows){
+   const b=document.createElement('button');b.type='button';b.className='v466-bank-choice';
    const title=document.createElement('b'),detail=document.createElement('small');title.textContent=r.bank_name+' — '+r.branch_name;detail.textContent=r.ifsc;b.append(title,detail);
-   b.onclick=()=>{selected=r;bank.value=r.bank_name;branch.value=r.branch_name;ifsc.value=r.ifsc;ifsc.dataset.savedBranchIfsc=r.ifsc;query.value=r.bank_name+' — '+r.branch_name;
-    fields[0].hidden=fields[1].hidden=true;fields[2].hidden=false;ifsc.readOnly=true;opened=false;list.hidden=true;recent=[r.ifsc,...recent.filter(v=>v!==r.ifsc)].slice(0,30);storageWrite(localStorage,recentKey,JSON.stringify(recent));};
+   b.onclick=()=>{if(!current())return;applyBranch(r,'saved');recent=[r.ifsc,...recent.filter(v=>v!==r.ifsc)].slice(0,30);storageWrite(localStorage,recentKey,JSON.stringify(recent));};
    list.append(b);
   }
   if(!rows.length){const p=document.createElement('small');p.textContent=directory?t('बँक सापडली नाही. नवीन शाखा जोडा.','No saved match. Add a branch.') : t('बँक यादी उपलब्ध होत आहे…','Loading saved banks…');list.append(p);}
  }
- if(!bank.value)fields.forEach(f=>f.hidden=true);
- query.onfocus=()=>{opened=true;paint();};query.oninput=()=>{if(selected){selected=null;delete ifsc.dataset.savedBranchIfsc;bank.value=branch.value=ifsc.value='';ifsc.readOnly=false;fields.forEach(f=>f.hidden=true);}opened=true;paint();};
- add.onclick=()=>{selected=null;delete ifsc.dataset.savedBranchIfsc;bank.value=branch.value=ifsc.value='';query.value='';ifsc.readOnly=false;fields.forEach(f=>f.hidden=false);opened=false;list.hidden=true;bank.focus();};
- host.addEventListener('focusout',()=>setTimeout(()=>{if(!host.contains(document.activeElement)){opened=false;list.hidden=true;}},0));
- // Cached directory is displayed immediately. Network refresh is bounded to
- // form opening and shared by concurrent consumers, never search keystrokes.
+ function openList(){if(host.dataset.draftOpen==='true'||!current())return;opened=true;paint();}
+ function draftMode(open){
+  host.dataset.draftOpen=String(open);draft.hidden=!open;add.hidden=open;query.readOnly=open;dropdown.disabled=open;draftError.hidden=true;
+  restoreSearch();
+ }
+ function resetDraft(){for(const suffix of ['DraftBank','DraftBranch','DraftIfsc'])$('#'+prefix+suffix).value='';}
+ query.onfocus=()=>openList();
+ query.oninput=()=>{setSearchPending(query.value!==label(selected));openList();};
+ query.onkeydown=e=>{if(e.key==='Escape'&&host.dataset.draftOpen!=='true'){e.preventDefault();e.stopPropagation();restoreSearch();}};
+ dropdown.onclick=()=>{if(opened)restoreSearch();else openList();};
+ cancelSearch.onclick=restoreSearch;
+ add.onclick=()=>{if(!current())return;resetDraft();draftMode(true);$('#'+prefix+'DraftBank').focus();};
+ root.querySelectorAll('[data-bank-cancel-draft]').forEach(button=>button.onclick=()=>{resetDraft();draftMode(false);});
+ find('[data-bank-select-draft]').onclick=()=>{
+  if(!current())return;
+  const record={bank_name:value(prefix+'DraftBank').trim(),branch_name:value(prefix+'DraftBranch').trim(),ifsc:value(prefix+'DraftIfsc').trim().toUpperCase().replace(/\s/g,'')};
+  if(!record.bank_name||!record.branch_name||!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(record.ifsc)){
+   draftError.textContent=t('बँक, शाखा व योग्य ११ अक्षरांचा IFSC भरा.','Enter a bank, branch and valid 11-character IFSC.');draftError.hidden=false;return;
+  }
+  // A known IFSC must keep its canonical branch identity. Do not replace
+  // another farmer's shared branch metadata by a mistaken manual duplicate.
+  const canonical=(directory?.branches||[]).find(r=>r.ifsc===record.ifsc);
+  if(canonical&&!sameBranch(record,canonical)){
+   draftError.textContent=t('हा IFSC आधीच जतन आहे. यादीतून ती शाखा निवडा.','This IFSC is already saved. Select its branch from the list.');draftError.hidden=false;return;
+  }
+  resetDraft();draftMode(false);applyBranch(canonical||record,canonical?'saved':'manual');
+ };
+ host.addEventListener('focusout',()=>setTimeout(()=>{if(!host.contains(document.activeElement))hideList();},0));
+ root.querySelector('[data-bank-change-account]').onclick=()=>{showAccount();account.focus();};
+ const cancelAccount=find('[data-bank-cancel-account]');
+ if(cancelAccount)cancelAccount.onclick=()=>{
+  clearAccount();
+  if(!sameBranch(selected,initial))applyBranch(initial,'original');
+  // Other changes (holder, account type or transfer mode) still need
+  // confirmation of the actual account. Never suppress that validation.
+  if(otherBankChanged())showAccount();else{accountEditor.hidden=true;mask.hidden=false;}
+ };
+ function paintHolder(){holderText.textContent=holder.value||'—';}
+ find('[data-bank-change-holder]').onclick=()=>{holderEditor.hidden=!holderEditor.hidden;if(!holderEditor.hidden)holder.focus();};
+ holder.addEventListener('input',()=>{holderEdited=true;paintHolder();if(configured&&otherBankChanged())showAccount();});
+ if(!configured&&!holderEdited&&farmerName){
+  holder.value=farmerName.value;
+  farmerName.addEventListener('input',()=>{if(!holderEdited){holder.value=farmerName.value;paintHolder();}});
+ }
+ paintHolder();
+ for(const suffix of ['Type','PaymentMode'])$('#'+prefix+suffix).addEventListener('change',()=>{if(configured&&otherBankChanged())showAccount();});
+ // Cached directory appears before the network refresh. Searches never call
+ // the server. Requests remain scoped/de-duplicated as in v467.
  (async()=>{
   const snap=await ownerSnapshot(scope,BANK_DIRECTORY_PATH);if(!current())return;
   if(snap?.value){directory=snap.value;paint();}
@@ -3684,7 +3825,7 @@ async function customerDetail(id){
   showModal(`${clean(d.customer.code)} · ${clean(d.customer.name)}`,`<div class="formgrid">${input('readOnlyName',t('नाव','Name'),d.customer.name,'text','readonly')}${input('readOnlyPhone',t('मोबाईल','Phone'),d.customer.phone||'','text','readonly')}${input('readOnlyVillage',t('गाव','Village'),d.customer.village||'','text','readonly')}</div><p class="notice">${t('संपादनासाठी मालक किंवा व्यवस्थापक प्रवेश आवश्यक','Owner or manager access required for editing')}</p>`);
   return;
  }
- const profileScope=ownerOfflineScope();const [a,adv,bank,profile,difference]=await Promise.all([api(`/api/v2/anamat/${id}`),api(`/api/v2/advances?customer_id=${id}`),api(`/api/v2/bank/customers/${id}`),api(`/api/v3/farmer-profiles/${id}`),api(`/api/v2/finance/farmers/${id}/difference`)]);
+ const profileScope=ownerOfflineScope();const [bank,profile,difference]=await Promise.all([api(`/api/v2/bank/customers/${id}`),api(`/api/v3/farmer-profiles/${id}`),api(`/api/v2/finance/farmers/${id}/difference`)]);
  if(profileScope!==ownerOfflineScope())return;
  state.customerProfile=profile;state.bankCustomerId=id;
  const farmer=farmerRegister.rows.find(x=>x.id===Number(id))||{};
@@ -3707,20 +3848,17 @@ async function customerDetail(id){
  <label class="farmer-aadhaar-consent"><input id="feAadhaarConsent" type="checkbox"> ${t('शेतकऱ्याची ऐच्छिक संमती मिळाली आहे','Farmer has provided voluntary consent')}</label>
  </div><div class="farmer-private-note">PAN: ${clean(profile.pan_status||t('जतन नाही','Not saved'))} · ${t('आधार शेवटचे अंक','Aadhaar ending')}: ${clean(profile.aadhaar_last4||'—')} · ${t('पूर्ण क्रमांक पुन्हा दाखवला जात नाही','Full number is never displayed again.')}</div>
  <label class="farmer-verified"><input id="feVerified" type="checkbox" ${profile.verified?'checked':''}> ${t('मालक पडताळणी पूर्ण','Owner verification complete')}</label></details>`;
- const bankSection=` <div id="inlineFarmerBank"><h3>${t('बँक खाते · सुरक्षित संपादन','Bank account · secure editing')} · ${clean(bank?.masked_account||t('नोंद नाही','Not saved'))}</h3>
- ${bankAccountFields('editBank',bank||{})}<p class="small-muted">${t('खाते बदलण्यासाठी नवीन क्रमांक व पुष्टी द्या. बँकेची माहिती न बदलल्यास क्रमांक रिकामा ठेवा. खालील एकाच बटणाने सर्व जतन होईल.','Enter the account number and confirmation when changing bank details. Otherwise leave both blank. Save everything using the single button below.')}</p></div>
-`;
+ const bankSection=`<div id="inlineFarmerBank">${profileBankFields('editBank',bank||{})}</div>`;
  const ghasara=profile.ghasara||{enabled:false,base_litres:'100',deduction_litres:'0'};
  const ghasaraEditor=state.session?.role==='OWNER'?`<div class="profile-ghasara"><label class="farmer-verified"><input id="feGhasaraEnabled" type="checkbox" ${ghasara.enabled?'checked':''}> ${t('लिटर घट कपात','Litre ghasara deduction')}</label>
  <div id="feGhasaraRule" ${ghasara.enabled?'':'hidden'}><div class="formgrid">
  ${input('feGhasaraBase',t('प्रति लिटर','Per litres'),ghasara.base_litres||'100','number','min="0.001" step="0.001"')}
  ${input('feGhasaraDeduction',t('घट (लिटर)','Deduct litres'),Number(ghasara.deduction_litres)>0?ghasara.deduction_litres:'1','number','min="0.001" step="0.001"')}
  </div><p class="small-muted">${t('प्रत्यक्ष दूध दरानुसार कपात; अंतिम बिले बदलणार नाहीत.','Deduct proportionally at actual milk rates; finalized bills stay unchanged.')}${ghasara.effective_from?' · '+clean(ghasara.effective_from.split('-').reverse().join('-')):''}</p></div></div>`:`<p class="small-muted">${t('लिटर घट','Litre ghasara')}: ${ghasara.enabled?clean(ghasara.deduction_litres)+' / '+clean(ghasara.base_litres):'—'}</p>`;
- const finances=`<div class="formgrid"> ${select('feCategory',t('दूध बचत वर्ग','Milk savings category'),[['COW1',t('गाय 1','Cow 1')],['COW2',t('गाय 2','Cow 2')],['BUFFALO',t('म्हैस','Buffalo')]],profile.milk_category)}
+ const finances=`<div class="formgrid v468-rates-grid"> ${select('feCategory',t('दूध बचत वर्ग','Milk savings category'),[['COW1',t('गाय 1','Cow 1')],['COW2',t('गाय 2','Cow 2')],['BUFFALO',t('म्हैस','Buffalo')]],profile.milk_category)}
  ${input('feBachat',t('अनामत (बचत) ₹/लिटर','Anamat / savings per litre'),profile.bachat_per_litre||'0','number','min="0" max="100" step="0.001"')}
- ${input('feInterest',t('अॅडव्हान्स व्याज % / टर्म','Advance interest % per term'),profile.term_interest_rate??'','number','min="0" max="100" step="0.0001"')}
- ${input('feEffective',t('आर्थिक नियम लागू तारीख','Financial effective date'),profile.financial_effective_from||today(),'date')}
-</div>${ghasaraEditor}<details class="profile-more"><summary id="farmerDifferenceTitle">${t('दूध दर फरक','Milk rate difference')} · ${currentDifference?clean(currentDifference.per_litre):'0'} ₹/L</summary>
+ ${input('feInterest',t('उचल व्याज % / टर्म','Advance interest % per term'),profile.term_interest_rate??'','number',`min="0" max="100" step="0.0001" placeholder="${t('डेअरीचा लागू दर','Dairy default rate')}"`)}
+</div><div class="v468-rate-divider"><h3>${t('इतर कपात / दर फरक','Other deductions / rate difference')}</h3>${ghasaraEditor}</div><details class="profile-more"><summary id="farmerDifferenceTitle">${t('दूध दर फरक','Milk rate difference')} · ${currentDifference?clean(currentDifference.per_litre):'0'} ₹/L</summary>
  <p id="farmerDifferenceCurrent" class="small-muted">${t('सध्याचा फरक','Current difference')}: <b>${currentDifference?clean(currentDifference.per_litre):'0'} ₹/L</b> ${currentDifference?'· '+clean(currentDifference.effective_from):''}. ${t('धन = शेतकऱ्याला अधिक, ऋण = कपात. मागील अंतिम बिल बदलत नाही.','Positive adds to the farmer; negative deducts. Finalized bills stay unchanged.')}</p>
  <div class="formgrid">${input('farmerDifferenceRate',t('नवीन फरक ₹ प्रति लिटर','New difference ₹ per litre'),currentDifference?.per_litre??'0','number','step="0.0001" min="-100" max="100" required')}
  ${input('farmerDifferenceFrom',t('लागू तारीख','Effective from'),diffStart,'date',`min="${today()}"`)}
@@ -3728,7 +3866,7 @@ async function customerDetail(id){
  <p class="small-muted">${t('फरक हा वेगळा, दिनांकानुसार जतन होणारा आर्थिक नियम आहे. इतर शेतकरी तपशीलांपासून स्वतंत्र जतन करा.','Difference is an effective-dated financial rule, saved separately from farmer profile changes.')}</p>
  ${state.session?.role==='OWNER'?btn(t('फरक जतन करा','Save difference'),'saveFarmerDifference','outline',`data-id="${id}"`):`<p class="small-muted">${t('फरक बदलण्यासाठी मालक प्रवेश आवश्यक.','Only dairy owner can change this difference.')}</p>`}</details>
 
- <div class="profile-balances"><div>${t('अॅडव्हान्स बाकी','Advance outstanding')}<b>${money(adv.reduce((n,v)=>n+Number(v.outstanding||0),0))}</b></div><div>${t('जमा अनामत','Anamat held')}<b>${money(a.balance)}</b></div></div>
+ <details class="profile-more"><summary>${t('आर्थिक नियम लागू तारीख','Financial effective date')}</summary>${input('feEffective',t('लागू तारीख','Effective date'),profile.financial_effective_from||today(),'date')}</details>
 
 `;
  showModal(`${clean(d.customer.code)} · ${clean(d.customer.name)}`,farmerSections('edit',basic,bankSection,finances,
@@ -3738,14 +3876,15 @@ async function customerDetail(id){
  state.farmerBankConfigured=!!bank?.configured||!!bank?.masked_account;state.farmerOriginalPayout=value('fePayout');
  state.bankEditInitial=Object.fromEntries(['Name','Bank','Branch','Ifsc','Type','PaymentMode'].map(suffix=>[suffix,value('editBank'+suffix)]));
 
- attachSavedBankPicker('editBank');
+ attachSavedBankPicker('editBank','feName');
 }
 async function saveCompleteFarmer(){
  const p=state.customerProfile;if(!p)return;
  const id=p.id;
+ if(value('fePayout')==='BANK')ensureProfileBankSelection('editBank');
  const aadhaar_number=readAadhaar('feAadhaar');
  const account=value('editBankNumber'),confirmation=value('editBankConfirm');
- const bankChanged=['Name','Bank','Branch','Ifsc','Type','PaymentMode'].some(suffix=>value('editBank'+suffix)!==(state.bankEditInitial?.[suffix]??''));
+ const bankChanged=(state.farmerBankConfigured?['Name','Bank','Branch','Ifsc','Type','PaymentMode']:['Bank','Branch','Ifsc']).some(suffix=>value('editBank'+suffix)!==(state.bankEditInitial?.[suffix]??''));
  if(value('fePayout')==='BANK'&&(account||confirmation||bankChanged)&&(!account||!confirmation)){
   profileFocus('editBankNumber');throw Error(t('बँक तपशील बदलण्यासाठी खाते क्रमांक व पुष्टी दोन्ही भरा','To change bank details, enter and confirm the account number'));
  }

@@ -1574,18 +1574,11 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell .v466-sale-cards{display:none}
 #shell .v466-settlement-issue{display:grid;gap:8px;border:1px solid #ead1a4;border-radius:10px;background:#fffaf0;padding:12px;margin:8px 0;min-width:0;overflow-wrap:anywhere}
 #shell .v466-settlement-issue .actions{flex-wrap:wrap}
-#dialog .v466-farmer-single{display:grid;gap:12px}
-#dialog .v466-farmer-single .profile-section{border:1px solid #dbe8df;border-radius:10px;background:white;padding:12px;min-width:0}
-#dialog .v466-farmer-single h3{margin:0 0 10px;color:#214f36;font-size:16px}
-#dialog .v466-farmer-single summary{font-weight:650;cursor:pointer;color:#214f36}
-#dialog .v466-farmer-single details[open]>summary{margin-bottom:10px}
-#dialog .v466-bank-picker{grid-column:1/-1;display:grid;gap:6px;min-width:0}
 #dialog .v466-bank-options{display:grid;max-height:230px;overflow:auto;border:1px solid #cbded0;border-radius:8px;background:white}
 #dialog .v466-bank-choice{display:grid;text-align:left;gap:3px;background:white;color:#1b422d;border:0;border-bottom:1px solid #e4eee7;min-height:48px;padding:8px;overflow-wrap:anywhere}
 #dialog .v466-bank-choice:focus-visible{outline:2px solid #216449;outline-offset:-2px}
 #dialog .v466-bank-choice small{color:#61736a}
-#dialog .v466-bank-add{justify-self:start}
-#dialog .v466-bank-options[hidden],#dialog .v466-farmer-single [hidden],#dialog .farmer-profile .field[hidden]{display:none!important}
+#dialog .v466-bank-options[hidden],#dialog .farmer-profile .field[hidden]{display:none!important}
 @media(max-width:720px){
  #shell #view[data-owner-page="milkSales"],#shell #view[data-owner-page="milkSales"] .v464-sale-ledger{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
  #shell .v466-sale-desktop{display:none!important}
@@ -1596,6 +1589,45 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #shell .v466-sale-amount{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:18px;color:#175438}
  #shell .v466-sale-card .v464-sale-row-actions{border-top:1px solid #e1e9e3;padding-top:8px;justify-content:stretch}
  #shell .v466-sale-card .v464-sale-row-actions .btn{flex:1;font-size:14px;min-height:44px}
- #dialog .v466-farmer-single .formgrid{grid-template-columns:minmax(0,1fr)}
- #dialog .v466-farmer-single input,#dialog .v466-farmer-single select{font-size:16px;min-height:44px}
+}
+
+/* v468: the same three farmer-profile tabs for creation and editing.
+   Bank-specific controls do not affect the advance, billing or worker dialogs. */
+#dialog .v468-profile-bank{display:grid;gap:12px;min-width:0}
+#dialog .v468-profile-bank input[type=hidden]{display:none!important}
+#dialog .v468-bank-picker{display:grid;gap:7px;min-width:0;margin:0}
+#dialog .v468-bank-search{position:relative;min-width:0}
+#dialog .v468-bank-search input{padding-right:46px;min-height:44px}
+#dialog .v468-bank-dropdown{position:absolute;right:1px;top:1px;bottom:1px;width:42px;border:0;border-radius:7px;background:transparent;color:#17654a;font-size:19px}
+#dialog .v468-bank-dropdown:disabled{opacity:.5}
+#dialog .v468-bank-link{border:0;background:transparent;color:#17654a;min-height:40px;padding:6px 0;font-size:14px;font-weight:650;text-align:left;justify-self:start;white-space:normal}
+#dialog .v468-bank-row{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+#dialog .v468-bank-row>*{min-width:0;overflow-wrap:anywhere}
+#dialog .v468-bank-row h3,#dialog .v468-rate-divider h3{font-size:15px;color:#214f36;margin:0}
+#dialog .v468-bank-ifsc{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:5px;background:#edf4ee;border-radius:8px;padding:9px 10px;color:#17654a;font-size:13px;overflow-wrap:anywhere}
+#dialog .v468-bank-ifsc small{font-size:11px;color:#52675b}
+#dialog .v468-bank-draft{display:grid;gap:9px;border:1px solid #cbded0;border-radius:9px;background:#f5f9f5;padding:10px;min-width:0}
+#dialog .v468-bank-draft .formgrid>.field:first-child{grid-column:1/-1}
+#dialog .v468-bank-draft .btn{min-height:44px}
+#dialog .v468-bank-error{margin:0;font-size:13px;color:#9e2926;overflow-wrap:anywhere}
+#dialog .v468-bank-divider{border-top:1px solid #dce7df;padding-top:10px;display:grid;gap:9px;min-width:0}
+#dialog .v468-bank-mask{border:1px solid #dce5df;border-radius:9px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:7px;padding:10px;min-width:0}
+#dialog .v468-bank-mask small{display:block;color:#5a7062;font-size:12px}
+#dialog .v468-bank-mask b{display:block;font-size:18px;letter-spacing:.8px;color:#223c2e;overflow-wrap:anywhere}
+#dialog .v468-bank-holder{color:#52675b;font-size:14px}
+#dialog .v468-bank-holder b{color:#243c2d;overflow-wrap:anywhere}
+#dialog .v468-bank-extra{border-top:1px solid #dce7df;padding-top:9px;margin:0}
+#dialog .v468-bank-extra summary{min-height:38px;color:#17654a}
+#dialog .v468-bank-extra[open] summary{margin-bottom:8px}
+#dialog .farmer-profile .v468-rates-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#dialog .v468-rates-grid>.field:last-child{grid-column:1/-1}
+#dialog .v468-rate-divider{margin-top:12px;padding-top:12px;border-top:1px solid #dce7df}
+#dialog .v468-rate-divider h3{margin-bottom:8px}
+@media(max-width:720px){
+ #dialog .v468-bank-link,#dialog .v468-bank-extra summary{min-height:44px}
+ #dialog .v468-bank-draft .formgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #dialog .v468-bank-draft .formgrid>.field:first-child{grid-column:1/-1}
+ #dialog .v468-profile-bank .field input:not([type=hidden]),#dialog .v468-profile-bank .field select{min-height:44px;font-size:16px}
+ #dialog .v468-bank-search input{padding-right:46px!important}
+ #dialog .v468-bank-divider [data-bank-account-editor] .formgrid>.field{grid-column:1/-1}
 }

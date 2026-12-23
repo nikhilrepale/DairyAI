@@ -68,7 +68,7 @@ def test_role_activation_manifests_are_present_before_javascript(pilot):
         assert 'href="/icons/'+role+'-192.png"' in page.text
         for asset in ('/onboarding/pwa-dialog.js', '/onboarding/install-flow.js',
                       '/onboarding/pwa-install.js', '/onboarding/pwa-dialog.css'):
-            assert asset+'?v=466' in page.text
+            assert asset+'?v=468' in page.text
             response = client.get(asset)
             assert response.status_code == 200
             assert response.headers['cache-control'] == 'no-store'

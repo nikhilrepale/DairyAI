@@ -1,5 +1,5 @@
-const CACHE_NAME = "dairyai-shell-v466-safe-update";
-const RELEASE = "466";
+const CACHE_NAME = "dairyai-shell-v468-safe-update";
+const RELEASE = "468";
 const SHELL_ASSETS = [
   "/device-session.js", "/install-flow.js", "/ecosystem/milk-decimal.js", "/ecosystem/activation-v459.css",
   "/ecosystem/branding.css",
@@ -160,17 +160,20 @@ self.addEventListener("install", event => {
   // Wait for all live clients to approve, or for the normal browser lifecycle.
 });
 
+async function prunePriorShells(){
+  const version=key=>Number(key.match(/-v(\d+)(?:-|$)/)?.[1]||0);
+  const older=(await caches.keys()).filter(key=>key.startsWith("dairyai-shell-")&&version(key)<Number(RELEASE))
+    .sort((a,b)=>version(b)-version(a));
+  // Only delete static shell caches, never IndexedDB or any other app cache.
+  await Promise.all(older.slice(3).map(key=>caches.delete(key)));
+}
 self.addEventListener("activate", event => {
-  event.waitUntil(caches.keys().then(async keys => {
-    const older = keys.filter(key => key.startsWith("dairyai-shell-") && key !== CACHE_NAME)
-      .sort((a, b) => {
-        const version = key => Number(key.match(/-v(\d+)-/)?.[1] || 0);
-        return version(b) - version(a);
-      });
-    // Keep two prior shells for tabs that are still running the previous app.
-    // The current cache is fully staged during install before this activates.
-    await Promise.all(older.slice(2).map(key => caches.delete(key)));
-  }));
+  event.waitUntil((async()=>{
+    // A legacy tab may still need its original assets until its own controllerchange
+    // guard permits reload. Retain all prior shells until clients report the new release.
+    const live=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    if(!live.length)await prunePriorShells();
+  })());
   // Do not claim uncontrolled windows: they may be editing an older shell.
 });
 
@@ -281,8 +284,9 @@ self.addEventListener('notificationclick', event => {
   }));
 });
 
-// A stopped, hidden, old or unknown client is a veto (no reply = no approval).
-// This also ignores the v453-v464 legacy single-tab activation message.
+// A stopped, editing or unknown client is a veto (no reply = no approval).
+// v453-v464 have no PREPARE_UPDATE listener. Their explicit guarded activation
+// message is a vote from that one window only; never assume other tabs are safe.
 let coordinating = false;
 function askClient(client,id) {
   return new Promise(resolve=>{
@@ -294,7 +298,7 @@ function askClient(client,id) {
     catch{done(false);}
   });
 }
-async function coordinateUpdate(){
+async function coordinateUpdate(legacySource=null){
   if(coordinating)return;
   coordinating=true;
   let windows=[],approved=false;
@@ -303,11 +307,18 @@ async function coordinateUpdate(){
   try{
     windows=await live();
     if(!windows.length)return;
-    const votes=await Promise.all(windows.map(client=>askClient(client,id)));
+    // Only an actual live same-origin legacy role window can use this bridge.
+    // Keep it single-window: unlike modern clients it cannot freeze its input
+    // by protocol or attest that another old window is idle.
+    if(legacySource && (windows.length!==1 || windows[0].id!==legacySource.id ||
+        windows[0].url!==legacySource.url))return;
+    const votes=await Promise.all(windows.map(client=>
+      legacySource&&client.id===legacySource.id ? true : askClient(client,id)));
     if(!votes.every(Boolean))return;
     const current=await live();
     const original=new Set(windows.map(w=>w.id));
     if(current.length!==windows.length||current.some(w=>!original.has(w.id)))return;
+    if(legacySource&&current[0].url!==legacySource.url)return;
     // Clients have frozen new input and rechecked their durable stores.
     await self.skipWaiting();approved=true;
   }finally{
@@ -315,7 +326,31 @@ async function coordinateUpdate(){
     coordinating=false;
   }
 }
+function legacyRoleClient(source){
+  if(source?.type!=='window'||!source.id||!source.url)return false;
+  try{
+    const url=new URL(source.url);
+    const shell=roleShellFor(url.pathname);
+    return url.origin===self.location.origin && !url.searchParams.has('invite') &&
+      !/\/activate\/?$/.test(url.pathname) &&
+      ['/owner/','/farmer/','/collector/','/ecosystem/farmer.html','/ecosystem/collector.html'].includes(shell);
+  }catch{return false;}
+}
+// Once every living window has loaded the new release, old static caches can
+// be bounded again. A missing report is deliberately treated as an old window.
+const currentClients=new Set();
+async function confirmCurrentClient(source){
+  currentClients.add(source.id);
+  const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+  const live=new Set(windows.map(w=>w.id));
+  for(const id of currentClients)if(!live.has(id))currentClients.delete(id);
+  if(windows.length&&windows.every(w=>currentClients.has(w.id)))await prunePriorShells();
+}
 self.addEventListener('message',event=>{
   if(event.data?.type==='DAIRYAI_REQUEST_SAFE_UPDATE'&&event.data.protocol===1)
     event.waitUntil(coordinateUpdate());
+  else if(event.data?.type==='DAIRYAI_ACTIVATE_UPDATE'&&legacyRoleClient(event.source))
+    event.waitUntil(coordinateUpdate(event.source));
+  else if(event.data?.type==='DAIRYAI_CLIENT_READY'&&String(event.data.release)===RELEASE&&legacyRoleClient(event.source))
+    event.waitUntil(confirmCurrentClient(event.source));
 });

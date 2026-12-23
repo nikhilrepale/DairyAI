@@ -16,7 +16,7 @@ test('both milk shifts and the finance table are shared; all columns receive a d
  assert.match(layout.milkTable([{date:'2026-11-01',session:'morning',litres:5,fat:3.5,snf:8.5,rate:40,amount:200}],'2026-11-01','2026-11-10'),/v458-milk-register/);
  const css=read('ecosystem/bill-layout.css');
  assert.match(css,/border-left:1px solid #cdded1/);
- for(const file of ['index.html','ecosystem/farmer.html'])assert.match(read(file),/bill-layout\.js\?v=466/);
+ for(const file of ['index.html','ecosystem/farmer.html'])assert.match(read(file),/bill-layout\.js\?v=468/);
  assert.match(read('service-worker.js'),/\/ecosystem\/bill-layout\.js/);
  assert.match(read('ecosystem/app.js'),/DairyAIBillLayout.financeTable\(b,snapshot\)/);
  assert.match(read('app.js'),/layout.financeTable\(b,bill\)/);

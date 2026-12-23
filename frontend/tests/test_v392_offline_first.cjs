@@ -22,7 +22,7 @@ assert(offline.includes('async function pruneSnapshots(scope)'), 'collector prun
 assert(!collector.includes('id="syncNow"'), 'manual sync button must not be rendered');
 assert(worker.includes('dairyai-shell-v'+release+'-'), 'service worker cache must be versioned for role-scoped offline reads');
 assert(worker.includes('REQUIRED_SHELL_ASSETS'), 'new worker must stage all required role shells before activation');
-assert(worker.includes('older.slice(2)'), 'activation retains the previous shell for already-open clients');
+assert(worker.includes('older.slice(3)'), 'activation retains the previous shell for already-open clients');
 assert(worker.includes('path === "/collector" || path.startsWith("/collector/")'), 'collector root and nested paths must stay in the collector shell');
 assert(owner.includes('/offline-status.js?v='+release), 'owner gets the single offline warning');
 assert(owner.includes('/owner-offline.js?v='+release), 'owner has a persistent read cache');
