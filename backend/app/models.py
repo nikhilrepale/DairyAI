@@ -288,6 +288,8 @@ class ScanRow(Base):
     rate_chart_id = Column(Integer, ForeignKey("milk_rate_charts.id"), nullable=True, index=True)
     rate_per_litre = Column(Numeric(12, 4), nullable=True)
     calculated_amount = Column(Numeric(12, 2), nullable=True)
+    bakshis_mode = Column(String(12), nullable=True)
+    bakshis_rate_adjustment = Column(Numeric(12,4), nullable=True)
     calculation_status = Column(String(24), nullable=False, default="NEEDS_REVIEW")
     calculation_method = Column(String(32), nullable=True)
     calculation_policy = Column(String(32), nullable=True)
@@ -656,6 +658,8 @@ class V3MilkCollection(Base):
     client_request_id = Column(String(64), nullable=False)
     client_payload_sha256 = Column(String(64), nullable=True)  # immutable original CREATE payload
     state = Column(String(20), nullable=False, default='RECEIVED')
+    # Proposed owner edits do not replace confirmed farmer-visible values until review.
+    pending_review = Column(JSON(none_as_null=True), nullable=True)
     # CHECK: no quality; READY: priced but not announced; SENT: farmer inbox updated.
     delivery_state = Column(String(12), nullable=False, default='CHECK', server_default='CHECK')
     version = Column(Integer, nullable=False, default=1)
@@ -696,6 +700,37 @@ class V3MilkValuation(Base):
     rate_per_litre = Column(Numeric(12, 4), nullable=False)
     amount = Column(Numeric(14, 2), nullable=False)
     calculated_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    bakshis_mode = Column(String(12), nullable=True)
+    bakshis_rate = Column(Numeric(10,4), nullable=True)
+    bakshis_added_to_chart = Column(Boolean, nullable=True)
+    bakshis_withheld = Column(Numeric(14,2), nullable=True)
+    bakshis_rate_adjustment = Column(Numeric(12,4), nullable=True)  # NULL: historical v472 pricing
+
+class DairyBakshisRule(Base):
+    __tablename__ = 'dairy_bakshis_rules'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    effective_from = Column(Date, nullable=False)
+    per_litre = Column(Numeric(10,4), nullable=False, default=0)
+    chart_basis = Column(String(8), nullable=False, default='BASE')
+    __table_args__ = (
+        UniqueConstraint('dairy_id','effective_from',name='uq_dairy_bakshis_date'),
+        CheckConstraint("chart_basis IN ('BASE','GROSS') AND per_litre >= 0", name='ck_dairy_bakshis_rule'),
+    )
+
+
+class FarmerBakshisRule(Base):
+    __tablename__ = 'farmer_bakshis_rules'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    effective_from = Column(Date, nullable=False)
+    mode = Column(String(12), nullable=False)
+    __table_args__ = (
+        UniqueConstraint('dairy_id','farmer_id','effective_from',name='uq_farmer_bakshis_date'),
+        CheckConstraint("mode IN ('NONE','IMMEDIATE','DEFERRED')", name='ck_farmer_bakshis_mode'),
+    )
+
 
 class V3FarmerLogin(Base):
     __tablename__ = 'v3_farmer_logins'
@@ -1138,6 +1173,7 @@ class SettlementCreditDraft(Base):
     end_date = Column(Date, nullable=False)
     kind = Column(String(12), nullable=False)
     value = Column(Numeric(14,4), nullable=False)
+    eligible_litres_snapshot = Column(Numeric(14,4), nullable=True)
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
     __table_args__ = (UniqueConstraint('dairy_id','customer_id','start_date','end_date','kind',name='uq_settlement_credit_draft'),)
 

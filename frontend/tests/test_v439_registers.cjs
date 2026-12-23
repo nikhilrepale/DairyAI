@@ -68,7 +68,7 @@ test('keyboard-resized full term focuses the original row, exposes context, and 
  const c=vm.createContext({document:doc,window:{matchMedia:()=>({matches:true}),visualViewport:{height:390,offsetTop:0},innerHeight:800},
  $:q=>({'#shell':shell,'.term-keyboard-nav':nav,'#termEditContext':context,'.term-edit-heading':heading}[q]),
  termUI:{shift:'morning',mode:'day',visible:new Map([['test',{day:'2026-12-20',f:{code:'7',name:'Farmer'}}]])},t,
- termMarkActiveRow:()=>{marked=true},termUpdateOriginal:()=>{},requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame:()=>{}});
+ centerLabel:()=> 'Centre',termMarkActiveRow:()=>{marked=true},termUpdateOriginal:()=>{},requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame:()=>{}});
  vm.runInContext(extract('let compactEditFrame=0',"document.addEventListener('focusin',ownerKeepFocusedVisible)"),c);
  c.window.visualViewport.height=800;c.ownerKeepFocusedVisible();
  assert.equal(classes.has('owner-term-edit'),true); // before keyboard resize
@@ -76,7 +76,7 @@ test('keyboard-resized full term focuses the original row, exposes context, and 
  assert.equal(classes.has('owner-term-edit'),true); // keyboard larger than old 560px threshold
  c.window.visualViewport.height=390;c.ownerKeepFocusedVisible();frame();
  assert.equal(classes.has('owner-term-edit'),true);assert.equal(property,'390px');assert.equal(nav.hidden,false);assert.equal(heading.hidden,false);
- assert.equal(context.textContent,'7 · Farmer · 20-12-2026 · Morning');assert.equal(marked,true);assert.equal(scrolled,true);
+ assert.equal(context.textContent,'7 · Farmer · Centre');assert.equal(marked,true);assert.equal(scrolled,true);
  c.window.visualViewport.height=800;c.ownerKeepFocusedVisible();assert.equal(classes.has('owner-term-edit'),false);
  doc.activeElement={matches:()=>false};c.ownerKeepFocusedVisible();assert.equal(classes.has('owner-term-edit'),false);assert.equal(nav.hidden,true);assert.equal(heading.hidden,true);
 });

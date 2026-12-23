@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import and_, case, func, or_
+from sqlalchemy import and_, case, func, or_, cast, String
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -63,6 +63,8 @@ def _row(record, farmer, quality=None, valuation=None):
         'amount': str(valuation.amount) if valuation else None,
         'version': record.version, 'stage': record.delivery_state,
         'state': record.state,
+        **({**{k:record.pending_review[k] for k in ('litres','fat','snf','rate','amount') if k in record.pending_review},
+             'pending_action':record.pending_review['action'], 'stage':'READY'} if record.pending_review else {}),
     }
 
 
@@ -110,9 +112,9 @@ def pending_days(ctx: Staff, start: date | None = None, end: date | None = None,
     c = V3MilkCollection
     query = db.query(c.collection_date, c.shift,
         func.sum(case((c.state == 'RECEIVED', 1), else_=0)),
-        func.sum(case((and_(c.state == 'PRICED', c.delivery_state.in_(['READY','CHECK'])), 1), else_=0)))
+        func.sum(case((or_(and_(c.state == 'PRICED', c.delivery_state.in_(['READY','CHECK'])),and_(c.pending_review.isnot(None),cast(c.pending_review,String)!='null')), 1), else_=0)))
     query = query.filter(c.dairy_id == ctx.dairy.id, or_(c.state == 'RECEIVED',
-        and_(c.state == 'PRICED', c.delivery_state.in_(['READY','CHECK']))))
+        and_(c.state == 'PRICED', c.delivery_state.in_(['READY','CHECK'])), and_(c.pending_review.isnot(None),cast(c.pending_review,String)!='null')))
     if start is not None: query = query.filter(c.collection_date >= start)
     if end is not None: query = query.filter(c.collection_date <= end)
     return {'days': [{'date': str(day), 'shift': shift, 'check': int(check or 0), 'ready': int(ready or 0)}
@@ -125,7 +127,7 @@ def pending_entries(ctx: Staff, start: date | None = None, end: date | None = No
                     db: Session = Depends(get_db)):
     c = V3MilkCollection
     base = db.query(c).filter(c.dairy_id == ctx.dairy.id, or_(c.state == 'RECEIVED',
-        and_(c.state == 'PRICED', c.delivery_state.in_(['READY','CHECK']))))
+        and_(c.state == 'PRICED', c.delivery_state.in_(['READY','CHECK'])), and_(c.pending_review.isnot(None),cast(c.pending_review,String)!='null')))
     if start: base = base.filter(c.collection_date >= start)
     if end: base = base.filter(c.collection_date <= end)
     total = base.count()
@@ -149,6 +151,8 @@ def pending_entries(ctx: Staff, start: date | None = None, end: date | None = No
                     except RateChartError as exc: charts[key] = exc
                 if isinstance(charts[key], RateChartError): raise charts[key]
                 rate, amount = service.calculate(charts[key], Decimal(row['litres']), Decimal(row['fat']), Decimal(row['snf']))
+                from ..services.bakshis import quote
+                rate, amount, _ = quote(db, record, rate, Decimal(row['litres']))
                 row.update(rate=str(rate), amount=str(amount))
             except RateChartError as exc: row['price_error'] = str(exc)
         rows.append(row)
@@ -428,6 +432,18 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
         dairy_id=ctx.dairy.id, collection_id=row.id).first()
     if row.state == 'PRICED' and (test is None or valuation is None):
         raise HTTPException(409, 'Incomplete valuation: ask administrator to repair the record')
+    proposal = row.pending_review
+    if proposal:
+        if not send:
+            raise HTTPException(409, 'Review this proposed correction before editing')
+        if proposal['action']=='DELETE':
+            from .term_ledger import cancel_milk
+            farmer=prepared[3] if prepared else db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).one()
+            result=cancel_milk(db,ctx,row,farmer,test,valuation,proposal['reason'],commit=commit)
+            return {'id':collection_id,'deleted':True}
+        # Review may refine proposed measurements. Inherit the staged reason.
+        body=body.model_copy(update={'correction_reason':proposal['reason']})
+        row.pending_review=None
     changed = (test is None or test.fat != body.fat or test.snf != body.snf
                or row.quantity_litres != body.quantity_litres)
     if was_sent and changed and not body.correction_reason.strip():
@@ -436,6 +452,9 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
         farmer = db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
         return _row(row, farmer, test, valuation)
     if not changed and was_sent:
+        if proposal:
+            row.version+=1
+            if commit: db.commit()
         farmer = prepared[3] if prepared else db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
         return _row(row,farmer,test,valuation)
     if not changed and row.delivery_state == 'READY' and send:
@@ -448,7 +467,7 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
         farmer=prepared[3] if prepared else db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
         return _row(row,farmer,test,valuation)
     try:
-        if row.delivery_state == 'READY' and valuation is not None:
+        if valuation is not None:
             # An additional edit during checking still uses the recorded chart.
             chart = db.query(MilkRateChart).filter_by(
                 id=valuation.rate_chart_id, dairy_id=ctx.dairy.id, purpose='PURCHASE').first()
@@ -458,6 +477,8 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
                 row.milk_type, row.collection_date)
         rate, amount = RateChartService(db, ctx.dairy.id, ctx.user.id).calculate(
             chart, body.quantity_litres, body.fat, body.snf)
+        from ..services.bakshis import quote
+        rate, amount, bonus = quote(db, row, rate, body.quantity_litres, valuation)
     except RateChartError as exc:
         raise HTTPException(422, str(exc)) from exc
     before = {'litres': str(row.quantity_litres), 'fat': str(test.fat) if test else None,
@@ -474,12 +495,13 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
     if valuation is None:
         valuation = V3MilkValuation(dairy_id=ctx.dairy.id, collection_id=row.id,
                                    quality_test_id=test.id, rate_chart_id=chart.id,
-                                   rate_per_litre=rate, amount=amount)
+                                   rate_per_litre=rate, amount=amount, **bonus)
         db.add(valuation)
     else:
         valuation.rate_chart_id = chart.id
         valuation.rate_per_litre = rate
         valuation.amount = amount
+        for key, value in bonus.items(): setattr(valuation, key, value)
         valuation.calculated_at = datetime.now(timezone.utc)
     row.quantity_litres = body.quantity_litres
     row.state = 'PRICED'
@@ -587,6 +609,26 @@ def confirm_send_eligible(body: BulkCheckIn,ctx:Manager,db:Session=Depends(get_d
             'skipped_count':len(skipped),'incomplete_excluded':True}
 
 
+class DiscardReviewIn(BaseModel):
+    expected_version:int=Field(ge=1)
+
+
+@router.post('/collections/{collection_id}/discard-review')
+def discard_review(collection_id:int,body:DiscardReviewIn,ctx:Manager,db:Session=Depends(get_db)):
+    lock_dairy_for_collection(db,ctx.dairy.id)
+    row=db.query(V3MilkCollection).filter_by(dairy_id=ctx.dairy.id,id=collection_id).with_for_update().first()
+    if not row: raise HTTPException(404,'Entry not found')
+    _open_term(db,ctx.dairy.id,row.collection_date)
+    if row.version!=body.expected_version or not row.pending_review:
+        raise HTTPException(409,'Review already changed; refresh')
+    record_audit(db,ctx.dairy.id,ctx.user.id,'term_milk_review_discarded','v3_milk_collection',row.id,
+                 {'proposal':row.pending_review,'version':row.version})
+    row.pending_review=None
+    row.version+=1
+    db.commit()
+    return {'discarded':True}
+
+
 class PendingBatchIn(BaseModel):
     entries: dict[int, int] = Field(min_length=1, max_length=100)
 
@@ -600,7 +642,7 @@ def pending_confirm(body: PendingBatchIn, ctx: Manager, db: Session = Depends(ge
         V3MilkQualityTest, and_(V3MilkQualityTest.collection_id == c.id, V3MilkQualityTest.dairy_id == ctx.dairy.id)).outerjoin(
         V3MilkValuation, and_(V3MilkValuation.collection_id == c.id, V3MilkValuation.dairy_id == ctx.dairy.id)).filter(
         c.dairy_id == ctx.dairy.id, c.id.in_(body.entries), or_(c.state == 'RECEIVED',
-        and_(c.state == 'PRICED', c.delivery_state.in_(['READY','CHECK'])))).order_by(c.id).with_for_update(of=c).all()
+        and_(c.state == 'PRICED', c.delivery_state.in_(['READY','CHECK'])), and_(c.pending_review.isnot(None),cast(c.pending_review,String)!='null'))).order_by(c.id).with_for_update(of=c).all()
     days = {r.collection_date for r, *_ in records}
     frozen = db.query(BillingPeriod.start_date, BillingPeriod.end_date).filter(
         BillingPeriod.dairy_id == ctx.dairy.id, BillingPeriod.status == 'FINALIZED',
@@ -610,6 +652,14 @@ def pending_confirm(body: PendingBatchIn, ctx: Manager, db: Session = Depends(ge
     for row, farmer, quality, valuation in records:
         if row.version != body.entries[row.id] or any(start <= row.collection_date <= end for start,end in frozen):
             skipped.append(row.id); continue
+        if row.pending_review and quality and valuation:
+            proposal=row.pending_review
+            _prepare_impl(row.id,StoredPrepareIn(expected_version=row.version,
+                quantity_litres=Decimal(proposal.get('litres',str(row.quantity_litres))),
+                fat=Decimal(proposal.get('fat',str(quality.fat))),snf=Decimal(proposal.get('snf',str(quality.snf)))),
+                ctx,db,send=True,commit=False,prepared=(row,quality,valuation,farmer,None))
+            sent.append(row.id)
+            continue
         fat = quality.fat if quality else row.collector_fat
         snf = quality.snf if quality else row.collector_snf
         if fat is None or snf is None or not (0 < fat <= 15 and 0 < snf <= 20 and 0 < row.quantity_litres <= 200):

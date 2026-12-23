@@ -140,12 +140,14 @@ def _year_litres(db,dairy_id,farmer_id,year):
         ScanBatch,ScanBatch.id==ScanRow.batch_id).filter(
         ScanRow.dairy_id==dairy_id, ScanRow.customer_id==farmer_id,
         ScanRow.approved.is_(True),ScanBatch.kind.in_(['milk','MILK_REGISTER']),
+        (ScanRow.bakshis_mode.is_(None) | (ScanRow.bakshis_mode=='DEFERRED')),
         ScanRow.collection_date.between(date(year,1,1),date(year,12,31))).scalar()
     return dec(rows)
 
 
 @router.post('/annual-rebates/{rebate_id}/approve')
 def approve_rebate(rebate_id: int,context:OwnerDep,db:Session=Depends(get_db)):
+    db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
     row=db.query(AnnualMilkRebate).filter_by(id=rebate_id,dairy_id=context.dairy.id).with_for_update().first()
     if row is None: raise HTTPException(404,'Rebate not found')
     if row.status!='DRAFT': raise HTTPException(409,'This rebate was already approved')

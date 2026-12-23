@@ -44,7 +44,7 @@ test('quick-entry viewport keeps focused field visible and restores register row
  const classes=new Set(),field={isConnected:true,matches:q=>q.includes('#quickMilkForm input'),closest:()=>({getBoundingClientRect:()=>({height:480,top:0,bottom:480})}),getBoundingClientRect:()=>({top:385,bottom:430}),scrollIntoView:()=>{scrolled=true}};
  let cb,scrolled=false;const document={activeElement:field},shell={classList:{toggle:(name,on)=>on?classes.add(name):classes.delete(name)},style:{setProperty(){}}};
  const c=vm.createContext({window:{matchMedia:()=>({matches:true}),innerHeight:800,innerWidth:360,visualViewport:{height:800,offsetTop:0,width:360}},document,
-  $:q=>q==='#shell'?shell:null,requestAnimationFrame:fn=>{cb=fn;return 1},cancelAnimationFrame(){}});
+  termUI:{},$:q=>q==='#shell'?shell:null,requestAnimationFrame:fn=>{cb=fn;return 1},cancelAnimationFrame(){}});
  vm.runInContext(extract('let compactEditFrame=0',"document.addEventListener('focusin',ownerKeepFocusedVisible)"),c);
  c.ownerKeepFocusedVisible();assert.equal(classes.has('owner-quick-edit'),false);
  c.window.visualViewport.height=390;c.ownerKeepFocusedVisible();cb();

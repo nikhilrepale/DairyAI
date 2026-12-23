@@ -1,47 +1,62 @@
 """Dairy-scoped daily operational totals, not a second billing ledger."""
 from datetime import date
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, func, or_, cast, String
 from ..models import (Advance, BillingPeriod, CustomerBill, MilkDispatch, FeedProduct, FeedSale,
                       FeedSaleItem, ScanRow,
                       ScanBatch, V3MilkCollection, V3MilkValuation)
 from .settlements import ZERO, dec, cash
 
 
-def daily_owner_summary(db, dairy_id: int, day: date) -> dict:
-    # Include physical arrivals still waiting for quality testing. Only show
-    # monetary value already calculated; never invent a rate for pending milk.
-    legacy = (db.query(ScanRow.customer_id, ScanRow.session, ScanRow.milk_type,
-                       ScanRow.quantity, ScanRow.calculated_amount)
-              .join(ScanBatch, and_(ScanBatch.id == ScanRow.batch_id,
-                                    ScanBatch.dairy_id == dairy_id))
+def milk_days(db, dairy_id: int, start: date, end: date):
+    """The same purchase/dispatch source for home and business reports, batched by range."""
+    from collections import defaultdict
+    days = defaultdict(lambda: dict(incoming_litres=ZERO, incoming_amount=ZERO, pending_prices=0,
+        outgoing_litres=ZERO, outgoing_amount=ZERO, dispatch_count=0, lines=[]))
+    legacy = (db.query(ScanRow.id, ScanRow.collection_date, ScanRow.customer_id, ScanRow.session,
+                       ScanRow.milk_type, ScanRow.quantity, ScanRow.calculated_amount)
+              .join(ScanBatch, and_(ScanBatch.id == ScanRow.batch_id, ScanBatch.dairy_id == dairy_id))
               .filter(ScanRow.dairy_id == dairy_id, ScanRow.approved.is_(True),
                       ScanBatch.kind.in_(['milk', 'MILK_REGISTER']),
-                      ScanRow.collection_date == day, ScanRow.customer_id.isnot(None)).all())
-    def key(fid, shift, kind):
-        return fid, str(shift or '').strip().lower(), str(kind or '').strip().lower()
-    existing = {key(fid, shift, kind) for fid, shift, kind, _, _ in legacy}
-    ambiguous = {fid for fid, shift, kind, _, _ in legacy if not shift or not kind}
-    incoming_litres = sum((dec(qty) for _, _, _, qty, _ in legacy), ZERO)
-    incoming_amount = sum((dec(amount) for _, _, _, _, amount in legacy), ZERO)
-    pending = sum(1 for _, _, _, _, amount in legacy if amount is None)
-    rows = (db.query(V3MilkCollection, V3MilkValuation.amount)
+                      ScanRow.collection_date.between(start,end), ScanRow.customer_id.isnot(None)).all())
+    def key(day, fid, shift, kind):
+        return day, fid, str(shift or '').strip().lower(), str(kind or '').strip().lower()
+    existing = {key(day,fid,shift,kind) for _,day,fid,shift,kind,_,_ in legacy}
+    ambiguous = {(day,fid) for _,day,fid,shift,kind,_,_ in legacy if not shift or not kind}
+    def add(day, fid, rid, qty, amount):
+        item = days[day]
+        item['incoming_litres'] += dec(qty)
+        if amount is None:
+            item['pending_prices'] += 1
+        else:
+            item['incoming_amount'] += dec(amount)
+            item['lines'].append((fid, dict(date=day.isoformat(), scan_row_id=rid,
+                                            litres=dec(qty), amount=dec(amount))))
+    for rid,day,fid,_,_,qty,amount in legacy:
+        add(day,fid,rid,qty,amount)
+    rows = (db.query(V3MilkCollection.id,V3MilkCollection.collection_date,V3MilkCollection.farmer_id,
+                     V3MilkCollection.shift,V3MilkCollection.milk_type,V3MilkCollection.quantity_litres,
+                     V3MilkCollection.state,V3MilkValuation.amount)
             .outerjoin(V3MilkValuation, and_(V3MilkValuation.collection_id == V3MilkCollection.id,
                                              V3MilkValuation.dairy_id == dairy_id))
             .filter(V3MilkCollection.dairy_id == dairy_id,
-                    V3MilkCollection.collection_date == day,
+                    V3MilkCollection.collection_date.between(start,end),
                     V3MilkCollection.state.in_(['RECEIVED', 'PRICED'])).all())
-    for collection, amount in rows:
-        if collection.farmer_id in ambiguous or key(collection.farmer_id, collection.shift,
-                                                       collection.milk_type) in existing:
+    for rid,day,fid,shift,kind,qty,state,amount in rows:
+        if (day,fid) in ambiguous or key(day,fid,shift,kind) in existing:
             continue
-        incoming_litres += dec(collection.quantity_litres)
-        if collection.state == 'PRICED' and amount is not None:
-            incoming_amount += dec(amount)
-        else:
-            pending += 1
-    outgoing_litres, outgoing_amount = db.query(
-        func.sum(MilkDispatch.litres), func.sum(MilkDispatch.amount)
-    ).filter_by(dairy_id=dairy_id, dispatch_date=day, voided_at=None).one()
+        add(day,fid,rid,qty,amount if state=='PRICED' else None)
+    for day, litres, amount, count in db.query(MilkDispatch.dispatch_date,
+            func.sum(MilkDispatch.litres),func.sum(MilkDispatch.amount),func.count(MilkDispatch.id)).filter(
+            MilkDispatch.dairy_id==dairy_id,MilkDispatch.voided_at.is_(None),
+            MilkDispatch.dispatch_date.between(start,end)).group_by(MilkDispatch.dispatch_date):
+        days[day].update(outgoing_litres=dec(litres),outgoing_amount=cash(amount),dispatch_count=count)
+    return days
+
+
+def daily_owner_summary(db, dairy_id: int, day: date) -> dict:
+    item = milk_days(db,dairy_id,day,day)[day]
+    incoming_litres, incoming_amount, pending = item['incoming_litres'],item['incoming_amount'],item['pending_prices']
+    outgoing_litres,outgoing_amount=item['outgoing_litres'],item['outgoing_amount']
     outstanding = db.query(func.sum(Advance.outstanding)).filter_by(dairy_id=dairy_id).scalar()
     # Incurred = interest posted in finalized bills whose term ends in this
     # month. Draft estimates and actual cash collection are not conflated.
@@ -71,7 +86,7 @@ def daily_owner_summary(db, dairy_id: int, day: date) -> dict:
     c = V3MilkCollection
     pending_review = db.query(func.count(c.id)).filter(
         c.dairy_id == dairy_id, or_(c.state == 'RECEIVED',
-        and_(c.state == 'PRICED', c.delivery_state.in_(['READY', 'CHECK'])))).scalar()
+        and_(c.state == 'PRICED', c.delivery_state.in_(['READY', 'CHECK'])), and_(c.pending_review.isnot(None),cast(c.pending_review,String)!='null'))).scalar()
     return {'date': day.isoformat(), 'incoming_litres': str(incoming_litres),
             'incoming_amount': str(cash(incoming_amount)), 'pending_prices': pending,
             'outgoing_litres': str(dec(outgoing_litres)), 'outgoing_amount': str(cash(outgoing_amount)),

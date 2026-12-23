@@ -686,7 +686,7 @@
       <div class="farmer-row-symbol" aria-hidden="true">${farmerIcon(r.shift==='morning'?'sun':'moon')}</div>
       <div class="farmer-row-text"><strong>${r.shift==='morning'?'सकाळ':'संध्याकाळ'} · ${esc(r.collection_date)}${r.corrected?' · दुरुस्ती':''}</strong>
       <small>${Number(r.litres||0).toFixed(2)} लि. ${r.fat==null?'· फॅट / एस.एन.एफ. तपासणी बाकी':`· फॅट ${esc(r.fat)} · एस.एन.एफ. ${esc(r.snf)}`}</small></div>
-      <div class="farmer-row-money"><strong>${r.amount==null?'प्रलंबित':currency(r.amount)}</strong></div>
+      <div class="farmer-row-money"><strong>${r.amount==null?'प्रलंबित':currency(r.amount)}</strong>${r.rate!=null?`<small>${currency(r.rate)}/लि.</small>`:''}${Number(r.bakshis_withheld)>0?`<small>बक्षीस जमा −${currency(r.bakshis_withheld)}</small>`:''}</div>
     </article>`).join('')||'<div class="farmer-empty">या कालावधीत दूध नोंदी नाहीत.</div>';
     const alertMessage=state.error?`<p class="farmer-notice error" role="alert">${esc(state.error)}</p>`:'';
     const messageMessage=state.message?`<p class="farmer-notice success" role="status">${esc(state.message)}</p>`:'';

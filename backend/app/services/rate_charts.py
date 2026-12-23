@@ -383,6 +383,8 @@ class MilkRateCalculationService:
         # replacement commits atomically and must be seen by the next request.
         self._chart_cache: dict[tuple, MilkRateChart | None] = {}
         self._known_customer_ids: frozenset[int] | None = None
+        self._bonus_dairy_rules = {}
+        self._bonus_farmer_rules = {}
 
     def trust_preloaded_customers(self, customer_ids) -> None:
         """ExtractionService already queried active dairy customers ONCE."""
@@ -520,6 +522,41 @@ class MilkRateCalculationService:
             collection_date=row.collection_date,
             customer_id=row.customer_id,
         )
+        # Compatibility for the V2 scan/manual path: apply the same milk
+        # price as the register, while preserving already approved snapshots.
+        if result["calculation_status"] == "CALCULATED" and row.customer_id:
+            from types import SimpleNamespace
+            from .bakshis import quote, dairy_rule, farmer_rule
+            from .settlements import cash
+            if row.approved:
+                adjustment = row.bakshis_rate_adjustment or Decimal("0")
+                rate = Decimal(result["rate_per_litre"]) + adjustment
+                amount = cash(rate * Decimal(str(row.quantity)))
+            else:
+                proxy = SimpleNamespace(dairy_id=row.dairy_id, farmer_id=row.customer_id,
+                    collection_date=row.collection_date, milk_type=row.milk_type)
+                try:
+                    day=row.collection_date
+                    if day not in self._bonus_dairy_rules:
+                        self._bonus_dairy_rules[day]=dairy_rule(self.db,self.dairy_id,day)
+                    policy=self._bonus_dairy_rules[day]
+                    key=(row.customer_id,day)
+                    if policy and policy.per_litre>0 and row.milk_type=='cow' and key not in self._bonus_farmer_rules:
+                        self._bonus_farmer_rules[key]=farmer_rule(self.db,self.dairy_id,row.customer_id,day)
+                    rate, amount, meta = quote(self.db, proxy, Decimal(result["rate_per_litre"]), Decimal(str(row.quantity)),
+                        rules=(policy,self._bonus_farmer_rules.get(key)))
+                except RateChartError as exc:
+                    result = self._result("NEEDS_REVIEW", [str(exc)])
+                    rate = amount = None
+                else:
+                    row.bakshis_mode = meta["bakshis_mode"]
+                    row.bakshis_rate_adjustment = meta["bakshis_rate_adjustment"]
+            if rate is not None:
+                if rate < 0:
+                    result = self._result("NEEDS_REVIEW", ["Bonus rule is incompatible with the milk rate"])
+                else:
+                    result["rate_per_litre"] = str(rate)
+                    result["total_amount"] = str(amount)
         try:
             confidence_threshold = float(os.getenv("AI_CONFIDENCE_THRESHOLD", "0.70"))
         except ValueError:

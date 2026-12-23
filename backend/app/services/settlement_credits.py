@@ -22,6 +22,10 @@ def drafts(db,did,start,end):
     return db.query(SettlementCreditDraft).filter_by(dairy_id=did,start_date=start,end_date=end).all()
 
 
+class RebateBalanceChanged(ValueError):
+    pass
+
+
 def credit_values(db,did,fid,start,end, *, rows=None):
     if rows is None: rows=db.query(SettlementCreditDraft).filter_by(dairy_id=did,customer_id=fid,start_date=start,end_date=end).all()
     values={r.kind:dec(r.value) for r in rows}
@@ -29,7 +33,13 @@ def credit_values(db,did,fid,start,end, *, rows=None):
     # SettlementService validates the final distribution against actual projected
     # funded savings (not the nominal anamat deduction).
     rate=values.get('REBATE',ZERO)
-    rebate=cash(eligible(db,did,fid,end)[3]*rate) if rate else ZERO
+    rebate=ZERO
+    if rate:
+        litres=eligible(db,did,fid,end)[3]
+        snapshot=next((r.eligible_litres_snapshot for r in rows if r.kind=='REBATE'),None)
+        if snapshot is not None and dec(snapshot)!=litres:
+            raise RebateBalanceChanged('Eligible milk changed; reopen the annual bonus register and save again')
+        rebate=cash(litres*rate)
     return distribution,rebate
 
 
@@ -43,7 +53,7 @@ def post_credits(db,did,start,end,item,bill_id,user_id):
     if rate_row and dec(item.get('scheduled_rebate',0))>ZERO:
         legacy,v3,_,litres=eligible(db,did,fid,end)
         amount=cash(litres*dec(rate_row.value))
-        if amount!=dec(item['scheduled_rebate']):
+        if (rate_row.eligible_litres_snapshot is not None and dec(rate_row.eligible_litres_snapshot)!=litres) or amount!=dec(item['scheduled_rebate']):
             raise HTTPException(409,'Eligible milk changed; review rebate')
         award=MilkBonusAward(dairy_id=did,customer_id=fid,kind='YEAR_END',description='Settlement rebate',
             period_start=min(r.collection_date for r in legacy+v3),period_end=end,payout_start=start,payout_end=end,

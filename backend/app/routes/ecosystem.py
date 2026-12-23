@@ -167,6 +167,7 @@ def collection_json(c: V3MilkCollection, quality=None, valuation=None):
         'snf': str(quality.snf) if quality else None,
         'rate': str(valuation.rate_per_litre) if valuation else None,
         'amount': str(valuation.amount) if valuation else None,
+        **({'bakshis_withheld':str(valuation.bakshis_withheld)} if valuation and valuation.bakshis_withheld else {}),
     }
 
 
@@ -320,6 +321,8 @@ def approve_quality(collection_id: int, body: QualityIn, context: QualityRole, d
         rate, amount = RateChartService(db, context.dairy.id, context.user.id).calculate(
             chart, collection.quantity_litres, body.fat, body.snf
         )
+        from ..services.bakshis import quote
+        rate, amount, bonus = quote(db, collection, rate, collection.quantity_litres)
     except RateChartError as exc:
         raise HTTPException(422, str(exc)) from exc
     test = V3MilkQualityTest(
@@ -331,7 +334,7 @@ def approve_quality(collection_id: int, body: QualityIn, context: QualityRole, d
         db.flush()
         valuation = V3MilkValuation(
             dairy_id=context.dairy.id, collection_id=collection.id, quality_test_id=test.id,
-            rate_chart_id=chart.id, rate_per_litre=rate, amount=amount,
+            rate_chart_id=chart.id, rate_per_litre=rate, amount=amount, **bonus,
         )
         db.add(valuation)
         collection.state = 'PRICED'

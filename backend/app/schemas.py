@@ -113,6 +113,7 @@ class DairyFinancialPolicyIn(BaseModel):
 
 
 class MilkRatePreviewIn(BaseModel):
+    farmer_id: Optional[int] = Field(default=None, gt=0)
     milk_type: Literal["cow", "buffalo"]
     collection_date: date
     quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=4)

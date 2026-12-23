@@ -127,6 +127,7 @@ class SettlementService:
         milk_lines.sort(key=lambda r: (r['date'], str(r['session']), str(r['milk_type'])))
         litres = sum((dec(r['litres']) for r in milk_lines), Decimal(0))
         milk = sum((cash(r['amount']) for r in milk_lines), ZERO)
+        bakshis_held = sum((cash(r.get('bakshis_withheld',0)) for r in milk_lines), ZERO)
         feed_sales = self._batch["feed_sales"].get(customer.id, []) if self._batch is not None else self.db.query(FeedSale).options(selectinload(FeedSale.items).joinedload(FeedSaleItem.product)).filter(
             FeedSale.dairy_id == self.dairy_id, FeedSale.customer_id == customer.id,
             FeedSale.sale_date.between(start,end), FeedSale.voided_at.is_(None)).all()
@@ -178,14 +179,28 @@ class SettlementService:
         if key not in self._term_adjustments:
             from .finance_v39 import TermAdjustments
             self._term_adjustments[key]=TermAdjustments(self.db,self.dairy_id,start,end)
-        from .settlement_credits import credit_values
+        from .settlement_credits import credit_values, RebateBalanceChanged
         credit_rows = self._batch["credits"].get(customer.id, []) if self._batch is not None else None
         if self._ignore_distribution:
             if credit_rows is None:
                 from .settlement_credits import drafts
                 credit_rows = [r for r in drafts(self.db,self.dairy_id,start,end) if r.customer_id==customer.id]
             credit_rows = [r for r in credit_rows if r.kind != 'ANAMAT']
-        distribution, scheduled_rebate = credit_values(self.db,self.dairy_id,customer.id,start,end,rows=credit_rows)
+        try:
+            distribution, scheduled_rebate = credit_values(self.db,self.dairy_id,customer.id,start,end,rows=credit_rows)
+        except RebateBalanceChanged as exc:
+            raise SettlementIssue('REBATE_CHANGED',customer,self._center_name(customer.center_id),str(exc)) from exc
+        from .bakshis import reserve_balances
+        if credit_rows is None:
+            from .settlement_credits import drafts
+            credit_rows = [r for r in drafts(self.db,self.dairy_id,start,end) if r.customer_id==customer.id]
+        prior_reserve = (self._batch["bakshis_balances"] if self._batch is not None else reserve_balances(self.db,self.dairy_id,start)).get(customer.id,ZERO)
+        available_bakshis = max(ZERO,cash(prior_reserve + bakshis_held))
+        bakshis_release = next((cash(r.value) for r in credit_rows if r.kind=='BAKSHIS'), ZERO)
+        if bakshis_release > available_bakshis:
+            raise SettlementIssue('BAKSHIS_SHORTFALL',customer,self._center_name(customer.center_id),
+                'Deferred bonus balance changed; review distribution', requested=str(bakshis_release), available=str(available_bakshis))
+        scheduled_rebate += bakshis_release
         ghasara_litres, ghasara_amount, ghasara_rules = self._term_adjustments[key].ghasara(customer.id,milk_lines)
         additional=self._term_adjustments[key].for_farmer(
             customer.id, milk_lines, milk+distribution+scheduled_rebate, litres)
@@ -200,7 +215,7 @@ class SettlementService:
                    'ghasara': ghasara_amount, 'rate_difference': difference_deduction,
                    'platform_fee': additional['platform_fee_due']}
         try:
-            recovery = allocate(total_earnings, current, prior, planned, self.recovery_priority(), end)
+            recovery = allocate(total_earnings-bakshis_held, current, prior, planned, self.recovery_priority(), end)
         except ValueError as exc:
             raise SettlementIssue('RECOVERY_REVIEW', customer, self._center_name(customer.center_id), str(exc)) from exc
         repayments = recovery['repayments']
@@ -214,7 +229,7 @@ class SettlementService:
         anamat_collected = recovered('anamat')
         application_charges = recovered('platform_fee')
         other_deductions = recovered('rate_difference') + recovered('legacy') + recovered('other')
-        total_deductions = cash(recovery['total_recovered'])
+        total_deductions = cash(recovery['total_recovered']) + bakshis_held
         payout = cash(recovery['payout'])
         additional.update(platform_fee_due=str(cash(categories['platform_fee']['old_due'])+cash(categories['platform_fee']['new_due'])),
                           platform_fee_collected=str(application_charges),
@@ -224,7 +239,7 @@ class SettlementService:
             AnamatEntry.dairy_id == self.dairy_id, AnamatEntry.customer_id == customer.id, AnamatEntry.entry_date <= end).scalar()
         if distribution:
             # Do not let a distribution finance its own savings deposit.
-            without_distribution = allocate(total_earnings-distribution, current, prior, planned, self.recovery_priority(), end)
+            without_distribution = allocate(total_earnings-distribution-bakshis_held, current, prior, planned, self.recovery_priority(), end)
             funded = max(ZERO, cash(accumulated) + cash(without_distribution['categories']['anamat']['recovered']))
             if distribution > funded:
                 raise SettlementIssue('ANAMAT_SHORTFALL', customer, self._center_name(customer.center_id),
@@ -248,7 +263,8 @@ class SettlementService:
             'ghasara_litres':str(ghasara_litres),'ghasara_amount':str(recovered('ghasara')),'ghasara_due_current':str(ghasara_amount),'ghasara_rules':ghasara_rules,
             'difference_rate':str(difference_rate),
             'difference_amount':str(difference_amount),'rebate_amount':str(rebate_amount),
-            'anamat_distribution':str(distribution),'scheduled_rebate':str(scheduled_rebate),'other_earnings':str(ZERO),'feed_amount':str(recovered('feed')),'feed_purchase_amount':str(cash(feed)),'feed_lines':feed_lines,
+            'anamat_distribution':str(distribution),'scheduled_rebate':str(scheduled_rebate-bakshis_release),
+            'bakshis_withheld':str(bakshis_held),'bakshis_release':str(bakshis_release),'bakshis_available':str(available_bakshis),'bakshis_balance':str(available_bakshis-bakshis_release),'other_earnings':str(ZERO),'feed_amount':str(recovered('feed')),'feed_purchase_amount':str(cash(feed)),'feed_lines':feed_lines,
             'feed_deduction':str(recovered('feed')),
             'advance_principal':str(cash(principal_total)),'advance_installment':str(cash(principal_total)),
             'advance_interest':str(cash(interest_total)),
@@ -299,6 +315,8 @@ class SettlementService:
             AnamatEntry.dairy_id==self.dairy_id, AnamatEntry.entry_date<=end).group_by(AnamatEntry.customer_id).all())
         from .settlement_credits import drafts
         group('credits', drafts(self.db,self.dairy_id,start,end), 'customer_id')
+        from .bakshis import reserve_balances
+        data['bakshis_balances'] = reserve_balances(self.db,self.dairy_id,start)
         return data
 
     def term_preview(self, start:date, end:date, *, include_inactive=False, isolate_issues=False):
@@ -328,7 +346,7 @@ class SettlementService:
             **self.reconciliation(start,end).details(),
             'totals':{key:str(sum((dec(b[key]) for b in bills),ZERO)) for key in
               ('litres','milk_amount','feed_amount','advance_principal','advance_interest','anamat_amount',
-               'difference_amount','annual_rebate','year_end_bonus','special_bonus','platform_fee_due','platform_fee_collected',
+               'difference_amount','annual_rebate','year_end_bonus','special_bonus','platform_fee_due','platform_fee_collected','bakshis_withheld','bakshis_release',
                'management_deduction','ghasara_amount','ghasara_litres',
                'platform_fee_uncollected','payable')},
             'bill_count':len(bills),
@@ -361,27 +379,5 @@ class SettlementService:
         return sorted(results,key=lambda r:(r['date'],str(r['code'])),reverse=True)
 
     def business_report(self,start,end):
-        preview=self.term_preview(start,end,isolate_issues=True)
-        partial=preview['totals_partial']
-        # Per-litre differences and annual rebates change the dairy's milk procurement cost.
-        # Platform fees are a split of that cost, NOT an additional expense.
-        milk_cost=(dec(preview['totals']['milk_amount'])+dec(preview['totals'].get('difference_amount'))
-                   +dec(preview['totals'].get('annual_rebate')))
-        sales=self.db.query(MilkDispatch).filter(MilkDispatch.dairy_id==self.dairy_id, MilkDispatch.voided_at.is_(None), MilkDispatch.dispatch_date.between(start,end)).all()
-        expenses=self.db.query(OperatingExpense).filter(OperatingExpense.dairy_id==self.dairy_id,OperatingExpense.expense_date.between(start,end)).all()
-        feed_items=self.db.query(FeedSaleItem).join(FeedSale).filter(
-            FeedSale.dairy_id==self.dairy_id,FeedSale.sale_date.between(start,end),
-            FeedSale.voided_at.is_(None)).all()
-        feed_rev=sum((dec(x.line_total) for x in feed_items),ZERO)
-        feed_cost=sum((cash(dec(x.quantity)*dec(x.purchase_cost)) for x in feed_items),ZERO)
-        milk_revenue=sum((cash(x.amount) for x in sales),ZERO)
-        other_cost=sum((cash(x.amount) for x in expenses),ZERO)
-        other_cost+=dec(preview.get('owner_subscription_due',0))
-        return {'start':iso(start),'end':iso(end),'litres':None if partial else preview['totals']['litres'],
-            'milk_cost':None if partial else str(milk_cost),'milk_revenue':str(milk_revenue),
-            'feed_revenue':str(feed_rev),'feed_cost':str(feed_cost),
-            'feed_margin':str(cash(feed_rev-feed_cost)), 'expenses':str(other_cost),
-            'estimated_surplus':str(cash(milk_revenue-milk_cost+feed_rev-feed_cost-other_cost)) if sales and not partial else None,
-            'settlement_issues':preview['settlement_issues'],
-            'complete':bool(sales) and not partial,'milk_dispatch_count':len(sales),
-            'note':'Resolve the settlement issues before calculating surplus.' if partial else 'Estimated operating surplus, not audited profit. Enter all sales and expenses.' if sales else 'Add milk dispatch/sales to calculate margin.'}
+        from .business_report import operating_report
+        return operating_report(self.db,self.dairy_id,start,end)

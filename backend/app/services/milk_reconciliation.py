@@ -67,7 +67,7 @@ class MilkReconciliation:
                 issue = 'DUPLICATE_V2_V3'
             elif row.state != 'PRICED' or test is None or valuation is None:
                 issue = 'NEEDS_APPROVAL'
-            elif row.delivery_state != 'SENT':
+            elif row.delivery_state != 'SENT' or row.pending_review:
                 issue = 'NEEDS_SENDING'
             elif valuation.quality_test_id != test.id or valuation.rate_chart_id not in allowed_charts:
                 issue = 'INVALID_VALUATION'
@@ -97,6 +97,7 @@ class MilkReconciliation:
                 'session': row.shift, 'rate': str(rate), 'amount': str(amount),
                 'scan_row_id': None, 'v3_collection_id': row.id,
                 'chart_id': valuation.rate_chart_id, 'source': 'V3',
+                **({'bakshis_withheld':str(valuation.bakshis_withheld)} if valuation.bakshis_withheld else {}),
             })
             self.included_count += 1
 

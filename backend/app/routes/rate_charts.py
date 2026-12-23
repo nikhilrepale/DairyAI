@@ -235,6 +235,20 @@ def preview_rate(
         )
     if result["calculation_status"] != "CALCULATED":
         raise HTTPException(422, "; ".join(result["warnings"]))
+    if body.farmer_id is not None:
+        from ..models import Customer
+        from ..services.bakshis import quote
+        from types import SimpleNamespace
+        if context.membership.role not in ('OWNER','MANAGER'):
+            raise HTTPException(403,'Owner or manager required for farmer price preview')
+        if not db.query(Customer.id).filter_by(id=body.farmer_id,dairy_id=context.dairy.id).first():
+            raise HTTPException(404,'Farmer not found')
+        try:
+            rate,amount,_=quote(db,SimpleNamespace(dairy_id=context.dairy.id,farmer_id=body.farmer_id,
+                milk_type=body.milk_type,collection_date=body.collection_date),result['rate_per_litre'],body.quantity)
+            result.update(rate_per_litre=str(rate),total_amount=str(amount))
+        except RateChartError as exc:
+            raise HTTPException(422,str(exc)) from exc
     return {
         "chart_id": result["chart_version_id"],
         "chart_version": result["chart_version"],
@@ -259,7 +273,7 @@ def calculate_milk_entry(
     context: TenantDep,
     db: Session = Depends(get_db),
 ):
-    return MilkRateCalculationService(db, context.dairy.id).calculate(
+    result = MilkRateCalculationService(db, context.dairy.id).calculate(
         milk_type=body.milk_type,
         fat=body.fat,
         snf=body.snf,
@@ -268,6 +282,17 @@ def calculate_milk_entry(
         chart_version_id=body.chart_version_id,
         customer_id=body.customer_id,
     )
+    if body.customer_id is not None and context.membership.role in ('OWNER','MANAGER') and result['calculation_status']=='CALCULATED':
+        from types import SimpleNamespace
+        from ..services.bakshis import quote
+        try:
+            rate,amount,_=quote(db,SimpleNamespace(dairy_id=context.dairy.id,farmer_id=body.customer_id,
+                milk_type=body.milk_type,collection_date=body.collection_date),result['rate_per_litre'],body.quantity)
+            result.update(rate_per_litre=str(rate),total_amount=str(amount))
+        except RateChartError as exc:
+            return MilkRateCalculationService._result('NEEDS_REVIEW',[str(exc)])
+    return result
+
 
 
 @router.get("/api/settings/financial-policy")

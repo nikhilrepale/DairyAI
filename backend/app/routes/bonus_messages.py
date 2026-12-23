@@ -12,7 +12,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import func
+from sqlalchemy import or_, and_, func, exists, extract, cast, String, Numeric
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
@@ -61,37 +61,103 @@ def _candidate_rows(db, dairy_id, farmer_id, start, end):
         ScanRow.collection_date.between(start,end)).order_by(ScanRow.id).all()
 
 
-def _eligibility(db,did,fid,start,end):
-    used_legacy={row[0] for row in db.query(MilkBonusAllocation.scan_row_id).join(ScanRow, ScanRow.id==MilkBonusAllocation.scan_row_id).filter(
-        MilkBonusAllocation.dairy_id==did, ScanRow.dairy_id==did, ScanRow.customer_id==fid, ScanRow.collection_date.between(start,end)).all()}
-    used_v3={row[0] for row in db.query(MilkBonusV3Allocation.collection_id).join(V3MilkCollection, V3MilkCollection.id==MilkBonusV3Allocation.collection_id).filter(
-        MilkBonusV3Allocation.dairy_id==did, V3MilkCollection.dairy_id==did, V3MilkCollection.farmer_id==fid, V3MilkCollection.collection_date.between(start,end)).all()}
-    years={r[0] for r in db.query(AnnualMilkRebate.year).filter_by(
-        dairy_id=did,customer_id=fid,status='APPROVED').all()}
-    legacy=_candidate_rows(db,did,fid,start,end)
-    v3=db.query(V3MilkCollection).join(V3MilkValuation,
-        V3MilkValuation.collection_id==V3MilkCollection.id).filter(
-        V3MilkCollection.dairy_id==did,V3MilkCollection.farmer_id==fid,
-        V3MilkCollection.collection_date.between(start,end),
-        V3MilkCollection.delivery_state=='SENT').all()
-    # Ignore V3 that is already represented by a legacy approved milk row.
-    # The settlement reconciler must resolve such duplicates before awarding.
-    legacy_keys={(r.collection_date,r.session,r.milk_type) for r in legacy}
-    if any((v.collection_date,v.shift,v.milk_type) in legacy_keys for v in v3):
+def _eligible_groups(db, did, start, end, fid=None):
+    """Load eligible rows in batches; all award and legacy year exclusions are tenant scoped."""
+    from collections import defaultdict
+    l = ScanRow
+    c = V3MilkCollection
+    v = V3MilkValuation
+    legacy_q = db.query(l).join(ScanBatch, ScanBatch.id == l.batch_id).filter(
+        l.dairy_id == did, ScanBatch.dairy_id == did, l.approved.is_(True),
+        ScanBatch.kind.in_(['milk', 'MILK_REGISTER']), l.collection_date.between(start, end))
+    v3_q = db.query(c, v.bakshis_mode, v.bakshis_rate_adjustment).join(v, v.collection_id == c.id).filter(
+        c.dairy_id == did, v.dairy_id == did, c.collection_date.between(start, end), c.delivery_state == 'SENT')
+    old_q = db.query(AnnualMilkRebate.customer_id, AnnualMilkRebate.year).filter_by(dairy_id=did, status='APPROVED')
+    used_l = db.query(MilkBonusAllocation.scan_row_id).join(l, l.id == MilkBonusAllocation.scan_row_id).filter(
+        MilkBonusAllocation.dairy_id == did, l.dairy_id == did, l.collection_date.between(start, end))
+    used_v = db.query(MilkBonusV3Allocation.collection_id).join(c, c.id == MilkBonusV3Allocation.collection_id).filter(
+        MilkBonusV3Allocation.dairy_id == did, c.dairy_id == did, c.collection_date.between(start, end))
+    if fid is not None:
+        legacy_q = legacy_q.filter(l.customer_id == fid)
+        v3_q = v3_q.filter(c.farmer_id == fid)
+        old_q = old_q.filter(AnnualMilkRebate.customer_id == fid)
+        used_l = used_l.filter(l.customer_id == fid)
+        used_v = used_v.filter(c.farmer_id == fid)
+    years = set(old_q.all())
+    used_legacy = {r[0] for r in used_l.all()}
+    used_v3 = {r[0] for r in used_v.all()}
+    groups = defaultdict(lambda: ([], [], []))
+    legacy = legacy_q.all()
+    keys = {(r.customer_id, r.collection_date, r.session, r.milk_type) for r in legacy}
+    for row in legacy:
+        group = groups[row.customer_id]
+        if row.bakshis_mode in (None,'DEFERRED') and row.id not in used_legacy and (row.customer_id, row.collection_date.year) not in years and dec(row.quantity) > 0:
+            group[0].append(row)
+        else:
+            group[2].append(row.id)
+    for row, mode, adjustment in v3_q.all():
+        if (row.farmer_id, row.collection_date, row.shift, row.milk_type) in keys:
+            raise HTTPException(409, 'Duplicate legacy/V3 milk rows must be reconciled before bonus')
+        group = groups[row.farmer_id]
+        # Old deferred milk has a separate fully-funded reserve; new deferred
+        # milk is eligible for the discretionary annual award. Immediate is never eligible.
+        eligible_mode = mode is None or (mode == 'DEFERRED' and adjustment is not None)
+        if eligible_mode and not row.pending_review and row.id not in used_v3 and (row.farmer_id, row.collection_date.year) not in years and dec(row.quantity_litres) > 0:
+            group[1].append(row)
+        else:
+            group[2].append(row.id)
+    return groups
+
+
+def _group_totals(group):
+    legacy, v3, excluded = group
+    litres = sum((dec(r.quantity) for r in legacy), Decimal('0')) + sum(
+        (dec(r.quantity_litres) for r in v3), Decimal('0'))
+    return legacy, v3, len(excluded), litres
+
+
+def _eligibility(db, did, fid, start, end):
+    return _group_totals(_eligible_groups(db, did, start, end, fid).get(fid, ([], [], [])))
+
+
+def eligible_totals(db, did, start, end):
+    """Bound memory by farmer count rather than years of collection rows."""
+    l, c, v = ScanRow, V3MilkCollection, V3MilkValuation
+    legacy_filters = (l.dairy_id==did, ScanBatch.dairy_id==did, l.approved.is_(True),
+        ScanBatch.kind.in_(['milk','MILK_REGISTER']), l.collection_date.between(start,end))
+    v3_filters = (c.dairy_id==did, v.dairy_id==did, c.delivery_state=='SENT',
+                  c.collection_date.between(start,end))
+    duplicate = db.query(c.id).join(v,v.collection_id==c.id).join(l,and_(
+        l.customer_id==c.farmer_id,l.collection_date==c.collection_date,
+        l.session==c.shift,l.milk_type==c.milk_type)).join(ScanBatch,ScanBatch.id==l.batch_id).filter(
+        *legacy_filters,*v3_filters).first()
+    if duplicate:
         raise HTTPException(409,'Duplicate legacy/V3 milk rows must be reconciled before bonus')
-    eligible_legacy=[r for r in legacy if r.id not in used_legacy and r.collection_date.year not in years]
-    eligible_v3=[r for r in v3 if r.id not in used_v3 and r.collection_date.year not in years]
-    excluded_count=len(legacy)+len(v3)-len(eligible_legacy)-len(eligible_v3)
-    litres=sum((dec(r.quantity) for r in eligible_legacy),Decimal('0')) + sum(
-        (dec(r.quantity_litres) for r in eligible_v3),Decimal('0'))
-    return eligible_legacy,eligible_v3,excluded_count,litres
+    def old_year(fid,day):
+        return exists().where(and_(AnnualMilkRebate.dairy_id==did, AnnualMilkRebate.customer_id==fid,
+            AnnualMilkRebate.year==extract('year',day), AnnualMilkRebate.status=='APPROVED'))
+    legacy = db.query(l.customer_id,cast(func.sum(cast(l.quantity, Numeric(14,4))),Numeric(14,4))).join(
+        ScanBatch,ScanBatch.id==l.batch_id).filter(*legacy_filters,l.quantity>0,
+        or_(l.bakshis_mode.is_(None),l.bakshis_mode=='DEFERRED'),
+        ~exists().where(and_(MilkBonusAllocation.dairy_id==did,MilkBonusAllocation.scan_row_id==l.id)),
+        ~old_year(l.customer_id,l.collection_date)).group_by(l.customer_id).all()
+    v3 = db.query(c.farmer_id,func.sum(c.quantity_litres)).join(v,v.collection_id==c.id).filter(
+        *v3_filters,c.quantity_litres>0,
+        or_(v.bakshis_mode.is_(None),and_(v.bakshis_mode=='DEFERRED',v.bakshis_rate_adjustment.isnot(None))),
+        or_(c.pending_review.is_(None),cast(c.pending_review,String)=='null'),
+        ~exists().where(and_(MilkBonusV3Allocation.dairy_id==did,MilkBonusV3Allocation.collection_id==c.id)),
+        ~old_year(c.farmer_id,c.collection_date)).group_by(c.farmer_id).all()
+    totals={}
+    for fid,qty in legacy+v3:
+        totals[fid]=totals.get(fid,Decimal('0'))+dec(qty)
+    return totals
 
 
 def _unreconciled_v3(db,did,fid,start,end):
     return db.query(V3MilkCollection.id).filter(
         V3MilkCollection.dairy_id==did,V3MilkCollection.farmer_id==fid,
         V3MilkCollection.collection_date.between(start,end),
-        V3MilkCollection.delivery_state!='SENT').first() is not None
+        or_(V3MilkCollection.delivery_state!='SENT',and_(V3MilkCollection.pending_review.isnot(None),cast(V3MilkCollection.pending_review,String)!='null'))).first() is not None
 
 
 def _assert_payout_unlocked(db,did,start,end):
@@ -144,6 +210,8 @@ def draft_bonus(body:BonusIn,ctx:OwnerDep,db:Session=Depends(get_db)):
 
 @router.post('/{award_id}/approve')
 def approve_bonus(award_id:int,ctx:OwnerDep,db:Session=Depends(get_db)):
+    from ..models import Dairy
+    db.query(Dairy.id).filter_by(id=ctx.dairy.id).with_for_update().one()
     award=db.query(MilkBonusAward).filter_by(id=award_id,dairy_id=ctx.dairy.id).with_for_update().first()
     if award is None:raise HTTPException(404,'Bonus not found')
     if award.status!='DRAFT':raise HTTPException(409,'Bonus already approved')
@@ -214,6 +282,7 @@ def annual_register(ctx:OwnerManagerDep,year:int=Query(2025,ge=2020,le=2100),
         reserved[fid]=reserved.get(fid,Decimal('0'))+dec(qty)
     old_year_awards={fid for (fid,) in db.query(AnnualMilkRebate.customer_id).filter_by(
         dairy_id=ctx.dairy.id,year=year,status='APPROVED').all()}
+    eligible_by_farmer=eligible_totals(db,ctx.dairy.id,start,end)
     awards=db.query(MilkBonusAward).filter_by(dairy_id=ctx.dairy.id,kind='YEAR_END',
         period_start=start,period_end=end).all()
     by_farmer={}
@@ -222,11 +291,10 @@ def annual_register(ctx:OwnerManagerDep,year:int=Query(2025,ge=2020,le=2100),
     farmers=db.query(Customer).filter_by(dairy_id=ctx.dairy.id,active=True).order_by(Customer.code).limit(2000).all()
     return {'year':year,'farmers':[{'id':f.id,'code':f.code,'name':f.name,
         'annual_litres':str(amounts.get(f.id,Decimal('0'))),
-        'eligible_litres':str(max(Decimal('0'),amounts.get(f.id,Decimal('0'))-reserved.get(f.id,Decimal('0'))))
-            if f.id not in old_year_awards else '0',
+        'eligible_litres':str(eligible_by_farmer.get(f.id,Decimal('0'))),
         'award':({'id':by_farmer[f.id].id,'status':by_farmer[f.id].status,
           'per_litre':str(by_farmer[f.id].per_litre),
-          'amount':str(by_farmer[f.id].amount_snapshot or cash(max(Decimal('0'),amounts.get(f.id,0)-reserved.get(f.id,0))*dec(by_farmer[f.id].per_litre))),
+          'amount':str(by_farmer[f.id].amount_snapshot or cash(eligible_by_farmer.get(f.id,Decimal('0'))*dec(by_farmer[f.id].per_litre))),
           'payout_start':str(by_farmer[f.id].payout_start)} if f.id in by_farmer else None)} for f in farmers]}
 
 

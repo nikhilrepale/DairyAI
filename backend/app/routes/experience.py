@@ -527,9 +527,16 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
             queue_post(item['customer_id'],'milk_difference_adjustment',
                 actual_difference,f'Per-litre adjustment for bill #{bill.id}',
                 f'bill-{bill.id}-difference',body.end)
-        if dec(item['annual_rebate']):
+        if dec(item.get('bakshis_withheld')):
+            queue_post(item['customer_id'],'bakshis_withheld',-dec(item['bakshis_withheld']),
+                'Deferred bonus held in milk settlement',f'bill-{bill.id}-bakshis-held',body.end)
+        if dec(item.get('bakshis_release')):
+            queue_post(item['customer_id'],'bakshis_release',dec(item['bakshis_release']),
+                'Deferred bonus released',f'bill-{bill.id}-bakshis-release',body.end)
+        legacy_rebate=dec(item['annual_rebate'])-dec(item.get('bakshis_release'))
+        if legacy_rebate:
             queue_post(item['customer_id'],'annual_rebate_credit',
-                dec(item['annual_rebate']),f'Annual bonus for bill #{bill.id}',
+                legacy_rebate,f'Annual bonus for bill #{bill.id}',
                 f'bill-{bill.id}-annual-rebate',body.end)
         for repayment in item['repayments']:
             adv=locked_advances.get(repayment['advance_id'])
@@ -862,7 +869,7 @@ def expense(body:ExpenseIn,context:OwnerManagerDep,db:Session=Depends(get_db)):
     return {'id':item.id}
 
 @router.get('/reports')
-def reports(context:TenantDep,start:date=Query(...),end:date=Query(...),db:Session=Depends(get_db)):
+def reports(context:OwnerManagerDep,start:date=Query(...),end:date=Query(...),db:Session=Depends(get_db)):
     DateRange(start=start,end=end)
     return SettlementService(db,context.dairy.id).business_report(start,end)
 
@@ -947,6 +954,11 @@ def correct_approved_milk(row_id:int, body:CorrectApprovedMilkIn,
          'fat':row.fat,'snf':row.snf,'amount':str(row.calculated_amount)}
     for key,value in body.model_dump(exclude={'expected_version'}).items():
         setattr(row,key,float(value) if key in {'quantity','fat','snf'} else value)
+    if any(old[k]!=getattr(row,k) for k in ('customer_id','collection_date','milk_type')) and row.bakshis_mode is not None:
+        # A priced entry is tied to its original farmer/date eligibility. Do not
+        # silently transfer one farmer's bonus choice to another.
+        db.rollback()
+        raise HTTPException(409,'Use the milk register to correct farmer, date or milk type for bonus-priced milk')
     # This field is called customer_id in both the request and SQLAlchemy model.
     calculated=MilkRateCalculationService(db,context.dairy.id).calculate_row(row,require_confidence=False)
     if calculated['calculation_status']!='CALCULATED':
@@ -980,32 +992,90 @@ def correct_approved_milk(row_id:int, body:CorrectApprovedMilkIn,
        'amount':str(row.calculated_amount),'version':row.version}
 
 
+class BakshisPolicyIn(BaseModel):
+    per_litre: Decimal = Field(ge=0,le=100,max_digits=10,decimal_places=4)
+    chart_basis: Literal['BASE','GROSS'] = 'BASE'
+    effective_from: date
+
+
+@router.get('/bakshis-policy')
+def get_bakshis_policy(context:OwnerDep,db:Session=Depends(get_db)):
+    from ..models import DairyBakshisRule
+    from ..services.bakshis import today
+    row=db.query(DairyBakshisRule).filter_by(dairy_id=context.dairy.id).order_by(DairyBakshisRule.effective_from.desc()).first()
+    return {'per_litre':str(row.per_litre) if row else '0',
+            'chart_basis':row.chart_basis if row else 'BASE',
+            'effective_from':str(row.effective_from) if row else str(today())}
+
+
+@router.put('/bakshis-policy')
+def put_bakshis_policy(body:BakshisPolicyIn,context:OwnerDep,db:Session=Depends(get_db)):
+    from ..models import DairyBakshisRule,Dairy,BillingPeriod,V3MilkCollection,V3MilkValuation
+    from ..services.bakshis import today
+    did=context.dairy.id
+    db.query(Dairy.id).filter_by(id=did).with_for_update().one()
+    if body.effective_from<today():
+        raise HTTPException(422,'Bonus rule cannot be backdated')
+    if db.query(BillingPeriod.id).filter_by(dairy_id=did,status='FINALIZED').filter(BillingPeriod.end_date>=body.effective_from).first():
+        raise HTTPException(409,'Choose a date after finalized bills')
+    if db.query(V3MilkValuation.id).join(V3MilkCollection,V3MilkCollection.id==V3MilkValuation.collection_id).filter(
+            V3MilkCollection.dairy_id==did,V3MilkCollection.collection_date>=body.effective_from).first():
+        raise HTTPException(409,'Choose a future date after already priced milk')
+    if db.query(ScanRow.id).join(ScanBatch).filter(ScanRow.dairy_id==did,ScanBatch.dairy_id==did,
+            ScanBatch.kind.in_(['milk','MILK_REGISTER']),ScanRow.approved.is_(True),
+            ScanRow.collection_date>=body.effective_from).first():
+        raise HTTPException(409,'Choose a future date after already priced milk')
+    row=db.query(DairyBakshisRule).filter_by(dairy_id=did,effective_from=body.effective_from).first()
+    if not row:
+        row=DairyBakshisRule(dairy_id=did,effective_from=body.effective_from);db.add(row)
+    row.per_litre=body.per_litre;row.chart_basis=body.chart_basis
+    record_audit(db,did,context.user.id,'bakshis_policy_saved','dairy',did,
+        {'rate':str(body.per_litre),'chart_basis':body.chart_basis,'effective_from':str(body.effective_from)})
+    db.commit()
+    return get_bakshis_policy(context,db)
+
+
 class CreditRow(BaseModel):
     farmer_id: int
     value: Decimal = Field(ge=0,max_digits=14,decimal_places=4)
+    expected_litres: Decimal | None = Field(default=None,ge=0,max_digits=14,decimal_places=4)
 
 class CreditBatch(DateRange):
     rows: list[CreditRow]
     full_balance: bool = False
 
 @router.get('/settlement-credits/{kind}')
-def credit_register(kind:Literal['ANAMAT','REBATE'],start:date,end:date,context:OwnerDep,db:Session=Depends(get_db)):
-    from ..services.settlement_credits import eligible,drafts
-    from ..routes.bonus_messages import _assert_payout_unlocked
+def credit_register(kind:Literal['ANAMAT','REBATE','BAKSHIS'],start:date,end:date,context:OwnerDep,db:Session=Depends(get_db)):
+    from ..services.settlement_credits import drafts
+    from ..routes.bonus_messages import _assert_payout_unlocked, eligible_totals
     if (start,end)!=term_for(start):raise HTTPException(422,'Choose a complete settlement term')
     _assert_payout_unlocked(db,context.dairy.id,start,end)
     did=context.dairy.id
     saved={r.customer_id:str(r.value) for r in drafts(db,did,start,end) if r.kind==kind}
     amounts=SettlementService(db,did).available_anamat(start,end) if kind=='ANAMAT' else {}
+    if kind=='BAKSHIS':
+        from ..services.bakshis import reserve_balances
+        amounts=reserve_balances(db,did,start)
+        for fid,lines in SettlementService(db,did).reconciliation(start,end).lines_by_farmer.items():
+            amounts[fid]=cash(amounts.get(fid,ZERO)+sum((dec(line.get('bakshis_withheld')) for line in lines),ZERO))
+    if kind=='REBATE':
+        amounts=eligible_totals(db,did,date(1900,1,1),end)
     rows=[]
+    centers={}
+    if kind=='REBATE':
+        from ..models import DairyCenter
+        centers=dict(db.query(DairyCenter.id,DairyCenter.name).filter_by(dairy_id=did).all())
     for f in db.query(Customer).filter_by(dairy_id=did).order_by(Customer.code).all():
-        available=amounts.get(f.id,ZERO) if kind=='ANAMAT' else eligible(db,did,f.id,end)[3]
+        available=max(ZERO,amounts.get(f.id,ZERO))
         if available>ZERO or f.id in saved:
-            rows.append({'id':f.id,'code':f.code,'name':f.name,'available':str(available),'value':saved.get(f.id)})
+            row={'id':f.id,'code':f.code,'name':f.name,'available':str(available),'value':saved.get(f.id)}
+            if kind=='REBATE':
+                row['center_name']=centers.get(f.center_id,'')
+            rows.append(row)
     return {'rows':rows,'start':str(start),'end':str(end)}
 
 @router.post('/settlement-credits/{kind}')
-def save_credit_register(kind:Literal['ANAMAT','REBATE'],body:CreditBatch,context:OwnerDep,db:Session=Depends(get_db)):
+def save_credit_register(kind:Literal['ANAMAT','REBATE','BAKSHIS'],body:CreditBatch,context:OwnerDep,db:Session=Depends(get_db)):
     from ..models import Dairy,SettlementCreditDraft
     did=context.dairy.id
     db.query(Dairy).filter_by(id=did).with_for_update().first()
@@ -1015,13 +1085,21 @@ def save_credit_register(kind:Literal['ANAMAT','REBATE'],body:CreditBatch,contex
         raise HTTPException(409,'Finish or clear the existing distribution in its settlement first')
     if len({r.farmer_id for r in body.rows})!=len(body.rows):raise HTTPException(422,'Duplicate farmer')
     for r in body.rows:
-        if kind=='ANAMAT' and body.full_balance and r.farmer_id in allowed and r.value != allowed[r.farmer_id]:
-            raise HTTPException(409,'Anamat balance changed; reload the register and select again')
-        if r.farmer_id not in allowed or (kind=='ANAMAT' and (r.value>allowed[r.farmer_id] or cash(r.value)!=r.value)) or (kind=='REBATE' and r.value>100):
+        if kind=='REBATE' and r.value>ZERO:
+            if r.expected_litres is not None and r.expected_litres!=allowed.get(r.farmer_id):
+                raise HTTPException(409,'Eligible milk changed; reload the annual bonus register')
+            if cash(r.value*allowed.get(r.farmer_id,ZERO))<=ZERO:
+                raise HTTPException(422,'Select eligible milk and a bonus of at least Rs 0.01')
+        if (kind=='BAKSHIS' and r.value>ZERO or (kind=='ANAMAT' and body.full_balance)) and r.farmer_id in allowed and r.value != allowed[r.farmer_id]:
+            raise HTTPException(409,('Bonus' if kind=='BAKSHIS' else 'Anamat')+' balance changed; reload the register and select again')
+        if r.farmer_id not in allowed or (kind in ('ANAMAT','BAKSHIS') and (r.value>allowed[r.farmer_id] or cash(r.value)!=r.value)) or (kind=='REBATE' and r.value>100):
             raise HTTPException(422,'Invalid distribution or rebate rate')
     db.query(SettlementCreditDraft).filter_by(dairy_id=did,start_date=body.start,end_date=body.end,kind=kind).delete()
     for r in body.rows:
-        db.add(SettlementCreditDraft(dairy_id=did,customer_id=r.farmer_id,start_date=body.start,end_date=body.end,kind=kind,value=r.value,created_by=context.user.id))
+        if kind=='REBATE' and r.value==ZERO:
+            continue
+        db.add(SettlementCreditDraft(dairy_id=did,customer_id=r.farmer_id,start_date=body.start,end_date=body.end,kind=kind,value=r.value,created_by=context.user.id,
+            eligible_litres_snapshot=allowed[r.farmer_id] if kind=='REBATE' else None))
     db.commit()
     return {'saved':True}
 

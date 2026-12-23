@@ -1790,3 +1790,80 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #shell.owner-register-tight #quickRegister .dai-register-row.recent-older{display:grid}
  #shell .farmer-register-panel .farmer-register-footer:has(#farmerRegisterMore[hidden]):has(#farmerRegisterPrev[hidden]){display:none}
 }
+
+/* v472: selected shift is a clean scrolling list, with a dedicated register. */
+#shell .v472-selected-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0 10px}
+#shell .v472-selected-bar strong{font-size:16px}
+#shell .v472-selected-summary{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 0 10px}
+#shell .v472-register-toolbar{display:none}
+#shell .compact-term-panel:not(.v472-register-open) .term-register-controls{display:none!important}
+#shell .compact-term-panel.v472-register-open .v472-selected-summary,#shell .compact-term-panel.v472-register-open #v471HistoryBack{display:none!important}
+#shell .compact-term-panel.v472-register-open .v472-register-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+#shell .compact-term-panel.v472-register-open .term-topline,#shell .compact-term-panel.v472-register-open .term-session-line,#shell .compact-term-panel.v472-register-open #compactTermCenter{display:none!important}
+#shell .compact-term-panel.v472-register-open .term-search-line{display:flex;gap:6px;width:100%}
+#shell .compact-term-panel.v472-register-open #compactTermSearch{min-height:44px;min-width:0;width:100%;font-size:17px}
+#shell .compact-term-panel.v472-register-open:not(.v471-active-editor):not(.v472-register-searching) .compact-term-scroll{display:none}
+#shell .compact-term-panel.v472-register-open.v471-active-editor .compact-term-table tr:not(.term-active-row),#shell .compact-term-panel.v472-register-open.v471-active-editor .compact-term-table thead{display:none!important}
+#shell .compact-term-panel.v472-register-open.v471-active-editor .compact-term-table{display:block;width:100%;min-width:0!important}
+#shell .compact-term-panel.v472-register-open.v471-active-editor tbody{display:block;width:100%}
+#shell .compact-term-panel.v472-register-open.v471-active-editor .term-active-row{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding:8px 2px;background:#fff;align-items:center}
+#shell .compact-term-panel.v472-register-open.v471-active-editor .term-active-row td{width:auto!important;min-width:0;padding:2px;display:block;text-align:center}
+#shell .compact-term-panel.v472-register-open.v471-active-editor .term-active-row td:first-child{display:none!important}
+#shell .compact-term-panel.v472-register-open.v471-active-editor .term-active-row td:nth-child(2):before{content:'लिटर';display:block;text-align:left;font-weight:650;color:#50685a}
+#shell .compact-term-panel.v472-register-open.v471-active-editor .term-active-row td:nth-child(3):before{content:'FAT';display:block;text-align:left;font-weight:650;color:#50685a}
+#shell .compact-term-panel.v472-register-open.v471-active-editor .term-active-row td:nth-child(4):before{content:'SNF';display:block;text-align:left;font-weight:650;color:#50685a}
+#shell .compact-term-panel.v472-register-open.v471-active-editor .term-active-row input{width:100%;min-width:0;min-height:48px;font-size:19px}
+#shell .compact-term-panel.v472-register-open.v471-active-editor .term-active-row td:nth-child(5){grid-column:1;white-space:nowrap}
+#shell .compact-term-panel.v472-register-open.v471-active-editor .term-active-row td:nth-child(6){grid-column:2 / 4;text-align:right}
+#shell .v472-history-label{font-weight:650;font-size:13px;padding:5px 7px;color:#4c6557;background:#fff}
+#shell :is(#quickRegister,#termRegisterHistory) .dai-register-grid .dai-register-row{grid-template-columns:minmax(0,2.5fr) repeat(3,minmax(0,.6fr));min-height:39px;font-size:14px}
+#shell :is(#quickRegister,#termRegisterHistory) .dai-register-row>span:nth-child(n+5){display:none}
+#shell .v472-bakshis-mode{grid-column:1/-1}
+#shell .v472-bakshis-mode small{color:#52675b}
+#shell .v472-bakshis-panel details{margin-bottom:8px}
+#shell .v472-bakshis-panel summary{font-weight:700;padding-block:10px}
+#shell .v472-release-rows label{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:6px;padding:8px 4px;min-height:48px;border-bottom:1px solid #dce8de}
+@media(max-width:720px){
+ #shell .compact-term-panel{padding:8px!important}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table tr[data-term-key]{height:62px}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table :is(td,th){font-size:12px;padding:5px 2px;white-space:normal;overflow-wrap:anywhere}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-person{font-size:14px!important}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table :is(td,th):nth-child(1){width:32%}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table :is(td,th):nth-child(2){width:11%}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table :is(td,th):nth-child(3),#shell .compact-term-panel:not(.v472-register-open) .compact-term-table :is(td,th):nth-child(4){width:9%}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table :is(td,th):nth-child(5){width:16%}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table :is(td,th):nth-child(6){width:23%}
+ #shell .v472-selected-bar{flex-wrap:wrap}
+ #shell .compact-term-panel.v472-register-open .term-edit-heading{margin-block:6px}
+ #shell .compact-term-panel.v472-register-open .term-edit-heading #termEditDone{display:none}
+ #shell .compact-term-panel.v472-register-open .compact-term-footer{position:static;display:flex;flex-wrap:wrap;gap:5px}
+ #shell .compact-term-panel.v472-register-open #termSaveNext{flex:1;min-height:44px}
+}
+
+/* Keep the roll lookup available when a register field is active. */
+#shell .compact-term-panel.v472-register-open .term-register-controls{display:block!important}
+#shell .compact-term-panel.v472-register-open .term-search-line{display:flex!important;flex-wrap:nowrap;align-items:center}
+#shell .compact-term-panel.v472-register-open #compactTermSearch{flex:1;min-width:0}
+#shell .compact-term-panel.v472-register-open #compactTermClear:not([hidden]){display:block}
+#shell .compact-term-panel:not(.v472-register-open):not(.v471-history-landing) #v471HistoryBack{display:inline-flex!important}
+#shell .compact-term-panel.v471-history-landing :is(.v472-selected-bar,.v472-selected-summary,.v472-register-toolbar){display:none!important}
+@media(max-width:720px){
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table th:nth-child(2){font-size:11px;white-space:nowrap}
+ #shell.owner-term-edit .compact-term-panel.v472-register-open .term-register-controls{display:block!important}
+ #shell.owner-register-tight .compact-term-panel.v472-register-open .v472-selected-bar{padding:0 0 3px}
+ #shell.owner-register-tight .compact-term-panel.v472-register-open .v472-register-toolbar{margin:0 0 3px}
+ #shell.owner-register-tight .compact-term-panel.v472-register-open .v472-register-toolbar button{min-height:32px;padding:3px 8px}
+}
+
+/* v473: annual bonus and readable daily operating estimates */
+.v473-report-breakdown,.v473-day-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}
+.v473-report-breakdown span,.v473-day-metrics span{display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:14px;min-width:0}
+.v473-report-breakdown b,.v473-day-metrics b{color:var(--ink);font-size:16px;overflow-wrap:anywhere}
+.v473-daily-list article{padding:12px 8px;border-bottom:1px solid var(--line)}
+.v473-daily-list article:nth-child(even){background:#edf3ee}
+.v473-daily-list header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.v473-negative{color:#a43832!important}
+.v473-report-link{margin-top:6px;min-height:36px}
+@media(max-width:720px){.v473-report-breakdown,.v473-day-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.v473-daily-list header{font-size:16px}}
+
+.v473-credit-center{display:block;color:var(--muted);font-size:11px;line-height:1.25}

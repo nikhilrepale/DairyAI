@@ -26,7 +26,7 @@ test('keyboard navigation reveals target original input before moving focus',()=
   rows.push(r);
  }
  doc.activeElement=rows[0].input;rows[0].classes.add('term-active-row');
- const c=vm.createContext({document:doc,termUI:{},$:()=>null});vm.runInContext(extract('function termMarkActiveRow','function termPaintRows'),c);
+ const c=vm.createContext({document:doc,termUI:{},window:{scrollY:0,scrollTo(){}},$:()=>null});vm.runInContext(extract('function termMarkActiveRow','function termPaintRows'),c);
  c.termFocusCell(rows[1].input);
  assert.equal(doc.activeElement,rows[1].input);assert.equal(body.querySelectorAll().length,1);
  assert.equal(rows[0].classes.size,0);assert.equal(rows[1].classes.size,1);

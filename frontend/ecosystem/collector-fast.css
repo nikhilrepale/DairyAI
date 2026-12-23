@@ -294,3 +294,10 @@
 .collectorApp .v471-history-range{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:8px 0}
 .collectorApp .v471-history-range input,.collectorApp #collectorHistoryRoll{width:100%;min-width:0;height:44px;background:white;border:1px solid #ccdcd1;border-radius:7px;padding:8px;font-size:15px}
 .collectorApp .v471-history-choice{display:block;background:white;color:#153e2b;padding:10px;border:0;border-bottom:1px solid #dde8df;text-align:left;width:100%;font-size:15px;min-height:44px}
+
+/* Keep the previous register rows readable, independent of the active farmer. */
+.collectorApp #recent{padding:3px 4px;margin:6px 0}
+.collectorApp #recent .v471-single-row{grid-template-columns:minmax(0,2.5fr) repeat(3,minmax(0,.65fr));min-height:39px;font-size:14px;padding:4px}
+.collectorApp #recent .v471-single-row>span:nth-child(5),.collectorApp #recent .v471-single-row>b{display:none}
+.collectorApp .v472-recent-label{display:block;font-size:13px;color:#516b5a;padding:3px 5px}
+.collectorApp .selectedFarmerHeader .farmer-identity small:empty{display:none}

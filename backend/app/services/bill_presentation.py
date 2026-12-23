@@ -118,6 +118,8 @@ def bill_breakdown(b):
                     'category':category})
         debits = [(r['label'],r['recovered']) for r in finance_deductions]
         unknown = False
+    if dec(b.get('bakshis_withheld')):
+        debits.append(('बक्षीस जमा (वर्षाअखेरीस)',b['bakshis_withheld']))
     credits = [(label, dec(value)) for label, value in credits if dec(value)]
     debits = [(label, dec(value)) for label, value in debits if dec(value)]
     computed_credit = sum((value for _, value in credits), ZERO)
@@ -157,6 +159,9 @@ def bill_breakdown(b):
             finance_deductions.append({'label':'उचल बाकी','due':'0','recovered':'0','outstanding':str(loan)})
         if legacy_due:
             finance_deductions.append({'label':'बिलाची बाकी (जुना तपशील)','due':'0','recovered':'0','outstanding':str(legacy_due)})
+    if modern and dec(b.get('bakshis_withheld')):
+        withheld = str(dec(b['bakshis_withheld']))
+        finance_deductions.append({'label':'बक्षीस जमा (वर्षाअखेरीस)', 'due':withheld, 'recovered':withheld,'outstanding':'0','category':'bakshis_withheld'})
     breakdown['finance_deductions'] = finance_deductions
     breakdown['total_outstanding'] = str(outstanding)
     breakdown['receipt_rows'] = receipt_summary(breakdown)

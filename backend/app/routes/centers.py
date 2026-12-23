@@ -324,6 +324,9 @@ def farmer_profile(farmer_id:int,ctx:Manage,db:Session=Depends(get_db)):
     farmer=require_farmer_access(db,ctx,farmer_id)
     profile=db.query(FarmerMasterProfile).filter_by(dairy_id=ctx.dairy.id,farmer_id=farmer_id).first()
     cows=db.query(FarmerCowId.cow_id).filter_by(dairy_id=ctx.dairy.id,farmer_id=farmer_id).order_by(FarmerCowId.cow_id).all()
+    from ..models import DairyBakshisRule,FarmerBakshisRule
+    policy=db.query(DairyBakshisRule).filter_by(dairy_id=ctx.dairy.id).order_by(DairyBakshisRule.effective_from.desc()).first()
+    bonus=db.query(FarmerBakshisRule).filter_by(dairy_id=ctx.dairy.id,farmer_id=farmer_id).order_by(FarmerBakshisRule.effective_from.desc()).first()
     return {'id':farmer.id,'code':farmer.code,'name':farmer.name,'phone':farmer.phone,'village':farmer.village,
             'whatsapp_phone':farmer.whatsapp_phone or '', 'payout_method':farmer.payout_method,
             'center_id':farmer_center(db,ctx.dairy.id,farmer_id),
@@ -337,6 +340,9 @@ def farmer_profile(farmer_id:int,ctx:Manage,db:Session=Depends(get_db)):
             'aadhaar_last4':profile.aadhaar_last4 if profile else None,
             'pan_status':_masked_pan(profile), 'verified':bool(profile.verified) if profile else False,
             'cow_ids':[c[0] for c in cows],
+            'bakshis_rate':str(policy.per_litre) if policy else '0',
+            'bakshis_mode':bonus.mode if bonus else 'NONE',
+            'bakshis_effective_from':str(bonus.effective_from) if bonus else None,
             'ghasara':ghasara_info(latest_ghasara(db,ctx.dairy.id,farmer_id))}
 
 
@@ -412,6 +418,7 @@ class GhasaraUpdate(BaseModel):
 
 
 class OwnerFarmerCreate(FarmerProfileUpdate):
+    bakshis_mode: Literal['NONE','IMMEDIATE','DEFERRED'] | None = None
     code: str = Field(default='',max_length=30)
     name: str = Field(min_length=2,max_length=120)
     phone: str = Field(default='',max_length=20)
@@ -445,7 +452,7 @@ def _verify_saved_branch(db, dairy_id, raw, details):
 @router.post('/owner/farmers',status_code=201)
 def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get_db)):
     """One transaction for farmer, center, verified identity metadata and optional encrypted bank data."""
-    if body.ghasara is not None or body.difference is not None or body.auto_financial_effective:
+    if body.ghasara is not None or body.difference is not None or body.auto_financial_effective or body.bakshis_mode is not None:
         db.query(Dairy.id).filter_by(id=ctx.dairy.id).with_for_update().one()
     if body.new_center_name is not None:
         if body.center_id is not None:
@@ -482,6 +489,16 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
                     payout_method=body.payout_method,active=True)
     try:
         db.add(farmer);db.flush()
+        if body.bakshis_mode is not None:
+            if ctx.membership.role!='OWNER':
+                raise HTTPException(403,'Owner permission required for bonus configuration')
+            if body.bakshis_mode!='NONE':
+                from ..models import DairyBakshisRule,FarmerBakshisRule
+                policy=db.query(DairyBakshisRule).filter_by(dairy_id=ctx.dairy.id).order_by(DairyBakshisRule.effective_from.desc()).first()
+                if not policy or policy.per_litre<=0:
+                    raise HTTPException(422,'Configure the dairy bonus rate first')
+                db.add(FarmerBakshisRule(dairy_id=ctx.dairy.id,farmer_id=farmer.id,
+                    effective_from=max(next_profile_financial_date(db,ctx.dairy.id),policy.effective_from),mode=body.bakshis_mode))
         if body.ghasara is not None:
             save_ghasara(db,ctx,farmer.id,body.ghasara)
         if body.difference is not None:
@@ -689,6 +706,7 @@ def save_ghasara(db, ctx, farmer_id, body):
 
 
 class OwnerFarmerCompleteEdit(FarmerProfileUpdate):
+    bakshis_mode: Literal['NONE','IMMEDIATE','DEFERRED'] | None = None
     """One atomic save for farmer details and optional encrypted banking details."""
     name: str = Field(min_length=2, max_length=120)
     phone: str = Field(default='', max_length=20)
@@ -712,7 +730,7 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
     If bank data is supplied, validation happens before any farmer mutation.
     """
     did = ctx.dairy.id
-    if body.ghasara is not None or body.difference is not None or body.auto_financial_effective:
+    if body.ghasara is not None or body.difference is not None or body.auto_financial_effective or body.bakshis_mode is not None:
         db.query(Dairy).filter_by(id=did).with_for_update().one()
     farmer = (db.query(Customer).filter_by(dairy_id=did, id=farmer_id, active=True)
               .with_for_update().first())
@@ -770,6 +788,25 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
         profile = FarmerMasterProfile(dairy_id=did, farmer_id=farmer_id, version=version)
         db.add(profile)
     profile.govt_farmer_id = body.government_farmer_id.strip()
+    if body.bakshis_mode is not None:
+        if ctx.membership.role != 'OWNER':
+            raise HTTPException(403,'Owner permission required for bonus configuration')
+        from ..models import DairyBakshisRule,FarmerBakshisRule,V3MilkCollection,V3MilkValuation
+        latest=db.query(FarmerBakshisRule).filter_by(dairy_id=did,farmer_id=farmer_id).order_by(FarmerBakshisRule.effective_from.desc()).first()
+        if (latest.mode if latest else 'NONE') != body.bakshis_mode:
+            policy=db.query(DairyBakshisRule).filter_by(dairy_id=did).order_by(DairyBakshisRule.effective_from.desc()).first()
+            if body.bakshis_mode!='NONE' and (not policy or policy.per_litre<=0):
+                raise HTTPException(422,'Configure the dairy bonus rate first')
+            effective=next_profile_financial_date(db,did)
+            if policy: effective=max(effective,policy.effective_from)
+            last_priced=db.query(func.max(V3MilkCollection.collection_date)).join(V3MilkValuation,V3MilkValuation.collection_id==V3MilkCollection.id).filter(
+                V3MilkCollection.dairy_id==did,V3MilkCollection.farmer_id==farmer_id).scalar()
+            if last_priced and last_priced>=effective:effective=last_priced+timedelta(days=1)
+            if latest and latest.effective_from>=effective:effective=latest.effective_from
+            if latest and latest.effective_from==effective:latest.mode=body.bakshis_mode
+            else: db.add(FarmerBakshisRule(dairy_id=did,farmer_id=farmer_id,effective_from=effective,mode=body.bakshis_mode))
+            record_audit(db,did,ctx.user.id,'farmer_bakshis_mode_saved','customer',farmer_id,
+                {'mode':body.bakshis_mode,'effective_from':str(effective)})
     profile.milk_category = body.milk_category
     profile.bachat_per_litre = body.bachat_per_litre
     if 'annual_interest_rate' in body.model_fields_set:

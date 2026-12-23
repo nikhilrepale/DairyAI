@@ -1,0 +1,106 @@
+"""Operating estimates, not a settlement or a cash-flow ledger."""
+from datetime import timedelta
+from collections import defaultdict
+from sqlalchemy import func
+from ..models import (AnnualMilkRebate, MilkBonusAward, OperatingExpense, FeedSale, FeedSaleItem,
+                      SettlementCreditDraft, PlatformSubscriptionInvoice, BillingPeriod)
+from .settlements import ZERO, cash, dec, term_for
+from .owner_milk_sales import milk_days
+from .finance_v39 import TermAdjustments, InvalidFinancialRule
+
+
+def operating_report(db,did,start,end):
+    days=milk_days(db,did,start,end)
+    adjustments=TermAdjustments(db,did,start,end)
+    costs=defaultdict(lambda: defaultdict(lambda: ZERO))
+    issues=[]
+    for day, item in days.items():
+        grouped=defaultdict(list)
+        for fid,line in item['lines']:
+            grouped[fid].append(line)
+        for fid,lines in grouped.items():
+            try:
+                costs[day]['difference']+=adjustments.difference(fid,lines)[0]
+            except InvalidFinancialRule:
+                issues.append({'date':day.isoformat(),'customer_id':fid,'message':'Review rate difference'})
+    for model in (AnnualMilkRebate,MilkBonusAward):
+        for day,amount in db.query(model.payout_end,func.sum(model.amount_snapshot)).filter(
+                model.dairy_id==did,model.status=='APPROVED',model.payout_end.between(start,end)).group_by(model.payout_end):
+            costs[day]['bonus']+=cash(amount)
+    # Draft rebates are estimates; never count legacy reserve releases a second time.
+    from ..routes.bonus_messages import eligible_totals
+    snapshots={}
+    for row in db.query(SettlementCreditDraft).filter(SettlementCreditDraft.dairy_id==did,
+            SettlementCreditDraft.kind=='REBATE',SettlementCreditDraft.value>0,
+            SettlementCreditDraft.end_date.between(start,end)):
+        if row.end_date not in snapshots:
+            from datetime import date
+            from fastapi import HTTPException
+            try:
+                snapshots[row.end_date]=eligible_totals(db,did,date(1900,1,1),row.end_date)
+            except HTTPException:
+                snapshots[row.end_date]=None
+        if snapshots[row.end_date] is None:
+            issues.append({'date':row.end_date.isoformat(),'customer_id':row.customer_id,'message':'Reconcile duplicate milk before bonus'})
+            continue
+        qty=snapshots[row.end_date].get(row.customer_id,ZERO)
+        if row.eligible_litres_snapshot is not None and qty!=dec(row.eligible_litres_snapshot):
+            issues.append({'date':row.end_date.isoformat(),'customer_id':row.customer_id,'message':'Review annual bonus'})
+            continue
+        costs[row.end_date]['scheduled_bonus']+=cash(qty*dec(row.value))
+    for day,amount in db.query(OperatingExpense.expense_date,func.sum(OperatingExpense.amount)).filter(
+            OperatingExpense.dairy_id==did,OperatingExpense.expense_date.between(start,end)).group_by(OperatingExpense.expense_date):
+        costs[day]['expenses']+=cash(amount)
+    for day,qty,unit_cost,amount in db.query(FeedSale.sale_date,FeedSaleItem.quantity,
+            FeedSaleItem.purchase_cost,FeedSaleItem.line_total).join(FeedSale,FeedSale.id==FeedSaleItem.sale_id).filter(
+            FeedSale.dairy_id==did,FeedSaleItem.dairy_id==did,FeedSale.voided_at.is_(None),
+            FeedSale.sale_date.between(start,end)):
+        costs[day]['feed_revenue']+=cash(amount)
+        costs[day]['feed_cost']+=cash(dec(qty)*dec(unit_cost))
+    # Charge each actual term only once, on its closing day. Use frozen invoice for finalized terms.
+    invoices=dict(db.query(BillingPeriod.end_date,PlatformSubscriptionInvoice.amount).join(
+        PlatformSubscriptionInvoice,PlatformSubscriptionInvoice.period_id==BillingPeriod.id).filter(
+        BillingPeriod.dairy_id==did,PlatformSubscriptionInvoice.dairy_id==did,
+        BillingPeriod.end_date.between(start,end),BillingPeriod.status=='FINALIZED'))
+    term_start,term_end=term_for(start)
+    while term_end<=end:
+        costs[term_end]['expenses']+=cash(invoices[term_end] if term_end in invoices else
+            TermAdjustments(db,did,term_start,term_end).owner_subscription)
+        term_start,term_end=term_for(term_end+timedelta(days=1))
+    totals=defaultdict(lambda: ZERO)
+    rows=[]
+    day=start
+    while day<=end:
+        item=days[day]; c=costs[day]
+        raw=cash(item['incoming_amount']); revenue=cash(item['outgoing_amount'])
+        feed_margin=cash(c['feed_revenue']-c['feed_cost'])
+        milk_cost=cash(raw+c['difference']+c['bonus']+c['scheduled_bonus'])
+        spread=cash(revenue-raw)
+        net=cash(revenue-milk_cost+feed_margin-c['expenses'])
+        pending=item['pending_prices']; count=item['dispatch_count']
+        valid=not pending and not any(i['date']==day.isoformat() for i in issues)
+        for k,value in dict(litres=item['incoming_litres'],milk_purchase=raw,milk_revenue=revenue,
+                milk_cost=milk_cost,milk_margin=spread,feed_revenue=c['feed_revenue'],feed_cost=c['feed_cost'],
+                feed_margin=feed_margin,expenses=c['expenses'],annual_bonus=c['bonus'],
+                scheduled_bonus=c['scheduled_bonus'],difference=c['difference'],
+                estimated_surplus=net,pending_prices=pending,milk_dispatch_count=count).items():
+            totals[k]+=value
+        rows.append(dict(date=day.isoformat(),milk_purchase=str(raw),milk_revenue=str(revenue),
+            milk_margin=str(spread) if not pending else None, annual_bonus=str(c['bonus']),
+            scheduled_bonus=str(c['scheduled_bonus']),feed_margin=str(feed_margin),
+            expenses=str(c['expenses']),difference=str(c['difference']),
+            estimated_surplus=str(net) if valid and (count or not item['incoming_litres']) else None,
+            pending_prices=pending, milk_dispatch_count=count))
+        day+=timedelta(days=1)
+    complete=bool(totals['milk_dispatch_count']) and not totals['pending_prices'] and not issues
+    result={k:str(val) for k,val in totals.items()}
+    result.update(start=start.isoformat(),end=end.isoformat(),daily=rows,complete=complete,
+        milk_dispatch_count=int(totals['milk_dispatch_count']),pending_prices=int(totals['pending_prices']),
+        milk_margin=None if totals['pending_prices'] else result['milk_margin'],
+        estimated_surplus=result['estimated_surplus'] if complete else None,
+        milk_cost=None if totals['pending_prices'] or issues else result['milk_cost'],
+        settlement_issues=issues,
+        note='Review pending rates or bonus adjustments.' if totals['pending_prices'] or issues else
+            'Estimated operating surplus, not audited profit. Enter all sales and expenses.' if complete else
+            'Add milk dispatch/sales to calculate margin.')
+    return result

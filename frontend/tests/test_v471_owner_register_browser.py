@@ -146,10 +146,14 @@ def main():
         assert page.locator('#v471HistoryLanding .v471-history-row').count()<=7
         page.locator('#v471HistoryLanding [data-history-shift=morning]').first.click()
         page.locator('#compactTermRows tr[data-term-key]').first.wait_for()
-        assert page.locator('#compactTermRows tr[data-term-key]').count()==7
+        assert page.locator('#compactTermRows tr[data-term-key]').count()==len(farmers)
+        assert not page.locator('#compactTermSearch').is_visible()
+        assert not page.locator('#v471TermPager').is_visible()
+        if os.environ.get('V472_SCREENSHOTS'):page.screenshot(path='/tmp/v472-owner-shift.png')
         assert page.locator('#compactTermRows input:visible').count()==0
         assert '40' in page.locator('#compactTermRows').inner_text()
         widths()
+        page.locator('#v472OpenRegister').click()
         page.locator('#compactTermSearch').fill('1')
         page.locator('#compactTermSearch').press('Enter')
         page.locator('#compactTermRows input[data-term-field=litres]:visible').wait_for()
@@ -157,8 +161,9 @@ def main():
         assert page.locator('#compactTermRows input[data-term-field=litres]').evaluate('(e)=>e===document.activeElement')
         page.locator('#compactTermRows input[data-term-field=litres]').press('Enter')
         assert page.locator('#compactTermRows input[data-term-field=fat]').evaluate('(e)=>e===document.activeElement')
-        page.locator('#termEditDone').click()
-        page.locator('#v471HistoryBack').click()
+        if os.environ.get('V472_SCREENSHOTS'):page.screenshot(path='/tmp/v472-owner-register.png')
+        page.locator('#v472BackToList').click()
+        page.locator('#v471HistoryBack').click(timeout=5000)
         page.locator('#v471HistoryLanding [data-landing-mode=farmer]').click()
         page.locator('#v471HistorySearch').fill('1')
         assert page.locator('[data-history-farmer]').count()==1
@@ -193,7 +198,7 @@ def main():
         widths()
         assert not errors, errors
         browser.close()
-        print('v471 owner directory paging, exact history search, rate/amount, keyboard and layout passed at 320–1440 px.')
+        print('v472 owner directory paging, continuous shift, exact history search, rate/amount, keyboard and layout passed at 320–1440 px.')
 
 
 if __name__ == '__main__':
