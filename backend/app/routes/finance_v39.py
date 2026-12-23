@@ -1,5 +1,6 @@
 """Dairy-owned farmer adjustments and audited annual rebates."""
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -8,7 +9,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import (AnnualMilkRebate, BillingPeriod, Customer, FarmerMilkDifference,
+from ..models import (AnnualMilkRebate, BillingPeriod, Customer, Dairy, FarmerMilkDifference,
                       ScanBatch, ScanRow, Advance, PlatformFarmerFee, PlatformDairyPricing)
 from ..security import OwnerDep, TenantDep, EcosystemDep
 from ..services.audit import record_audit
@@ -36,9 +37,16 @@ class DifferenceIn(BaseModel):
     note: str = Field(min_length=3, max_length=255)
 
 
-@router.put('/farmers/{farmer_id}/difference')
-def set_difference(farmer_id: int, body: DifferenceIn,
-                   context: OwnerDep, db: Session = Depends(get_db)):
+class ProfileDifferenceIn(BaseModel):
+    per_litre: Decimal = Field(ge=-100, le=100, max_digits=10, decimal_places=4)
+    effective_from: date | None = None
+
+
+def add_difference_rule(db, context, farmer_id, body: DifferenceIn):
+    # Caller owns the transaction. The dairy lock also serializes date selection.
+    if context.membership.role != 'OWNER':
+        raise HTTPException(403, 'Only the owner can change milk rate difference')
+    db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
     _customer(db, context.dairy.id, farmer_id)
     if _is_locked(db, context.dairy.id, body.effective_from) or body.effective_from < date.today():
         raise HTTPException(409, 'Use a current/future effective date; finalized or backdated adjustments are blocked')
@@ -53,6 +61,35 @@ def set_difference(farmer_id: int, body: DifferenceIn,
     db.flush()
     record_audit(db,context.dairy.id,context.user.id,'milk_difference_set','customer',farmer_id,
         {'effective_from':str(body.effective_from),'per_litre':str(body.per_litre),'note':body.note})
+    return row
+
+
+def save_profile_difference(db, context, farmer_id, body: ProfileDifferenceIn):
+    if context.membership.role != 'OWNER':
+        raise HTTPException(403, 'Only the owner can change milk rate difference')
+    db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
+    day = max(date.today(), datetime.now(ZoneInfo('Asia/Kolkata')).date())
+    effective = body.effective_from
+    if effective is None:
+        frozen = db.query(func.max(BillingPeriod.end_date)).filter_by(
+            dairy_id=context.dairy.id, status='FINALIZED').scalar()
+        effective = max(day, frozen + timedelta(days=1)) if frozen else day
+        existing = {r[0] for r in db.query(FarmerMilkDifference.effective_from).filter(
+            FarmerMilkDifference.dairy_id == context.dairy.id,
+            FarmerMilkDifference.customer_id == farmer_id,
+            FarmerMilkDifference.effective_from >= effective).all()}
+        # Never silently override a previously scheduled rule. Continue the
+        # dated sequence unless the owner explicitly selects another free date.
+        if existing:
+            effective = max(effective, max(existing) + timedelta(days=1))
+    return add_difference_rule(db, context, farmer_id, DifferenceIn(
+        effective_from=effective, per_litre=body.per_litre, note='Farmer profile rate adjustment'))
+
+
+@router.put('/farmers/{farmer_id}/difference')
+def set_difference(farmer_id: int, body: DifferenceIn,
+                   context: OwnerDep, db: Session = Depends(get_db)):
+    row = add_difference_rule(db, context, farmer_id, body)
     db.commit()
     return {'id':row.id,'per_litre':str(row.per_litre),'effective_from':str(row.effective_from)}
 

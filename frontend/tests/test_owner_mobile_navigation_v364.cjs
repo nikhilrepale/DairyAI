@@ -45,9 +45,9 @@ test('mobile navigation has Home, Accounts and Management', () => {
 test('mobile More groups related tools instead of showing one cluttered menu', () => {
   const people=ownerNavigation('OWNER');
   const menu=people.get('#mobileMoreItems').innerHTML;
-  for(const page of ['customers','peopleWorkers','centers','advances','rates','messages','reports','settings','referrals'])
+  for(const page of ['customers','peopleWorkers','advances','rates','messages','reports','settings','referrals'])
     assert.match(menu,new RegExp('data-page="'+page+'"'));
-  assert.equal((menu.match(/class="management-group"/g)||[]).length,3);
+  assert.doesNotMatch(menu,/data-page="centers"/); assert.equal((menu.match(/class="management-group"/g)||[]).length,3);
   assert.doesNotMatch(menu,/data-page="(?:billing|payroll|rebates)"/);
   assert.equal(people.get('#mobileMoreCategories').hidden,true);
 });

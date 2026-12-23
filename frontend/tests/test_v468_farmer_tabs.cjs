@@ -138,7 +138,7 @@ test('approved screens have three tabs, no installment, no advance/Anamat reads;
  assert.ok(create.indexOf('cCategory')>create.indexOf('const financial'));
  const edit=extract('async function customerDetail','async function saveCompleteFarmer');
  assert.match(edit,/profileBankFields\('editBank'/);
- assert.match(edit,/<details class="profile-more"><summary>\$\{t\('आर्थिक नियम लागू तारीख'/);
+ assert.match(edit,/profileEffectiveField\('feEffective'\)/); assert.doesNotMatch(edit,/saveFarmerDifference|feGhasaraEnabled/);
  assert.doesNotMatch(edit,/\/api\/v2\/advances|\/api\/v2\/anamat|advance_installment|aInstallment|हप्ता/);
  const adv=extract('async function advanceDialog','async function saveAdvance');
  assert.match(adv,/aInstallment/);

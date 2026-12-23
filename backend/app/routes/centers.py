@@ -18,13 +18,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from .finance_v39 import ProfileDifferenceIn, save_profile_difference
 from ..schemas import FeedSaleIn
 from ..models import (Customer, User, DairyMembership, DairyCenter, CenterCollector,
                       CenterFarmer, FarmerMasterProfile, FarmerCowId, DairyBankBranch,
                       Advance, AnamatEntry, LedgerEntry, FarmerMilkDifference, FarmerLitreGhasara, Dairy, BillingPeriod)
 from ..security import EcosystemDep, TenantContext, hash_password, require_v3_roles, validate_regular_password
 from ..services.audit import record_audit
-from ..services.master_codes import center_code
+from ..services.master_codes import center_code, find_or_create_named_center
 from ..services.bank_branches import remember_branch
 from ..services.banking import BankConfigurationError, encrypt_details, decrypt_details, masked_details, validate_details
 from ..services.roll_numbers import allocate_roll, lock_center, used_rolls, next_free_roll
@@ -404,6 +405,12 @@ def encrypted_aadhaar(body: FarmerProfileUpdate) -> str | None:
 
 
 
+class GhasaraUpdate(BaseModel):
+    enabled: bool
+    base_litres: Decimal = Field(default=Decimal('100'), gt=0, max_digits=10, decimal_places=3)
+    deduction_litres: Decimal = Field(default=Decimal('0'), ge=0, max_digits=10, decimal_places=3)
+
+
 class OwnerFarmerCreate(FarmerProfileUpdate):
     code: str = Field(default='',max_length=30)
     name: str = Field(min_length=2,max_length=120)
@@ -411,8 +418,19 @@ class OwnerFarmerCreate(FarmerProfileUpdate):
     whatsapp_phone: str | None = Field(default=None,max_length=20)
     village: str = Field(default='',max_length=100)
     center_id: int | None = Field(default=None,ge=1)
+    new_center_name: str | None = Field(default=None,min_length=2,max_length=120)
     bank_details: dict | None = None
     payout_method: Literal['BANK', 'CASH'] = 'BANK'
+    ghasara: GhasaraUpdate | None = None
+    difference: ProfileDifferenceIn | None = None
+    auto_financial_effective: bool = False
+
+
+def next_profile_financial_date(db, dairy_id):
+    day = max(date.today(), datetime.now(ZoneInfo('Asia/Kolkata')).date())
+    frozen = db.query(func.max(BillingPeriod.end_date)).filter_by(
+        dairy_id=dairy_id, status='FINALIZED').scalar()
+    return max(day, frozen + timedelta(days=1)) if frozen else day
 
 
 def _verify_saved_branch(db, dairy_id, raw, details):
@@ -427,6 +445,13 @@ def _verify_saved_branch(db, dairy_id, raw, details):
 @router.post('/owner/farmers',status_code=201)
 def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get_db)):
     """One transaction for farmer, center, verified identity metadata and optional encrypted bank data."""
+    if body.ghasara is not None or body.difference is not None or body.auto_financial_effective:
+        db.query(Dairy.id).filter_by(id=ctx.dairy.id).with_for_update().one()
+    if body.new_center_name is not None:
+        if body.center_id is not None:
+            raise HTTPException(422, 'Choose an existing centre or a new centre')
+        center = find_or_create_named_center(db,ctx,body.new_center_name)
+        body = body.model_copy(update={'center_id':center.id})
     has_centers=db.query(DairyCenter.id).filter_by(dairy_id=ctx.dairy.id,active=True).first()
     if has_centers and body.center_id is None:
         raise HTTPException(422,'Choose collection center before adding farmer')
@@ -457,13 +482,17 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
                     payout_method=body.payout_method,active=True)
     try:
         db.add(farmer);db.flush()
+        if body.ghasara is not None:
+            save_ghasara(db,ctx,farmer.id,body.ghasara)
+        if body.difference is not None:
+            save_profile_difference(db,ctx,farmer.id,body.difference)
         if body.center_id:
             db.add(CenterFarmer(dairy_id=ctx.dairy.id,center_id=body.center_id,farmer_id=farmer.id))
         db.add(FarmerMasterProfile(dairy_id=ctx.dairy.id,farmer_id=farmer.id,
             govt_farmer_id=body.government_farmer_id.strip(),milk_category=body.milk_category,
             bachat_per_litre=body.bachat_per_litre,annual_interest_rate=body.annual_interest_rate,
             term_interest_rate=body.term_interest_rate,
-            financial_effective_from=body.financial_effective_from,verified=body.verified,
+            financial_effective_from=(next_profile_financial_date(db,ctx.dairy.id) if body.auto_financial_effective and body.financial_effective_from is None else body.financial_effective_from),verified=body.verified,
             pan_encrypted=pan_encrypted,aadhaar_encrypted=aadhaar_encrypted,
             aadhaar_last4=body.aadhaar_number[-4:] if aadhaar_encrypted else body.aadhaar_last4))
         for cow_id in body.cow_ids:
@@ -525,8 +554,10 @@ def owner_farmer_register(
         .filter(Customer.dairy_id == did, Customer.active.is_(True)))
     if center_id is not None:
         query = query.filter(CenterFarmer.center_id == center_id)
-    term = q.strip()
-    if term:
+    term = q.strip().translate(str.maketrans('०१२३४५६७८९', '0123456789'))
+    if term and re.fullmatch(r'[0-9]+', term):
+        query = query.filter(Customer.code == term)
+    elif term:
         # Prefix matching avoids an expensive unbounded substring scan.
         safe = term.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
         query = query.filter(or_(Customer.code.ilike(safe + '%', escape='\\'),
@@ -634,12 +665,6 @@ def owner_farmer_register(
             'next_offset': offset + len(result) if offset + len(result) < total else None}
 
 
-class GhasaraUpdate(BaseModel):
-    enabled: bool
-    base_litres: Decimal = Field(default=Decimal('100'), gt=0, max_digits=10, decimal_places=3)
-    deduction_litres: Decimal = Field(default=Decimal('0'), ge=0, max_digits=10, decimal_places=3)
-
-
 def save_ghasara(db, ctx, farmer_id, body):
     if ctx.membership.role != 'OWNER':
         raise HTTPException(403, 'Only the owner can change litre ghasara')
@@ -674,6 +699,8 @@ class OwnerFarmerCompleteEdit(FarmerProfileUpdate):
     bank_details: dict | None = None
     payout_method: Literal['BANK', 'CASH'] | None = None
     ghasara: GhasaraUpdate | None = None
+    difference: ProfileDifferenceIn | None = None
+    auto_financial_effective: bool = False
 
 
 @router.put('/owner/farmers/{farmer_id}/complete')
@@ -685,7 +712,7 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
     If bank data is supplied, validation happens before any farmer mutation.
     """
     did = ctx.dairy.id
-    if body.ghasara is not None:
+    if body.ghasara is not None or body.difference is not None or body.auto_financial_effective:
         db.query(Dairy).filter_by(id=did).with_for_update().one()
     farmer = (db.query(Customer).filter_by(dairy_id=did, id=farmer_id, active=True)
               .with_for_update().first())
@@ -718,6 +745,8 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
             raise HTTPException(503, str(exc)) from exc
     if body.ghasara is not None:
         save_ghasara(db,ctx,farmer_id,body.ghasara)
+    if body.difference is not None:
+        save_profile_difference(db,ctx,farmer_id,body.difference)
     old = {'center_id': farmer_center(db, did, farmer_id),
            'name': farmer.name, 'milk_category': profile.milk_category if profile else 'COW1',
            'version': version}
@@ -747,7 +776,9 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
         profile.annual_interest_rate = body.annual_interest_rate
     if 'term_interest_rate' in body.model_fields_set:
         profile.term_interest_rate = body.term_interest_rate
-    if 'financial_effective_from' in body.model_fields_set:
+    if body.auto_financial_effective and body.financial_effective_from is None:
+        profile.financial_effective_from = next_profile_financial_date(db,did)
+    elif 'financial_effective_from' in body.model_fields_set:
         profile.financial_effective_from = body.financial_effective_from
     profile.verified = body.verified
     profile.version = version + 1

@@ -21,10 +21,10 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import (Customer, DairyWorker, SalaryLine, SalaryRun,
-                      BillingPeriod, DairyMembership, User, DairyCenter, CenterCollector)
+                      BillingPeriod, DairyMembership, User, Dairy, DairyCenter, CenterCollector)
 from ..security import OwnerDep, OwnerManagerDep, hash_password, validate_regular_password
 from ..services.audit import record_audit
-from ..services.master_codes import worker_code
+from ..services.master_codes import worker_code, find_or_create_named_center
 from ..services.bank_branches import remember_branch
 from ..services.banking import (BankConfigurationError, build_payment_xlsx,
                                 encrypt_details, decrypt_details, masked_details,
@@ -159,11 +159,16 @@ def create_worker(body:WorkerIn,ctx:OwnerDep,db:Session=Depends(get_db)):
 # V3.34: one transaction provisions collector sign-in, centre assignment and
 # the separate monthly wage. No half-provisioned collector if salary fails.
 class CollectorWorkerIn(WorkerIn):
-    center_id: int = Field(gt=0)
+    center_id: int | None = Field(default=None, gt=0)
+    new_center_name: str | None = Field(default=None, min_length=2, max_length=120)
     password: str | None = Field(default=None, max_length=128)
 
     @model_validator(mode='after')
     def collector_contact(self):
+        name = (self.new_center_name or '').strip()
+        if bool(self.center_id) == bool(name) or (name and len(name) < 2):
+            raise ValueError('Choose an existing centre or enter a new centre name')
+        self.new_center_name = name or None
         if self.collector_user_id is None and not (self.phone and
                 re.fullmatch(r'[6-9][0-9]{9}', self.phone.strip())):
             raise ValueError('New milk collector requires a valid 10-digit phone')
@@ -173,8 +178,11 @@ class CollectorWorkerIn(WorkerIn):
 
 
 def _bind_payroll_collector(db: Session, ctx, body: CollectorWorkerIn, *, existing_worker_id=None):
-    center = db.query(DairyCenter).filter_by(
-        id=body.center_id, dairy_id=ctx.dairy.id, active=True).first()
+    if body.new_center_name:
+        center = find_or_create_named_center(db,ctx,body.new_center_name)
+    else:
+        center = db.query(DairyCenter).filter_by(
+            id=body.center_id, dairy_id=ctx.dairy.id, active=True).first()
     if center is None:
         raise HTTPException(404, 'Assign an active dairy collection center first')
     user = (db.query(User).filter_by(id=body.collector_user_id).with_for_update().first()
@@ -223,7 +231,7 @@ def create_collector_worker(body: CollectorWorkerIn, ctx: OwnerDep,
     try:
         code = worker_code(db, ctx.dairy.id, body.employee_code)
         user, center = _bind_payroll_collector(db, ctx, body)
-        fields = body.model_dump(exclude={'center_id', 'collector_user_id', 'role', 'password', 'bank_details', 'employee_code'})
+        fields = body.model_dump(exclude={'center_id', 'new_center_name', 'collector_user_id', 'role', 'password', 'bank_details', 'employee_code'})
         worker = DairyWorker(dairy_id=ctx.dairy.id, **fields, employee_code=code,
                              collector_user_id=user.id, role='MILK_COLLECTOR', bank_details_encrypted=bank)
         if bank is not None: remember_branch(db, ctx.dairy.id, validate_details(body.bank_details.model_dump()))
@@ -235,6 +243,9 @@ def create_collector_worker(body: CollectorWorkerIn, ctx: OwnerDep,
                      {'collector_user_id':user.id,'center_id':center.id,
                       'farmer_id':worker.farmer_id,'monthly_salary':str(worker.monthly_salary)})
         db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(409, 'Collector or payroll code already exists; no partial registration was saved') from exc
@@ -246,6 +257,8 @@ def create_collector_worker(body: CollectorWorkerIn, ctx: OwnerDep,
 def update_collector_worker(worker_id: int, body: CollectorWorkerIn,
                             ctx: OwnerDep, db: Session = Depends(get_db)):
     """Update worker wage and collector centre in one commit."""
+    if body.new_center_name:
+        db.query(Dairy.id).filter_by(id=ctx.dairy.id).with_for_update().one()
     worker = _worker(db,ctx,worker_id,True)
     _validate_link(db, ctx, body.model_copy(update={'collector_user_id': None}))
     if worker.collector_user_id and body.collector_user_id and worker.collector_user_id != body.collector_user_id:
@@ -255,7 +268,7 @@ def update_collector_worker(worker_id: int, body: CollectorWorkerIn,
     bank = _worker_bank_payload(body)
     try:
         user, center = _bind_payroll_collector(db, ctx, body, existing_worker_id=worker.id)
-        for key, val in body.model_dump(exclude={'center_id','collector_user_id','role','password','bank_details'}).items():
+        for key, val in body.model_dump(exclude={'center_id','new_center_name','collector_user_id','role','password','bank_details'}).items():
             if key != 'employee_code' or (val and val.strip()):
                 setattr(worker, key, val)
         worker.role='MILK_COLLECTOR'
@@ -268,6 +281,9 @@ def update_collector_worker(worker_id: int, body: CollectorWorkerIn,
                      {'collector_user_id':user.id,'center_id':center.id,
                       'farmer_id':worker.farmer_id,'monthly_salary':str(worker.monthly_salary)})
         db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(409,'Collector/payroll conflict; no partial edit was saved') from exc

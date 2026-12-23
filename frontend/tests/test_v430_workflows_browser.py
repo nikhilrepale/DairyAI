@@ -190,9 +190,12 @@ def main():
         assert page.locator('#checkRows [data-workflow-row]').count()==2
         assert '2' in page.locator('#reviewCount').inner_text()
         page.evaluate("go('customers')")
-        page.locator('#ownerFarmerCards .farmer-compact-row').first.wait_for()
+        page.locator('#farmerRegisterBody .farmer-register-row').first.wait_for()
+        assert page.locator('#farmerRegisterBody .farmer-register-row').first.locator('td').count()==6
+        assert page.locator('#farmerRegisterBody .v469-farmer-roll').first.inner_text()=='1'
+        assert page.locator('#farmerRegisterBody .v469-farmer-share button').count()==4
         width_check()
-        page.locator('#ownerFarmerCards .farmer-compact-row').first.click()
+        page.locator('#farmerRegisterBody .farmer-register-row').first.click()
         page.locator('[data-farmer-profile]').wait_for()
         page.locator('#feName').fill('Changed Name')
         page.locator('[data-profile-tab="1"]').click()

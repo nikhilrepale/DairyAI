@@ -1,13 +1,13 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const app=fs.readFileSync('frontend/app.js','utf8'),css=fs.readFileSync('frontend/owner-adaptive.css','utf8'),admin=fs.readFileSync('frontend/platform-admin/setup.js','utf8');
-test('four-column register shows no roll, exact rates and unambiguous default',()=>{
- const c=vm.createContext({t:(_mr,en)=>en,clean:v=>String(v).replace(/</g,'&lt;')});
+test('six-column register restores roll, exact financial rates and direct invitation',()=>{
+ const c=vm.createContext({t:(_mr,en)=>en,clean:v=>String(v).replace(/</g,'&lt;'),btn:(label,action,cls,attrs)=>`<button data-action="${action}" ${attrs}>${label}</button>`,dairyNavIcon:()=>''});
  vm.runInContext(app.slice(app.indexOf('function milkDecimal'),app.indexOf('// Fast one-decimal entry')),c);
  vm.runInContext(app.slice(app.indexOf('function farmerRegisterRow('),app.indexOf('function renderFarmerRegisterRows')),c);
  const row={id:1,code:'99999',name:'Farmer <A>',center_name:'North',bachat_per_litre:'1.1250',difference_per_litre:'-0.1250',term_interest_rate:'0.0000'};
  const html=c.farmerRegisterRow(row,'');
- assert.equal((html.match(/<td/g)||[]).length,4);
- assert.doesNotMatch(html,/99999/);
+ assert.equal((html.match(/<td/g)||[]).length,6);
+ assert.match(html,/99999/); assert.match(html,/Add phone/);assert.match(c.farmerRegisterRow({...row,phone:'9123456789'},''),/shareAccount/);
  assert.match(html,/Farmer &lt;A>/);assert.match(html,/<small>North<\/small>/);
  assert.match(html,/1\.125/);assert.match(html,/>-0\.125<\/td>/);assert.match(html,/0%/);
  assert.match(c.farmerRegisterRow({...row,difference_per_litre:'0.5',term_interest_rate:null},'1'),/\+0\.5.*Dairy rate/s);

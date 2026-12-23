@@ -3,7 +3,7 @@
 (()=>{
  'use strict';
  if(!('serviceWorker' in navigator)||!window.isSecureContext)return;
- const RELEASE='468'; // Keep in sync with /api/version and the shell cache.
+ const RELEASE='469'; // Keep in sync with /api/version and the shell cache.
  const sw=navigator.serviceWorker;
  let registration=null,checking=false,lastCheck=0,reloadPending=false,reloading=false;
  let lease=null,timer=null,hadController=!!sw.controller;
@@ -89,7 +89,7 @@
    finally{checking=false;void attempt();}
  }
  const label=document.createElement('small');label.id='dairyai-version-label';label.textContent='DairyAI v'+RELEASE;
- label.style.cssText='position:fixed;top:2px;right:5px;z-index:1000;font:10px system-ui;color:#64748b;pointer-events:none';document.body.append(label);
+ label.style.cssText='position:fixed;top:2px;right:5px;z-index:1000;font:10px system-ui;color:#64748b;pointer-events:none';(document.querySelector?.('#shell .owner-heading')||document.body).append(label);
  window.DairyAIUpdate=Object.freeze({check,version:RELEASE});
  sw.register('/service-worker.js',{scope:'/',updateViaCache:'none'}).then(()=>sw.ready).then(reg=>{
    registration=reg;

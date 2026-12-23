@@ -1631,3 +1631,61 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #dialog .v468-bank-search input{padding-right:46px!important}
  #dialog .v468-bank-divider [data-bank-account-editor] .formgrid>.field{grid-column:1/-1}
 }
+
+/* v469: narrow people header, one compact filter row, no horizontal spill. */
+#shell .v469-add-farmer{min-width:40px;min-height:40px;width:40px;padding:0;flex-shrink:0;font-size:24px;line-height:1}
+#shell .farmer-register-panel .compact-directory-tools{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 40px;gap:5px;align-items:center}
+#shell .farmer-register-panel .directory-compact-head{min-height:0;margin:0 0 5px;padding:0}
+#shell .farmer-financial-register .v469-roll-col{width:8%}
+#shell .farmer-financial-register .farmer-name-col{width:34%}
+#shell .farmer-financial-register .v469-fin-col{width:15%}
+#shell .farmer-financial-register .v469-interest-col{width:16%}
+#shell .farmer-financial-register .v469-share-col{width:12%}
+#shell .farmer-financial-register .v469-farmer-roll{text-align:center;font-variant-numeric:tabular-nums;color:#215d42}
+#shell .farmer-financial-register .v469-farmer-share{text-align:center;padding:0;vertical-align:middle}
+#shell .v469-farmer-share .v469-share-icon{display:inline-flex;align-items:center;justify-content:center;width:100%;max-width:44px;min-height:44px;min-width:0;padding:0;border:0;background:transparent;border-radius:7px;color:#196849}
+#shell .v469-share-icon svg,#shell .v469-farmer-share>svg{width:19px;height:19px;display:block;margin:auto}
+#shell .v469-missing-phone{font-size:20px;color:#647366!important}
+#shell .v469-staff-heading{margin:13px 0 6px;font-size:15px;color:#245239}
+#shell .v469-staff-directory .worker-directory-tools{grid-template-columns:minmax(0,1fr) auto;gap:6px}
+#dialog .v469-worker-kind{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;background:#e8f0e9;padding:3px;border-radius:8px;gap:3px}
+#dialog .v469-worker-kind button{min-height:44px;background:transparent;border:0;border-radius:6px;color:#52695a;font-weight:650}
+#dialog .v469-worker-kind button[aria-pressed=true]{background:white;color:#17654a;box-shadow:0 1px 3px #173f2920}
+#dialog .v469-centre-draft{background:#eff6ef;border:1px solid #d4e5d6;border-radius:8px;padding:9px;min-width:0}
+#dialog .v469-centre-draft-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+#dialog .v469-phone-share{display:flex;gap:8px;align-items:flex-end;min-width:0;grid-column:1/-1}
+#dialog .v469-phone-share .field{flex:1;margin:0;min-width:0}
+#dialog .v469-profile-send{display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:7px 10px;white-space:nowrap;color:#17654a}
+#dialog .v469-whatsapp-extra{grid-column:1/-1;font-size:13px;color:#52695a}
+#dialog .v469-whatsapp-extra summary{padding:8px 0;cursor:pointer}
+#dialog .farmer-profile .v469-rates-grid,#dialog .v469-ghasara .formgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#dialog .v469-ghasara{border-top:1px solid #dce5dd;margin-top:12px;padding-top:10px}
+#dialog .v469-ghasara h3{font-size:15px;margin:0 0 7px}
+#dialog .v469-effective-row{display:flex;align-items:flex-end;gap:8px;margin-top:10px}
+#dialog .v469-effective-row .field{flex:1;min-width:0;margin:0}
+#dialog .v469-effective-row small{padding-bottom:10px;white-space:nowrap}
+#dialog .v469-scheduled-rule{display:block;margin-top:7px;color:#52695a}
+@media(max-width:720px){
+ #shell.v469-people-workspace .topbar{min-height:42px!important;padding:2px 6px!important;margin-bottom:3px!important;gap:5px}
+ #shell.v469-people-workspace .topbar .dairy-brand{display:none}
+ #shell.v469-people-workspace .topbar .owner-heading{gap:0;min-width:0}
+ #shell.v469-people-workspace .topbar h1{font-size:16px;line-height:1.2;margin:0}
+ #shell.v469-people-workspace .topbar .iconbutton{min-height:40px;height:40px;min-width:40px;width:40px;padding:4px}
+ #shell.v469-people-workspace .farmer-register-panel{padding:5px!important;margin:0}
+ #shell .farmer-register-panel .directory-compact-head{font-size:11px}
+ #shell .farmer-financial-register .compact-directory-table{font-size:11px;line-height:1.2}
+ #shell .farmer-financial-register :is(td,th){padding:4px 2px}
+ #shell .farmer-financial-register .farmer-directory-name b{font-size:12px;line-height:1.35;font-weight:650}
+ #shell .farmer-financial-register .farmer-directory-name small{font-size:10px;line-height:1.2}
+ #shell .farmer-financial-register th small{font-size:9px}
+ #shell .farmer-financial-register tbody td{height:44px}
+ #shell .farmer-register-panel .compact-directory-tools :is(input,select){padding:4px;font-size:12px}
+ #shell .farmer-register-panel .directory-compact-head{margin-bottom:2px}
+ #dialog .v469-effective-row{flex-wrap:wrap}
+}
+#shell .v469-farmer-share .v469-share-icon{font-size:10px;font-weight:650;white-space:nowrap}
+#dialog #cCentreDraft{grid-column:1/-1}
+@media(max-width:720px){
+ #shell.v469-people-workspace .topbar .owner-heading{flex-direction:column;align-items:flex-start;justify-content:center}
+ #shell.v469-people-workspace #dairyai-version-label{position:static!important;font-size:9px!important;line-height:1;color:#d0e4d5!important;white-space:nowrap}
+}

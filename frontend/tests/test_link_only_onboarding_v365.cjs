@@ -51,7 +51,7 @@ test('dairy owner can invite an existing collector with dairy-scoped authorizati
   assert.match(owner, /\/api\/v3\/owner\/collectors\/\$\{userId\}\/invite/);
   assert.match(owner, /https:\/\/wa\.me\/91/);
   assert.match(owner, /ownerCollectorDirectory,ownerInviteCollector/);
-  assert.match(owner, /if\(newCollectorId\)\{try\{await ownerInviteCollectorById\(newCollectorId\)/);
+  assert.match(owner, /data-id="\$\{w.collector_user_id\}"/);
 });
 
 test('centre screen shows directory counts and allows owner details, not verification counters', () => {
