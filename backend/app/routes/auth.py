@@ -310,6 +310,18 @@ def migrate_farmer_session(request: Request, response: Response, db: Session = D
     from . import onboarding
     ensure_auth_configured()
     ds = device_sessions
+    # An old client can still call the migration endpoint after a 401.
+    # A current root credential is authoritative; do not let a surviving v459
+    # cookie resurrect a known expired/revoked or disabled farmer session.
+    if request.cookies.get('dairyai_farmer_device'):
+        try:
+            onboarding.valid_refresh(request, db)
+        except HTTPException:
+            if request.scope.get('dairyai_farmer_session_reason') != 'unknown_cookie':
+                raise
+            request.scope.pop('dairyai_farmer_session_reason', None)
+        else:
+            raise HTTPException(401, 'Use the current passwordless farmer session')
     raw = request.cookies.get(ds.cookie_name('farmer'), '')
     if not raw or len(raw) > 128:
         raise HTTPException(401, 'Open the private farmer invitation')

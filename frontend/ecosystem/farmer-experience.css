@@ -456,3 +456,7 @@ body[data-view="farmer"] .farmer-common-notices{margin-top:16px}
  body[data-view="farmer"] .farmer-tab-panel[data-farmer-panel="bills"]{margin-inline:-6px}
  body[data-view="farmer"] .farmer-bills-page{padding-inline:4px}
 }
+
+/* v477: clearly mark previously loaded records during a temporary outage. */
+body[data-view="farmer"] .farmer-notice:has(#farmerRetryData){background:#fff5dd;color:#735419;border:1px solid #e7d6a7;font-size:14px;line-height:1.4}
+body[data-view="farmer"] #farmerRetryData{color:#175b3a;padding:4px 8px;margin:2px 0;min-height:40px;font-weight:700}

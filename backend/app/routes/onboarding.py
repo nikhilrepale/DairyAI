@@ -680,7 +680,9 @@ def issue_passwordless_session(db: Session, response: Response, user: User,
             dairy_id=dairy_id, farmer_id=farmer_id, expires_at=now()+SESSION_LIFETIME))
     result = {'access_token': create_access_token(user.id, dairy_id,
                 password_hash=user.password_hash), 'token_type': 'bearer',
-              'role': 'FARMER'}
+              'role': 'FARMER',
+              'identity': {'role':'FARMER','dairy_id':dairy_id,
+                           'user_id':user.id,'farmer_id':farmer_id}}
     try:
         db.commit()
     except IntegrityError as exc:
@@ -731,13 +733,27 @@ def otp_verify(body:OtpVerify,response:Response,db:Session=Depends(get_db)):
             'token_type':'bearer','role':'FARMER'}
 
 
+def reject_farmer_refresh(request: Request, reason: str, detail: str):
+    # A fixed reason code is safe for support logs; never log cookies, phone
+    # numbers, bearer tokens, invitation links or arbitrary exception text.
+    request.scope['dairyai_farmer_session_reason'] = reason
+    raise HTTPException(401, detail, headers={
+        'X-Farmer-Session-Reason': reason, 'Cache-Control': 'no-store'})
+
+
 def valid_refresh(request:Request,db:Session):
     raw=request.cookies.get('dairyai_farmer_device') or request.cookies.get('dairyai_farmer_refresh','')
     if not raw:
-        raise HTTPException(401,'Sign in required')
+        reject_farmer_refresh(request, 'missing_cookie', 'Sign in required')
+    if len(raw)>128:
+        reject_farmer_refresh(request, 'unknown_cookie', 'Session expired')
     session=db.query(FarmerRefreshSession).filter_by(token_hash=token_digest(raw)).with_for_update().first()
-    if not session or session.revoked_at or session.expires_at<=now():
-        raise HTTPException(401,'Session expired')
+    if not session:
+        reject_farmer_refresh(request, 'unknown_cookie', 'Session expired')
+    if session.revoked_at:
+        reject_farmer_refresh(request, 'revoked', 'Session expired')
+    if session.expires_at<=now():
+        reject_farmer_refresh(request, 'expired', 'Session expired')
     farmer=db.query(Customer).filter_by(id=session.farmer_id,dairy_id=session.dairy_id,active=True).first()
     user=db.get(User,session.user_id)
     member=db.query(DairyMembership).filter_by(dairy_id=session.dairy_id,user_id=session.user_id,
@@ -747,7 +763,10 @@ def valid_refresh(request:Request,db:Session):
     if not farmer or not user or not user.active or not member or not link or farmer.phone!=user.phone:
         session.revoked_at=now()
         db.commit()
-        raise HTTPException(401,'Farmer no longer active')
+        reason = 'phone_changed' if farmer and user and farmer.phone!=user.phone else 'account_inactive'
+        reject_farmer_refresh(request, reason, 'Farmer no longer active')
+    if not db.query(Dairy.id).filter_by(id=session.dairy_id,active=True).first():
+        reject_farmer_refresh(request, 'dairy_inactive', 'Dairy is inactive')
     return session
 
 
@@ -762,7 +781,7 @@ def claim_farmer_magic_link(body: LocalLinkClaim, response: Response,
 
     Token is ~256 bits, hashed in DB; the GET preview never activates because
     messaging clients and security scanners may prefetch links. Successful
-    activation issues the existing 30-day refresh cookie.
+    activation issues the existing rolling one-year refresh cookie.
     """
     if not allow_farmer_magic_link():
         raise HTTPException(404,'WhatsApp link activation is not configured')
@@ -845,7 +864,9 @@ def refresh(request:Request,response:Response,db:Session=Depends(get_db)):
     db.commit()
     set_refresh_cookie(response,request.cookies.get('dairyai_farmer_device') or request.cookies['dairyai_farmer_refresh'])
     response.headers['Cache-Control']='no-store'
-    return {'access_token':access_token,'token_type':'bearer','role':'FARMER'}
+    return {'access_token':access_token,'token_type':'bearer','role':'FARMER',
+            'identity': {'role':'FARMER','dairy_id':session.dairy_id,
+                         'user_id':session.user_id,'farmer_id':session.farmer_id}}
 
 
 @router.post('/session/install-link')
@@ -892,6 +913,7 @@ def logout(request:Request,response:Response,db:Session=Depends(get_db)):
         db.query(FarmerRefreshSession).filter(FarmerRefreshSession.token_hash.in_([token_digest(raw) for raw in credentials])).update(
             {'revoked_at':now()},synchronize_session=False)
         db.commit()
+    request.scope['dairyai_farmer_session_reason'] = 'explicit_logout'
     response.delete_cookie('dairyai_farmer_device',path='/',httponly=True, samesite='lax',
         secure=(os.getenv('DAIRYAI_ENV','production')!='development' or os.getenv('PUBLIC_APP_BASE_URL','').startswith('https://')))
     response.delete_cookie('dairyai_farmer_refresh',path='/api/v3/onboarding/session',

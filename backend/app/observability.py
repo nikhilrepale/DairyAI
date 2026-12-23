@@ -20,7 +20,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-RELEASE = "476"
+RELEASE = "477"
 from .request_metrics import RequestSQL, current_sql
 _log = logging.getLogger("dairyai.api")
 if not _log.handlers:
@@ -51,11 +51,11 @@ def _safe_path(request: Request) -> str:
     return path[:200]  # No query strings, credentials, or URL fragments.
 
 
-def _emit(status: int, method: str, path: str, elapsed: float, request_id: str, *, exception_type: str | None = None, stacktrace: str | None = None) -> None:
+def _emit(status: int, method: str, path: str, elapsed: float, request_id: str, *, exception_type: str | None = None, stacktrace: str | None = None, farmer_session_reason: str | None = None) -> None:
     from .telemetry import telemetry
     telemetry.record(method, path, status, elapsed)
     mode = _mode()
-    if mode == "off" or (mode == "errors" and exception_type is None and status < 400 and elapsed < _slow_threshold() and path != "/api/auth/login"):
+    if mode == "off" or (mode == "errors" and exception_type is None and farmer_session_reason is None and status < 400 and elapsed < _slow_threshold() and path != "/api/auth/login"):
         return
     level = logging.ERROR if status >= 500 else logging.WARNING if status >= 400 else logging.INFO
     event = {
@@ -86,6 +86,9 @@ def _emit(status: int, method: str, path: str, elapsed: float, request_id: str, 
                      response_start_ms=round(stats.response_start_ms, 2))
         if stats.rejection_reason:
             event["rejection_reason"] = stats.rejection_reason
+    if farmer_session_reason in {'missing_cookie','unknown_cookie','expired','revoked',
+                                 'phone_changed','account_inactive','dairy_inactive','explicit_logout'}:
+        event["farmer_session_reason"] = farmer_session_reason
     if exception_type:
         event["exception_type"] = exception_type
     if stacktrace:
@@ -150,7 +153,8 @@ class RequestMonitoring:
                             span.set_status(Status(StatusCode.ERROR))
                     _emit(status, request.method, path, (time.perf_counter()-started)*1000, request_id,
                           exception_type=type(exception).__name__ if exception else None,
-                          stacktrace=_safe_trace(exception) if exception else None)
+                          stacktrace=_safe_trace(exception) if exception else None,
+                          farmer_session_reason=scope.get("dairyai_farmer_session_reason"))
         finally:
             current_sql.reset(token)
 
