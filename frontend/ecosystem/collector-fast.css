@@ -241,3 +241,56 @@
 .collectorApp .rstatus:empty,.collectorApp #syncReceipt:empty,.collectorApp #feedReceipt[hidden]{display:none!important}
 .collectorApp .rstatus.recorded{color:#176548;background:transparent;font-variant-numeric:tabular-nums;font-weight:700}
 .collectorApp .selectedFarmerHeader .rstatus.recorded{display:none}
+
+/* v471: shared mobile register conventions, no branded second header. */
+.collectorApp .mobileHead{display:flex;position:relative;align-items:center;gap:10px;justify-content:flex-start;width:100%;border-radius:0;background:#123b2b;color:white;padding:7px 12px;min-height:56px}
+.collectorApp .mobileHead>div{flex:1;min-width:0}
+.collectorApp .mobileHead strong{font-size:20px;font-weight:800}
+.collectorApp .mobileHead .centerLabel{font-size:12px;color:#dcece1;margin-top:1px}
+.collectorApp .mobileHead button{background:transparent;color:#fff;border:none;font-size:24px;min-height:44px;min-width:44px;padding:0}
+.collectorApp .collectorTabs{grid-template-columns:repeat(4,minmax(0,1fr));position:relative;margin:4px 0 8px;gap:3px;padding:3px}
+.collectorApp .collectorTabs button{min-height:49px;font-size:13px;padding:6px 2px}
+.collectorApp .collectorTabs svg{display:none}
+.collectorApp .collectorMain{padding:8px;min-width:0}
+.collectorApp .controls[hidden]{display:none!important}
+.collectorApp .controls{margin:0 0 8px}
+.collectorApp .searchbar{margin:8px 0;min-height:48px}
+.collectorApp #recent{border:1px solid #dbe8df;background:white;margin-top:4px;overflow:hidden;border-radius:8px}
+.collectorApp #recent[hidden]{display:none!important}
+.collectorApp .v471-single-row{display:grid;width:100%;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,.65fr)) minmax(0,.9fr) minmax(0,1.1fr);align-items:center;gap:3px;padding:8px 5px;min-height:53px;background:white;border:0;border-bottom:1px solid #dce7df;color:#153e2b;text-align:center;font-size:13px;font-variant-numeric:tabular-nums}
+.collectorApp .v471-single-row:nth-child(odd){background:#edf4ee}
+.collectorApp .v471-single-row strong{text-align:left;overflow-wrap:anywhere;line-height:1.3}
+.collectorApp .v471-single-row span,.collectorApp .v471-single-row b{min-width:0;overflow-wrap:anywhere}
+.collectorApp .v471-register-head{min-height:30px;font-size:11px;background:#e2eee4!important;color:#3c5d47;font-weight:750}
+.collectorApp .v471-editable{cursor:pointer}
+.collectorApp .v471-editable:focus-visible{outline:2px solid #16744a;outline-offset:-2px}
+.collectorApp .v471-feed-row{display:grid;grid-template-columns:1.1fr 1fr .65fr;gap:5px;padding:10px 6px;background:white;border-bottom:1px solid #dce7df;min-height:55px;font-size:14px}
+.collectorApp .v471-pager{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;font-size:14px}
+.collectorApp .v471-pager:empty{display:none}
+.collectorApp .v471-pager button,.collectorApp .v471-readonly button{background:white;border:1px solid #bcd5c4;color:#175c3c;padding:8px 12px;border-radius:7px;min-height:44px;font-weight:750}
+.collectorApp .v471-pager button:disabled{opacity:.4}
+.collectorApp .v471-directory-head{display:flex;justify-content:space-between;align-items:center;gap:5px;margin-bottom:8px}
+.collectorApp #directorySearch{height:48px;width:100%;border:1px solid #cbded0;border-radius:8px;padding:8px 11px;font-size:16px}
+.collectorApp .v471-directory-row{display:grid;grid-template-columns:38px minmax(0,1fr) 45px;align-items:center;gap:7px;padding:8px;background:#fff;border-bottom:1px solid #e0eae2;min-height:65px;font-size:16px}
+.collectorApp .v471-directory-row:nth-child(even){background:#edf4ee}
+.collectorApp .v471-directory-row>span{min-width:0;overflow-wrap:anywhere}
+.collectorApp .v471-directory-row small{display:block;font-size:12px;color:#53715d}
+.collectorApp .v471-directory-row button{min-height:44px;border:0;color:#146a42;background:transparent;font-size:23px}
+.collectorApp .register:has(#rows:empty){display:none}
+.collectorApp .register .farmerPick{padding:9px;min-height:56px}
+.collectorApp .farmer-identity strong{white-space:normal;overflow-wrap:anywhere;font-size:16px}
+.collectorApp .farmer-selected{padding:8px!important}
+.collectorApp .entryEditor.qualityEditor{margin-top:10px;gap:6px}
+.collectorApp .entryEditor.qualityEditor input.litres{font-size:22px;min-height:49px}
+.collectorApp #todayTotals{display:block;padding:7px;font-size:14px}
+.collectorApp #todayTotals strong{font-size:14px}
+.collectorApp .todayHeader{margin:6px 0}
+.collectorApp #flash[hidden],.collectorApp #syncBanner[hidden]{display:none!important}
+.collectorApp #saveSummary:empty{display:none}
+.collectorApp.v471-typing .collectorTabs,.collectorApp.v471-typing .controls,.collectorApp.v471-typing #saveSummary,.collectorApp.v471-typing .mobileHead{display:none}
+.collectorApp.v471-typing .keypadArea{display:none!important}
+.collectorApp.v471-typing .collectorMain{padding-top:3px;padding-bottom:12px}
+@media(max-width:650px){.collectorApp{width:100%;max-width:none;margin:0;border-radius:0;min-height:100dvh}.collectorApp .collectorMain{padding-inline:7px}}
+.collectorApp .v471-history-range{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:8px 0}
+.collectorApp .v471-history-range input,.collectorApp #collectorHistoryRoll{width:100%;min-width:0;height:44px;background:white;border:1px solid #ccdcd1;border-radius:7px;padding:8px;font-size:15px}
+.collectorApp .v471-history-choice{display:block;background:white;color:#153e2b;padding:10px;border:0;border-bottom:1px solid #dde8df;text-align:left;width:100%;font-size:15px;min-height:44px}

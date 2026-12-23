@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
-from ..models import BillingPeriod, MilkSyncReceipt, CenterFarmer, Customer, DairyCenter, FarmerMasterProfile, V3MilkCollection, V3MilkValuation, V3Notification, V3OutboxEvent, FeedSale, FeedSaleItem
+from ..models import BillingPeriod, MilkSyncReceipt, CenterFarmer, Customer, DairyCenter, FarmerMasterProfile, V3MilkCollection, V3MilkQualityTest, V3MilkValuation, V3Notification, V3OutboxEvent, FeedSale, FeedSaleItem
 from ..security import TenantContext, require_v3_roles
 from ..services.quantity_alerts import three_day_baselines, warning_for
 from .centers import assigned_center, require_farmer_access
@@ -98,7 +98,7 @@ def bootstrap(ctx: Collector, cursor: str | None = None, limit: int = 500,
         'fetched_at': datetime.now(timezone.utc).isoformat(),
         'next_cursor': records[-1][0].code if more else None,
         'farmers': [{'id': f.id, 'code': f.code, 'name': f.name,
-                     'milk_category': p.milk_category if p else 'COW1'}
+                     'milk_category': p.milk_category if p else 'COW1', 'village': f.village or ''}
                     for f, p in records],
     }
 
@@ -390,6 +390,11 @@ def shift_progress(ctx: Collector, collection_date: date, shift: Literal['mornin
     valuations = {v.collection_id: v for v in db.query(V3MilkValuation).filter(
         V3MilkValuation.dairy_id == ctx.dairy.id,
         V3MilkValuation.collection_id.in_([r.id for r in rows])).all()} if rows else {}
+    quality={q.collection_id:q for q in db.query(V3MilkQualityTest).filter(
+        V3MilkQualityTest.dairy_id==ctx.dairy.id,V3MilkQualityTest.collection_id.in_([r.id for r in rows])).all()} if rows else {}
+    term_locked=bool(db.query(BillingPeriod.id).filter(
+        BillingPeriod.dairy_id==ctx.dairy.id,BillingPeriod.status=='FINALIZED',
+        BillingPeriod.start_date<=collection_date,BillingPeriod.end_date>=collection_date).first())
     # Feed has a sale *date*, not a milk shift. The same daily purchases are
     # shown in both shift views with an explicit "full day" label on the client.
     # Join to CenterFarmer: collectors must never read another center's sales.
@@ -421,7 +426,7 @@ def shift_progress(ctx: Collector, collection_date: date, shift: Literal['mornin
     result = []
     for farmer in farmers:
         records = by_farmer.get(farmer.id, [])
-        locked = any(r.state != 'RECEIVED' for r in records)
+        locked = term_locked or any(r.state != 'RECEIVED' for r in records)
         result.append({'farmer_id': farmer.id, 'code': farmer.code, 'name': farmer.name,
                        'completed': bool(records), 'locked': locked,
                        'feed_sales': feed_by_farmer.get(farmer.id, []),
@@ -429,8 +434,10 @@ def shift_progress(ctx: Collector, collection_date: date, shift: Literal['mornin
                                     'litres': str(r.quantity_litres), 'status': r.state,
                                     'version': r.version,
                                     'created_at': r.created_at.isoformat() if r.created_at else None,
-                                    'editable': r.state == 'RECEIVED'
+                                    'editable': not term_locked and r.state == 'RECEIVED'
                                     and r.collector_id == ctx.user.id,
+                                    'fat': str(quality[r.id].fat) if r.id in quality else (str(r.collector_fat) if r.collector_fat is not None else None),
+                                    'snf': str(quality[r.id].snf) if r.id in quality else (str(r.collector_snf) if r.collector_snf is not None else None),
                                     'collector_fat': str(r.collector_fat) if r.collector_fat is not None else None,
                                     'collector_snf': str(r.collector_snf) if r.collector_snf is not None else None,
                                     'amount': str(valuations[r.id].amount) if r.id in valuations else None,
@@ -438,7 +445,7 @@ def shift_progress(ctx: Collector, collection_date: date, shift: Literal['mornin
                                    for r in records]})
     return {'date': collection_date.isoformat(), 'shift': shift, 'center_id': center_id,
             'total': len(result), 'completed': sum(x['completed'] for x in result),
-            'feed_truncated': feed_truncated,
+            'feed_truncated': feed_truncated, 'locked': term_locked,
             'farmers': result}
 
 

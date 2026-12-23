@@ -3,7 +3,7 @@
 (()=>{
  'use strict';
  if(!('serviceWorker' in navigator)||!window.isSecureContext)return;
- const RELEASE='470'; // Keep in sync with /api/version and the shell cache.
+ const RELEASE='471'; // Keep in sync with /api/version and the shell cache.
  const sw=navigator.serviceWorker;
  let registration=null,checking=false,lastCheck=0,reloadPending=false,reloading=false;
  let lease=null,timer=null,hadController=!!sw.controller;

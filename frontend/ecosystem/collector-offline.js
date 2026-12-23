@@ -62,14 +62,25 @@
   function cleanRow(row) {
     return { id: row.id, code: row.code, name: row.name, milk_category: row.milk_category,
       collection_id: row.collection_id || null, version: row.version || null,
-      litres: row.litres ?? null, collector_fat:row.collector_fat??null, collector_snf:row.collector_snf??null, status: row.status || 'EMPTY' };
+      litres: row.litres ?? null, collector_fat:row.collector_fat??null, collector_snf:row.collector_snf??null, status: row.status || 'EMPTY', editable: row.editable, fat:row.fat??null, snf:row.snf??null, rate:row.rate??null, amount:row.amount??null, milk_type:row.milk_type??null, created_at:row.created_at??null };
   }
   async function saveRows(scope, day, shift, rows) {
     await pruneSnapshots(scope).catch(() => {});
     const db = await open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction('snapshots', 'readwrite'), store = tx.objectStore('snapshots');
-      for (const row of rows) store.put({ key: rowKey(scope, day, shift, row.id), ...cleanRow(row) });
+      for (const row of rows) {
+        const key=rowKey(scope,day,shift,row.id),existing=store.get(key);
+        existing.onsuccess=()=>{
+          const prior=existing.result;
+          // A delayed register GET must not replace a newer approved/acknowledged
+          // version of the same record. A different ID can represent a real replacement.
+          if(prior?.collection_id&&prior.collection_id===row.collection_id&&
+             (Number(prior.version||0)>Number(row.version||0)||
+              (Number(prior.version||0)===Number(row.version||0)&&prior.editable===false&&row.editable!==false)))return;
+          store.put({key,...cleanRow(row)});
+        };
+      }
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error || Error('नोंदी फोनमध्ये संग्रहित झाल्या नाहीत'));
       tx.onabort = () => reject(tx.error || Error('नोंदी फोनमध्ये संग्रहित झाल्या नाहीत'));
@@ -184,7 +195,7 @@
         const existing = snapshots.get(key);
         existing.onsuccess = () => {
           // A replay can return an old acknowledgement; don't regress a newer cache.
-          if (!existing.result || Number(existing.result.version||0) <= Number(row.version||0))
+          if (!existing.result || Number(existing.result.version||0) < Number(row.version||0) || (Number(existing.result.version||0) === Number(row.version||0) && existing.result.editable!==false && existing.result.status!=='PRICED'))
             snapshots.put({key,...cleanRow(row), acknowledged_request_id:pending.client_request_id});
           queue.delete(pending.key); removed = true;
         };

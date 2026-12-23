@@ -1734,3 +1734,59 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 @media print{
  #shell.v470-secondary-page .topbar{display:none!important}
 }
+
+/* v471: readable, full-width mobile register; only the selected row becomes an editor. */
+#shell.v470-secondary-page .topbar{border-radius:0;min-height:52px;}
+#shell .v471-pager{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;color:#365d44}
+#shell .v471-pager:empty,#shell .v471-pager[hidden]{display:none!important}
+#shell .v471-pager button{min-height:44px;min-width:44px;border:1px solid #c8d9cd;background:#fff;color:#174e36;border-radius:7px;padding:7px 12px;font-weight:700}
+#shell .v471-pager button:disabled{opacity:.4}
+#shell .farmer-register-panel .farmer-register-footer:has(#farmerRegisterMore[hidden]):has(#farmerRegisterPrev:not([hidden])){display:flex}
+#shell .compact-term-panel:not(.v471-active-editor) input[data-term-field],
+#shell .compact-term-panel.v471-active-editor tr:not(.term-active-row) input[data-term-field]{display:none!important}
+#shell .compact-term-panel.v471-active-editor .term-active-row .v471-term-value{display:none}
+#shell .compact-term-panel .v471-term-value{display:block;min-height:32px;line-height:32px;cursor:pointer}
+#shell .compact-term-panel .v471-term-editable{cursor:pointer}
+#shell .compact-term-panel:not(.v471-active-editor) .compact-term-table tr[data-term-key]{height:52px}
+#shell .compact-term-panel .compact-term-table th,#shell .compact-term-panel .compact-term-table td{font-size:14px}
+#shell .v471-history-landing > :not(#v471HistoryLanding){display:none!important}
+#shell #v471HistoryLanding .compact-term-modes{display:grid;grid-template-columns:1fr 1fr;margin-bottom:10px}
+#shell .v471-history-range{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}
+#shell .v471-history-range input,#shell #v471HistorySearch{width:100%;min-width:0;min-height:44px}
+#shell .v471-history-row,#shell .v471-history-farmer{display:grid;grid-template-columns:1.2fr 1fr 1fr;align-items:center;gap:6px;padding:8px 4px;min-height:59px;border-bottom:1px solid #dbe6dc;min-width:0}
+#shell .v471-history-row button{min-height:44px;background:#e6f3ea;border:1px solid #cbded0;color:#1a5237;border-radius:6px;font-weight:750}
+#shell .v471-history-farmer{width:100%;text-align:left;background:white;color:#173d2c;border:0;border-bottom:1px solid #dce8de;grid-template-columns:1.5fr 1fr 14px}
+#shell #v471HistoryBack{margin-bottom:7px}
+#shell .dai-register-grid:not(.dai-register-feed) .dai-register-row{grid-template-columns:minmax(0,2.1fr) repeat(3,minmax(0,.65fr)) minmax(0,.9fr) minmax(0,1.1fr);align-items:center}
+#shell .dai-register-row.recent-older:not(:has(.register-error)){filter:none;opacity:1}
+#shell .dai-register-row .register-person b{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:720px){
+ #shell.v470-secondary-page .workspace{padding-top:0}
+ #shell.v470-secondary-page .topbar{margin:0 -5px 7px;width:calc(100% + 10px);max-width:none;padding-inline:8px}
+ #shell .farmer-register-panel .farmer-register-row{height:65px}
+ #shell .farmer-register-panel .farmer-directory-name b{font-size:14px;line-height:1.35}
+ #shell .farmer-register-panel .farmer-directory-name small{font-size:12px}
+ #shell .farmer-register-panel .directory-compact-head{min-height:40px}
+ #shell:not(.owner-term-edit) .compact-term-panel .compact-term-table{min-width:0!important;width:100%;table-layout:fixed}
+ #shell .compact-term-panel .compact-term-scroll{width:100%;overflow-x:hidden}
+ #shell:not(.owner-term-edit) .compact-term-table :is(th,td):first-child{width:33%;text-align:left}
+ #shell:not(.owner-term-edit) .compact-term-table :is(th,td):nth-child(2){width:12%}
+ #shell:not(.owner-term-edit) .compact-term-table :is(th,td):nth-child(3),#shell:not(.owner-term-edit) .compact-term-table :is(th,td):nth-child(4){width:10%}
+ #shell:not(.owner-term-edit) .compact-term-table :is(th,td):nth-child(5){width:15%}
+ #shell:not(.owner-term-edit) .compact-term-table :is(th,td):nth-child(6){width:20%}
+ #shell .compact-term-panel .compact-term-table :is(th,td){padding:5px 2px;font-size:13px;overflow-wrap:anywhere}
+ #shell.owner-term-edit .compact-term-panel .compact-term-table input{min-height:48px;font-size:19px}
+ #shell.owner-term-edit #v471TermPager,#shell.owner-term-edit #v471HistoryBack,#shell.owner-term-search #v471HistoryBack{display:none!important}
+ #shell .dai-register-row{font-size:13px;min-height:40px;padding:5px 3px;gap:3px}
+ #shell.owner-register-tight .dai-register-row.recent-older{display:grid}
+ #shell.owner-register-minimal .dai-register-row:not(:has(.register-error)){display:grid!important}
+ #shell .review-register .workflow-table{min-width:0!important;width:100%;table-layout:fixed}
+ #shell .review-register .workflow-table td,#shell .review-register .workflow-table th{white-space:normal;overflow-wrap:anywhere}
+}
+#shell .v471-sale-group{width:100%;display:grid;grid-template-columns:1.5fr .8fr 1fr 12px;align-items:center;gap:5px;text-align:left;background:white;color:#173d2c;border:0;border-bottom:1px solid #dce8de;min-height:57px;padding:8px;font-size:14px}
+#shell .v471-sale-group:nth-child(even){background:#edf4ee}
+#shell #v471SaleBack{margin:5px 0}
+@media(max-width:720px){
+ #shell.owner-register-tight #quickRegister .dai-register-row.recent-older{display:grid}
+ #shell .farmer-register-panel .farmer-register-footer:has(#farmerRegisterMore[hidden]):has(#farmerRegisterPrev[hidden]){display:none}
+}

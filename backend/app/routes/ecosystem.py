@@ -255,6 +255,8 @@ def correct_unpriced_collection(collection_id:int, body:CollectionCorrectionIn,
         dairy_id=context.dairy.id,id=collection_id).with_for_update().first()
     if record is None: raise HTTPException(404,'Collection not found')
     require_farmer_access(db,context,record.farmer_id)
+    if context.membership.role=='COLLECTOR' and record.collector_id!=context.user.id:
+        raise HTTPException(409,'Entry is not owned by this collector')
     if db.query(BillingPeriod.id).filter(
         BillingPeriod.dairy_id==context.dairy.id, BillingPeriod.status=='FINALIZED',
         BillingPeriod.start_date<=record.collection_date,
@@ -421,6 +423,13 @@ def list_collections(
     more = len(rows) > limit
     rows = rows[:limit]
     result = [collection_json(c, test, valuation) for c, test, valuation in rows]
+    if context.membership.role == 'COLLECTOR':
+        locked_periods = db.query(BillingPeriod.start_date, BillingPeriod.end_date).filter(
+            BillingPeriod.dairy_id == context.dairy.id, BillingPeriod.status == 'FINALIZED',
+            BillingPeriod.start_date <= end, BillingPeriod.end_date >= start).all()
+        for item, (record, _, _) in zip(result, rows):
+            item['editable'] = (record.state == 'RECEIVED' and record.collector_id == context.user.id
+                                and not any(a <= record.collection_date <= b for a, b in locked_periods))
     if context.membership.role == 'FARMER' and result:
         corrected = {r[0] for r in db.query(V3Notification.collection_id).filter(
             V3Notification.dairy_id == context.dairy.id, V3Notification.farmer_id == f_id,

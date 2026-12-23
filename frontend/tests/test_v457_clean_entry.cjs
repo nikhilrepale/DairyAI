@@ -51,20 +51,20 @@ test('shared rounded controls load in all role shells and are part of the offlin
  const css=read('ecosystem/input-controls.css');
  assert.match(css,/--dai-input-radius:8px/);assert.match(css,/border-radius:var\(--dai-input-radius\)!important/);
  for(const type of ['hidden','checkbox','radio','range','file'])assert.match(css,new RegExp('\\[type='+type+'\\]'));
- for(const page of ['index.html','ecosystem/collector.html','ecosystem/farmer.html','ecosystem/owner.html','ecosystem/entries.html','ecosystem/farmers.html','onboarding/join.html','onboarding/staff.html','platform-admin/index.html'])assert.match(read(page),/\/ecosystem\/input-controls\.css\?v=470/);
+ for(const page of ['index.html','ecosystem/collector.html','ecosystem/farmer.html','ecosystem/owner.html','ecosystem/entries.html','ecosystem/farmers.html','onboarding/join.html','onboarding/staff.html','platform-admin/index.html'])assert.match(read(page),/\/ecosystem\/input-controls\.css\?v=471/);
  assert.equal((read('service-worker.js').match(/"\/ecosystem\/input-controls.css"/g)||[]).length,2);
  assert.doesNotMatch(read('owner-adaptive.css'),/compact-term-table input:not\(:focus\)[^}]*border-color:transparent/);
  assert.match(read('owner-adaptive.css'),/not\(\.workflow-volume-vague\)/);
 });
 
 test('collector farmer list uses actual milk quantities instead of sync states',()=>{
- const c=vm.createContext({});
+ const c=vm.createContext({editable:row=>row.editable!==false&&(!row.collection_id||row.status==='RECEIVED')});
  vm.runInContext(collector.slice(collector.indexOf(' function localLabel('),collector.indexOf(' async function initializeCache(')),c);
- for(const row of [{localState:'queued',draft:'7.2'},{localState:'syncing',draft:'7.2'},{collection_id:17,litres:'7.2'}]){
+ for(const row of [{localState:'queued',draft:'7.2'},{localState:'syncing',draft:'7.2'},{collection_id:17,litres:'7.2',status:'RECEIVED'}]){
   assert.deepEqual(Array.from(c.localLabel(row)),['7.2 लि.','recorded']);
  }
  assert.equal(c.localLabel({localState:'review'})[1],'err');
  assert.equal(c.localLabel({localState:'draft'})[1],'draft');
- assert.equal(c.localLabel({collection_id:17,status:'PRICED'})[0],'अंतिम');
+ assert.equal(c.localLabel({collection_id:17,status:'PRICED'})[0],'');
  assert.equal(c.localLabel({})[0],'');
 });

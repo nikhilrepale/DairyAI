@@ -932,7 +932,10 @@ def collector_register(ctx: EcosystemDep,
     if ctx.membership.role != 'COLLECTOR': raise HTTPException(403,'Collector only')
     center_id = assigned_center(db,ctx)
     from sqlalchemy import and_
-    from ..models import V3MilkCollection
+    from ..models import V3MilkCollection, V3MilkQualityTest, V3MilkValuation
+    locked = bool(db.query(BillingPeriod.id).filter(
+        BillingPeriod.dairy_id==ctx.dairy.id, BillingPeriod.status=='FINALIZED',
+        BillingPeriod.start_date<=collection_date, BillingPeriod.end_date>=collection_date).first())
     query = db.query(Customer, V3MilkCollection, FarmerMasterProfile).join(
         CenterFarmer, and_(CenterFarmer.farmer_id==Customer.id,
                            CenterFarmer.dairy_id==ctx.dairy.id,
@@ -944,16 +947,19 @@ def collector_register(ctx: EcosystemDep,
                               V3MilkCollection.collection_date==collection_date,
                               V3MilkCollection.shift==shift)).filter(
         Customer.dairy_id==ctx.dairy.id,Customer.active.is_(True))
-    term=q.strip()
+    term=q.strip().translate(str.maketrans('०१२३४५६७८९','0123456789'))
     if term:
         if term.isascii() and term.isdigit():
-            query=query.filter(Customer.code.like(term+'%'))
+            query=query.filter(Customer.code==term)
         else:
             query=query.filter(or_(Customer.code.ilike(term+'%'), Customer.name.ilike(term+'%')))
     if cursor: query=query.filter(Customer.code>cursor)
     rows=query.order_by(Customer.code).limit(limit+1).all()
     more=len(rows)>limit; rows=rows[:limit]
-    return {'center_id':center_id,'shift':shift,'collection_date':str(collection_date),
+    ids=[c.id for _,c,_ in rows if c]
+    quality={r.collection_id:r for r in db.query(V3MilkQualityTest).filter(V3MilkQualityTest.dairy_id==ctx.dairy.id,V3MilkQualityTest.collection_id.in_(ids)).all()} if ids else {}
+    valuation={r.collection_id:r for r in db.query(V3MilkValuation).filter(V3MilkValuation.dairy_id==ctx.dairy.id,V3MilkValuation.collection_id.in_(ids)).all()} if ids else {}
+    return {'center_id':center_id,'shift':shift,'collection_date':str(collection_date),'locked':locked,
             'rows':[{'id':f.id,'code':f.code,'name':f.name,
                      'milk_category':p.milk_category if p else 'COW1',
                      'collection_id':c.id if c else None,
@@ -961,7 +967,13 @@ def collector_register(ctx: EcosystemDep,
                      'collector_fat':str(c.collector_fat) if c and c.collector_fat is not None else None,
                      'collector_snf':str(c.collector_snf) if c and c.collector_snf is not None else None,
                      'version':c.version if c else None,
-                     'status':c.state if c else 'EMPTY'} for f,c,p in rows],
+                     'status':c.state if c else 'EMPTY',
+                     'milk_type':c.milk_type if c else ('buffalo' if p and p.milk_category=='BUFFALO' else 'cow'),
+                     'editable':not locked and (not c or (c.state=='RECEIVED' and c.collector_id==ctx.user.id)),
+                     'fat':str(quality[c.id].fat) if c and c.id in quality else (str(c.collector_fat) if c and c.collector_fat is not None else None),
+                     'snf':str(quality[c.id].snf) if c and c.id in quality else (str(c.collector_snf) if c and c.collector_snf is not None else None),
+                     'rate':str(valuation[c.id].rate_per_litre) if c and c.id in valuation else None,
+                     'amount':str(valuation[c.id].amount) if c and c.id in valuation else None} for f,c,p in rows],
             'next_cursor':rows[-1][0].code if more else None}
 
 

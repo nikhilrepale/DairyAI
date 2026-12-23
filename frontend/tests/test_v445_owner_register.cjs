@@ -18,10 +18,10 @@ function fixture(){
  run("termUI.day='2026-12-19';termUI.farmer='1';termUI.masterById=new Map(state.customers.map(f=>[f.id,f]));termUI.visible=new Map();");
  return run;
 }
-test('date-wise search is local, exact rolls rank first, Marathi digits work, duplicate roll is not guessed',()=>{
+test('date-wise search is local, exact rolls only, Marathi digits work, duplicate roll is not guessed',()=>{
  const run=fixture();
  assert.equal(run("termMasters().length"),4);
- assert.equal(run("termUI.q='१';termMasters().map(f=>f.id).join(',')"),'1,2,4,3');
+ assert.equal(run("termUI.q='१';termMasters().map(f=>f.id).join(',')"),'1,2');
  assert.equal(run("termSearchExact(termMasters(true),'१').map(f=>f.id).join(',')"),'1,2');
  assert.equal(run("termSearchExact(termMasters(true),'10').length"),0);
  assert.equal(run("termUI.center='2';termSearchExact(termMasters(true),'1')[0].id"),2);
