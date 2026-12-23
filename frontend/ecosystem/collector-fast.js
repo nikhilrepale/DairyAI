@@ -459,7 +459,7 @@
  }
  function singleRow(g,e,editing=false){
    const tag=editing?'button':'div',attrs=editing?` type="button" data-edit-today="${g.id}" data-edit-milk-type="${esc(e.milk_type)}" aria-label="${esc(g.name)} दूध नोंद बदला"`:'';
-   return `<${tag}${attrs} class="v471-single-row ${editing?'v471-editable':''}"><strong>${esc(g.code)} · ${esc(g.name)}</strong><span>${fmt(e.litres)}</span><span>${qualityFmt(e.fat)}</span><span>${qualityFmt(e.snf)}</span><span>${fmt(e.rate,2)}</span><b>${e.amount==null?'—':'₹'+fmt(e.amount,2)}</b></${tag}>`;
+   return `<${tag}${attrs} class="v471-single-row ${editing?'v471-editable':''}"><strong>${esc(g.code)} · ${esc(g.name)}</strong><span>${qualityFmt(e.litres)}</span><span>${qualityFmt(e.fat)}</span><span>${qualityFmt(e.snf)}</span><span>${fmt(e.rate,2)}</span><b>${e.amount==null?'—':'₹'+fmt(e.amount,2)}</b></${tag}>`;
  }
  const registerHead=()=>'<div class="v471-single-row v471-register-head"><strong>रोल · शेतकरी</strong><span>लिटर</span><span>FAT</span><span>SNF</span><span>दर</span><span>रक्कम</span></div>';
  function renderRecent(){
@@ -566,7 +566,7 @@
       <div class="selectedFarmerHeader"><button type="button" data-close-farmer class="backToFarmers">← यादी</button>
         <div class="farmer-identity"><strong>रोल ${esc(r.code)} · ${esc(r.name)}</strong><small></small></div>${status}</div>
       <div class="entryEditor qualityEditor"><label>लिटर<input id="activeLitres" class="litres ${r.scanReview?'uncertain':''} ${r.dirty?'changed':''} ${vagueFor(r,r.draft??r.litres)?'vague-volume':''}"
-         data-cell data-litre data-index="${i}" data-col="1" inputmode="decimal" enterkeyhint="next" value="${esc(r.draft??r.litres??'')}"
+         data-cell data-litre data-index="${i}" data-col="1" inputmode="decimal" enterkeyhint="next" value="${esc((r.draft??r.litres)==null||String(r.draft??r.litres)===''?'':qualityFmt(r.draft??r.litres))}"
          ${(!editable(r)||r.localState==='syncing'||r.localState==='review'||pendingFor(r)?.sync_attempted)?'readonly title="तपासणी/समक्रमण सुरू"':''} aria-label="रोल ${esc(r.code)} लिटर"></label>
        <label>FAT %<input class="litres" data-cell data-fat data-index="${i}" data-col="2" inputmode="decimal" enterkeyhint="next" type="number" min="0.001" max="15" step="0.001" value="${esc((r.draftFat??r.collector_fat)==null||String(r.draftFat??r.collector_fat)===''?'':qualityFmt(r.draftFat??r.collector_fat))}" ${(!editable(r)||r.localState==='syncing'||r.localState==='review'||pendingFor(r)?.sync_attempted)?'readonly':''}></label>
        <label>SNF %<input class="litres" data-cell data-snf data-index="${i}" data-col="3" inputmode="decimal" enterkeyhint="next" type="number" min="0.001" max="20" step="0.001" value="${esc((r.draftSnf??r.collector_snf)==null||String(r.draftSnf??r.collector_snf)===''?'':qualityFmt(r.draftSnf??r.collector_snf))}" ${(!editable(r)||r.localState==='syncing'||r.localState==='review'||pendingFor(r)?.sync_attempted)?'readonly':''}></label>
@@ -584,7 +584,7 @@
  function updateSelected(){const r=state.rows[state.active];$('#selectedLabel').textContent=r?`रोल ${r.code} · ${r.name}`:'रोल निवडा';$('.collectorApp')?.classList.toggle('has-selection',!!r);document.querySelectorAll('.rrow').forEach((n,i)=>n.classList.toggle('on',Number(n.dataset.row)===state.active))}
  function canDiscard(){return state.cacheAvailable || !state.rows.some(r=>r.dirty) || window.confirm('फोनवर जतन न झालेल्या नोंदी रद्द करायच्या?')}
  function updateOnline(){const el=$('.online');if(el&&!demo){el.textContent='DairyAI';el.classList.remove('offline');}updateStats();}
- function updateTotal(){const num=state.rows.reduce((s,r)=>s+Number(r.draft??r.litres??0),0);$('#total').textContent=`दाखवलेले: ${num.toFixed(2)} L`}
+ function updateTotal(){const num=state.rows.reduce((s,r)=>s+Number(r.draft??r.litres??0),0);$('#total').textContent=`दाखवलेले: ${qualityFmt(num.toFixed(3))} L`}
  function selectCell(i,col){const changed=state.active!==Number(i);state.active=Number(i);state.col=Number(col);if(changed)renderRows();else updateSelected();}
  function focusGrid(row,col){if(!state.rows.length)return;row=Math.max(0,Math.min(state.rows.length-1,row));if(state.active!==row){state.active=row;renderRows();}const next=$(`[data-row="${row}"] [data-col="${col}"]`)||$(`[data-row="${row}"] [data-col="1"]`);if(next){next.focus({preventScroll:true});next.scrollIntoView({block:'nearest'});if(next.tagName==='INPUT')next.select()}}
  function gridKeys(e){const c=e.target.closest('[data-cell]');if(!c)return;const i=Number(c.dataset.index),col=Number(c.dataset.col);if(e.key==='F2'){c.dataset.editMode='1';return;}if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)&&c.dataset.editMode!=='1'){e.preventDefault();focusGrid(i+(e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0),Math.max(1,Math.min(3,col+(e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0))));}else if(e.key==='Escape'){delete c.dataset.editMode;c.blur();}else if(e.key==='Enter'){e.preventDefault();if(col===3)saveActive(true);else focusGrid(i,col+1)}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveAll();}else if(e.key==='Tab'&&!e.shiftKey&&col===3){e.preventDefault();focusGrid(i+1,1)}}
@@ -617,7 +617,7 @@
    if (!editable(row)) return ['','confirmed'];
    if (row.collection_id||['queued','syncing'].includes(row.localState)) {
      const litres=Number(row.draft??row.litres);
-     return [Number.isFinite(litres)&&litres>0?litres+' लि.':'','recorded'];
+     return [Number.isFinite(litres)&&litres>0?qualityFmt(litres)+' लि.':'','recorded'];
    }
    return ['','empty'];
  }

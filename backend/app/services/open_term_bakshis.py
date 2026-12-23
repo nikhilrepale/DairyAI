@@ -7,13 +7,15 @@ from fastapi import HTTPException
 from sqlalchemy import func
 from ..models import (Dairy, Customer, DairyBakshisRule, FarmerBakshisRule, V3MilkCollection,
     V3MilkValuation, V3MilkQualityTest, ScanRow, ScanBatch, V3Notification,V3OutboxEvent,
-    MilkBonusAllocation,MilkBonusV3Allocation)
+    MilkBonusAllocation,MilkBonusV3Allocation,MilkRateChart)
 from .settlements import dec,cash,ZERO
 from .billing_segments import open_segment
 from .bakshis import dairy_rule,farmer_rule,quote
 from .milk_display import milk_message
 from .audit import record_audit
 from .ledger import LedgerService
+from .rate_charts import RateChartService, RateChartError
+from sqlalchemy.orm import selectinload
 
 def apply_saved_bakshis(db,ctx,as_of,expected_digest=None):
     from .platform_remittance import india_today
@@ -42,6 +44,9 @@ def apply_saved_bakshis(db,ctx,as_of,expected_digest=None):
     keys={(c.farmer_id,c.collection_date,c.shift) for c,_,_ in v3}
     if any((r.customer_id,r.collection_date,{'AM':'morning','PM':'evening'}.get(r.session,r.session)) in keys for r in v2):
         raise HTTPException(409,'Resolve duplicate V2/V3 milk before correcting prices')
+    chart_ids={v.rate_chart_id for _,_,v in v3}|{r.rate_chart_id for r in v2}
+    charts={c.id:c for c in db.query(MilkRateChart).options(selectinload(MilkRateChart.entries)).filter(
+        MilkRateChart.dairy_id==did, MilkRateChart.purpose=='PURCHASE', MilkRateChart.id.in_(chart_ids)).all()}
     def plan(source,row,val,fid,day,qty,fat,snf,shift):
         rule=rules.get(fid)
         if not rule:return
@@ -54,12 +59,20 @@ def apply_saved_bakshis(db,ctx,as_of,expected_digest=None):
             raise HTTPException(409,'Legacy bonus valuation requires individual review')
         if source=='V3' and (dec(val.bakshis_withheld)>0 or row.pending_review):
             raise HTTPException(409,'Resolve existing bonus withholding or staged correction first')
-        base=dec(old_rate)-dec(adjustment)
+        # Read the original chart cell; subtracting the adjustment from a
+        # corrupted stored rate would perpetuate the earlier repricing bug.
+        chart=charts.get(val.rate_chart_id)
+        if chart is None or chart.milk_type!='cow' or (chart.chart_type=='FIXED_RATE' and chart.fixed_rate is None):
+            raise HTTPException(409,'Original milk rate chart missing; review the individual entry first')
+        try:
+            base=RateChartService._rate_for_chart(chart,fat,snf)
+        except (RateChartError, ValueError, ArithmeticError) as exc:
+            raise HTTPException(409,'Original milk rate chart cannot price this entry; review it first') from exc
         proxy=SimpleNamespace(dairy_id=did,farmer_id=fid,collection_date=day,milk_type='cow')
         rate,amount,meta=quote(db,proxy,base,qty,rules=(policy,rule))
         if amount<cash(old_amount):
             raise HTTPException(409,'This would reduce a previously priced milk amount; review the individual correction first')
-        if meta['bakshis_mode']==val.bakshis_mode and rate==old_rate and (source=='V2' or dec(val.bakshis_rate)==dec(meta['bakshis_rate'])):return
+        if meta['bakshis_mode']==val.bakshis_mode and rate==old_rate and amount==cash(old_amount) and dec(adjustment)==dec(meta['bakshis_rate_adjustment']) and (source=='V2' or dec(val.bakshis_rate)==dec(meta['bakshis_rate'])):return
         if db.query((MilkBonusAllocation if source=='V2' else MilkBonusV3Allocation).id).filter_by(
                 **({'scan_row_id':row.id} if source=='V2' else {'collection_id':row.id})).first():
             raise HTTPException(409,'Milk has an allocated annual bonus; review this farmer first')

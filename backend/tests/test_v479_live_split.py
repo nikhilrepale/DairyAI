@@ -9,7 +9,7 @@ from openpyxl import load_workbook
 from test_v381_billing_v3_reconciliation import fx,v3
 from app.models import (Customer,CustomerBill,BillingPeriod,FarmerAnamatRule,DairyFinancialPolicy,
     Advance,AdvanceRepayment,AnamatEntry,V3Notification,V3OutboxEvent,V3MilkValuation,
-    DairyBakshisRule,FarmerBakshisRule,DairyCenter,SettlementCreditDraft)
+    DairyBakshisRule,FarmerBakshisRule,DairyCenter,SettlementCreditDraft,MilkRateChart)
 from app.routes.experience import finalize_billing,FinalizeBillingIn,DateRange,bill_preview,download_finalized_bills_pdf,download_settlement_excel
 from app.routes.banking import payment_preview,download_bank_xlsx
 from app.services.bank_account_import import import_accounts
@@ -21,6 +21,7 @@ from app.services.settlements import SettlementService
 
 START=date(2026,12,21);END=date(2026,12,23);REST=date(2026,12,24);LAST=date(2026,12,31)
 def make_milk(db,ctx,f,day,rate='42'):
+    db.query(MilkRateChart).filter_by(dairy_id=ctx.dairy.id).one().fixed_rate=D("42")
     c=v3(db,ctx,f,day=day)
     val=db.query(V3MilkValuation).filter_by(collection_id=c.id).one()
     val.rate_per_litre=D(rate);val.amount=D(rate)*D(10)

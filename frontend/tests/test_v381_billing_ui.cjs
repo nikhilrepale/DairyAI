@@ -17,7 +17,7 @@ test('billing has actionable V3 status instead of blanket denial',()=>{
  assert.match(app,/v3_issues/);
  assert.doesNotMatch(app,/या आवृत्तीतील V3 दूध नोंदी आर्थिक बिलात अद्याप जुळवलेल्या नाहीत/);
  assert.match(experience,/reconciliation\.blocked_count/);
- assert.match(settle,/self\.reconciliation\(start, end\)\.lines_by_farmer/);
+ assert.match(settle,/reconciliation\.lines_by_farmer/);
 });
 
 test('review action opens the first blocking milk shift and the correct workflow',async()=>{

@@ -29,13 +29,13 @@ def bill(start, days, code='1', extra=False):
     return {'start':start,'end':str(first+timedelta(days=days-1)),'snapshot':snapshot}
 
 
-def test_two_per_portrait_page_odd_count_and_detailed_farmer():
+def test_two_per_landscape_page_odd_count_and_detailed_farmer():
     for days in (10,11):
         entries=[bill('2026-12-21' if days==11 else '2026-12-01',days,str(i)) for i in range(5)]
         data=build_farmer_bills_pdf('चाचणी डेअरी',entries)
         assert count_pages(data)==3
         box=re.search(rb'/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]',data)
-        assert box and float(box[1])<float(box[2])
+        assert box and float(box[1])>float(box[2])
         assert count_pages(build_farmer_bills_pdf('चाचणी डेअरी',entries[:2],compact=False))==2
 
 

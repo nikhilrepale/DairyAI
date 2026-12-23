@@ -963,6 +963,9 @@ def _manual_to_check(body, ctx, db, *, commit=True, existing=None, replay_checke
     except IntegrityError as exc:
         if not commit: raise
         db.rollback();raise HTTPException(409,'This milk entry already exists for that date and shift') from exc
+    except Exception:
+        if commit: db.rollback()
+        raise
     return {**_manual_receipt(row, True), 'rate':priced['rate'], 'amount':priced['amount']}
 
 

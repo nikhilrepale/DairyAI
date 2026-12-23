@@ -27,7 +27,7 @@ test('feed quick entry preserves failed input and request identity on retry',asy
 test('term save-next only submits active row; failure does not advance',async()=>{
  const rows=[{key:'a'},{key:'b',locked:true},{key:'c'}],calls=[],focused=[];let success=false,eligible=true;
  const termUI={mode:'farmer',saving:false,activeKey:'a',visible:new Map(rows.map(r=>[r.key,r])),drafts:new Map([['a',{}],['c',{}]]),writes:new Map()};
- const c=vm.createContext({termUI,termRowList:()=>rows,termEligibleDrafts:()=>eligible?[{key:'a'},{key:'c'}]:[{key:'c'}],termDraftMatches:()=>false,termSaveComplete:async k=>{calls.push(k);return success;},termFocusCell:el=>focused.push(el),termFocusKey:key=>focused.push(JSON.stringify(key)),$:()=>({querySelector:s=>s,click(){}}),t,toast(){}});
+ const c=vm.createContext({termUI,termRowList:()=>rows,termEligibleDrafts:()=>eligible?[{key:'a'},{key:'c'}]:[{key:'c'}],termDraftMatches:()=>false,termSaveComplete:async k=>{calls.push(k);return success;},termFocusCell:el=>focused.push(el),termFocusKey:key=>focused.push(JSON.stringify(key)),$:()=>({querySelector:s=>s.includes('input')?s:{querySelectorAll:()=>[]},click(){}}),t,toast(){}});
  vm.runInContext(extract('async function termSaveNextEntry','async function termLoadSelection'),c);
  await c.termSaveNextEntry();assert.deepEqual(calls,['a']);assert.match(focused.at(-1),/"a"/);
  eligible=false;await c.termSaveNextEntry();assert.equal(calls.length,1);

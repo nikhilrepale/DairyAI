@@ -96,7 +96,7 @@ def main():
             page.get_by_role('button',name='Open entry').click()
             field = page.locator('[data-term-key="10|2026-12-22|morning|cow"] [data-term-field=litres]')
             field.wait_for()
-            assert field.input_value() == '10'
+            assert field.input_value() == '10.0'
             assert page.evaluate("termUI.farmer") == '10'
             assert page.locator('[data-term-key="10|2026-12-22|morning|cow"] [data-term-field=fat]').input_value() == ''
             assert page.locator('[data-term-key="10|2026-12-22|morning|cow"] [data-term-field=snf]').input_value() == ''

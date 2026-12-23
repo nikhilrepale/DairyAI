@@ -30,6 +30,7 @@ def rules(db,ctx,f):
 
 
 def valued(db,ctx,f,day=START,shift='morning',litres='10'):
+    db.query(MilkRateChart).filter_by(dairy_id=ctx.dairy.id).one().fixed_rate=D('42')
     row=v3(db,ctx,f,day=day,shift=shift,litres=litres)
     val=db.query(V3MilkValuation).filter_by(collection_id=row.id).one()
     val.rate_per_litre,val.amount,meta=quote(db,row,D('42'),D(litres))

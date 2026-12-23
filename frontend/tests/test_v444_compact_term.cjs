@@ -33,12 +33,12 @@ test('keyboard navigation reveals target original input before moving focus',()=
  assert.equal(rows[0].classes.size,0);assert.equal(rows[1].classes.size,1);assert.equal(footerUpdates,1);
  rows[2].input.disabled=true;c.termFocusCell(rows[2].input);assert.equal(doc.activeElement,rows[1].input);assert.equal(footerUpdates,1);
 });
-test('save count appears once, but cached, incomplete and failed drafts remain visible',()=>{
- const nodes={'#compactTermSave':{},'#compactTermStatus':{}},termUI={drafts:new Map([['a',{date:'2026-12-21'}]]),errors:new Map(),mode:'day',day:'2026-12-21'};
- const c=vm.createContext({termUI,state:{ledgerStart:'2026-12-21',ledgerEnd:'2026-12-31'},dairyDay:()=> '2026-12-21',termEligibleDrafts:()=>[{}],$:x=>nodes[x],t});
+test('one save action; cached, incomplete and failed drafts remain visible',()=>{
+ const nodes={'#termSaveNext':{},'#compactTermStatus':{}},termUI={drafts:new Map([['a',{key:'a',date:'2026-12-21'}]]),errors:new Map(),mode:'day',activeKey:'a',day:'2026-12-21'};
+ const c=vm.createContext({termUI,state:{ledgerStart:'2026-12-21',ledgerEnd:'2026-12-31'},dairyDay:()=> '2026-12-21',termDraftComplete:()=>true,$:x=>nodes[x],t});
  vm.runInContext(extract('function termUpdateFooter','const termPriceTimers'),c);
- c.termUpdateFooter();assert.equal(nodes['#compactTermSave'].textContent,'Save (1)');assert.equal(nodes['#compactTermStatus'].textContent,'');
- termUI.drafts.set('b',{date:'2026-12-21'});termUI.cached=true;c.termUpdateFooter();assert.equal(nodes['#compactTermStatus'].textContent,'1 drafts remaining · Cached data');
+ c.termUpdateFooter();assert.equal(nodes['#termSaveNext'].disabled,false);assert.equal(nodes['#compactTermStatus'].textContent,'');
+ termUI.drafts.set('b',{key:'b',date:'2026-12-21'});termUI.cached=true;c.termUpdateFooter();assert.equal(nodes['#compactTermStatus'].textContent,'Other drafts saved on this phone · Cached data');
  termUI.errors.set('b',true);c.termUpdateFooter();assert.match(nodes['#compactTermStatus'].textContent,/need attention/);
  termUI.day='2026-12-22';c.termUpdateFooter();assert.match(nodes['#compactTermStatus'].textContent,/Future date · locked/);
 });

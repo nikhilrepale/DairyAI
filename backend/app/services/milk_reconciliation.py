@@ -7,6 +7,8 @@ replay financial effects. This reader builds deterministic snapshot lines only.
 from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
 from sqlalchemy import and_
+from sqlalchemy.orm import selectinload
+from .rate_charts import RateChartService, RateChartError
 from ..models import (Customer, ScanBatch, ScanRow, V3MilkCollection,
                       V3MilkQualityTest, V3MilkValuation, MilkRateChart)
 
@@ -55,8 +57,26 @@ class MilkReconciliation:
                    .filter(V3MilkCollection.dairy_id == dairy_id,
                            V3MilkCollection.collection_date.between(start, end))
                    .order_by(V3MilkCollection.collection_date, V3MilkCollection.id).all())
-        allowed_charts = {x[0] for x in db.query(MilkRateChart.id).filter(
-            MilkRateChart.dairy_id == dairy_id, MilkRateChart.purpose == 'PURCHASE').all()}
+        legacy_bonus=db.query(ScanRow).join(ScanBatch).filter(
+            ScanRow.dairy_id==dairy_id, ScanBatch.dairy_id==dairy_id, ScanRow.approved.is_(True),
+            ScanBatch.kind.in_(['milk','MILK_REGISTER']), ScanRow.collection_date.between(start,end),
+            ScanRow.bakshis_rate_adjustment!=0).all()
+        self.invalid_legacy_ids=set()
+        chart_ids={v.rate_chart_id for _,_,_,v in records if v is not None}|{r.rate_chart_id for r in legacy_bonus}
+        charts={c.id:c for c in db.query(MilkRateChart).options(selectinload(MilkRateChart.entries)).filter(
+            MilkRateChart.dairy_id == dairy_id, MilkRateChart.purpose == 'PURCHASE',
+            MilkRateChart.id.in_(chart_ids)).all()}
+        allowed_charts = set(charts)
+        for r in legacy_bonus:
+            try:
+                rate = RateChartService._rate_for_chart(charts[r.rate_chart_id],r.fat,r.snf)+_decimal(r.bakshis_rate_adjustment)
+                good = rate == _decimal(r.rate_per_litre) and (rate*_decimal(r.quantity)).quantize(CENT,rounding=ROUND_HALF_UP)==_decimal(r.calculated_amount)
+            except (KeyError, RateChartError, InvalidOperation, TypeError, ValueError):
+                good=False
+            if not good:
+                self.invalid_legacy_ids.add(r.id)
+                self.issues.append({'collection_id':None,'scan_row_id':r.id,'farmer_id':r.customer_id,
+                    'farmer_name':'','date':r.collection_date.isoformat(),'shift':r.session,'reason':'RATE_MISMATCH'})
         for row, farmer, test, valuation in records:
             self.v3_count += 1
             issue = None
@@ -81,7 +101,13 @@ class MilkReconciliation:
                     if (qty <= 0 or rate < 0 or amount < 0 or fat <= 0 or snf <= 0
                             or (qty * rate).quantize(CENT, rounding=ROUND_HALF_UP) != amount):
                         issue = 'INVALID_VALUATION'
-                except (InvalidOperation, TypeError, ValueError):
+                    # Modern non-zero bonus metadata must match the original
+                    # chart, not merely amount = stored rate × quantity.
+                    elif valuation.bakshis_rate_adjustment:
+                        base=RateChartService._rate_for_chart(charts[valuation.rate_chart_id],fat,snf)
+                        if rate != base + _decimal(valuation.bakshis_rate_adjustment):
+                            issue = 'RATE_MISMATCH'
+                except (RateChartError, InvalidOperation, TypeError, ValueError):
                     issue = 'INVALID_VALUATION'
             if issue:
                 self.issues.append({
@@ -108,7 +134,7 @@ class MilkReconciliation:
     def details(self):
         counts = {reason: 0 for reason in (
             'NEEDS_APPROVAL', 'NEEDS_SENDING', 'DUPLICATE_V2_V3',
-            'INVALID_VALUATION', 'UNKNOWN_FARMER')}
+            'INVALID_VALUATION', 'UNKNOWN_FARMER', 'RATE_MISMATCH')}
         for issue in self.issues:
             counts[issue['reason']] = counts.get(issue['reason'], 0) + 1
         return {'unreconciled_v3_count': self.blocked_count,

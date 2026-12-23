@@ -7,5 +7,5 @@ def quality(value):
     return whole+'.'+(fraction.rstrip('0') or '0')
 
 def milk_message(day,shift,litres,fat,snf,rate,amount):
-    return (f'{day} · {shift} · {litres} L | FAT {quality(fat)} | SNF {quality(snf)}'
+    return (f'{day} · {shift} · {quality(litres)} L | FAT {quality(fat)} | SNF {quality(snf)}'
             f' | ₹{Decimal(str(amount)):.2f} | दर ₹{Decimal(str(rate)):.2f}/लि.')

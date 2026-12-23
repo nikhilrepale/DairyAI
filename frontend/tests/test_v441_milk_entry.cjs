@@ -5,7 +5,7 @@ const context=vm.createContext({clean:v=>String(v),money:v=>'₹'+v});
 const evaluate=s=>vm.runInContext(s,context);
 evaluate(app.slice(app.indexOf('function milkDecimal'),app.indexOf('function quickFarmer')));
 test('milk register removes redundant zeros without changing historical measurements',()=>{
- for(const [v,want] of [['23.500','23.5'],['3.500','3.5'],['8.500','8.5'],['0.000','0'],['23.125','23.125']])
+ for(const [v,want] of [['23.500','23.5'],['3.500','3.5'],['8.500','8.5'],['0.000','0.0'],['22','22.0'],['23.125','23.125']])
   assert.equal(context.milkDecimal(v),want);
 });
 test('quality auto decimal, single fractional digit, Devanagari and deliberate edits',()=>{
@@ -63,5 +63,5 @@ test('previous lookups ignore superseded farmer responses and deduplicate focus'
  const entry={date:'2026-12-20',shift:'morning',litres:'5',fat:'3.5',snf:'8.5'};
  requests[1].resolve({entry});await new Promise(resolve=>setImmediate(resolve));
  requests[0].resolve({entry:{...entry,litres:'99'}});await new Promise(resolve=>setImmediate(resolve));
- assert.match(host.textContent,/5 L/);assert.doesNotMatch(host.textContent,/99 L/);
+ assert.match(host.textContent,/5\.0 L/);assert.doesNotMatch(host.textContent,/99\.0 L/);
 });

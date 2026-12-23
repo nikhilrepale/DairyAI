@@ -6,7 +6,7 @@ test('one decimal entry handles keyboard, paste, Marathi digits and trailing poi
  assert.equal(n.normalize('23.5','23.'),'23.5');
  assert.equal(n.normalize('३','', 'fat','insertText'),'3.');
  assert.equal(n.normalize('8.5','8.','snf','insertText'),'8.5');
- assert.equal(n.finish('4.'),'4.0');assert.equal(n.finish(''),'');
+ assert.equal(n.finish('4.'),'4.0');assert.equal(n.finish('22','litres'),'22.0');assert.equal(n.display('22.000'),'22.0');assert.equal(n.display('22.125'),'22.125');assert.equal(n.finish(''),'');
  assert.equal(n.normalize('10.5','','fat','insertFromPaste'),'10.5');
  assert.equal(n.normalize('8.51','8.5','snf','insertFromPaste'),'8.5');
  assert.equal(n.normalize('','4.5','fat','deleteContentBackward'),'');

@@ -11,7 +11,7 @@
    if(quality&&/^\d$/.test(raw)&&!inputType.startsWith('delete')&&!inputType.includes('Paste')&&!inputType.includes('Replacement'))return raw+'.';
    return raw;
  };
- const finish=(raw,kind='quality')=>/^\d+\.$/.test(raw)?raw+'0':kind!=='litres'&&/^\d+$/.test(raw)?raw+'.0':raw;
+ const finish=(raw,kind='quality')=>/^\d+\.$/.test(raw)?raw+'0':/^\d+$/.test(raw)?raw+'.0':raw;
  const kind=input=>{
    if(!input?.matches?.('input:not([readonly]):not([disabled])'))return null;
    if(input.matches('#quickLitres,#milkSaleLitres,#activeLitres,#sentL,#mQuantity,#cmQuantity,[data-litre],[data-cell="litres"],[data-term-field="litres"],[data-term-input="litres"],#collectionForm input[name="quantity"]'))return 'litres';
@@ -38,5 +38,5 @@
    document.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Tab')finalize(e.target)},true);
    document.addEventListener('submit',e=>e.target.querySelectorAll('input').forEach(finalize),true);
  }
- root.DairyAIMilkDecimal=Object.freeze({normalize,finish,valid:raw=>/^\d+(?:\.\d)?$/.test(String(raw))});
+ root.DairyAIMilkDecimal=Object.freeze({normalize,finish,finalize,display:raw=>{if(raw==null||raw==='')return '—';const value=String(raw);const n=/^\d+\.\d+$/.test(value)?value.replace(/0+$/,'').replace(/\.$/,''):value;return finish(n);},valid:raw=>/^\d+(?:\.\d)?$/.test(String(raw))});
 })(typeof window!=='undefined'?window:globalThis);

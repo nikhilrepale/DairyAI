@@ -17,7 +17,7 @@ import importlib.util
 from test_v381_billing_v3_reconciliation import fx,v3
 from app.models import (Customer,CustomerBill,BillingPeriod,FarmerMasterProfile,FarmerAnamatRule,
     V3MilkValuation,V3MilkCollection,V3Notification,V3OutboxEvent,AnamatEntry,LedgerEntry,
-    Advance,AdvanceRepayment,DairyFinancialPolicy,MilkBonusAward)
+    Advance,AdvanceRepayment,DairyFinancialPolicy,MilkBonusAward,MilkRateChart)
 from app.routes.experience import TrialBillRequest,trial_bill,trial_bill_options,finalize_billing,DateRange
 from app.routes.centers import OwnerFarmerCompleteEdit,update_complete_farmer,farmer_profile
 from app.services.settlements import SettlementService
@@ -152,6 +152,7 @@ def test_additive_migration_preserves_legacy_positive(fx):
 
 def test_trial_mixed_frozen_rates_not_double_premium(fx,trial_day):
     db,ctx,farmer=fx
+    db.query(MilkRateChart).filter_by(dairy_id=ctx.dairy.id).one().fixed_rate=D('42')
     for day in (START,END):
         r=v3(db,ctx,farmer,day=day)
         v=db.query(V3MilkValuation).filter_by(collection_id=r.id).one()

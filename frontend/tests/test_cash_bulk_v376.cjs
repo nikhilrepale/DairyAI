@@ -15,7 +15,7 @@ test('duplicate rolls remain distinct by immutable farmer ID and centre in the t
   {id:1,name:'Centre A'},{id:2,name:'Centre B'}],ledgerRows:[{id:50,farmer_id:10,code:'1',name:'A',center_id:1,
   shift:'morning',milk_type:'cow',date:'2026-11-21',litres:'6.000',editable:true,state:'CHECK'}],
   ledgerExtraFarmers:[{farmer_id:20,code:'1',name:'B',center_id:2,shift:'morning',milk_type:'cow'}]},
- t:(mr,en)=>en,clean:v=>String(v??''),num:Number,Date};
+ t:(mr,en)=>en,clean:v=>String(v??''),num:Number,milkDecimal:v=>Number(v).toFixed(1),Date};
  vm.createContext(ctx);
  vm.runInContext(app.slice(start,end)+'\nglobalThis.grid=termGridRows();',ctx);
  assert.match(ctx.grid,/data-term-open="50"/);

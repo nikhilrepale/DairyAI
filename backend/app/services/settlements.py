@@ -140,14 +140,15 @@ class SettlementService:
             ScanRow.dairy_id == self.dairy_id, ScanRow.customer_id == customer.id,
             ScanRow.approved.is_(True), ScanBatch.kind.in_(['milk','MILK_REGISTER']),
             ScanRow.collection_date.between(start, end)).order_by(ScanRow.collection_date, ScanRow.id).all()
+        reconciliation=self.reconciliation(start,end)
         milk_lines = [{
             'date': iso(r.collection_date), 'litres': str(dec(r.quantity)), 'fat': r.fat,
             'snf': r.snf, 'milk_type': r.milk_type, 'session': r.session,
             'rate': str(dec(r.rate_per_litre)), 'amount': str(cash(r.calculated_amount)),
             'scan_row_id': r.id, 'v3_collection_id': None,
             'chart_id': r.rate_chart_id, 'source': 'V2',
-        } for r in milk_rows]
-        milk_lines.extend(dict(line) for line in self.reconciliation(start, end).lines_by_farmer.get(customer.id, []))
+        } for r in milk_rows if r.id not in reconciliation.invalid_legacy_ids]
+        milk_lines.extend(dict(line) for line in reconciliation.lines_by_farmer.get(customer.id, []))
         milk_lines = self._prepare_milk_lines(customer,milk_lines)
         milk_lines.sort(key=lambda r: (r['date'], str(r['session']), str(r['milk_type'])))
         litres = sum((dec(r['litres']) for r in milk_lines), Decimal(0))

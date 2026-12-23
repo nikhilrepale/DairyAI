@@ -87,7 +87,7 @@ def bill_breakdown(b):
                ('अनामत वितरण', b.get('anamat_distribution')), ('इतर जमा', b.get('other_earnings'))]
     debits = [('लिटर घट ('+short_number(b.get('ghasara_litres'))+' लि.)', b.get('ghasara_amount')),
               ('अनामत', b.get('anamat_amount')), ('उचल हप्ता', b.get('advance_principal')),
-              ('इतर कपात', b.get('advance_interest')),
+              ('उचल व्याज', b.get('advance_interest')),
               ('ॲप शुल्क', b.get('platform_fee_collected', b.get('application_charges'))),
               ('पशुखाद्य', b.get('feed_amount')), ('मागील बाकी', carry),
               ('दर फरक कपात', max(ZERO, -diff)),
@@ -98,7 +98,7 @@ def bill_breakdown(b):
         from .recovery import LABELS
         for category in recovery['priority']:
             item = recovery['categories'][category]
-            label = 'इतर कपात' if category == 'advance_interest' else LABELS[category]
+            label = 'उचल व्याज' if category == 'advance_interest' else LABELS[category]
             if category == 'advance_principal':
                 due = dec(item['old_due'])+dec(item['new_due'])
                 if due or dec(item['outstanding']):

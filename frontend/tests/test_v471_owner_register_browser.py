@@ -166,6 +166,7 @@ def main():
         assert page.locator('#compactTermSearch').input_value()==''
         assert page.locator('.v476-empty-editor input:disabled:visible').count()==3
         assert page.locator('#termSaveNext').is_disabled()
+        assert page.locator('#compactTermSave').count()==0
         assert page.locator('#termRegisterHistory').bounding_box()['y'] < page.locator('#compactTermSearch').bounding_box()['y']
         assert not page.locator('#v472BackToList').is_visible()
         page.locator('#compactTermSearch').fill('1')
@@ -200,6 +201,15 @@ def main():
         assert page.locator('#termEditContext').inner_text()=='Test farmer 9'
         for field in ('litres','fat','snf'):
             assert page.locator(f'#compactTermRows input[data-term-field={field}]').input_value()==''
+        page.locator('#compactTermRows input[data-term-field=litres]').fill('22')
+        page.locator('#termSaveNext').click()
+        assert page.locator('#compactTermSearch').input_value()=='9'
+        assert page.locator('#compactTermRows input[data-term-field=litres]').input_value()=='22.0'
+        assert page.evaluate("async()=> (await DairyAIOwnerOffline.queueList(ownerOfflineScope())).length")==0
+        assert page.evaluate("async()=> (await DairyAIOwnerOffline.draftList(ownerOfflineScope())).length")==1
+        # Unfinished input stays a durable draft, not a check record.
+        page.locator('#compactTermRows input[data-term-field=litres]').fill('')
+        page.wait_for_function("async()=> (await DairyAIOwnerOffline.draftList(ownerOfflineScope())).length===0")
         page.locator('#ownerPageBack').click()
         page.locator('#v472OpenRegister').wait_for()
         # Clicking the existing record uses the same inline register, not a separate form.
@@ -211,7 +221,7 @@ def main():
         assert page.locator('#termOriginalValues').is_visible()
         page.locator('#termSaveNext').click()
         page.wait_for_function("document.querySelector('#compactTermSearch').value===''")
-        assert len(corrections)==1 and corrections[0]['litres']=='9'
+        assert len(corrections)==1 and corrections[0]['litres']=='9.0'
         assert corrections[0]['stage_for_review'] is True and corrections[0]['expected_version']==1
         page.locator('#ownerPageBack').click()
         page.locator('#v472OpenRegister').wait_for()

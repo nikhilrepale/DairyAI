@@ -19,7 +19,7 @@ _LOG = logging.getLogger(__name__)
 import reportlab
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -184,10 +184,13 @@ def _retry_pdf(builder):
     return wrapped
 
 
-def _bill_slip(dairy, entry, s, width, compact, dense=False):
+def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
     from .bill_presentation import bill_breakdown, calendar_days, display_date, dec, period_label, short_number, recovery_row_label
     from reportlab.lib.styles import ParagraphStyle
     b = entry['snapshot']
+    side_by_side = compact and side_by_side
+    milk_width = width*.67 if side_by_side else width
+    summary_width = width-milk_width-5 if side_by_side else width
     # Light green credits and muted red deductions; readable in monochrome too.
     styles = {k: ParagraphStyle('Print'+k, parent=v, textColor=colors.black)
               for k, v in s.items()}
@@ -206,7 +209,7 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False):
         if value is None or value == '':
             return '—'
         out = short_number(value)
-        return out if places == 2 or '.' in out else out+'.0'
+        return _number(value) if places == 2 else out if '.' in out else out+'.0'
     def line_table(rows, widths, extra=None):
         return _table(rows, widths, extra=[
             ('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
@@ -261,8 +264,8 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False):
         if index%2: commands.append(('BACKGROUND',(0,first_row),(-1,len(rows)-1),colors.HexColor('#f5f8f5')))
     day_width = 35 if multiline else 27
     weights = [1.15,.75,.75,.92,1.55]*2
-    widths = [day_width]+[(width-day_width)*w/sum(weights) for w in weights]
-    widths[-1] = width - sum(widths[:-1])
+    widths = [day_width]+[(milk_width-day_width)*w/sum(weights) for w in weights]
+    widths[-1] = milk_width - sum(widths[:-1])
     repeat = 2
     table=Table(rows,colWidths=widths,repeatRows=repeat,hAlign='LEFT')
     table.setStyle(TableStyle(commands+[
@@ -273,8 +276,7 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False):
         *[('LINEAFTER',(i,1),(i,-1),.35,colors.HexColor('#c2d3c6')) for i in (0,1,2,3,4,6,7,8,9)],
         ('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
         ('TOPPADDING',(0,0),(-1,-1),.6 if compact else 2 if dense else 4),('BOTTOMPADDING',(0,0),(-1,-1),.6 if compact else 2 if dense else 4)]))
-    story.extend([Spacer(1,3),table,Spacer(1,3),
-                  _label(f"एकूण दूध: {val(b.get('litres'))} लि.",heading)])
+    total_milk = _label(f"एकूण दूध: {val(b.get('litres'))} लि.",heading)
     breakdown=bill_breakdown(b)
     green_text = ParagraphStyle('CreditLabel', parent=heading, textColor=_GREEN)
     red_text = ParagraphStyle('DebitLabel', parent=heading, textColor=colors.HexColor('#8e372e'))
@@ -285,16 +287,31 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False):
     data=[[_label('तपशील',head),_label('जमा / कपात ₹',head),_label('येणे बाकी ₹',head)]]
     for label, amount in breakdown['credits']:
         data.append([_label(label,body),_label(_number(amount),cell),''])
-    credit_end = len(data)
+    data.append([_label('एकूण जमा',body),_label(_number(breakdown['total_earnings']),cell),''])
     for row in breakdown['finance_deductions']:
         data.append([_label(recovery_row_label(row),body),_label(('−' if dec(row['recovered'])>0 else '+' if dec(row['recovered'])<0 else '')+_number(abs(dec(row['recovered']))),red_cell),
                      _label(_number(row['outstanding']),due_cell)])
+    data.append([_label('एकूण कपात',body),_label(_number(breakdown['total_deductions']),red_cell),''])
     if dec(breakdown['total_outstanding']):
         data.append([_label('येणे बाकी',red_text),'',_label(_number(breakdown['total_outstanding']),due_cell)])
-    story.extend([Spacer(1,3),line_table(data,[width*.54,width*.23,width*.23],[
+    finance = line_table(data,[summary_width*.46,summary_width*.27,summary_width*.27],[
         ('BACKGROUND',(0,0),(1,0),_PALE),('BACKGROUND',(2,0),(2,-1),due_bg),
         ('LINEAFTER',(0,0),(1,-1),.45,colors.HexColor('#bacdc0')),
-        ('BACKGROUND',(0,-1),(1,-1),debit_bg)])])
+        ('BACKGROUND',(0,-1),(1,-1),debit_bg)])
+    if side_by_side:
+        left = [table,Spacer(1,3),total_milk]
+        # A nested row may not split: fall back to ordinary split-capable tables
+        # for unusually long registers (multiple milk types, long terms).
+        box = Table([[left, finance]], colWidths=[milk_width,summary_width+5], hAlign='LEFT')
+        box.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),
+            ('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),0),
+            ('TOPPADDING',(0,0),(-1,-1),0),('BOTTOMPADDING',(0,0),(-1,-1),0),
+            ('LEFTPADDING',(1,0),(1,0),5)]))
+        if box.wrap(width, 1000)[1] > 400:
+            return _bill_slip(dairy,entry,s,width,compact,dense,side_by_side=False)
+        story.extend([Spacer(1,4),box])
+    else:
+        story.extend([Spacer(1,3),table,Spacer(1,3),total_milk,Spacer(1,3),finance])
     feed = breakdown['feed_register']
     if feed:
         feed_data = [[_label(v,head) for v in ('दि.','पशुखाद्य','प्रमाण','खरेदी ₹')]]
@@ -326,15 +343,16 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False):
 
 @_retry_pdf
 def build_farmer_bills_pdf(dairy, bills, *, compact=True, shaping=True):
-    """A4 portrait: paired owner slips, or detailed one-term farmer statements.
+    """Landscape A4 compact owner slips, or detailed portrait farmer statements.
     Exceptional long slips get their own page(s), never clipped or shrunk.
     """
     if not bills:
         raise ValueError('No finalized farmer bills to export')
     styles=_styles(shaping)
     margin=22
-    width=A4[0]-2*margin-12
-    height=A4[1]-2*margin-12
+    paper=landscape(A4) if compact else A4
+    width=paper[0]-2*margin-12
+    height=paper[1]-2*margin-12
     half=height/2
     gap=6
     story=[]
@@ -370,14 +388,14 @@ def build_farmer_bills_pdf(dairy, bills, *, compact=True, shaping=True):
     if pending:
         page(pending[0])
     buffer=BytesIO()
-    doc=SimpleDocTemplate(buffer,pagesize=A4,leftMargin=margin,rightMargin=margin,
+    doc=SimpleDocTemplate(buffer,pagesize=paper,leftMargin=margin,rightMargin=margin,
                           topMargin=margin,bottomMargin=margin,title='DairyAI Bill',author='DairyAI')
     if any(entry['snapshot'].get('trial') for entry in bills):
         def mark_trial(canvas, _doc):
             canvas.saveState()
             canvas.setFont('Helvetica-Bold',9)
             canvas.setFillColor(colors.HexColor('#8e372e'))
-            canvas.drawCentredString(A4[0]/2,12,'TRIAL - SAMPLE ONLY - NOT FOR PAYMENT')
+            canvas.drawCentredString(paper[0]/2,12,'TRIAL - SAMPLE ONLY - NOT FOR PAYMENT')
             canvas.restoreState()
         doc.build(story,onFirstPage=mark_trial,onLaterPages=mark_trial)
     else:

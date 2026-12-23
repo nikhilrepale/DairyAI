@@ -30,7 +30,7 @@ test('owner PDF route is finalized-only, tenant-scoped and allows every farmer i
   assert.match(pdf,/PageBreak\(\)/);
   assert.match(pdf,/milk_lines/);
   assert.match(pdf,/pagesize=A4/);
-  assert.doesNotMatch(pdf,/landscape\(A4\)/);
+  assert.match(pdf,/landscape\(A4\) if compact else A4/);
   assert.match(pdf,/bill_breakdown\(b\)/);
   assert.match(pdf,/feed_register/);
   assert.match(read('backend/app/services/bill_presentation.py'),/management_deduction/);

@@ -25,7 +25,7 @@
    const cells=(row,shift,multiple)=>{
      const type=row&&(multiple||row.milk_type==='buffalo')?(row.milk_type==='buffalo'?'म्हैस':row.milk_type==='cow'?'गाय':''):'';
      const vals=row?[row.litres,row.fat??row.collector_fat,row.snf??row.collector_snf,row.rate,row.amount]:[null,null,null,null,null];
-     return vals.map((v,i)=>`<td class="${i===0&&shift==='evening'?'shift-divider ':''}${i===4&&row&&row.amount==null?'milk-pending':''}">${esc(i===3?rateDisplay(v):compact(v,i<3))}${i===0&&type?`<small>${esc(type)}</small>`:''}</td>`).join('');
+     return vals.map((v,i)=>`<td class="${i===0&&shift==='evening'?'shift-divider ':''}${i===4&&row&&row.amount==null?'milk-pending':''}">${esc(i>=3?rateDisplay(v):compact(v,true))}${i===0&&type?`<small>${esc(type)}</small>`:''}</td>`).join('');
    };
    const rows=[...grouped].map(([day,shifts])=>{
      const count=Math.max(1,shifts.morning.length,shifts.evening.length);
@@ -53,7 +53,7 @@
    return {rows,outstanding};
  }
  function financeLabel(row){
-   return esc(String(row.label).replace(/उचलीचे व्याज/g,'इतर कपात'))+(Number(row.due)!==Number(row.recovered)?`<small>देय ₹${esc(number(row.due))}</small>`:'')+
+   return esc(String(row.label).replace(/उचलीचे व्याज/g,'उचल व्याज'))+(Number(row.due)!==Number(row.recovered)?`<small>देय ₹${esc(number(row.due))}</small>`:'')+
      (Number(row.previous_due||0)?`<small>मागील देय ₹${esc(number(row.previous_due))}</small>`:'');
  }
  function financeTable(b,snapshot={}){
