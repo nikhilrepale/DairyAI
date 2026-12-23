@@ -200,7 +200,7 @@ def platform_admin_js():
 def deployment_version(response: Response):
     """Verify the exact backend and frontend files served by this process."""
     response.headers["Cache-Control"] = "no-store"
-    import hashlib
+    from .services.deployment import schema_state, build_assets
     root = Path(__file__).resolve().parents[2] / 'frontend'
     assets = {
         'collector_login': 'ecosystem/collector-fast.js',
@@ -216,22 +216,15 @@ def deployment_version(response: Response):
         'owner_html': 'index.html', 'collector_html': 'ecosystem/collector.html',
         'collector_offline': 'ecosystem/collector-offline.js', 'sync_policy': 'ecosystem/sync-policy.js',
     }
-    def digest(relative):
-        file = root / relative
-        return hashlib.sha256(file.read_bytes()).hexdigest()[:12] if file.is_file() else 'MISSING'
-    # A release must not activate against a partially migrated backend.
-    # Change this required head whenever an expand migration is added.
-    from sqlalchemy import text
-    required_revision = 'a46200000001'
-    try:
-        with engine.connect() as conn:
-            ready = set(conn.execute(text('SELECT version_num FROM alembic_version')).scalars()) == {required_revision}
-    except Exception:
-        ready = False
+    hashes, shell_ready = build_assets(root, RELEASE)
+    expected, actual, ready = schema_state(engine, Path(__file__).resolve().parents[1] / 'migrations')
     return {'release': RELEASE, 'pwa_release': RELEASE, 'schema_ready': ready,
-            'required_schema_revision': required_revision, 'offline_payload_versions': [1, 2],
+            'required_schema_revision': ','.join(expected) or None,
+            'required_schema_revisions': list(expected), 'database_schema_revisions': list(actual),
+            'shell_ready': shell_ready, 'offline_payload_versions': [1, 2],
             'commit': os.getenv('RENDER_GIT_COMMIT', ''),
-            'assets': {name: digest(path) for name, path in assets.items()}}
+            'assets': {name: hashes.get('/'+path, 'MISSING') for name, path in assets.items()},
+            'shell_assets': hashes}
 
 
 @app.get("/healthz", include_in_schema=False)
@@ -1205,24 +1198,24 @@ FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
 @app.get("/")
 def home():
-    return FileResponse(FRONTEND / "index.html")
+    return FileResponse(FRONTEND / "index.html", headers={"Cache-Control":"no-store"})
 
 
 # Dedicated paths give each installable role its own non-overlapping PWA scope.
 # Legacy /, /ecosystem/collector.html and /ecosystem/farmer.html remain accessible.
 @app.get('/owner/', include_in_schema=False)
 def owner_app():
-    return FileResponse(FRONTEND / 'index.html', headers={'Cache-Control': 'no-cache'})
+    return FileResponse(FRONTEND / 'index.html', headers={'Cache-Control': 'no-store'})
 
 
 @app.get('/collector/', include_in_schema=False)
 def collector_app():
-    return FileResponse(FRONTEND / 'ecosystem' / 'collector.html', headers={'Cache-Control': 'no-cache'})
+    return FileResponse(FRONTEND / 'ecosystem' / 'collector.html', headers={'Cache-Control': 'no-store'})
 
 
 @app.get('/farmer/', include_in_schema=False)
 def farmer_app():
-    return FileResponse(FRONTEND / 'ecosystem' / 'farmer.html', headers={'Cache-Control': 'no-cache'})
+    return FileResponse(FRONTEND / 'ecosystem' / 'farmer.html', headers={'Cache-Control': 'no-store'})
 
 
 @app.get("/prototype")
@@ -1342,7 +1335,7 @@ def service_worker():
     return FileResponse(
         FRONTEND / "service-worker.js",
         media_type="application/javascript",
-        headers={"Cache-Control": "no-cache"},
+        headers={"Cache-Control": "no-store", "Service-Worker-Allowed": "/"},
     )
 
 

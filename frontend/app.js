@@ -311,7 +311,15 @@ window.addEventListener('offline',()=>{void ownerQueueStatus();if($('#compactTer
 
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){scheduleOwnerFlush(window.DairyAISyncPolicy?.reconnectDelay?.()??1500);if(state.session&&['milk','check'].includes(state.page))schedulePendingRefresh();else if(state.session&&state.page==='home')void homePage().catch(()=>{});}});
 window.DairyAIUpdateGuard=async()=>{
- const home=state.page==='home'&&!!state.session;
+ // Management is a navigation-only screen, including its manual update button.
+ // Other workspaces may contain unsaved forms: never bypass their safe boundary.
+ const safePage=()=>['home','management'].includes(state.page)&&!!state.session;
+ if(!state.session){
+   const form=document.getElementById('authForm');
+   const typed=form&&Array.from(form.querySelectorAll('input')).some(input=>input.value.trim()!=='');
+   return {home:!!form&&!form.closest('[hidden]'),blocked:!!(typed||ownerWriteInFlight||form?.querySelector('button[type="submit"]:disabled'))};
+ }
+ const home=safePage();
  if(!home)return {home:false,blocked:true};
  const scope=ownerOfflineScope(),token=state.token,store=window.DairyAIOwnerOffline;
  if(!store||!scope)return {home:true,blocked:true};
@@ -326,7 +334,7 @@ window.DairyAIUpdateGuard=async()=>{
  const dirty=!!(quick&&['litres','fat','snf'].some(k=>quick[k]!==''&&quick[k]!=null))||
    !!termUI.errors.size||[...termUI.drafts].some(([key,draft])=>
      termUI.scope!==scope||JSON.stringify(persisted.get(key))!==JSON.stringify(draft));
- return {home:state.page==='home'&&scope===ownerOfflineScope()&&state.token===token&&!!state.session,
+ return {home:safePage()&&scope===ownerOfflineScope()&&state.token===token,
    blocked:!!(busy||dirty),message:dirty?t('अपूर्ण नोंदी आधी फोनवर जतन करा.','Save unfinished entries on this device first.'):busy?t('नोंदी जतन होत आहेत. थोडे थांबा.','Saving records. Please wait.'):undefined};
 };
 const post=(p,b)=>api(p,'POST',b),put=(p,b)=>api(p,'PUT',b);

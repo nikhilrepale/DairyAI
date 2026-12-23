@@ -147,15 +147,26 @@ def test_real_previous_release_upgrade(tmp_path,previous):
     def run(root,*args):
         backend=root/'backend'
         result=subprocess.run([sys.executable,*args],cwd=backend,
-            env=dict(env,PYTHONPATH=os.pathsep.join([str(backend),str(backend/'tests')])),
+            env=dict(env,PYTHONPATH=os.pathsep.join([str(backend),str(backend/'tests'),env.get('PYTHONPATH','')])),
             capture_output=True,text=True,timeout=100)
         assert result.returncode==0,result.stdout+'\n'+result.stderr
     run(previous,'-m','alembic','-c','alembic.ini','upgrade','head')
     run(previous,str(HERE),'seed',str(fixture))
+    # Current build must reject a database still on an older migration head.
+    run(CURRENT,str(HERE),'preflight',str(fixture))
     run(CURRENT,'-m','alembic','-c','alembic.ini','upgrade','head')
     run(CURRENT,'-m','alembic','-c','alembic.ini','upgrade','head') # repeat is harmless
     run(CURRENT,str(HERE),'replay',str(fixture))
 
 
+def preflight(_path):
+    from app.main import deployment_version
+    from fastapi import Response
+    v=deployment_version(Response())
+    assert v['shell_ready'] is True,v
+    assert v['schema_ready']==(v['required_schema_revisions']==v['database_schema_revisions']),v
+    assert v['database_schema_revisions'],v
+
+
 if __name__=='__main__':
-    {'seed':seed,'replay':replay}[sys.argv[1]](Path(sys.argv[2]))
+    {'seed':seed,'replay':replay,'preflight':preflight}[sys.argv[1]](Path(sys.argv[2]))

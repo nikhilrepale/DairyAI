@@ -6,9 +6,9 @@ const source=fs.readFileSync(path.join(__dirname,'../service-worker.js'),'utf8')
 const {release}=require('./release_contract.js');
 const shell=v=>'dairyai-shell-v'+v+'-safe-update';
 const priorKeys=[-4,-3,-2,-1,0,1].map(delta=>shell(Number(release)+delta));
-function fixture(votes,change=false){
+function fixture(votes,change=false,urls=[]){
  const events={},messages=[];let activations=0,listCalls=0;
- const clients=votes.map((vote,i)=>({id:String(i),type:'window',url:'https://dairy.test/farmer/',postMessage(msg,ports){
+ const clients=votes.map((vote,i)=>({id:String(i),type:'window',url:urls[i]||'https://dairy.test/farmer/',postMessage(msg,ports){
    messages.push([i,msg.type]);if(msg.type==='DAIRYAI_PREPARE_UPDATE'&&vote!==null){ports[0].postMessage({id:msg.id,ok:vote});ports[0].close();}
  }}));
  const self={location:{origin:'https://dairy.test'},addEventListener:(k,f)=>events[k]=f,
@@ -74,9 +74,9 @@ test('mixed shell bytes fail staging rather than deleting previous release cache
  const events={},deleted=[];
  vm.runInNewContext(source,{self:{addEventListener:(k,f)=>events[k]=f},console:{warn(){}},crypto:webcrypto,Uint8Array,
   caches:{open:async()=>({put:async()=>{}}),delete:async key=>deleted.push(key)},
-  fetch:async url=>url==='/api/version'?{ok:true,json:async()=>({pwa_release:release,schema_ready:true,offline_payload_versions:[1,2],assets:{}})}:new Response('wrong release')});
+  fetch:async url=>url==='/api/version'?{ok:true,json:async()=>({pwa_release:release,schema_ready:true,shell_ready:true,offline_payload_versions:[1,2],shell_assets:{'/owner/':'wrong'}})}:new Response('wrong release')});
  let installation;events.install({waitUntil:p=>installation=p});
- await assert.rejects(installation,/Mixed or incomplete DairyAI asset/);
+ await assert.rejects(installation,/Missing DairyAI asset digest|Mixed or incomplete DairyAI asset/);
  assert.deepEqual(deleted,[shell(release)]);
 });
 
@@ -96,4 +96,14 @@ test('actual older update manager can activate the staged worker', {skip:!proces
    await settle();assert.ok(opened,directory+' legacy prompt opened');await opened.opts.onAction(opened.h);await work;await settle();
    assert.equal(f.activations,1,directory);assert.equal(reloads,1,directory+' reload after controllerchange');
  }
+});
+
+test('a diagnostic version tab never blocks an otherwise safe role update',async()=>{
+ const f=fixture([true,null],false,['https://dairy.test/owner/','https://dairy.test/api/version']);
+ await f.request();assert.equal(f.activations,1);
+ assert.deepEqual(f.messages,[[0,'DAIRYAI_PREPARE_UPDATE']]);
+ const old=fixture([null,null],false,['https://dairy.test/collector/','https://dairy.test/api/version']);
+ await old.request('DAIRYAI_ACTIVATE_UPDATE');assert.equal(old.activations,1);
+ const busy=fixture([true,false,null],false,['https://dairy.test/owner/','https://dairy.test/collector/','https://dairy.test/api/version']);
+ await busy.request();assert.equal(busy.activations,0);
 });

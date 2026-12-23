@@ -975,6 +975,13 @@
     if(role==='farmer'&&!demo)void loadBillHistory();
     if(role==='collector')collectorPage();else if(role==='owner')ownerPage();else farmerPage();
   }
-  if(role==='farmer')window.DairyAIUpdateGuard=()=>({home:state.farmerTab==='home'&&!!state.session,blocked:!!farmerWritesInFlight||!!document.querySelector('.farmer-modal:not([hidden]),.farmer-sheet:not([hidden])')});
+  if(role==='farmer')window.DairyAIUpdateGuard=()=>{
+    const modal=!!document.querySelector('.farmer-modal:not([hidden]),.farmer-sheet:not([hidden])');
+    // Farmer home, bills and inbox are read-only outside the editors.
+    const recovery=root.querySelector('.farmer-recovery');
+    const recoverySafe=!!recovery&&!farmerLoadPromise&&!root.querySelector('#farmerInviteInput')?.value;
+    const home=!!state.session&&['home','bills','messages'].includes(state.farmerTab)||recoverySafe;
+    return {home,blocked:!!farmerWritesInFlight||modal};
+  };
   loadRole();
 })();
