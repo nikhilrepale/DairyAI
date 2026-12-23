@@ -369,20 +369,79 @@
     const timer=setInterval(()=>{void update().catch(()=>{})},15000);
     try{await run();return true;}finally{clearInterval(timer);await update(true).catch(()=>{});}
   }
+  // A saved typing draft is not a submitted outbox operation. Read both atomically.
+  async function pendingSnapshot(scope){
+    if(!scope)throw Error('Missing account scope');
+    const database=await db();
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readonly'),store=tx.objectStore(STORE);
+      const rows=kind=>store.getAll(IDBKeyRange.bound(kind+'|'+scope+'|',kind+'|'+scope+'|\uffff'));
+      const queue=rows('outbox'),drafts=rows('draft'),archives=rows('archive');
+      tx.oncomplete=()=>resolve({queue:queue.result,drafts:drafts.result.map(r=>r.draft),archives:archives.result});
+      tx.onabort=tx.onerror=()=>reject(tx.error||Error('Pending records read failed'));
+    });
+  }
+  // Compare the exact payload shown to the owner, move atomically, and retain every field.
+  // Never discard a submitted operation that has not reached a definitive review state.
+  async function archivePending(scope,kind,expected){
+    if(!scope||!['draft','outbox'].includes(kind)||!expected)throw Error('Invalid recovery request');
+    const id=kind==='draft'?expected.key:expected.id;
+    if(!id)throw Error('Missing recovery record');
+    const database=await db(),key=kind+'|'+scope+'|'+id;
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),req=store.get(key);
+      let archived=false;
+      req.onsuccess=()=>{
+        const row=req.result;
+        if(!row||JSON.stringify(kind==='draft'?row.draft:row)!==JSON.stringify(expected))return;
+        if(kind==='outbox'&&(!row.error||row.retry_exhausted))return;
+        const archiveKey='archive|'+scope+'|'+Date.now()+'|'+Math.random()+'|'+kind+'|'+id;
+        store.put({key:archiveKey,scope,kind,source:row,archived_at:new Date().toISOString()});
+        store.delete(key);archived=true;
+      };
+      tx.oncomplete=()=>resolve(archived);tx.onerror=tx.onabort=()=>reject(tx.error||Error('Could not preserve record'));
+    });
+  }
+  async function retryPending(scope,expected){
+    if(!scope||!expected?.id)throw Error('Invalid retry');
+    const database=await db(),key='outbox|'+scope+'|'+expected.id;
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),req=store.get(key);
+      let updated=false;
+      req.onsuccess=()=>{const row=req.result;if(!row?.error||JSON.stringify(row)!==JSON.stringify(expected))return;
+        store.put({...row,error:null,retry_exhausted:false,next_attempt_at:0});updated=true;};
+      tx.oncomplete=()=>resolve(updated);tx.onerror=tx.onabort=()=>reject(tx.error||Error('Retry failed'));
+    });
+  }
+  async function restoreDraft(scope,archiveKey){
+    if(!scope||!archiveKey.startsWith('archive|'+scope+'|'))throw Error('Invalid recovery record');
+    const database=await db();
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readwrite'),store=tx.objectStore(STORE),req=store.get(archiveKey);
+      let restored=false;
+      req.onsuccess=()=>{
+        const row=req.result,source=row?.source;
+        if(row?.kind!=='draft'||!source?.key?.startsWith('draft|'+scope+'|'))return;
+        const current=store.get(source.key);
+        current.onsuccess=()=>{if(current.result)return;store.put(source);store.delete(archiveKey);restored=true;};
+      };
+      tx.oncomplete=()=>resolve(restored);tx.onerror=tx.onabort=()=>reject(tx.error||Error('Restore failed'));
+    });
+  }
   async function recoverySnapshot(scope){
     if(!scope)throw Error('Missing account scope');
     const database=await db();
     return new Promise((resolve,reject)=>{
       const tx=database.transaction(STORE,'readonly'),store=tx.objectStore(STORE);
       const rows=kind=>store.getAll(IDBKeyRange.bound(kind+'|'+scope+'|',kind+'|'+scope+'|\uffff'));
-      const queue=rows('outbox'),drafts=rows('draft'),receipts=rows('ack');
+      const queue=rows('outbox'),drafts=rows('draft'),receipts=rows('ack'),archives=rows('archive');
       tx.oncomplete=()=>resolve({format:'dairyai-recovery-v1',scope,
-        queue:queue.result,drafts:drafts.result,receipts:receipts.result,exported_at:new Date().toISOString()});
+        queue:queue.result,drafts:drafts.result,receipts:receipts.result,archives:archives.result,exported_at:new Date().toISOString()});
       tx.onerror=tx.onabort=()=>reject(tx.error||Error('Recovery read failed'));
     });
   }
   async function askForDurableStorage(){
     return navigator.storage?.persist ? !!(await navigator.storage.persist()) : false;
   }
-  window.DairyAIOwnerOffline = Object.freeze({get, getSnapshot, revision, put, affectsRead, invalidateWrite, invalidateFinancial, queueAcknowledgeMany, queueAndAcks, ackRetire, getSession, putSession, clearScope, clearSession, queueWrite, enqueueMilk, findMilk, rememberMilk, queueList, queueRemove, draftWrite, draftList, withSyncLock, recoverySnapshot, askForDurableStorage});
+  window.DairyAIOwnerOffline = Object.freeze({get, getSnapshot, revision, put, affectsRead, invalidateWrite, invalidateFinancial, queueAcknowledgeMany, queueAndAcks, ackRetire, getSession, putSession, clearScope, clearSession, queueWrite, enqueueMilk, findMilk, rememberMilk, queueList, queueRemove, draftWrite, draftList, withSyncLock, pendingSnapshot, archivePending, retryPending, restoreDraft, recoverySnapshot, askForDurableStorage});
 })();

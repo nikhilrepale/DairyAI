@@ -47,5 +47,5 @@ test('single-row view is explicitly mobile-keyboard scoped; no input copies or n
  assert.match(app,/termUI.visible=new Map\(list.map/);
  assert.match(app,/termFocusCell\(next\)/);
  assert.match(app,/data-toggle-term-future/);
- assert.match(app,/summary.textContent=message/);
+ assert.match(app,/ownerPendingLabel\(p\)/);
 });

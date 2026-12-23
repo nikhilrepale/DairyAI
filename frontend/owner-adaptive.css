@@ -2069,3 +2069,12 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 .v479-bank-list .moneyline{gap:8px;align-items:center}
 #v479BillingControls .actions{flex-wrap:wrap;gap:6px;margin:8px 0}
 #v479BillingControls .notice{margin:8px 0}
+
+/* v480: distinguish durable drafts, submitted outbox, and explicitly preserved records. */
+.v480-pending{display:grid;gap:10px}
+.v480-pending section{background:#f3f7f3;border:1px solid #dce7df;border-radius:8px;padding:10px;display:flex;flex-wrap:wrap;gap:8px}
+.v480-pending section p{flex-basis:100%;margin:0;overflow-wrap:anywhere}
+.v480-pending details section{margin-top:8px}
+.v480-pending .btn{white-space:normal;min-height:40px}
+#v480BillingPending:empty{display:none}
+#v480BillingPending .btn{width:100%;white-space:normal;margin:6px 0}

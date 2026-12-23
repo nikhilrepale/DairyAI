@@ -84,7 +84,7 @@ test('actual older update manager can activate the staged worker', {skip:!proces
  const previous=process.env.DAIRYAI_PREVIOUS_FRONTENDS.split(path.delimiter);
  for(const directory of previous){
    const old=fs.readFileSync(path.join(directory,'pwa-update.js'),'utf8');
-   const f=fixture([null]);let reloads=0,work,opened;
+   const auto=old.includes('DAIRYAI_REQUEST_SAFE_UPDATE'),f=fixture([auto?true:null]);let reloads=0,work,opened;
    const events={},settle=()=>new Promise(resolve=>setImmediate(resolve));
    const waiting={state:'installed',postMessage(msg){work=f.request(msg.type).then(async()=>{if(f.activations){reg.waiting=null;await events.controllerchange();}})}};
    const reg={waiting,update:async()=>{},addEventListener(){}};
@@ -93,7 +93,7 @@ test('actual older update manager can activate the staged worker', {skip:!proces
     DairyAIPrompt:{roleFor:()=> 'farmer',names:{farmer:'Farmer'},busy:()=>false,open(opts){opened={opts,h:{button:{},showHelp(){},close(){}}};return opened.h;}}};
    const document={hidden:false,activeElement:null,querySelector:()=>null,getElementById:()=>null,createElement:()=>({style:{},setAttribute(){},remove(){}}),body:{append(){}},addEventListener(){}};
    vm.runInNewContext(old,{window,document,navigator:{serviceWorker:sw,onLine:true},location:{reload(){reloads++}},fetch:async()=>({ok:true,json:async()=>({pwa_release:release})}),setTimeout:()=>1,clearTimeout(){},setInterval(){},Date,Promise});
-   await settle();assert.ok(opened,directory+' legacy prompt opened');await opened.opts.onAction(opened.h);await work;await settle();
+   await settle();if(!auto){assert.ok(opened,directory+' legacy prompt opened');await opened.opts.onAction(opened.h);}else{assert.equal(opened,undefined);assert.ok(work,directory+' automatic activation requested');}await work;await settle();
    assert.equal(f.activations,1,directory);assert.equal(reloads,1,directory+' reload after controllerchange');
  }
 });
