@@ -22,7 +22,7 @@ from .finance_v39 import ProfileDifferenceIn, save_profile_difference
 from ..schemas import FeedSaleIn
 from ..models import (Customer, User, DairyMembership, DairyCenter, CenterCollector,
                       CenterFarmer, FarmerMasterProfile, FarmerCowId, DairyBankBranch,
-                      Advance, AnamatEntry, LedgerEntry, FarmerMilkDifference, FarmerLitreGhasara, Dairy, BillingPeriod)
+                      Advance, AnamatEntry, LedgerEntry, FarmerMilkDifference, FarmerLitreGhasara, Dairy, BillingPeriod, FarmerAnamatRule)
 from ..security import EcosystemDep, TenantContext, hash_password, require_v3_roles, validate_regular_password
 from ..services.audit import record_audit
 from ..services.master_codes import center_code, find_or_create_named_center
@@ -327,7 +327,14 @@ def farmer_profile(farmer_id:int,ctx:Manage,db:Session=Depends(get_db)):
     from ..models import DairyBakshisRule,FarmerBakshisRule
     policy=db.query(DairyBakshisRule).filter_by(dairy_id=ctx.dairy.id).order_by(DairyBakshisRule.effective_from.desc()).first()
     bonus=db.query(FarmerBakshisRule).filter_by(dairy_id=ctx.dairy.id,farmer_id=farmer_id).order_by(FarmerBakshisRule.effective_from.desc()).first()
+    anamat_rules=db.query(FarmerAnamatRule).filter_by(dairy_id=ctx.dairy.id,farmer_id=farmer_id).order_by(FarmerAnamatRule.effective_from.desc()).all()
+    from ..services.bakshis import today as india_today
+    active_anamat=next((r for r in anamat_rules if r.effective_from<=india_today()),None)
+    scheduled_anamat=next((r for r in anamat_rules if r.effective_from>india_today()),None)
     return {'id':farmer.id,'code':farmer.code,'name':farmer.name,'phone':farmer.phone,'village':farmer.village,
+            'anamat_effective_from':str(anamat_rules[0].effective_from) if anamat_rules else None,
+            'anamat_scheduled_from':str(scheduled_anamat.effective_from) if scheduled_anamat else None,
+            'anamat_current_rate':str(active_anamat.per_litre) if active_anamat else None,
             'whatsapp_phone':farmer.whatsapp_phone or '', 'payout_method':farmer.payout_method,
             'center_id':farmer_center(db,ctx.dairy.id,farmer_id),
             'government_farmer_id':profile.govt_farmer_id if profile else '',
@@ -354,6 +361,7 @@ class FarmerProfileUpdate(BaseModel):
     annual_interest_rate: Decimal | None = Field(default=None, ge=0, le=100, max_digits=8, decimal_places=4)
     term_interest_rate: Decimal | None = Field(default=None, ge=0, le=100, max_digits=8, decimal_places=4)
     financial_effective_from: date | None = None
+    anamat_apply_current_term: bool = False
     cow_ids: list[str] = Field(default_factory=list,max_length=30)
     pan: str | None = None
     aadhaar_last4: str | None = None
@@ -512,6 +520,10 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
             financial_effective_from=(next_profile_financial_date(db,ctx.dairy.id) if body.auto_financial_effective and body.financial_effective_from is None else body.financial_effective_from),verified=body.verified,
             pan_encrypted=pan_encrypted,aadhaar_encrypted=aadhaar_encrypted,
             aadhaar_last4=body.aadhaar_number[-4:] if aadhaar_encrypted else body.aadhaar_last4))
+        if body.bachat_per_litre > 0:
+            db.add(FarmerAnamatRule(dairy_id=ctx.dairy.id,farmer_id=farmer.id,
+                effective_from=max(next_profile_financial_date(db,ctx.dairy.id),body.financial_effective_from or date.min),
+                per_litre=body.bachat_per_litre))
         for cow_id in body.cow_ids:
             db.add(FarmerCowId(dairy_id=ctx.dairy.id,farmer_id=farmer.id,cow_id=cow_id))
         if body.bank_details:
@@ -730,8 +742,7 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
     If bank data is supplied, validation happens before any farmer mutation.
     """
     did = ctx.dairy.id
-    if body.ghasara is not None or body.difference is not None or body.auto_financial_effective or body.bakshis_mode is not None:
-        db.query(Dairy).filter_by(id=did).with_for_update().one()
+    db.query(Dairy).filter_by(id=did).with_for_update().one()
     farmer = (db.query(Customer).filter_by(dairy_id=did, id=farmer_id, active=True)
               .with_for_update().first())
     if farmer is None:
@@ -801,13 +812,20 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
             if policy: effective=max(effective,policy.effective_from)
             last_priced=db.query(func.max(V3MilkCollection.collection_date)).join(V3MilkValuation,V3MilkValuation.collection_id==V3MilkCollection.id).filter(
                 V3MilkCollection.dairy_id==did,V3MilkCollection.farmer_id==farmer_id).scalar()
-            if last_priced and last_priced>=effective:effective=last_priced+timedelta(days=1)
+            from ..models import ScanRow, ScanBatch
+            last_legacy=db.query(func.max(ScanRow.collection_date)).join(ScanBatch).filter(
+                ScanRow.dairy_id==did,ScanBatch.dairy_id==did,ScanRow.customer_id==farmer_id,
+                ScanBatch.kind.in_(['milk','MILK_REGISTER']),ScanRow.approved.is_(True)).scalar()
+            for priced_day in (last_priced,last_legacy):
+                if priced_day and priced_day>=effective:effective=priced_day+timedelta(days=1)
             if latest and latest.effective_from>=effective:effective=latest.effective_from
             if latest and latest.effective_from==effective:latest.mode=body.bakshis_mode
             else: db.add(FarmerBakshisRule(dairy_id=did,farmer_id=farmer_id,effective_from=effective,mode=body.bakshis_mode))
             record_audit(db,did,ctx.user.id,'farmer_bakshis_mode_saved','customer',farmer_id,
                 {'mode':body.bakshis_mode,'effective_from':str(effective)})
     profile.milk_category = body.milk_category
+    from ..services.anamat_rules import schedule_anamat
+    schedule_anamat(db,ctx,farmer_id,profile,body.bachat_per_litre,current_term=body.anamat_apply_current_term)
     profile.bachat_per_litre = body.bachat_per_litre
     if 'annual_interest_rate' in body.model_fields_set:
         profile.annual_interest_rate = body.annual_interest_rate
@@ -876,13 +894,16 @@ def update_owner_farmer_contact(
 
 @router.put('/farmer-profiles/{farmer_id}')
 def update_farmer_profile(farmer_id:int,body:FarmerProfileUpdate,ctx:Manage,db:Session=Depends(get_db)):
+    db.query(Dairy).filter_by(id=ctx.dairy.id).with_for_update().one()
     require_farmer_access(db,ctx,farmer_id)
-    profile=db.query(FarmerMasterProfile).filter_by(dairy_id=ctx.dairy.id,farmer_id=farmer_id).first()
+    profile=db.query(FarmerMasterProfile).filter_by(dairy_id=ctx.dairy.id,farmer_id=farmer_id).with_for_update().first()
     if profile is None:
         profile=FarmerMasterProfile(dairy_id=ctx.dairy.id,farmer_id=farmer_id)
         db.add(profile)
     profile.govt_farmer_id=body.government_farmer_id.strip()
     profile.milk_category=body.milk_category
+    from ..services.anamat_rules import schedule_anamat
+    schedule_anamat(db,ctx,farmer_id,profile,body.bachat_per_litre,current_term=body.anamat_apply_current_term)
     profile.bachat_per_litre=body.bachat_per_litre
     if 'annual_interest_rate' in body.model_fields_set:
         profile.annual_interest_rate=body.annual_interest_rate
@@ -1280,11 +1301,12 @@ def farmer_self_profile(ctx: EcosystemDep, db: Session = Depends(get_db)):
         raise HTTPException(404, 'Farmer not found')
     profile = db.query(FarmerMasterProfile).filter_by(dairy_id=ctx.dairy.id, farmer_id=farmer.id).first()
     cows = db.query(FarmerCowId.cow_id).filter_by(dairy_id=ctx.dairy.id, farmer_id=farmer.id).all()
+    from ..services.anamat_rules import current_anamat_rate
     return {
         'code': farmer.code, 'name': farmer.name,
         'government_farmer_id': profile.govt_farmer_id if profile else '',
         'milk_category': profile.milk_category if profile else 'COW1',
-        'bachat_per_litre': str(profile.bachat_per_litre) if profile else '0',
+        'bachat_per_litre': str(current_anamat_rate(db,ctx.dairy.id,farmer.id,profile)),
         'cow_ids': [c[0] for c in cows],
         'verified': bool(profile.verified) if profile else False,
     }

@@ -341,7 +341,7 @@ def approve_quality(collection_id: int, body: QualityIn, context: QualityRole, d
         collection.delivery_state = 'SENT'  # legacy immediate-notification API
         collection.version += 1
         notify(db, context, collection, 'QUALITY_CONFIRMED', 'दुधाची गुणवत्ता तपासली',
-               f'{collection.quantity_litres} L | FAT {body.fat} | SNF {body.snf} | ₹{amount}')
+               __import__('app.services.milk_display',fromlist=['milk_message']).milk_message(collection.collection_date,collection.shift,collection.quantity_litres,body.fat,body.snf,rate,amount))
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -621,7 +621,7 @@ def _correction_audits(db, dairy_id, farmer_id, ids):
         AuditLog.dairy_id == dairy_id,
         AuditLog.entity_type == 'v3_milk_collection',
         AuditLog.entity_id.in_([str(i) for i in ids]),
-        AuditLog.action.in_(['term_milk_corrected','v3_collection_quantity_corrected',
+        AuditLog.action.in_(['term_milk_corrected','v3_collection_quantity_corrected','milk_rate_corrected_for_bakshis',
                              'v3_quality_prepared','v3_confirmed_and_sent','v3_earnings_queued'])
     ).order_by(AuditLog.id).all()
     # A note belongs to the farmer; additionally require current ownership before
@@ -662,7 +662,7 @@ def _notice_correction(audits, kind):
         before = d.get('before') or d.get('previous') or {'litres': d.get('from')}
         after = d.get('after') or d.get('new') or {'litres': d.get('to')}
         if kind.startswith('MILK_CORRECTED_V'):
-            if v == revision and audit.action in ('term_milk_corrected','v3_collection_quantity_corrected'):
+            if v == revision and audit.action in ('term_milk_corrected','v3_collection_quantity_corrected','milk_rate_corrected_for_bakshis'):
                 first, last, reason = before, after, d.get('reason')
                 break
             continue

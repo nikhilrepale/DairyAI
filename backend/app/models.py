@@ -850,6 +850,19 @@ class FarmerMasterProfile(Base):
                       CheckConstraint("milk_category IN ('COW1','COW2','BUFFALO')",name='ck_farmer_category'),
                       CheckConstraint('bachat_per_litre >= 0',name='ck_farmer_bachat'))
 
+class FarmerAnamatRule(Base):
+    __tablename__ = 'farmer_anamat_rules'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    effective_from = Column(Date, nullable=False)
+    per_litre = Column(Numeric(10,3), nullable=False)
+    __table_args__ = (
+        UniqueConstraint('dairy_id','farmer_id','effective_from',name='uq_farmer_anamat_date'),
+        CheckConstraint('per_litre >= 0',name='ck_farmer_anamat_rate'),
+    )
+
+
 class FarmerCowId(Base):
     __tablename__ = 'farmer_cow_ids'
     id = Column(Integer, primary_key=True)

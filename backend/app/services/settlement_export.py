@@ -56,17 +56,21 @@ def _cell(col: int, row: int, value, *, numeric=False, header=False, litres=Fals
     return f'<c r="{ref}" t="inlineStr"{style}><is><t xml:space="preserve">{escape(safe, {"\"": "&quot;", "'": "&apos;"})}</t></is></c>'
 
 
-def build_settlement_xlsx(bills: list[dict], start: str, end: str) -> bytes:
+def build_settlement_xlsx(bills: list[dict], start: str, end: str, *, trial=False) -> bytes:
     """Excel-only report of immutable snapshots; includes cash/unbanked farmers."""
     if not bills:
         raise ValueError('No finalized farmer bills available to export')
+    headers=('TRIAL - NOT FOR PAYMENT',)+HEADERS+('Original Milk Amount','Trial Milk Price Change') if trial else HEADERS
+    fields=('trial_marker',)+FIELDS+('trial_original_milk_amount','trial_milk_price_change') if trial else FIELDS
     rows=['<row r="1" ht="26" customHeight="1">'+''.join(
-        _cell(index,1,title,header=True) for index,title in enumerate(HEADERS,1))+'</row>']
+        _cell(index,1,title,header=True) for index,title in enumerate(headers,1))+'</row>']
     for row_index,bill in enumerate(bills,2):
         values=[]
         period_date_index=0
-        for field in FIELDS:
-            if field is None:
+        for field in fields:
+            if field=='trial_marker':
+                values.append('SAMPLE ONLY - NOT FOR PAYMENT')
+            elif field is None:
                 values.append(start if period_date_index == 0 else end)
                 period_date_index += 1
             elif field=='payout' and 'payout' not in bill:
@@ -85,15 +89,16 @@ def build_settlement_xlsx(bills: list[dict], start: str, end: str) -> bytes:
                 values.append(bill.get(field))
             else: values.append(bill.get(field) or '0')
         rows.append(f'<row r="{row_index}">'+''.join(
-            _cell(i,row_index,val,numeric=(i>=6),litres=FIELDS[i-1] in ('litres','ghasara_litres')) for i,val in enumerate(values,1))+'</row>')
+            _cell(i,row_index,val,numeric=(i>=(7 if trial else 6)),litres=fields[i-1] in ('litres','ghasara_litres')) for i,val in enumerate(values,1))+'</row>')
     widths=[15,32,22,16,16,12,18,18,16,18,17,16,18,17,18,20,18,18,18,18,18,18,18,18,16,20]+[22]*(len(HEADERS)-26)
+    if trial:widths=[34]+widths+[22,22]
     cols=''.join(f'<col min="{i}" max="{i}" width="{w}" customWidth="1"/>'
                  for i,w in enumerate(widths,1))
     worksheet=('<?xml version="1.0" encoding="UTF-8"?>'
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
       '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
       '<cols>'+cols+'</cols><sheetData>'+''.join(rows)+'</sheetData>'
-      f'<autoFilter ref="A1:{_column(len(HEADERS))}{len(bills)+1}"/></worksheet>')
+      f'<autoFilter ref="A1:{_column(len(headers))}{len(bills)+1}"/></worksheet>')
     types=('<?xml version="1.0" encoding="UTF-8"?>'
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
@@ -107,7 +112,7 @@ def build_settlement_xlsx(bills: list[dict], start: str, end: str) -> bytes:
     book=('<?xml version="1.0" encoding="UTF-8"?>'
       '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
       'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-      '<sheets><sheet name="Farmer Settlements" sheetId="1" r:id="rId1"/></sheets></workbook>')
+      '<sheets><sheet name="' + ('TRIAL - Not for payment' if trial else 'Farmer Settlements') + '" sheetId="1" r:id="rId1"/></sheets></workbook>')
     bookrels=('<?xml version="1.0" encoding="UTF-8"?>'
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
       '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'

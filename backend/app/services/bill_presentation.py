@@ -111,6 +111,10 @@ def bill_breakdown(b):
                 if not due:
                     continue
                 row_label = ('मागील '+label+' बाकी') if origin=='old' and category!='legacy' else label
+                if category=='anamat' and origin=='new':
+                    rates={dec(r['rate']) for r in b.get('anamat_rate_details',[])}
+                    if len(rates)==1:
+                        row_label += ' ('+short_number(next(iter(rates)))+' ₹/लि.)'
                 if category=='ghasara' and origin=='new':
                     row_label += ' ('+short_number(b.get('ghasara_litres'))+' लि.)'
                 finance_deductions.append({'label':row_label, 'due':str(due),

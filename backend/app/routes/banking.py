@@ -3,12 +3,12 @@ import hashlib
 from datetime import date
 import re
 from decimal import Decimal
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from ..database import get_db
-from ..models import Customer, CustomerBill, BillingPeriod, BankPaymentExport, CashBillPayment, PlatformFeeAllocation, PlatformConfiguration
+from ..models import Dairy, Customer, CustomerBill, BillingPeriod, BankPaymentExport, CashBillPayment, PlatformFeeAllocation, PlatformConfiguration
 from ..security import OwnerManagerDep, OwnerDep
 from ..services.audit import record_audit
 from ..services.bank_branches import remember_branch
@@ -47,15 +47,32 @@ def set_dairy_account(body:AccountIn,context:OwnerDep,db:Session=Depends(get_db)
     db.commit()
     return masked_details(_decode(context.dairy.bank_details_encrypted))
 
+@router.post('/customers/import-accounts')
+async def bulk_bank_accounts(context:OwnerDep, file:UploadFile=File(...),
+        mapping:str=Form('{}'), commit:bool=Form(False), expected_digest:str=Form(''),
+        db:Session=Depends(get_db)):
+    import json
+    from starlette.concurrency import run_in_threadpool
+    from ..services.bank_account_import import import_accounts
+    from ..services.farmer_import import MAX_BYTES
+    try:
+        mappings=json.loads(mapping)
+        if not isinstance(mappings,dict) or len(mappings)>1000:raise ValueError()
+    except (ValueError,TypeError):
+        raise HTTPException(422,'Invalid collection center mapping')
+    payload=await file.read(MAX_BYTES+1)
+    return await run_in_threadpool(import_accounts,db,context,payload,file.filename or '',mappings,commit,expected_digest)
+
 @router.get('/customers/{customer_id}')
 def customer_bank(customer_id:int,context:OwnerManagerDep,db:Session=Depends(get_db)):
-    farmer=db.query(Customer).filter_by(id=customer_id,dairy_id=context.dairy.id,active=True).first()
+    farmer=db.query(Customer).filter_by(id=customer_id,dairy_id=context.dairy.id).first()
     if farmer is None: raise HTTPException(404,'Farmer not found')
     return masked_details(_decode(farmer.bank_details_encrypted))
 
 @router.put('/customers/{customer_id}')
 def set_customer_bank(customer_id:int,body:AccountIn,context:OwnerManagerDep,db:Session=Depends(get_db)):
-    farmer=db.query(Customer).filter_by(id=customer_id,dairy_id=context.dairy.id,active=True).first()
+    db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
+    farmer=db.query(Customer).filter_by(id=customer_id,dairy_id=context.dairy.id).with_for_update().first()
     if farmer is None:raise HTTPException(404,'Farmer not found')
     farmer.bank_details_encrypted=_store(body)
     remember_branch(db, context.dairy.id, validate_details(body.model_dump()))

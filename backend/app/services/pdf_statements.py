@@ -218,12 +218,23 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False):
     story = [line_table([[_label(identity,heading), _label(dairy,body)],
                          [_label(period_label(entry['start'],entry['end']),body), _label('दूध बिल',body)]],
                         [width*.64,width*.36])]
+    if b.get('trial'):
+        story.append(_label('नमुना बिल / TRIAL - NOT FOR PAYMENT',heading))
+        story.append(_label('चाचणी हिशोब; मूळ नोंदी व संदेश बदललेले नाहीत.',body))
+        if dec(b.get('trial_milk_price_change')):
+            story.append(_label('मूळ दूध रक्कम '+_money(dec(b['trial_original_milk_amount']))+' / चाचणी दर फरक '+_money(dec(b['trial_milk_price_change'])),body))
     days = calendar_days(entry['start'],entry['end'],b.get('milk_lines'))
     multiline = str(entry['start'])[:7] != str(entry['end'])[:7]
     day_label = lambda day: display_date(day)[:5] if multiline else day[-2:]
     metrics = ('लि.', 'FAT', 'SNF', 'दर ₹', 'रक्कम ₹')
     def cells(item):
-        return [_label(val(item.get(field), 3 if field in ('litres','fat','snf') else 2), cell)
+        def display(field):
+            value=item.get(field)
+            if field=='rate' and value not in (None,''):
+                whole,_,fraction=short_number(value).partition('.')
+                return whole+'.'+fraction.ljust(2,'0')
+            return val(value,3 if field in ('litres','fat','snf') else 2)
+        return [_label(display(field), cell)
                 for field in ('litres','fat','snf','rate','amount')] if item else [_label('—',cell)]*5
     # Milk type is retained whenever multiple entries/shift or buffalo milk.
     def type_label(item):
@@ -303,11 +314,12 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False):
         story.append(_label('जुन्या बिलाचा संपूर्ण तपशील उपलब्ध नाही. मूळ अंतिम रक्कम कायम आहे; डेअरीकडे पडताळा.',body))
     payable=dec(breakdown['payable'])
     final_label='डेअरीला द्यायची रक्कम' if payable<0 else 'तुम्हाला मिळणारी रक्कम' if payable>0 or breakdown['version']==458 else 'हिशोब शून्य'
+    if b.get('trial'): final_label='नमुना देय (प्रत्यक्ष भरणा नाही)'
     final_amount_style = ParagraphStyle('FinalAmount',parent=heading,alignment=TA_RIGHT)
     story.append(line_table([[_label(final_label,heading),_label(_money(abs(payable)),final_amount_style)]],
                             [width*.68,width*.32],[('BACKGROUND',(0,0),(-1,-1),_PALE)]))
     story.append(_label('अक्षरी: '+marathi_rupees(abs(payable)),body))
-    if compact:
+    if compact and not b.get('trial'):
         story.append(_label('शेतकरी सही: __________________',body))
     return story
 
@@ -360,7 +372,16 @@ def build_farmer_bills_pdf(dairy, bills, *, compact=True, shaping=True):
     buffer=BytesIO()
     doc=SimpleDocTemplate(buffer,pagesize=A4,leftMargin=margin,rightMargin=margin,
                           topMargin=margin,bottomMargin=margin,title='DairyAI Bill',author='DairyAI')
-    doc.build(story)
+    if any(entry['snapshot'].get('trial') for entry in bills):
+        def mark_trial(canvas, _doc):
+            canvas.saveState()
+            canvas.setFont('Helvetica-Bold',9)
+            canvas.setFillColor(colors.HexColor('#8e372e'))
+            canvas.drawCentredString(A4[0]/2,12,'TRIAL - SAMPLE ONLY - NOT FOR PAYMENT')
+            canvas.restoreState()
+        doc.build(story,onFirstPage=mark_trial,onLaterPages=mark_trial)
+    else:
+        doc.build(story)
     return buffer.getvalue()
 
 

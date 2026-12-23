@@ -13,6 +13,7 @@
  const matches=(f,q)=>{const term=String(q||'').replace(/[०-९]/g,c=>String(c.charCodeAt(0)-0x966)).trim().toLowerCase();return /^\d+$/.test(term)?String(f.code)===term:(String(f.code)+' '+f.name).toLowerCase().includes(term);};
  const editable=row=>!!row&&row.editable!==false&&(!row.collection_id||row.status==='RECEIVED');
  const canEdit=row=>editable(row)&&!['syncing','review'].includes(row.localState)&&!pendingFor(row)?.sync_attempted;
+ const qualityFmt=v=>v==null||v===''?'—':String(v).includes('.')?(String(v).replace(/0+$/,'').replace(/\.$/,'.0')):String(v)+'.0';
  const fmt=(v,places=3)=>v==null||v===''?'—':Number.isFinite(Number(v))?Number(v).toFixed(places).replace(/\.?0+$/,''):'—';
  const pageSize=7;
  const sample=[{id:11,code:'101',name:'गणेश पाटील',milk_category:'COW1',litres:'8.500',collection_id:11,version:1,status:'RECEIVED'},{id:12,code:'102',name:'सुनिता शिंदे',milk_category:'COW2',litres:'7.000',collection_id:12,version:1,status:'RECEIVED'},{id:13,code:'103',name:'विठ्ठल जाधव',milk_category:'BUFFALO',litres:null,collection_id:null,version:null,status:'EMPTY'},{id:14,code:'104',name:'मंगला कदम',milk_category:'COW1',litres:'6.500',collection_id:14,version:1,status:'RECEIVED'},{id:15,code:'105',name:'राहुल मोरे',milk_category:'COW2',litres:null,collection_id:null,version:null,status:'EMPTY'}];
@@ -458,7 +459,7 @@
  }
  function singleRow(g,e,editing=false){
    const tag=editing?'button':'div',attrs=editing?` type="button" data-edit-today="${g.id}" data-edit-milk-type="${esc(e.milk_type)}" aria-label="${esc(g.name)} दूध नोंद बदला"`:'';
-   return `<${tag}${attrs} class="v471-single-row ${editing?'v471-editable':''}"><strong>${esc(g.code)} · ${esc(g.name)}</strong><span>${fmt(e.litres)}</span><span>${fmt(e.fat)}</span><span>${fmt(e.snf)}</span><span>${fmt(e.rate,2)}</span><b>${e.amount==null?'—':'₹'+fmt(e.amount,2)}</b></${tag}>`;
+   return `<${tag}${attrs} class="v471-single-row ${editing?'v471-editable':''}"><strong>${esc(g.code)} · ${esc(g.name)}</strong><span>${fmt(e.litres)}</span><span>${qualityFmt(e.fat)}</span><span>${qualityFmt(e.snf)}</span><span>${fmt(e.rate,2)}</span><b>${e.amount==null?'—':'₹'+fmt(e.amount,2)}</b></${tag}>`;
  }
  const registerHead=()=>'<div class="v471-single-row v471-register-head"><strong>रोल · शेतकरी</strong><span>लिटर</span><span>FAT</span><span>SNF</span><span>दर</span><span>रक्कम</span></div>';
  function renderRecent(){
@@ -567,8 +568,8 @@
       <div class="entryEditor qualityEditor"><label>लिटर<input id="activeLitres" class="litres ${r.scanReview?'uncertain':''} ${r.dirty?'changed':''} ${vagueFor(r,r.draft??r.litres)?'vague-volume':''}"
          data-cell data-litre data-index="${i}" data-col="1" inputmode="decimal" enterkeyhint="next" value="${esc(r.draft??r.litres??'')}"
          ${(!editable(r)||r.localState==='syncing'||r.localState==='review'||pendingFor(r)?.sync_attempted)?'readonly title="तपासणी/समक्रमण सुरू"':''} aria-label="रोल ${esc(r.code)} लिटर"></label>
-       <label>FAT %<input class="litres" data-cell data-fat data-index="${i}" data-col="2" inputmode="decimal" enterkeyhint="next" type="number" min="0.001" max="15" step="0.001" value="${esc(r.draftFat??r.collector_fat??'')}" ${(!editable(r)||r.localState==='syncing'||r.localState==='review'||pendingFor(r)?.sync_attempted)?'readonly':''}></label>
-       <label>SNF %<input class="litres" data-cell data-snf data-index="${i}" data-col="3" inputmode="decimal" enterkeyhint="next" type="number" min="0.001" max="20" step="0.001" value="${esc(r.draftSnf??r.collector_snf??'')}" ${(!editable(r)||r.localState==='syncing'||r.localState==='review'||pendingFor(r)?.sync_attempted)?'readonly':''}></label>
+       <label>FAT %<input class="litres" data-cell data-fat data-index="${i}" data-col="2" inputmode="decimal" enterkeyhint="next" type="number" min="0.001" max="15" step="0.001" value="${esc((r.draftFat??r.collector_fat)==null||String(r.draftFat??r.collector_fat)===''?'':qualityFmt(r.draftFat??r.collector_fat))}" ${(!editable(r)||r.localState==='syncing'||r.localState==='review'||pendingFor(r)?.sync_attempted)?'readonly':''}></label>
+       <label>SNF %<input class="litres" data-cell data-snf data-index="${i}" data-col="3" inputmode="decimal" enterkeyhint="next" type="number" min="0.001" max="20" step="0.001" value="${esc((r.draftSnf??r.collector_snf)==null||String(r.draftSnf??r.collector_snf)===''?'':qualityFmt(r.draftSnf??r.collector_snf))}" ${(!editable(r)||r.localState==='syncing'||r.localState==='review'||pendingFor(r)?.sync_attempted)?'readonly':''}></label>
        <button type="button" class="saveFarmer" data-save-farmer ${!editable(r)?'disabled':''}>✓ ${verified&&!r.dirty?'पुढे':'नोंद जतन'}</button>
        <button type="button" class="outline" data-toggle-keypad title="अंक कीपॅड">⌨</button></div>
        <p class="vagueHint" role="status" ${vagueFor(r,r.draft??r.litres)?'':'hidden'}>${vagueFor(r,r.draft??r.litres)?`⚠ असामान्य दूध प्रमाण: मागील ३ दिवसांची सरासरी ${vagueFor(r,r.draft??r.litres).average.toFixed(2)} लि.; फरक ${vagueFor(r,r.draft??r.litres).difference.toFixed(2)} लि. तपासूनही जतन करता येईल.`:''}</p>

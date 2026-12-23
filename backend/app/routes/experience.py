@@ -386,6 +386,9 @@ def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(..
             'totals':{key:str(sum((dec(b.get(key,0)) for b in snapshots),ZERO)) for key in total_keys},
             'bill_count':len(snapshots),'status':'FINALIZED','period_id':existing.id,
             'owner_subscription_due':str(__import__('app.services.finance_v39',fromlist=['TermAdjustments']).TermAdjustments(db,context.dairy.id,start,end).owner_subscription)}
+    if db.query(BillingPeriod.id).filter(BillingPeriod.dairy_id==context.dairy.id,
+            BillingPeriod.status=='FINALIZED',BillingPeriod.start_date<=end,BillingPeriod.end_date>=start).first():
+        raise HTTPException(409,'This range includes finalized bills; choose an unsettled segment')
     service=SettlementService(db,context.dairy.id)
     preview=service.term_preview(start,end,isolate_issues=True)
     from ..services.bill_presentation import bill_breakdown
@@ -407,6 +410,21 @@ def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(..
         preview['totals']={k:str(sum((dec(b.get(k,0)) for b in valid),ZERO)) for k in preview['totals']}
     for key in ('total_deductions','total_earnings'):
         preview['totals'][key]=str(sum((dec(b.get(key,0)) for b in preview['bills']),ZERO))
+    from ..services.banking import decrypt_details, BankConfigurationError
+    candidates={b['customer_id'] for b in preview['bills'] if b['payout_method']=='BANK' and dec(b['payable'])>ZERO}
+    bank_issues=[]
+    if candidates:
+        for c in db.query(Customer).filter(Customer.dairy_id==context.dairy.id,Customer.id.in_(candidates)).all():
+            try:ready=bool(decrypt_details(c.bank_details_encrypted))
+            except BankConfigurationError:ready=False
+            if not ready:bank_issues.append({'customer_id':c.id,'code':c.code,'name':c.name,'reason':'Bank details missing or unavailable'})
+        try:source_ready=bool(decrypt_details(context.dairy.bank_details_encrypted))
+        except BankConfigurationError:source_ready=False
+        if not source_ready:bank_issues.insert(0,{'customer_id':None,'code':'DAIRY','name':context.dairy.name,'reason':'Set dairy debit account'})
+    from ..services.finance_v39 import beneficiary_ready
+    platform_blocked=(dec(preview['totals']['platform_fee_collected'])>0 or dec(preview.get('owner_subscription_due'))>0) and not beneficiary_ready(db)
+    preview['bank_issues']=bank_issues
+    preview['platform_bank_blocked']=platform_blocked
     if summary:
         preview['bills']=[]
     else:
@@ -420,6 +438,121 @@ def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(..
             ScanRow.collection_date.between(start,end)).scalar() or 0}
 
 
+class TrialFarmerRule(BaseModel):
+    farmer_id: int = Field(gt=0)
+    bakshis_mode: Literal['KEEP','NONE','IMMEDIATE','DEFERRED'] = 'KEEP'
+    anamat_per_litre: Decimal | None = Field(default=None,ge=0,le=100,max_digits=10,decimal_places=3)
+    difference_per_litre: Decimal | None = Field(default=None,ge=-100,le=100,max_digits=10,decimal_places=4)
+
+
+class TrialBillRequest(DateRange):
+    bonus_per_litre: Decimal = Field(ge=0,le=100,max_digits=10,decimal_places=4)
+    chart_basis: Literal['BASE','GROSS'] = 'BASE'
+    rows: list[TrialFarmerRule] = Field(default_factory=list,max_length=2500)
+    expected_digest: str | None = Field(default=None,pattern=r'^[a-f0-9]{64}$')
+
+    @model_validator(mode='after')
+    def unique_rows(self):
+        if len({r.farmer_id for r in self.rows}) != len(self.rows):
+            raise ValueError('Duplicate farmer trial settings')
+        return self
+
+
+def _trial_range(db,did,start,end):
+    from ..services.platform_remittance import india_today
+    current=india_today()
+    if start!=term_for(current)[0] or end>current or end<start or end>term_for(current)[1]:
+        raise HTTPException(422,'Trial must start on the current billing term and end no later than today')
+    if db.query(BillingPeriod.id).filter_by(dairy_id=did,status='FINALIZED').filter(
+            BillingPeriod.end_date>=start).first():
+        raise HTTPException(409,'Trial cannot overlap or precede a finalized term')
+
+
+@router.get('/billing/trial/options')
+def trial_bill_options(context:OwnerDep,db:Session=Depends(get_db)):
+    from ..models import DairyBakshisRule,FarmerBakshisRule,FarmerMilkDifference
+    from ..services.platform_remittance import india_today
+    did=context.dairy.id
+    end=india_today();start=term_for(end)[0]
+    _trial_range(db,did,start,end)
+    farmers=db.query(Customer).filter_by(dairy_id=did,active=True).order_by(Customer.code,Customer.id).limit(2501).all()
+    if len(farmers)>2500:raise HTTPException(413,'Trial supports up to 2500 farmers')
+    profiles={p.farmer_id:p for p in db.query(FarmerMasterProfile).filter_by(dairy_id=did).all()}
+    modes={r.farmer_id:r.mode for r in db.query(FarmerBakshisRule).filter_by(dairy_id=did).order_by(FarmerBakshisRule.effective_from).all()}
+    differences={r.customer_id:str(r.per_litre) for r in db.query(FarmerMilkDifference).filter_by(dairy_id=did).order_by(FarmerMilkDifference.effective_from).all()}
+    policy=db.query(DairyBakshisRule).filter_by(dairy_id=did).order_by(DairyBakshisRule.effective_from.desc()).first()
+    svc=SettlementService(db,did)
+    return {'start':str(start),'end':str(end),
+            'bonus_per_litre':str(policy.per_litre) if policy else '1.50',
+            'chart_basis':policy.chart_basis if policy else 'BASE',
+            'farmers':[{'id':f.id,'code':f.code,'name':f.name,'center':svc._center_name(f.center_id),
+                'category':profiles[f.id].milk_category if f.id in profiles else None,
+                'saved_anamat':str(profiles[f.id].bachat_per_litre) if f.id in profiles else '0',
+                'saved_bakshis':modes.get(f.id,'KEEP'),'saved_difference':differences.get(f.id,'0')}
+                for f in farmers]}
+
+
+@router.post('/billing/trial')
+def trial_bill(body:TrialBillRequest,context:OwnerDep,db:Session=Depends(get_db),
+               format:Literal['json','pdf','xlsx']='json'):
+    """Compute from the regular settlement engine, with only in-memory overrides."""
+    import hashlib, json
+    from ..services.trial_settlement import TrialSettlementService
+    from ..services.bill_presentation import bill_breakdown
+    from ..services.pdf_statements import build_farmer_bills_pdf
+    from ..services.settlement_export import build_settlement_xlsx
+    did=context.dairy.id
+    _trial_range(db,did,body.start,body.end)
+    # Serialize against finalization and farmer financial-rule changes.
+    from ..models import Dairy
+    db.query(Dairy.id).filter_by(id=did).with_for_update().one()
+    _trial_range(db,did,body.start,body.end)
+    requested={r.farmer_id for r in body.rows}
+    if requested:
+        valid={x[0] for x in db.query(Customer.id).filter(Customer.dairy_id==did,Customer.active.is_(True),
+                      Customer.id.in_(requested)).all()}
+        if valid!=requested:raise HTTPException(404,'Trial farmer not found in this dairy')
+    if db.query(func.count(Customer.id)).filter_by(dairy_id=did).scalar()>2500:
+        raise HTTPException(413,'Trial supports up to 2500 farmers')
+    preview=TrialSettlementService(db,did,body).term_preview(body.start,body.end,isolate_issues=True)
+    pending=db.query(func.count(ScanRow.id)).join(ScanBatch).filter(
+        ScanRow.dairy_id==did,ScanBatch.dairy_id==did,ScanBatch.kind.in_(['milk','MILK_REGISTER']),
+        ScanRow.approved.is_(False),ScanRow.approval_status!='deleted',
+        ScanRow.collection_date.between(body.start,body.end)).scalar() or 0
+    bills=[b for b in preview['bills'] if b['has_activity']]
+    issues=preview['settlement_issues']
+    for item in bills:
+        detail=bill_breakdown(item)
+        if detail['legacy_unknown_deduction'] or any(dec(detail.get(k)) for k in
+             ('credit_detail_difference','deduction_detail_difference','net_difference','outstanding_detail_difference','recovery_detail_difference')):
+            issues.append({'kind':'BILL_RECONCILIATION','customer_id':item['customer_id'],'code':item['code'],
+                           'name':item['name'],'message':'Bill details do not reconcile'})
+    totals={k:str(sum((dec(b.get(k,0)) for b in bills),ZERO)) for k in
+            ('litres','milk_amount','trial_original_milk_amount','trial_milk_price_change','anamat_amount',
+             'difference_amount','total_earnings','total_deductions','payable')}
+    # Protect preview/export parity; no server-side trial data or token is stored.
+    digest=hashlib.sha256(json.dumps([body.start.isoformat(),body.end.isoformat(),bills,pending,
+                preview['unreconciled_v3_count'],issues],sort_keys=True,default=str).encode()).hexdigest()
+    blocked=bool(pending or preview['unreconciled_v3_count'] or issues or not bills)
+    if format=='json':
+        return {'status':'TRIAL','start':str(body.start),'end':str(body.end),'digest':digest,
+                'can_export':not blocked,'pending_count':pending+preview['unreconciled_v3_count'],
+                'issues':issues,'totals':totals,'bills':[_snapshot_with_payable_words(b) for b in bills]}
+    if blocked:raise HTTPException(409,'Review pending milk and settlement issues before exporting trial bills')
+    if body.expected_digest!=digest:raise HTTPException(409,'Milk or financial data changed. Generate the trial preview again.')
+    dairy_name=context.dairy.name
+    db.rollback() # release locks before rendering, no writes
+    if format=='pdf':
+        payload=build_farmer_bills_pdf(dairy_name,[{'start':str(body.start),'end':str(body.end),'snapshot':b} for b in bills])
+        media='application/pdf'
+    else:
+        payload=build_settlement_xlsx(bills,str(body.start),str(body.end),trial=True)
+        media='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    return Response(payload,media_type=media,headers={
+        'Content-Disposition':f'attachment; filename="DairyAI_TRIAL_{body.start}_{body.end}.{format}"',
+        'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
+
+
 @router.get('/billing/history')
 def billing_history(context:OwnerManagerDep,db:Session=Depends(get_db)):
     periods=db.query(BillingPeriod,func.count(CustomerBill.id)).outerjoin(CustomerBill,
@@ -428,16 +561,28 @@ def billing_history(context:OwnerManagerDep,db:Session=Depends(get_db)):
     return [{'id':p.id,'start':str(p.start_date),'end':str(p.end_date),'status':p.status,
       'count':count} for p,count in periods]
 
+class OpenBakshisIn(BaseModel):
+    settings_date: date
+    expected_digest: str | None = Field(default=None,pattern=r'^[a-f0-9]{64}$')
+
+@router.post('/billing/apply-saved-bakshis')
+def apply_open_bakshis(body:OpenBakshisIn,context:OwnerDep,db:Session=Depends(get_db)):
+    from ..services.open_term_bakshis import apply_saved_bakshis
+    return apply_saved_bakshis(db,context,body.settings_date,body.expected_digest)
+
+class FinalizeBillingIn(DateRange):
+    early_close: bool = False
+
 @router.post('/billing/finalize')
-def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db)):
+def finalize_billing(body:FinalizeBillingIn,context:OwnerDep,db:Session=Depends(get_db)):
     from ..models import Dairy
     db.query(Dairy).filter_by(id=context.dairy.id).with_for_update().first()
     existing=db.query(BillingPeriod).filter_by(dairy_id=context.dairy.id,start_date=body.start,end_date=body.end).first()
     from ..services.platform_remittance import india_today
     if existing and existing.status=='FINALIZED':
         return {'period_id':existing.id,'already_finalized':True}
-    if body.end > india_today():
-        raise HTTPException(409,'Cannot finalize a period that has not ended yet')
+    from ..services.billing_segments import validate_close, defer_scheduled_credits
+    early=validate_close(db,context.dairy.id,body.start,body.end,india_today(),getattr(body,'early_close',False))
     overlapping=db.query(BillingPeriod).filter(
         BillingPeriod.dairy_id==context.dairy.id,BillingPeriod.status=='FINALIZED',
         BillingPeriod.start_date<=body.end,BillingPeriod.end_date>=body.start).first()
@@ -590,10 +735,11 @@ def finalize_billing(body:DateRange,context:OwnerDep,db:Session=Depends(get_db))
     elif dec(preview.get('owner_subscription_due',0))>0:
         db.add(PlatformSubscriptionInvoice(dairy_id=context.dairy.id,period_id=period.id,
             amount=dec(preview['owner_subscription_due']),status='DUE'))
+    if early:defer_scheduled_credits(db,context.dairy.id,body.start,body.end)
     period.status='FINALIZED';period.finalized_at=datetime.now(timezone.utc)
     record_audit(db,context.dairy.id,context.user.id,'bills_finalized','billing_period',period.id,
       {'start':str(body.start),'end':str(body.end),'count':len(preview['bills']),
-       'cash_assumed_settled_count':cash_settled_count,
+       'early_close':early,'cash_assumed_settled_count':cash_settled_count,
        'cash_assumed_settled_total':str(cash_settled_total)})
     try:db.commit()
     except IntegrityError as exc:
@@ -1000,12 +1146,20 @@ class BakshisPolicyIn(BaseModel):
 
 @router.get('/bakshis-policy')
 def get_bakshis_policy(context:OwnerDep,db:Session=Depends(get_db)):
-    from ..models import DairyBakshisRule
+    from datetime import timedelta
+    from ..models import DairyBakshisRule,V3MilkCollection,V3MilkValuation
     from ..services.bakshis import today
-    row=db.query(DairyBakshisRule).filter_by(dairy_id=context.dairy.id).order_by(DairyBakshisRule.effective_from.desc()).first()
+    did=context.dairy.id
+    row=db.query(DairyBakshisRule).filter_by(dairy_id=did).order_by(DairyBakshisRule.effective_from.desc()).first()
+    last_v3=db.query(func.max(V3MilkCollection.collection_date)).join(V3MilkValuation).filter(V3MilkCollection.dairy_id==did).scalar()
+    last_v2=db.query(func.max(ScanRow.collection_date)).join(ScanBatch).filter(ScanRow.dairy_id==did,
+            ScanBatch.dairy_id==did,ScanBatch.kind.in_(['milk','MILK_REGISTER']),ScanRow.approved.is_(True)).scalar()
+    last_final=db.query(func.max(BillingPeriod.end_date)).filter_by(dairy_id=did,status='FINALIZED').scalar()
+    next_allowed=max([today()]+[x+timedelta(days=1) for x in (last_v3,last_v2,last_final) if x])
     return {'per_litre':str(row.per_litre) if row else '0',
             'chart_basis':row.chart_basis if row else 'BASE',
-            'effective_from':str(row.effective_from) if row else str(today())}
+            'effective_from':str(row.effective_from) if row else str(today()),
+            'next_allowed_from':str(next_allowed)}
 
 
 @router.put('/bakshis-policy')
@@ -1048,7 +1202,8 @@ class CreditBatch(DateRange):
 def credit_register(kind:Literal['ANAMAT','REBATE','BAKSHIS'],start:date,end:date,context:OwnerDep,db:Session=Depends(get_db)):
     from ..services.settlement_credits import drafts
     from ..routes.bonus_messages import _assert_payout_unlocked, eligible_totals
-    if (start,end)!=term_for(start):raise HTTPException(422,'Choose a complete settlement term')
+    from ..services.billing_segments import is_closing_window
+    if not is_closing_window(db,context.dairy.id,start,end):raise HTTPException(422,'Choose the open closing settlement term')
     _assert_payout_unlocked(db,context.dairy.id,start,end)
     did=context.dairy.id
     saved={r.customer_id:str(r.value) for r in drafts(db,did,start,end) if r.kind==kind}
@@ -1116,7 +1271,8 @@ def review_anamat_distribution(body: AnamatReviewIn, context: OwnerDep, db: Sess
     from ..routes.bonus_messages import _assert_payout_unlocked
     did=context.dairy.id
     db.query(Dairy.id).filter_by(id=did).with_for_update().one()
-    if (body.start,body.end)!=term_for(body.start):
+    from ..services.billing_segments import is_closing_window
+    if not is_closing_window(db,did,body.start,body.end):
         raise HTTPException(422,'Choose a complete settlement term')
     _assert_payout_unlocked(db,did,body.start,body.end)
     row=db.query(SettlementCreditDraft).filter_by(dairy_id=did,customer_id=body.customer_id,

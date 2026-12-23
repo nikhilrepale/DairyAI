@@ -376,14 +376,16 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
     should_notify = before_delivery == 'SENT' or not body.preserve_pending
     row.delivery_state = 'SENT' if should_notify else 'READY'
     if should_notify:
+        from ..services.milk_display import quality as quality_display
+        price_text = f'₹{valuation.rate_per_litre:.2f}/लि.' if valuation else '—'
         previous_amount = f'₹{old["amount"]}' if old['amount'] is not None else 'तपासणी प्रलंबित'
         revised_amount = f'₹{valuation.amount}' if valuation else 'तपासणी प्रलंबित'
         notify(db, ctx, row, f'MILK_CORRECTED_V{row.version}', 'दूध नोंद दुरुस्त झाली',
                (f'दिनांक {row.collection_date} · {row.shift} · {row.milk_type}. '
                 f'लिटर {old["litres"]} → {row.quantity_litres} L; '
-                f'FAT {old["fat"] or "—"} → {body.fat if body.fat is not None else "—"}; '
-                f'SNF {old["snf"] or "—"} → {body.snf if body.snf is not None else "—"}; '
-                f'दूध रक्कम {previous_amount} → {revised_amount}. '
+                f'FAT {quality_display(old["fat"])} → {quality_display(body.fat)}; '
+                f'SNF {quality_display(old["snf"])} → {quality_display(body.snf)}; '
+                f'दर {price_text} · दूध रक्कम {previous_amount} → {revised_amount}. '
                 f'कारण: {body.reason.strip()}')[:300])
     record_audit(db, ctx.dairy.id, ctx.user.id, 'term_milk_corrected',
                  'v3_milk_collection', row.id,

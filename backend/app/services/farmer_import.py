@@ -60,7 +60,7 @@ def read_workbook(payload, filename):
                 for j in range(sheet.ncols):
                     cell=sheet.cell(i,j)
                     font=book.font_list[book.xf_list[sheet.cell_xf_index(i,j)].font_index].name
-                    row.append((text(cell.value), 'shivaji' in font.lower()))
+                    row.append((text(cell.value), 'shivaji' in font.lower(), cell.ctype==xlrd.XL_CELL_NUMBER and (not float(cell.value).is_integer() or abs(cell.value)>=10**15)))
                 raw.append(row)
             book.release_resources()
         elif suffix=='xlsx':
@@ -74,7 +74,7 @@ def read_workbook(payload, filename):
             raw=[]
             for i,row in enumerate(sheet.iter_rows()):
                 if i>MAX_ROWS or len(row)>64:raise ValueError('Too many rows or columns')
-                raw.append([(text(c.value), 'shivaji' in str(getattr(getattr(c,'font',None),'name','')).lower()) for c in row])
+                raw.append([(text(c.value), 'shivaji' in str(getattr(getattr(c,'font',None),'name','')).lower(), isinstance(c.value,(int,float)) and (abs(c.value)>=10**15 or not float(c.value).is_integer())) for c in row])
             book.close()
         elif suffix=='csv':
             raw=[[(text(c),False) for c in row] for row in csv.reader(io.StringIO(payload.decode('utf-8-sig')))]
@@ -84,7 +84,8 @@ def read_workbook(payload, filename):
         raise HTTPException(422,'Unable to read workbook; use a valid XLS, XLSX or UTF-8 CSV with at most 1000 rows') from exc
     if not raw or len(raw)>MAX_ROWS+1 or any(len(r)>64 for r in raw):raise HTTPException(422,'Invalid workbook dimensions')
     headers={}
-    for j,(value,_) in enumerate(raw[0]):
+    for j,header in enumerate(raw[0]):
+        value=header[0]
         key=re.sub(r'[^a-z0-9]','',value.lower())
         for field,aliases in ALIASES.items():
             if key in aliases:
@@ -93,12 +94,14 @@ def read_workbook(payload, filename):
     if not {'roll','name'}<=headers.keys():raise HTTPException(422,'Workbook must contain roll/code and name columns')
     rows=[]
     for i,line in enumerate(raw[1:],2):
-        if not any(v for v,_ in line):continue
+        if not any(c[0] for c in line):continue
         def cell(field):
             j=headers.get(field,-1)
             return line[j] if 0<=j<len(line) else ('',False)
         row={k:cell(k)[0] for k in ALIASES}
         row['line']=i
+        account_cell=cell('account')
+        row['unsafe_account']=len(account_cell)>2 and bool(account_cell[2])
         row['legacy']=cell('name')[1]
         row['name'],row['name_ok']=decode_shivaji(row['name']) if row['legacy'] else (row['name'],True)
         if cell('bank')[1]:

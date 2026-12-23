@@ -8,6 +8,10 @@
    const raw=String(v),n=raw.includes('.')?raw.replace(/0+$/,'').replace(/\.$/,''):raw;
    return fraction&&!n.includes('.')?n+'.0':n;
  };
+ const rateDisplay=v=>{
+   const n=compact(v);if(n==='—')return n;
+   const [whole,fraction='']=n.split('.');return whole+'.'+fraction.padEnd(2,'0');
+ };
  function milkTable(lines,start,end){
    const grouped=new Map(),first=new Date(String(start)+'T12:00:00Z'),last=new Date(String(end)+'T12:00:00Z');
    for(let day=new Date(first);Number.isFinite(day.getTime())&&day<=last&&grouped.size<367;day.setUTCDate(day.getUTCDate()+1)){
@@ -21,7 +25,7 @@
    const cells=(row,shift,multiple)=>{
      const type=row&&(multiple||row.milk_type==='buffalo')?(row.milk_type==='buffalo'?'म्हैस':row.milk_type==='cow'?'गाय':''):'';
      const vals=row?[row.litres,row.fat??row.collector_fat,row.snf??row.collector_snf,row.rate,row.amount]:[null,null,null,null,null];
-     return vals.map((v,i)=>`<td class="${i===0&&shift==='evening'?'shift-divider ':''}${i===4&&row&&row.amount==null?'milk-pending':''}">${esc(compact(v,i<3))}${i===0&&type?`<small>${esc(type)}</small>`:''}</td>`).join('');
+     return vals.map((v,i)=>`<td class="${i===0&&shift==='evening'?'shift-divider ':''}${i===4&&row&&row.amount==null?'milk-pending':''}">${esc(i===3?rateDisplay(v):compact(v,i<3))}${i===0&&type?`<small>${esc(type)}</small>`:''}</td>`).join('');
    };
    const rows=[...grouped].map(([day,shifts])=>{
      const count=Math.max(1,shifts.morning.length,shifts.evening.length);

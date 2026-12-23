@@ -26,6 +26,7 @@ from ..services.sync_receipts import QueueMetrics, lock_dairy_for_collection
 from ..services.rate_charts import RateChartError, RateChartService
 from .centers import farmer_center
 from .ecosystem import notify
+from ..services.milk_display import milk_message
 
 router = APIRouter(prefix='/api/v3/owner/workflow', tags=['owner milk review and delivery'])
 Staff = Annotated[TenantContext, Depends(require_v3_roles('OWNER', 'MANAGER', 'TESTER'))]
@@ -459,7 +460,7 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
         return _row(row,farmer,test,valuation)
     if not changed and row.delivery_state == 'READY' and send:
         notify(db,ctx,row,f'EARNINGS_SENT_V{row.version}','दुधाची नोंद पुष्टी झाली',
-               f'{row.collection_date} · {row.shift} · {row.quantity_litres} L | FAT {test.fat} | SNF {test.snf} | ₹{valuation.amount}')
+               milk_message(row.collection_date,row.shift,row.quantity_litres,test.fat,test.snf,valuation.rate_per_litre,valuation.amount))
         row.delivery_state='SENT'
         record_audit(db,ctx.dairy.id,ctx.user.id,'v3_confirmed_and_sent','v3_milk_collection',row.id,
                      {'amount':str(valuation.amount),'revision':row.version})
@@ -516,7 +517,7 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
     if send:
         notify(db,ctx,row,f'{"MILK_CORRECTED" if was_sent else "EARNINGS_SENT"}_V{row.version}',
                'दूध नोंद दुरुस्त झाली' if was_sent else 'दुधाची नोंद पुष्टी झाली',
-               f'{row.collection_date} · {row.shift} · {row.quantity_litres} L | FAT {body.fat} | SNF {body.snf} | ₹{amount}')
+               milk_message(row.collection_date,row.shift,row.quantity_litres,body.fat,body.snf,rate,amount))
         record_audit(db,ctx.dairy.id,ctx.user.id,'v3_confirmed_and_sent','v3_milk_collection',row.id,
                      {'amount':str(amount),'revision':row.version})
     farmer = prepared[3] if prepared else db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
@@ -552,7 +553,7 @@ def send_ready(body: SendIn, ctx: Manager, db: Session = Depends(get_db)):
     for col, test, value in records:
         kind = f'EARNINGS_SENT_V{col.version}'
         notify(db, ctx, col, kind, 'दुधाची कमाई निश्चित झाली',
-               f'{col.collection_date} · {col.shift} · {col.quantity_litres} L | FAT {test.fat} | SNF {test.snf} | ₹{value.amount}')
+               milk_message(col.collection_date,col.shift,col.quantity_litres,test.fat,test.snf,value.rate_per_litre,value.amount))
         col.delivery_state = 'SENT'
         record_audit(db, ctx.dairy.id, ctx.user.id, 'v3_earnings_queued',
                      'v3_milk_collection', col.id, {'revision': col.version, 'amount':str(value.amount)})

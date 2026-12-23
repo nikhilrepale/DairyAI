@@ -8,7 +8,7 @@ from collections import defaultdict
 from sqlalchemy.orm import Session, selectinload
 from ..models import (Customer, ScanBatch, ScanRow, FeedSale, LedgerEntry,
     Dairy, DairyFinancialPolicy, Advance, AnamatEntry, CustomerBill, BillingPeriod,
-    FeedSaleItem, MilkDispatch, OperatingExpense, DairyCenter, FarmerMasterProfile)
+    FeedSaleItem, MilkDispatch, OperatingExpense, DairyCenter, FarmerMasterProfile, FarmerAnamatRule)
 from .amount_words import marathi_rupees
 from .recovery import allocate, priority_order, previous_lots
 from fastapi import HTTPException
@@ -43,6 +43,8 @@ class SettlementService:
         self._batch = None
         self._recovery_priority = None
         self._ignore_distribution = False
+        self._anamat_rules = None
+        self._segment_cache = {}
 
     def recovery_priority(self):
         if self._recovery_priority is None:
@@ -75,16 +77,38 @@ class SettlementService:
 
         return self._policies[day]
 
-    def _anamat_for_lines(self, profile, milk_lines):
+    def _prepare_milk_lines(self, customer, milk_lines):
+        return milk_lines
+
+    def _difference_override(self, farmer_id):
+        return None
+
+    def _anamat_override(self, farmer_id):
+        return None
+
+    def _anamat_for_lines(self, profile, milk_lines, farmer_id=None):
         """One shared calculation; round each milk line exactly as the bill does."""
         anamat = ZERO
         anamat_rate_details = []
+        if farmer_id is None and profile:
+            farmer_id = profile.farmer_id
+        if self._anamat_rules is None:
+            self._anamat_rules = defaultdict(list)
+            for rule in self.db.query(FarmerAnamatRule).filter_by(dairy_id=self.dairy_id).order_by(FarmerAnamatRule.effective_from).all():
+                self._anamat_rules[rule.farmer_id].append(rule)
+        agreements = self._anamat_rules[farmer_id]
+        override = self._anamat_override(farmer_id)
         for row in milk_lines:
             row_day = date.fromisoformat(row['date'])
             row_policy = self.policy(row_day)
             farmer_rate = dec(profile.bachat_per_litre) if profile else ZERO
             effective_from = profile.financial_effective_from if profile else None
-            if farmer_rate > ZERO and (effective_from is None or effective_from <= row_day):
+            agreement = next((r for r in reversed(agreements) if r.effective_from <= row_day),None)
+            if override is not None:
+                rate = override
+            elif agreement is not None:
+                rate = agreement.per_litre  # zero is an explicit opt-out
+            elif not agreements and farmer_rate > ZERO and (effective_from is None or effective_from <= row_day):
                 rate = farmer_rate
             elif not row_policy or not row_policy.anamat_enabled:
                 rate = ZERO
@@ -96,7 +120,7 @@ class SettlementService:
                 rate = row_policy.anamat_rate
             line_amount = cash(dec(row['litres']) * dec(rate))
             anamat += line_amount
-            anamat_rate_details.append({'date':row['date'],'rate':str(cash(dec(rate))),
+            anamat_rate_details.append({'date':row['date'],'rate':str(dec(rate)),
                                         'litres':str(dec(row['litres'])),'amount':str(line_amount)})
         anamat = cash(anamat)
         return anamat, anamat_rate_details
@@ -123,7 +147,8 @@ class SettlementService:
             'scan_row_id': r.id, 'v3_collection_id': None,
             'chart_id': r.rate_chart_id, 'source': 'V2',
         } for r in milk_rows]
-        milk_lines.extend(self.reconciliation(start, end).lines_by_farmer.get(customer.id, []))
+        milk_lines.extend(dict(line) for line in self.reconciliation(start, end).lines_by_farmer.get(customer.id, []))
+        milk_lines = self._prepare_milk_lines(customer,milk_lines)
         milk_lines.sort(key=lambda r: (r['date'], str(r['session']), str(r['milk_type'])))
         litres = sum((dec(r['litres']) for r in milk_lines), Decimal(0))
         milk = sum((cash(r['amount']) for r in milk_lines), ZERO)
@@ -143,18 +168,30 @@ class SettlementService:
         policy = self.policy(end)
         profile = self._batch["profiles"].get(customer.id) if self._batch is not None else self.db.query(FarmerMasterProfile).filter_by(
             dairy_id=self.dairy_id, farmer_id=customer.id).first()
-        anamat, anamat_rate_details = self._anamat_for_lines(profile, milk_lines)
+        anamat, anamat_rate_details = self._anamat_for_lines(profile, milk_lines, customer.id)
         anamat_rate = cash(anamat / litres) if litres > ZERO else ZERO
 
+        from .billing_segments import segment_info, prior_segment_litres, is_early_segment
+        key=(start,end)
+        if key not in self._segment_cache:
+            info=segment_info(self.db,self.dairy_id,start,end)
+            # Early current terms and remainders use calendar duration. Historical
+            # custom periods without an earlier split retain legacy behavior.
+            from .platform_remittance import india_today
+            split=bool(info and (info[2] or is_early_segment(self.db,self.dairy_id,start,end)))
+            self._segment_cache[key]=(info if split else None, prior_segment_litres(self.db,self.dairy_id,start,info[2]) if split else {})
+        segment, earlier_litres=self._segment_cache[key]
+        early=bool(segment and end<segment[1])
+        term_litres=litres+earlier_litres.get(customer.id,ZERO)
         advances = self._batch["advances"].get(customer.id, []) if self._batch is not None else self.db.query(Advance).filter(
             Advance.dairy_id == self.dairy_id, Advance.customer_id == customer.id,
             Advance.advance_date <= end, Advance.outstanding > 0).order_by(Advance.advance_date, Advance.id).all()
         planned=[]
         annual = dec(policy.annual_interest_rate) if policy and policy.interest_enabled else ZERO
-        duration=Decimal((end-start).days+1)
+        duration=Decimal((segment[1]-segment[0]).days+1 if segment else (end-start).days+1)
         basis=Decimal(360 if policy and policy.day_count_convention == 'ACTUAL_360' else 365)
         for adv in advances:
-            installment = min(cash(adv.outstanding), cash(adv.installment))
+            installment = ZERO if early else min(cash(adv.outstanding), cash(adv.installment))
             # New advances only accrue from their actual issue date.
             effective_days=Decimal(max(0,(end-max(start,adv.advance_date)).days+1))
             interest_basis = dec(adv.principal if policy and policy.interest_method=='SIMPLE' else adv.outstanding)
@@ -173,7 +210,7 @@ class SettlementService:
         ).order_by(BillingPeriod.end_date.desc(), CustomerBill.id.desc()).first()
         prior = previous.snapshot if previous else None
         opening_carry = sum((cash(lot['amount']) for lot in previous_lots(prior)), ZERO)
-        management_deduction = cash(policy.management_deduction) if policy and litres > ZERO else ZERO
+        management_deduction = cash(policy.management_deduction) if policy and term_litres > ZERO and not early else ZERO
         # The same configuration is prefetched once per requested term, not once per farmer.
         key=(start,end)
         if key not in self._term_adjustments:
@@ -203,7 +240,9 @@ class SettlementService:
         scheduled_rebate += bakshis_release
         ghasara_litres, ghasara_amount, ghasara_rules = self._term_adjustments[key].ghasara(customer.id,milk_lines)
         additional=self._term_adjustments[key].for_farmer(
-            customer.id, milk_lines, milk+distribution+scheduled_rebate, litres)
+            customer.id, milk_lines, milk+distribution+scheduled_rebate, litres,
+            difference_override=self._difference_override(customer.id),
+            fee_litres=ZERO if early else term_litres)
         additional['annual_rebate']=str(cash(dec(additional['annual_rebate'])+scheduled_rebate))
         additional['year_end_bonus']=str(cash(dec(additional['year_end_bonus'])+scheduled_rebate))
         difference_amount = dec(additional['difference_amount'])
@@ -247,7 +286,7 @@ class SettlementService:
                     requested=str(distribution), available=str(funded), shortfall=str(cash(distribution-funded)))
         difference_lines = additional.get('difference_lines') or []
         if litres > ZERO and difference_lines:
-            weighted_difference = sum((dec(line.get('per_litre',0)) * dec(next((r['litres'] for r in milk_lines if r['scan_row_id'] == line.get('scan_row_id')),0)) for line in difference_lines),ZERO)
+            weighted_difference = sum((dec(line.get('per_litre',0)) * dec(line.get('litres')) for line in difference_lines),ZERO)
             difference_rate = cash(weighted_difference / litres)
         else:
             difference_rate = ZERO
@@ -280,7 +319,7 @@ class SettlementService:
             'rate_difference_recovered':str(recovered('rate_difference')),
             'opening_carry_forward':str(opening_carry),
             **additional,
-            'has_activity':bool(milk_lines or feed_lines or advances or opening_carry or dec(additional['annual_rebate']) or distribution),
+            'has_activity':bool(milk_lines or feed_lines or advances or opening_carry or dec(additional['annual_rebate']) or distribution or (not early and earlier_litres.get(customer.id,ZERO) and (management_deduction or dec(additional['platform_fee_due'])))),
             'policy_version':policy.version if policy else None,
             'needs_attention':(len(milk_lines)==0 and bool(feed_lines))
         }

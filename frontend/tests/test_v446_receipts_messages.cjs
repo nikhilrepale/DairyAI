@@ -73,3 +73,15 @@ test('V447 preserves recorded precision, extra milk types and general broadcasts
   const inbox=vm.runInContext('noticeMarkup([],[{id:1,created_at:new Date().toISOString(),message:"Important broadcast"}],"feed")',c);
   assert.match(inbox,/Important broadcast/);
 });
+
+test('v479 rate is distinct from milk earnings, including old notices',()=>{
+  const c=fixture();
+  c.note={uid:'n-1',kind:'EARNINGS_SENT_V3',collection_id:1,created_at:new Date().toISOString(),
+    message:'2026-12-23 · morning · 10 L | FAT 3.0 | SNF 8.0 | ₹435.00 | दर ₹43.50/लि.'};
+  const html=vm.runInContext('noticeCard(note)',c);
+  assert.match(html,/दर ₹43\.50/);
+  assert.match(html,/farmer-message-amount[^>]*>₹435\.00/);
+  c.note.message='2026-12-23 · morning · 10 L | FAT 3 | SNF 8 | ₹420.00';
+  const old=vm.runInContext('noticeCard(note)',c);
+  assert.match(old,/farmer-message-amount[^>]*>₹420\.00/);
+});

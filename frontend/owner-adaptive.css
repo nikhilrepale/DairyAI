@@ -2041,3 +2041,31 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #shell.owner-register-tight .compact-term-panel.v472-register-open .term-search-line :is(input,select){height:43px;min-height:43px}
  #shell.owner-register-tight .compact-term-panel.v472-register-open .term-edit-heading{margin-block:2px}
 }
+
+/* v478: an isolated, readable trial billing dialog (no horizontal swipe). */
+.trial-billing{display:grid;gap:12px;min-width:0}
+.trial-billing .formgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.trial-billing input,.trial-billing select{width:100%;min-width:0;max-width:100%;font-size:16px;min-height:42px}
+.trial-tools{display:flex;gap:8px;flex-wrap:wrap}
+.trial-tools .btn{flex:1 1 120px;min-height:44px}
+.trial-farmer-list,.trial-results{display:grid;max-height: min(48dvh,480px);overflow:auto;border:1px solid #dbe5dd;border-radius:8px;overscroll-behavior:contain}
+.trial-farmer-list article,.trial-results article{padding:10px;border-bottom:1px solid #dbe5dd;min-width:0}
+.trial-farmer-list article[hidden]{display:none}
+.trial-farmer-list article:nth-child(even),.trial-results article:nth-child(even){background:#eef5ef}
+.trial-farmer-list small{display:block;color:#5c7263}
+.trial-fields{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:5px;margin-top:5px}
+.trial-fields label{font-size:12px;min-width:0}
+.trial-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;background:#e6f1e9;padding:10px}
+.trial-totals b,.trial-results strong{display:block;color:#145c40}
+.trial-results article{display:grid;gap:3px}
+#trialResult{display:grid;gap:8px;min-width:0}
+.v478-anamat-start small{display:block;color:#526d5c}
+@media(max-width:400px){.trial-fields{grid-template-columns:1fr 1fr}.trial-fields label:first-child{grid-column:1/-1}}
+
+/* v479: a send button must not activate the focused register editor. */
+#shell .review-register .review-send-label{display:inline!important;font-size:11px}
+#shell .review-register button[data-action=prepareRow]{min-height:40px;white-space:nowrap;padding-inline:4px}
+.v479-bank-list{max-height:360px;overflow:auto;overscroll-behavior:contain}
+.v479-bank-list .moneyline{gap:8px;align-items:center}
+#v479BillingControls .actions{flex-wrap:wrap;gap:6px;margin:8px 0}
+#v479BillingControls .notice{margin:8px 0}

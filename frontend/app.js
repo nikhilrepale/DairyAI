@@ -689,12 +689,12 @@ function homeFarmer(el){const id=Number(el.dataset.id),date=el.dataset.date||'';
   <div class="moneyline"><span>${t('दूध एकूण','Total milk')}</span><b>${num(f.litres)} L · ${money(f.milk_amount)}</b></div>
   <div class="moneyline total"><span>${t('आतापर्यंत देय','Payable so far')}</span><b>${money(f.payable)}</b></div>
   <h3>${date?clean(date):t('या टर्मच्या नोंदी','Entries in this term')}</h3>
-  ${rows.length?rows.map(r=>`<div class="milk-detail-line"><div><b>${clean(r.date)} · ${clean(r.session||'')}</b><small>${num(r.quantity)} L · FAT ${num(r.fat)} · SNF ${num(r.snf)}</small></div><strong>${money(r.amount)}</strong>${r.source==='V3'?`<button class="iconbutton icon-edit" data-action="reviewHomeV3" data-date="${clean(r.date)}" aria-label="${t('V3 तपासणी उघडा','Open V3 quality review')}" title="${t('तपासणी / दुरुस्ती','Review or correct')}">✎</button>`:`<button class="iconbutton icon-edit" data-action="editHomeMilk" data-id="${r.id}" title="${t('दुरुस्ती','Correct entry')}" aria-label="${t('नोंद दुरुस्त करा','Correct entry')}">✎</button>`}</div>`).join(''):empty(t('या दिवशी दूध नोंद नाही','No milk entries for this date'))}
+  ${rows.length?rows.map(r=>`<div class="milk-detail-line"><div><b>${clean(r.date)} · ${clean(r.session||'')}</b><small>${num(r.quantity)} L · FAT ${milkDecimal(r.fat??'—',true)} · SNF ${milkDecimal(r.snf??'—',true)}</small></div><strong>${money(r.amount)}</strong>${r.source==='V3'?`<button class="iconbutton icon-edit" data-action="reviewHomeV3" data-date="${clean(r.date)}" aria-label="${t('V3 तपासणी उघडा','Open V3 quality review')}" title="${t('तपासणी / दुरुस्ती','Review or correct')}">✎</button>`:`<button class="iconbutton icon-edit" data-action="editHomeMilk" data-id="${r.id}" title="${t('दुरुस्ती','Correct entry')}" aria-label="${t('नोंद दुरुस्त करा','Correct entry')}">✎</button>`}</div>`).join(''):empty(t('या दिवशी दूध नोंद नाही','No milk entries for this date'))}
  </div>`,btn('＋ '+t('दूध नोंद','Add milk'),'manualMilk','outline'));}
 async function sentFarmer(el){const id=Number(el.dataset.id);const result=await api(`/api/v3/owner/workflow/term/farmer/${id}?${qs({start:state.start,end:state.end})}`);
  state.sentDetailRows=result.rows;showModal(`${clean(result.farmer.name)} · ${clean(result.farmer.code)}`,`<div class="stack">
  ${result.rows.map(r=>`<div class="milk-detail-line"><span><b>${clean(r.date)} · ${r.shift==='morning'?'सकाळ':'संध्याकाळ'}</b>
- <small>${num(r.litres)} L · FAT ${num(r.fat)} · SNF ${num(r.snf)} · ${money(r.rate)}/L</small></span>
+ <small>${num(r.litres)} L · FAT ${milkDecimal(r.fat??'—',true)} · SNF ${milkDecimal(r.snf??'—',true)} · ${money(r.rate)}/L</small></span>
  <b>${money(r.amount)}</b><button class="iconbutton icon-edit" data-action="editSent" data-id="${r.id}" title="${t('दुरुस्ती','Correct entry')}" aria-label="${t('दुरुस्ती','Correct entry')}">✎</button></div>`).join('')}
  <p class="notice">${t('दुरुस्ती आवश्यक असल्यास तपासणी पानावर नोंद शोधा; पाठवलेल्या नोंदींचा बदल इतिहासात जतन होतो.','To correct a sent entry, open quality review; changes are audited.')}</p></div>`);}
 function editSent(el){const r=(state.sentDetailRows||[]).find(x=>x.id===Number(el.dataset.id));if(!r)return;
@@ -1005,9 +1005,10 @@ async function refreshMilkCenterSummary(force=false){
  try{const summary=await api(path,'GET',null,{fresh:true});paint(summary.centers,false);}catch(e){if(!ownerTemporaryReadError(e))paint(state.centers,true);}
 }
 // Keep exact stored precision while removing redundant trailing zeroes.
-function milkDecimal(value){
+function milkDecimal(value,quality=false){
  const raw=String(value??'');
- return /^\d+\.\d+$/.test(raw)?raw.replace(/0+$/,'').replace(/\.$/,''):raw;
+ const n=/^\d+\.\d+$/.test(raw)?raw.replace(/0+$/,'').replace(/\.$/,''):raw;
+ return quality&&/^\d+$/.test(n)?n+'.0':n;
 }
 // Fast one-decimal entry for ordinary readings. Paste is deliberately accepted
 // for two-digit readings (10.5), while existing precise values are not rounded.
@@ -1048,7 +1049,7 @@ function quickPreviousText(row,day){
  const yesterday=new Date(day+'T00:00:00Z');yesterday.setUTCDate(yesterday.getUTCDate()-1);
  const when=row.date===yesterday.toISOString().slice(0,10)?t('काल','Yesterday')+' '+date:date;
  const shift=row.shift==='morning'?t('सकाळ','Morning'):t('संध्याकाळ','Evening');
- return when+' · '+shift+' · '+milkDecimal(row.litres)+' '+t('लि.','L')+' · FAT '+milkDecimal(row.fat??'—')+' · SNF '+milkDecimal(row.snf??'—');
+ return when+' · '+shift+' · '+milkDecimal(row.litres)+' '+t('लि.','L')+' · FAT '+milkDecimal(row.fat??'—',true)+' · SNF '+milkDecimal(row.snf??'—',true);
 }
 function quickPrevious(immediate=false){
  const farmer=quickFarmer(),host=$('#quickPrevious'),day=state.entryDay,shift=state.entryShift,scope=ownerOfflineScope();
@@ -1130,10 +1131,10 @@ function registerRows(server,queue,context,customers){
 }
 // Render the short register with the newest saved entry directly above the inputs.
 function flowingRegisterMarkup(rows,{kind='milk',animate=null}={}){
- const fmt=v=>v==null||v===''?'—':clean(milkDecimal(v));
+ const fmt=(v,quality=false)=>v==null||v===''?'—':clean(milkDecimal(v,quality));
  const feed=kind==='feed'||kind==='stock';
  const names=rows.slice(0,2);
- return names.length?`<div class="dai-register-grid ${feed?'dai-register-feed':''}" role="list">${names.map((r,i)=>`<div role="listitem" data-rank="${i}" class="dai-register-row ${i===0?'recent-first':'recent-older'} ${r.request_id===animate&&animate!=null?'just-saved':''}"><span class="register-person" title="${clean([r.code,r.name].filter(Boolean).join(' · '))}"><b>${r.code?clean(r.code)+' · ':''}${clean(r.name||'—')}</b>${r.error?`<small class="register-error">${t('तपासा','Review')}</small>`:''}</span>${feed?`<span>${clean(r.product||'—')}</span><span>${fmt(r.quantity)}</span>`:`<span aria-label="Litres ${fmt(r.litres)}">${fmt(r.litres)}</span><span aria-label="FAT ${fmt(r.fat)}">${fmt(r.fat)}</span><span aria-label="SNF ${fmt(r.snf)}">${fmt(r.snf)}</span>`}${feed?'':`<span>${r.rate==null?'—':money(r.rate)}</span>`}<span><b>${r.amount==null?'—':money(r.amount)}</b>${feed&&r.rate!=null?`<small>${money(r.rate)}/${clean(r.unit||'')}</small>`:''}</span></div>`).reverse().join('')}</div>`:'';
+ return names.length?`<div class="dai-register-grid ${feed?'dai-register-feed':''}" role="list">${names.map((r,i)=>`<div role="listitem" data-rank="${i}" class="dai-register-row ${i===0?'recent-first':'recent-older'} ${r.request_id===animate&&animate!=null?'just-saved':''}"><span class="register-person" title="${clean([r.code,r.name].filter(Boolean).join(' · '))}"><b>${r.code?clean(r.code)+' · ':''}${clean(r.name||'—')}</b>${r.error?`<small class="register-error">${t('तपासा','Review')}</small>`:''}</span>${feed?`<span>${clean(r.product||'—')}</span><span>${fmt(r.quantity)}</span>`:`<span aria-label="Litres ${fmt(r.litres)}">${fmt(r.litres)}</span><span aria-label="FAT ${fmt(r.fat,true)}">${fmt(r.fat,true)}</span><span aria-label="SNF ${fmt(r.snf,true)}">${fmt(r.snf,true)}</span>`}${feed?'':`<span>${r.rate==null?'—':money(r.rate)}</span>`}<span><b>${r.amount==null?'—':money(r.amount)}</b>${feed&&r.rate!=null?`<small>${money(r.rate)}/${clean(r.unit||'')}</small>`:''}</span></div>`).reverse().join('')}</div>`:'';
 }
 function paintQuickRegister(host,server,queue,context,cached,animate,showReadNote=true){
  const rows=registerRows(server,queue,context,state.customers).slice(0,2);
@@ -1340,13 +1341,13 @@ function workflowVolumeBlur(input){
  row?.classList.toggle('workflow-row-vague',!!problem);
  const hint=row?.querySelector('.workflow-volume-hint');if(hint){hint.hidden=!problem;hint.textContent=problem?`⚠ मागील ३ दिवसांची सरासरी ${problem.baseline.toFixed(2)} लि.; फरक ${problem.difference.toFixed(2)} लि. — तपासा; जतन करता येईल.`:'';}
 }
-function workflowCellInput(r,col){const val=milkDecimal(r[col]??'');const label=col==='litres'?'लिटर':col==='fat'?'FAT':'SNF';
+function workflowCellInput(r,col){const val=milkDecimal(r[col]??'',col!=='litres');const label=col==='litres'?'लिटर':col==='fat'?'FAT':'SNF';
  return `<input class="${col==='litres'&&workflowVague(r,val)?'workflow-volume-vague':''}" data-cell="${col}" data-row="${r.id}" type="${col==='litres'?'number':'text'}" inputmode="decimal" data-marathi-phonetic="off" step="${col==='litres'?'0.001':'0.1'}" min="0.001" max="${col==='litres'?200:col==='fat'?15:20}" value="${clean(val)}" ${r.pending_action==='DELETE'?'readonly':''} aria-label="${clean(r.code)} ${label}">`}
 function workflowRowsMarkup(rows,stage){return rows.map(r=>`<tr class="${workflowVague(r,r.litres)?'workflow-row-vague':''}" data-workflow-row="${r.id}" data-farmer="${r.farmer_id}">
  <td class="numeric"><b>${clean(r.code)}</b></td><td class="namecell"><button type="button" class="review-person" data-action="reviewDetails" data-id="${r.id}" aria-label="${t('तपशील','Details')}: ${clean(r.name)}">${clean(r.name)}</button>${r.pending_action?`<small class="v472-review-action">${r.pending_action==='DELETE'?t('नोंद रद्द','Cancel entry'):t('दुरुस्ती','Correction')}</small><button type="button" data-action="discardMilkReview" data-id="${r.id}" class="btn outline small">${t('बदल मागे','Undo')}</button>`:''}<small class="review-context-row">${clean(r.center_name||centerLabel(r.center_id))} · ${clean(r.date)} · ${r.shift==='morning'?'सकाळ':'संध्याकाळ'}</small></td>
  <td data-review-label="${t('लिटर','Litres')}">${workflowCellInput(r,'litres')}<small class="workflow-volume-hint" ${workflowVague(r,r.litres)?'':'hidden'}>${workflowVague(r,r.litres)?`⚠ सरासरी ${Number(r.volume_baseline).toFixed(2)} L; फरक ${workflowVague(r,r.litres).difference.toFixed(2)} L`:''}</small></td><td data-review-label="FAT">${workflowCellInput(r,'fat')}</td><td data-review-label="SNF">${workflowCellInput(r,'snf')}</td>
  <td class="numeric milk-money-cell" data-review-label="${t('रक्कम','Amount')}" title="${clean(r.price_error||'')}"><strong data-review-amount="${r.id}">${r.amount==null?'—':money(r.amount)}</strong><small><span data-review-rate="${r.id}">${r.rate==null?'—':money(r.rate)}</span>/लि.</small></td>
- <td><button data-cell="confirm" data-row="${r.id}" data-action="prepareRow" class="btn ${stage==='CHECK'?'primary':'outline'} small" aria-label="${t('पुष्टी व पाठवा','Confirm and send')}"><span aria-hidden="true">✓</span><span class="review-send-label"> ${t('पाठवा','Send')}</span></button></td></tr>`).join('')}
+ <td><button data-cell="confirm" data-row="${r.id}" data-action="prepareRow" class="btn ${stage==='CHECK'?'primary':'outline'} small" aria-label="${t('पुष्टी व पाठवा','Confirm and send')}"><span class="review-send-label">${t('पाठवा','Send')}</span></button></td></tr>`).join('')}
 // Focused recent history: one indexed 10-day SQL read for both views.
 // 3-day history in the grid was already fetched in bulk, so focusing costs 0 SQL.
 const recentOwnerCache=new Map();
@@ -1380,7 +1381,7 @@ async function showOwnerTenDay(id){
   box.querySelector('#recentLoading')?.remove();
   const html=`<div id="tenDayList"><h4>${t('मागील १० दिवस','Last 10 days')}</h4>
   ${(data.last_ten_days||[]).map(r=>`<div class="history-entry"><span>${clean(r.date)} · ${r.shift==='morning'?'सकाळ':'संध्याकाळ'}</span>
-   <b>${num(r.litres)} L</b><span>FAT ${r.fat===null?'—':num(r.fat)} · SNF ${r.snf===null?'—':num(r.snf)}</span>
+   <b>${num(r.litres)} L</b><span>FAT ${r.fat===null?'—':milkDecimal(r.fat??'—',true)} · SNF ${r.snf===null?'—':milkDecimal(r.snf??'—',true)}</span>
    <span>${r.amount===null?t('मोजणी बाकी','Not priced'):money(r.amount)}</span></div>`).join('')||t('नोंदी नाहीत','No records')}</div>`;
   box.insertAdjacentHTML('beforeend',html);
  }catch(e){box.querySelector('#recentLoading')?.remove();toast(e.message,true)}
@@ -1391,7 +1392,7 @@ function updateLastThree(id){const box=$('#lastThree');if(!box)return;
  const rows=state.workflowHistory[String(id)]||[];
  box.innerHTML=`<div class="history-name"><b>${clean(farmer?.code||'')} · ${clean(farmer?.name||'')}</b><span class="small-muted">${t('मागील ३ दिवस','Last 3 days')}</span></div>
  ${rows.length?rows.slice(0,6).map(r=>`<div class="history-entry"><span>${clean(r.date.slice(5))} · ${r.shift==='morning'?'सकाळ':'संध्याकाळ'}</span><b>${num(r.litres)} L</b>
- <span>FAT ${r.fat===null?'—':num(r.fat)} · SNF ${r.snf===null?'—':num(r.snf)}</span></div>`).join(''):
+ <span>FAT ${r.fat===null?'—':milkDecimal(r.fat??'—',true)} · SNF ${r.snf===null?'—':milkDecimal(r.snf??'—',true)}</span></div>`).join(''):
  `<p class="small-muted">${t('मागील नोंदी उपलब्ध नाहीत','No previous entries')}</p>`}
  <button type="button" class="btn outline small" data-action="ownerTenDays" data-id="${Number(id)}">${t('मागील १० दिवस पाहा','View last 10 days')}</button>`;}
 async function openPendingCheck(){
@@ -1580,7 +1581,7 @@ function termInspect(id){const r=state.ledgerRows.find(x=>x.id===Number(id));con
  el.innerHTML=`<div class="term-inspector-title">${t('निवडलेला शेतकरी','Selected farmer')}</div>
  <h3>${clean(r.name)}</h3><p class="small-muted">${t('रोल','Roll')} #${clean(r.code)} · ${r.milk_type==='cow'?t('गाय','Cow'):t('म्हैस','Buffalo')}</p>
  <div class="term-inspector-current"><b>${clean(r.date)} · ${r.shift==='morning'?t('सकाळ','Morning'):t('संध्याकाळ','Evening')}</b>
- <span>${num(r.litres)} L</span><small>FAT ${r.fat===null?'—':num(r.fat)} · SNF ${r.snf===null?'—':num(r.snf)}</small>
+ <span>${num(r.litres)} L</span><small>FAT ${r.fat===null?'—':milkDecimal(r.fat??'—',true)} · SNF ${r.snf===null?'—':milkDecimal(r.snf??'—',true)}</small>
  <strong>${r.amount===null?t('तपासणी बाकी','Awaiting quality'):money(r.amount)}</strong></div>
  <div class="term-inspector-stat"><span>${t('लोड केलेल्या नोंदींतील दूध','Litres in loaded entries')}</span><b>${num(total)} L</b></div>
  <div class="term-inspector-stat"><span>${t('सरासरी FAT','Average FAT')}</span><b>${avg('fat')}</b></div>
@@ -1604,8 +1605,8 @@ function termOpenEditor(id){const r=state.ledgerRows.find(x=>x.id===Number(id));
  const editor=$('#termQuickEditor');editor.hidden=false;editor.classList.remove('ledger-dirty');
  editor.innerHTML=`<div class="term-editor-heading"><b>${clean(r.code)} · ${clean(r.date)} · ${r.shift==='morning'?t('सकाळ','Morning'):t('संध्याकाळ','Evening')}</b><button type="button" data-term-cancel aria-label="Close">×</button></div>
  <div class="term-editor-fields"><label>${t('लिटर','Litres')}<input data-term-input="litres" type="number" min="0.001" max="200" step="0.001" value="${clean(r.litres)}"></label>
- <label>${t('फॅट','FAT')} (%)<input data-term-input="fat" type="number" min="0.001" max="15" step="0.001" value="${clean(r.fat??'')}"></label>
- <label>${t('एस.एन.एफ.','SNF')} (%)<input data-term-input="snf" type="number" min="0.001" max="20" step="0.001" value="${clean(r.snf??'')}"></label></div>
+ <label>${t('फॅट','FAT')} (%)<input data-term-input="fat" type="number" min="0.001" max="15" step="0.001" value="${clean(milkDecimal(r.fat,true))}"></label>
+ <label>${t('एस.एन.एफ.','SNF')} (%)<input data-term-input="snf" type="number" min="0.001" max="20" step="0.001" value="${clean(milkDecimal(r.snf,true))}"></label></div>
  <div class="term-editor-amount"><span>${t('रक्कम','Amount')}</span><output id="termAmountPreview">${r.amount!==null?money(r.amount):'—'}</output></div>
  <label class="term-editor-reason">${t('बदलाचे कारण','Reason for correction')}<input id="termReason" maxlength="200" placeholder="${t('उदा. मशीन रीडिंग दुरुस्त','e.g. Corrected analyzer reading')}"></label>
  <div class="term-editor-actions"><span id="termSaveStatus" role="status"></span><button type="button" class="btn outline" id="termSaveOnly">${t('जतन करा','Save')}</button><button class="btn primary" type="button" id="termSaveButton">${t('जतन करा व पुढे','Save and next')}</button></div>`;
@@ -1793,7 +1794,7 @@ function termRowMarkup(r){
  const sameRoll=termUI.mode==='day'&&!termUI.center&&!!r.f.center_id;
  const typeLabel=r.showType?(r.type==='cow'?t('गाय','Cow'):t('म्हैस','Buffalo')):'';
  return `<tr data-term-key="${r.key}" class="${conflict?'term-conflict':''} ${!readOnly?'v471-term-editable':''}"><td class="compact-term-person" data-term-pick${r.day>dairyDay()?' title="'+t('पुढील तारीख','Future date')+'"':''}>${title}<small data-term-meta="${Boolean(sameRoll||typeLabel)}">${sameRoll?clean(centerLabel(r.f.center_id))+' ':''}${typeLabel}<span class="term-row-status">${stateText}</span>${conflict?` <button type="button" class="term-discard" data-discard-term>${t('मसुदा काढा','Discard draft')}</button>`:''}</small></td>
- ${['litres','fat','snf'].map((field,i)=>{const val=milkDecimal(source[field]??(field==='litres'?source.quantity_litres:'')??'');return `<td>${readOnly?`<span class="term-read-value">${clean(val||'—')}</span>`:`<span class="v471-term-value" data-term-pick>${clean(val||'—')}</span><input data-term-field="${field}" class="${field==='litres'&&workflowVague(r.record||r.volumeReference,val)?'workflow-volume-vague':''}" data-marathi-phonetic="off" type="text" autocomplete="off" inputmode="decimal" enterkeyhint="next" value="${clean(val)}" aria-label="${clean(r.f.code)} ${field}">`}</td>`;}).join('')}<td class="v464-term-rate" data-term-rate data-term-pick>${r.draft||r.queue||source.rate==null?'—':clean(money(source.rate))+(source.price_is_estimate?' ~':'')}</td><td class="milk-money-cell" data-term-price data-term-pick>${r.draft||r.queue||source.amount==null?'—':clean(money(source.amount))+(source.price_is_estimate?' ~':'')}</td></tr>`;
+ ${['litres','fat','snf'].map((field,i)=>{const val=milkDecimal(source[field]??(field==='litres'?source.quantity_litres:'')??'',field!=='litres');return `<td>${readOnly?`<span class="term-read-value">${clean(val||'—')}</span>`:`<span class="v471-term-value" data-term-pick>${clean(val||'—')}</span><input data-term-field="${field}" class="${field==='litres'&&workflowVague(r.record||r.volumeReference,val)?'workflow-volume-vague':''}" data-marathi-phonetic="off" type="text" autocomplete="off" inputmode="decimal" enterkeyhint="next" value="${clean(val)}" aria-label="${clean(r.f.code)} ${field}">`}</td>`;}).join('')}<td class="v464-term-rate" data-term-rate data-term-pick>${r.draft||r.queue||source.rate==null?'—':clean(money(source.rate))+(source.price_is_estimate?' ~':'')}</td><td class="milk-money-cell" data-term-price data-term-pick>${r.draft||r.queue||source.amount==null?'—':clean(money(source.amount))+(source.price_is_estimate?' ~':'')}</td></tr>`;
 }
 // This only changes presentation; the complete list remains available for draft validation.
 function termDisplayRows(list,showFuture=termUI.showFuture){
@@ -1804,7 +1805,7 @@ function termDisplayRows(list,showFuture=termUI.showFuture){
 function termOriginalText(row){
  if(!row?.record||(!termUI.drafts.has(row.key)&&termUI.activeKey!==row.key))return '';
  const original=row.record;
- return t('आधी','Before')+': '+milkDecimal(original.litres)+' L · FAT '+(milkDecimal(original.fat)||'—')+' · SNF '+(milkDecimal(original.snf)||'—');
+ return t('आधी','Before')+': '+milkDecimal(original.litres)+' L · FAT '+(milkDecimal(original.fat,true)||'—')+' · SNF '+(milkDecimal(original.snf,true)||'—');
 }
 function termUpdateOriginal(row){
  const host=$('#termOriginalValues');if(!host)return;
@@ -2411,7 +2412,7 @@ async function prepareRow(el){if(state.reviewBusy)return;const row=el.closest('[
  el.setAttribute('aria-busy','true');state.reviewBusy=true;
  try{const result=await post(`/api/v3/owner/workflow/collections/${id}/confirm-send`,body);
  if(state.page==='check'&&seq===state.workflowSeq){state.workflowRows=state.workflowRows.filter(r=>r.id!==id);reviewRegisterSaved=[...reviewRegisterSaved,{...entry,...fields,amount:result?.amount??null,rate:result?.rate??null,request_id:id}].slice(-8);row.remove();if(activeEdit){const next=$('#checkRows')?.querySelector(`[data-workflow-row="${state.workflowNext}"] input:not(:disabled)`);if(next){next.closest('tr').classList.add('review-active-row');next.focus({preventScroll:true});}else ownerKeepFocusedVisible();}if(state.pendingReviewCount!=null)state.pendingReviewCount=Math.max(0,state.pendingReviewCount-1);updatePendingBadge();}
- toast(t('पुष्टी झाली','Confirmed'));
+ toast(t('संदेश पाठवला','Message sent'));
  }finally{el.removeAttribute('aria-busy');state.reviewBusy=false;if(state.reviewRefreshNeeded&&state.page==='check'&&state.workflowStage!=='TERM')schedulePendingRefresh();}}
 async function workflowMore(){const cursor=state.workflowCursor;if(!cursor)return;const seq=state.workflowSeq,revision=ownerDataRevision;
  const data=await api(pendingPath(cursor));if(seq!==state.workflowSeq||revision!==ownerDataRevision||state.page!=='check')return;
@@ -2531,7 +2532,7 @@ function scanFastRowMarkup(r,i){const matched=state.customers.find(c=>c.id===r.c
  return `<tr class="scan-fast-row ${warn.length?'scan-fast-warning':''} ${confirmed?'scan-fast-confirmed':''}" data-scan-fast-row="${r.id}">
  <td><button type="button" class="scan-fast-open" data-scan-open="${r.id}" title="${t('Enter दाबून संपादन करा','Press Enter to edit')}">${clean(actualRoll)}</button></td>
  <td class="scan-fast-farmer"><strong>${clean(name)}</strong><small>${matched?clean(matched.code):t('शेतकरी निवडा','Choose farmer')}${differ?' · '+t('रोल तपासा','Check roll'):''}</small></td>
- <td class="numeric">${r.quantity===null?'—':num(r.quantity)}</td><td class="numeric">${r.fat===null?'—':num(r.fat)}</td><td class="numeric">${r.snf===null?'—':num(r.snf)}</td>
+ <td class="numeric">${r.quantity===null?'—':num(r.quantity)}</td><td class="numeric">${r.fat===null?'—':milkDecimal(r.fat??'—',true)}</td><td class="numeric">${r.snf===null?'—':milkDecimal(r.snf??'—',true)}</td>
  <td class="numeric">${r.calculated_amount==null?'—':money(r.calculated_amount)}</td>
  <td><span class="scan-fast-state ${warn.length&&!confirmed?'scan-fast-needs':''}" title="${clean(warn.join(' · '))}">${scanFastStatus(r)}</span></td>
  <td>${locked?'<span class="small-muted">—</span>':`<button type="button" class="scan-fast-confirm ${confirmed?'is-on':''}" data-scan-fast-confirm="${r.id}" ${scanCanSelect(r)?'':'disabled'}>${confirmed?t('✓ पुष्टी','Confirmed'):t('पुष्टी करा','Confirm')}</button>`}</td></tr>`;}
@@ -2539,8 +2540,8 @@ function scanFastEditorMarkup(r){const matched=state.customers.find(c=>c.id===r.
  return `<tr id="scanFastEditorRow" class="scan-fast-edit-row"><td colspan="8"><div class="scan-fast-edit"><div class="scan-fast-edit-head"><strong>${clean(r.extracted_code||r.id)} · ${t('फोटोशी तुलना / दुरुस्ती','Compare with photo / edit')}</strong><button type="button" id="scanFastClose" aria-label="Close">×</button></div>
  <div class="scan-fast-edit-fields"><label>${t('शेतकरी जुळवा','Matched farmer')}<select id="scanFastFarmer"><option value="">${t('शेतकरी निवडा','Choose farmer')}</option>${state.customers.map(c=>`<option value="${c.id}" ${c.id===r.customer_id?'selected':''}>${clean(c.code)} · ${clean(c.name)}</option>`).join('')}</select></label>
  <label>${t('लिटर','Litres')}<input data-scan-edit="quantity" type="number" min="0.001" max="200" step="0.001" value="${clean(r.quantity??'')}"></label>
- <label>${t('फॅट','FAT')}<input data-scan-edit="fat" type="number" min="0.001" max="15" step="0.001" value="${clean(r.fat??'')}"></label>
- <label>${t('एस.एन.एफ.','SNF')}<input data-scan-edit="snf" type="number" min="0.001" max="20" step="0.001" value="${clean(r.snf??'')}"></label>
+ <label>${t('फॅट','FAT')}<input data-scan-edit="fat" type="number" min="0.001" max="15" step="0.001" value="${clean(milkDecimal(r.fat,true))}"></label>
+ <label>${t('एस.एन.एफ.','SNF')}<input data-scan-edit="snf" type="number" min="0.001" max="20" step="0.001" value="${clean(milkDecimal(r.snf,true))}"></label>
  <div class="scan-fast-money"><small>${t('अंदाजित रक्कम · अंतिम दर Checking मध्ये','Amount preview · approved in Checking')}</small><output id="scanFastAmount">${r.calculated_amount==null?'—':money(r.calculated_amount)}</output></div></div>
  <details class="scan-fast-more" ${!r.milk_type||!r.collection_date||!r.session?'open':''}><summary>${t('तारीख / सत्र / दुधाचा प्रकार','Date / shift / milk type')}</summary><div class="scan-fast-edit-fields">
  <label>${t('तारीख','Date')}<input id="scanFastDate" type="date" value="${clean(r.collection_date||state.scanTransferDate)}"></label>
@@ -4009,6 +4010,7 @@ async function customerDetail(id){
  const finances=`<div class="formgrid v469-rates-grid">
  ${select('feCategory',t('दूध प्रकार','Milk type'),[[profile.milk_category==='COW2'?'COW2':'COW1',t('गाय','Cow')],['BUFFALO',t('म्हैस','Buffalo')]],profile.milk_category)}
  ${input('feBachat',t('अनामत ₹/लि.','Anamat ₹/L'),profile.bachat_per_litre||'0','number','min="0" max="100" step="0.001"')}
+ ${owner?`<div class="v478-anamat-start">${select('feAnamatStart',t('अनामत लागू','Anamat starts'),[['NEXT',t('पुढील बिलापासून','Next billing term')],['CURRENT',t('चालू बिलाच्या पहिल्या दिवसापासून','Start of current term (agreed)')]],'NEXT')}${profile.anamat_scheduled_from?`<small>${t('नियोजित तारीख','Scheduled from')}: ${clean(profile.anamat_scheduled_from)} · ${t('सध्याचा दर','Current rate')}: ${clean(profile.anamat_current_rate??t('पूर्वीचा नियम','Previous rule'))}</small>`:''}</div>`:''}
  ${owner&&Number(profile.bakshis_rate)>0?`<div class="v472-bakshis-mode">${select('feBakshis',t('बक्षीस वाटप','Bonus payment'),[['NONE',t('लागू नाही','Not applicable')],['IMMEDIATE',t('दूध दरात जमा','In milk rate')],['DEFERRED',t('दिवाळीला वाटप','Diwali distribution')]],profile.bakshis_mode||'NONE')}<small>${t('डेअरीचा बक्षीस दर','Dairy bonus rate')} ${money(profile.bakshis_rate)}/${t('लि.','L')}</small></div>`:''}
  ${input('feInterest',t('उचल व्याज % / टर्म','Advance interest % per term'),profile.term_interest_rate??'','number',`min="0" max="100" step="0.0001" placeholder="${t('डेअरीचा दर','Dairy rate')}"`)}
  ${input('farmerDifferenceRate',t('फरक ₹/लि.','Difference ₹/L'),editDifference?.per_litre??'0','number',`step="0.0001" min="-100" max="100" ${owner?'':'readonly'}`)}
@@ -4045,6 +4047,10 @@ async function saveCompleteFarmer(){
   (payload.term_interest_rate==null||p.term_interest_rate==null||Number(payload.term_interest_rate)!==Number(p.term_interest_rate))||payload.milk_category!==p.milk_category;
  if(financeChanged){if(value('feEffective'))payload.financial_effective_from=value('feEffective');else payload.auto_financial_effective=true;}
  if(state.session?.role==='OWNER'){
+  if($('#feAnamatStart')&&value('feAnamatStart')==='CURRENT'){
+   if(!confirm(t('शेतकऱ्याची संमती मिळाली आहे आणि चालू टर्मच्या सर्व दूध नोंदींना हा अनामत दर लागू करायचा आहे? आधीचे दूध संदेश बदलणार नाहीत.','Confirm the farmer agreed to this Anamat rate for all current-term milk. Existing gross milk messages remain unchanged.')))return;
+   payload.anamat_apply_current_term=true;
+  }
   if($('#feBakshis')&&value('feBakshis')!==(p.bakshis_mode||'NONE'))payload.bakshis_mode=value('feBakshis');
   const g=readGhasaraFields('fe',p.ghasara);if(g)payload.ghasara=g;
   const d=readProfileDifference('farmerDifferenceRate','feEffective',state.farmerDifferenceInitial);if(d)payload.difference=d;
@@ -4146,6 +4152,13 @@ function openSingleWhatsapp(){
 
 async function anamatPage(){await settlementCreditsPage('ANAMAT');}
 async function settlementCreditsPage(kind){
+ const current=termFor(dairyDay());
+ if(state.start>=current.start&&state.end<=current.end){
+  const scope=ownerOfflineScope(),page=state.page;
+  const history=await api('/api/v2/billing/history');
+  if(scope!==ownerOfflineScope()||page!==state.page)return;
+  const closing=billingOpenWindow(dairyDay(),history);if(closing.start<=closing.end)Object.assign(state,closing);
+ }
  const start=state.start,end=state.end,rebate=kind==='REBATE',scope=ownerOfflineScope();
  const data=await api(`/api/v2/settlement-credits/${kind}?start=${start}&end=${end}`);
  if(scope!==ownerOfflineScope()||state.page!==(rebate?'rebates':'anamat')||start!==state.start||end!==state.end)return;
@@ -4209,6 +4222,151 @@ async function resolveAnamatIssue(issue,choice,start,end){
  await post('/api/v2/billing/anamat-review',{start,end,customer_id:issue.customer_id,expected_value:issue.requested,value:amount});
  await go('billing');
 }
+// Read-only short-term billing rehearsal. Settings live in this dialog only.
+async function openTrialBill(){
+ const scope=ownerOfflineScope(),options=await api('/api/v2/billing/trial/options','GET',null,{fresh:true,persist:false});
+ if(scope!==ownerOfflineScope()||state.page!=='billing')return;
+ const farmers=options.farmers, modes=[['KEEP',t('जसे आहे','As recorded')],['NONE',t('बक्षीस नाही','No bonus')],['DEFERRED',t('दिवाळीला','Diwali')],['IMMEDIATE',t('दरात जमा','In rate')]];
+ showModal(t('नमुना बिल','Trial bill'),`<section class="trial-billing">
+ <p class="notice warn">${t('फक्त पाहण्यासाठी. खरे बिल, बँक व्यवहार किंवा संदेश तयार होणार नाहीत.','For demonstration only. No real bills, bank payments or messages.')}</p>
+ <div class="formgrid">
+ ${input('trialStart',t('पासून','From'),options.start,'date','readonly')}
+ ${input('trialEnd',t('पर्यंत','To'),options.end,'date',`min="${options.start}" max="${options.end}"`)}
+ ${input('trialBonus',t('बक्षीस ₹/लि.','Premium ₹/L'),options.bonus_per_litre,'number','min="0" max="100" step="0.0001"')}
+ ${select('trialBasis',t('दरपत्रक','Chart basis'),[['BASE',t('मूळ दर (उदा. 42)','Base rate (e.g. 42)')],['GROSS',t('पूर्ण दर (उदा. 43.50)','Full rate (e.g. 43.50)')]],options.chart_basis)}
+ </div>
+ <div class="trial-tools"><button id="trialSaved" type="button" class="btn outline">${t('जतन केलेले नियम वापरा','Use saved rules')}</button><button id="trialGroups" type="button" class="btn outline">${t('जुने गाय १/२ गट','Old Cow 1/2 groups')}</button></div>
+ <p class="small-muted">${t('फक्त नमुन्यासाठी निवड बदला. रिकामा दर = मूळ नियम. फरक स्वतंत्र दाखवला जाईल.','Change settings for the trial only. Blank rate = original rule. Difference is separate.')}</p>
+ <input id="trialSearch" placeholder="${t('रोल / नाव / केंद्र शोधा','Search roll / name / centre')}" aria-label="${t('शेतकरी शोधा','Search farmer')}">
+ <div id="trialFarmers" class="trial-farmer-list">${farmers.map(f=>`<article data-trial-farmer="${Number(f.id)}"><div><b>${clean(f.code)} · ${clean(f.name)}</b><small>${clean(f.center)}</small></div><div class="trial-fields"><label>${t('बक्षीस','Bonus')}<select data-mode aria-label="${t('बक्षीस','Bonus')}">${modes.map(([v,l])=>`<option value="${v}">${clean(l)}</option>`).join('')}</select></label>
+ <label>${t('अनामत ₹/लि.','Anamat ₹/L')}<input data-anamat type="number" min="0" max="100" step="0.001" inputmode="decimal" placeholder="${clean(f.saved_anamat)}"></label>
+ <label>${t('फरक ₹/लि.','Difference ₹/L')}<input data-difference type="number" min="-100" max="100" step="0.0001" inputmode="decimal" placeholder="${clean(f.saved_difference)}"></label></div></article>`).join('')}</div>
+ <div id="trialResult" aria-live="polite"></div></section>`,
+ `<button id="trialGenerate" class="btn primary">${t('नमुना बिल पहा','Generate trial bills')}</button>`);
+ const host=$('.trial-billing'),root=host.querySelector('#trialFarmers'),result=host.querySelector('#trialResult'),generate=$('#trialGenerate');
+ let revision=0,printing=false;
+ function invalidate(){revision++;result.innerHTML='';}
+ function rows(){return [...root.querySelectorAll('[data-trial-farmer]')];}
+ const farmerMap=new Map(farmers.map(f=>[Number(f.id),f]));
+ host.querySelector('#trialSearch').oninput=e=>{const q=e.target.value.trim().toLocaleLowerCase();for(const row of rows()){const f=farmerMap.get(Number(row.dataset.trialFarmer));row.hidden=!!q&&!(/^\d+$/.test(q)?String(f.code)===q:[f.code,f.name,f.center].join(' ').toLocaleLowerCase().includes(q));}};
+ for(const el of host.querySelectorAll('input:not(#trialSearch),select'))el.oninput=invalidate;
+ host.querySelector('#trialSaved').onclick=()=>{for(const row of rows()){const f=farmerMap.get(Number(row.dataset.trialFarmer));row.querySelector('[data-mode]').value=f.saved_bakshis;row.querySelector('[data-anamat]').value=f.saved_anamat;row.querySelector('[data-difference]').value=f.saved_difference;}invalidate();};
+ host.querySelector('#trialGroups').onclick=()=>{if(!confirm(t('नमुन्यात गाय १ = दिवाळी बक्षीस व ₹२ अनामत, गाय २ = दरात बक्षीस व ₹० अनामत. तपासून बदलू शकता.','For this trial, Cow 1 = Diwali bonus and ₹2 Anamat; Cow 2 = immediate bonus and ₹0 Anamat. Review and edit as needed.')))return;
+ for(const row of rows()){const f=farmerMap.get(Number(row.dataset.trialFarmer));if(!['COW1','COW2'].includes(f.category))continue;row.querySelector('[data-mode]').value=f.category==='COW1'?'DEFERRED':'IMMEDIATE';row.querySelector('[data-anamat]').value=f.category==='COW1'?'2':'0';}invalidate();};
+ function payload(){
+  for(const el of host.querySelectorAll('input[type=number],input[type=date]'))if(!el.checkValidity())throw Error(t('योग्य दर आणि तारीख भरा','Enter valid rates and dates'));
+  const changes=rows().map(row=>({farmer_id:Number(row.dataset.trialFarmer),bakshis_mode:row.querySelector('[data-mode]').value,
+   anamat_per_litre:row.querySelector('[data-anamat]').value||null,difference_per_litre:row.querySelector('[data-difference]').value||null})).filter(r=>r.bakshis_mode!=='KEEP'||r.anamat_per_litre!==null||r.difference_per_litre!==null);
+  if(value('trialBonus')==='')throw Error(t('बक्षीस दर भरा','Enter bonus rate'));
+  return {start:value('trialStart'),end:value('trialEnd'),bonus_per_litre:value('trialBonus'),chart_basis:value('trialBasis'),rows:changes};
+ }
+ async function requestTrial(body,format){
+  const store=window.DairyAIOwnerOffline;
+  if(store){const [queued,drafts]=await Promise.all([store.queueList(scope),store.draftList(scope)]);if(queued.length||drafts.length)throw Error(t('ऑफलाइन नोंदी आधी Sync करा','Sync pending offline entries before generating trial bills'));}
+  if(navigator.onLine===false||scope!==ownerOfflineScope())throw Error(t('इंटरनेट व तेच खाते आवश्यक','Internet and same account required'));
+  const token=state.token;
+  const response=await fetch('/api/v2/billing/trial?format='+format,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout?AbortSignal.timeout(120000):undefined});
+  if(scope!==ownerOfflineScope()||state.token!==token)throw Error('Account changed');
+  if(!response.ok){const e=await response.json().catch(()=>({detail:'HTTP '+response.status}));throw Error(typeof e.detail==='string'?e.detail:JSON.stringify(e.detail));}
+  if(format==='json')return response.json();
+  if(!response.headers.get('content-type')?.includes(format==='pdf'?'application/pdf':'spreadsheetml'))throw Error('Invalid trial report');
+  return response.blob();
+ }
+ generate.onclick=()=>run(async()=>{
+  const body=payload(),seq=++revision;
+  generate.disabled=true;result.textContent=t('हिशोब तयार होत आहे…','Calculating trial…');
+  try{
+   const data=await requestTrial(body,'json');if(!host.isConnected||!$('#dialog').open||seq!==revision)return;
+   result.innerHTML=`<h3>${t('नमुना हिशोब','Trial calculation')} · ${clean(data.start)} – ${clean(data.end)}</h3>
+   <div class="trial-totals"><span>${t('दूध','Milk')} <b>${money(data.totals.milk_amount)}</b></span><span>${t('अनामत','Anamat')} <b>${money(data.totals.anamat_amount)}</b></span><span>${t('फरक','Difference')} <b>${money(data.totals.difference_amount)}</b></span><span>${t('निव्वळ देय','Trial payable')} <b>${money(data.totals.payable)}</b></span></div>
+   ${data.pending_count||data.issues.length?`<p class="notice warn">${num(data.pending_count)} ${t('नोंदी तपासणे बाकी','pending records')}; ${num(data.issues.length)} ${t('हिशोबातील त्रुटी','settlement issues')}. ${t('तपासणी पूर्ण करून पुन्हा पहा','Finish review and regenerate.')}</p>${data.issues.map(i=>`<p>${clean(i.code)} · ${clean(i.name)} — ${clean(i.message)}</p>`).join('')}`:''}
+   <div class="trial-results">${data.bills.map(b=>`<article><b>${clean(b.code)} · ${clean(b.name)}</b><div>${num(b.litres)} L · ${t('दूध','Milk')} ${money(b.milk_amount)}${Number(b.trial_milk_price_change)?` <small>(${t('मूळ','Original')} ${money(b.trial_original_milk_amount)})</small>`:''}</div><div>${t('अनामत','Anamat')} ${money(b.anamat_amount)} · ${t('फरक','Difference')} ${money(b.difference_amount)}</div><strong>${t('नमुना देय','Trial payable')} ${money(b.payable)}</strong></article>`).join('')}</div>
+   <div class="trial-tools"><button class="btn outline" id="trialPDF" ${data.can_export?'':'disabled'}>PDF</button><button class="btn outline" id="trialExcel" ${data.can_export?'':'disabled'}>Excel</button></div>`;
+   for(const [id,format] of [['trialPDF','pdf'],['trialExcel','xlsx']]){
+    const button=result.querySelector('#'+id);
+    button.onclick=()=>run(async()=>{if(printing||seq!==revision)return;printing=true;button.disabled=true;
+     try{const blob=await requestTrial({...body,expected_digest:data.digest},format);if(!host.isConnected||!$('#dialog').open||seq!==revision)return;
+      const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=`DairyAI_TRIAL_${body.start}_${body.end}.${format}`;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+     }finally{printing=false;if(button.isConnected)button.disabled=false;}});
+   }
+   result.scrollIntoView({block:'start',behavior:'smooth'});
+  }catch(e){if(seq===revision)result.textContent='';throw e;}finally{if(generate.isConnected)generate.disabled=false;}
+ });
+}
+
+function billingNextDate(day,step=1){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+step);return d.toISOString().slice(0,10)}
+function billingOpenWindow(day,history){const span=termFor(day);let start=span.start;
+ for(const p of history.filter(x=>x.status==='FINALIZED'&&x.start<=span.end&&x.end>=span.start).sort((a,b)=>a.start.localeCompare(b.start))){
+  if(p.start>start)break;if(p.end>=start)start=billingNextDate(p.end);}
+ return {start,end:span.end};
+}
+function v479Button(label,fn,primary=false){
+ const el=document.createElement('button');el.type='button';el.className='btn '+(primary?'primary':'outline');el.textContent=label;
+ el.onclick=()=>run(async()=>{el.disabled=true;try{await fn()}finally{if(el.isConnected)el.disabled=false}});return el;
+}
+function v479Line(host,title,detail,action){
+ const row=document.createElement('div');row.className='moneyline';
+ const span=document.createElement('span'),name=document.createElement('b'),sub=document.createElement('small');
+ name.textContent=title;sub.textContent=detail;span.append(name,sub);row.append(span);if(action)row.append(action);host.append(row);
+}
+function renderV479BillingControls(preview,open,selection){
+ const host=$('#v479BillingControls');if(!host||state.session.role!=='OWNER'||navigator.onLine===false)return;
+ const {start,end,finalized,isEarly}=selection;
+ if(!finalized&&start===open.start&&open.start<=dairyDay()){
+  const actions=document.createElement('div');actions.className='actions';
+  if(!isEarly&&dairyDay()<open.end)actions.append(v479Button(t('आजपर्यंतचे खरे बिल','Actual bill through today'),async()=>{state.start=open.start;state.end=dairyDay();await go('billing')},true));
+  actions.append(v479Button(t('चालू टर्म बक्षीस दर','Apply saved Bakshis rates'),applyOpenBakshis),
+   v479Button(t('Excel मधून खाती','Import bank accounts'),bulkBankAccounts));host.append(actions);
+ }
+ if(isEarly){const p=document.createElement('p');p.className='notice warn';p.textContent=t('हा कायमचा हिशोब आहे. पुढील बिल: ','Permanent settlement. Next bill: ')+billingNextDate(end)+' – '+open.end+'. '+t('टर्मचे हप्ते व स्थिर शुल्क शेवटच्या बिलात.','Regular installments and fixed fees are due in the closing bill.');host.append(p);}
+ if(preview.platform_bank_blocked){const p=document.createElement('p');p.className='notice warn';p.textContent=t('प्लॅटफॉर्मचे बँक खाते आवश्यक आहे. अॅडमिनशी संपर्क करा.','Platform beneficiary account is required. Ask the platform administrator to configure it.');host.append(p);}
+ if(preview.bank_issues?.length){
+  const panel=document.createElement('div');panel.className='notice warn v479-bank-list';
+  const p=document.createElement('p');p.textContent=preview.bank_issues.length+' '+t('बँक माहिती अपूर्ण · बिले पाठवता येतील; बँक Excel साठी माहिती पूर्ण करा.','bank details needed. Bills can be sent; complete accounts before bank Excel.');panel.append(p);
+  panel.append(v479Button(t('Excel मधून खाती जोडा','Import accounts from Excel'),bulkBankAccounts,true));
+  for(const i of preview.bank_issues)v479Line(panel,i.code+' · '+i.name,i.reason,v479Button(t('खाते जोडा','Add account'),()=>i.customer_id?customerBankDialog({dataset:{id:String(i.customer_id)}}):dairyBankDialog()));
+  host.append(panel);
+ }
+}
+async function bulkBankAccounts(){
+ showModal(t('Excel मधून बँक खाती','Import bank accounts'),'<div class="stack" id="bulkBankHost"><p></p><input id="bulkBankFile" type="file" accept=".xlsx,.xls,.csv"><div id="bulkBankMap"></div><div id="bulkBankActions"></div><div id="bulkBankRows"></div></div>');
+ const host=$('#bulkBankHost'),file=$('#bulkBankFile'),mapping=$('#bulkBankMap'),rows=$('#bulkBankRows');
+ host.querySelector('p').textContent=t('जुनी Excel फाईल निवडा. रोल, नाव, खाते क्रमांक आणि IFSC जुळवले जातील. आधीची खाती बदलली जाणार नाहीत.','Select the original workbook. Roll, name, account and IFSC are matched. Existing accounts are never overwritten.');
+ let last=null,lastFile=null;const map=()=>Object.fromEntries([...mapping.querySelectorAll('select')].filter(s=>s.value).map(s=>[s.dataset.source,Number(s.value)]));
+ const submit=async commit=>{if(!file.files[0])throw Error(t('Excel निवडा','Select workbook'));if(commit&&(lastFile!==file.files[0]||!last))throw Error('Preview again');
+  const data=new FormData();data.append('file',file.files[0]);data.append('mapping',JSON.stringify(map()));data.append('commit',String(commit));if(commit)data.append('expected_digest',last.digest);
+  return api('/api/v2/bank/customers/import-accounts','POST',data,{persist:false});};
+ file.onchange=()=>{last=null;rows.replaceChildren();mapping.replaceChildren()};mapping.onchange=()=>{last=null;rows.replaceChildren()};
+ $('#bulkBankActions').append(v479Button(t('तपासा','Preview'),async()=>{
+  const r=await submit(false);if(!host.isConnected)return;
+  last=r;lastFile=file.files[0];const selected=map();mapping.replaceChildren();rows.replaceChildren();
+  for(const k of r.source_centers){const label=document.createElement('label'),select=document.createElement('select');label.textContent=t('Excel केंद्र','Workbook center')+' '+(k||'—');select.dataset.source=k;select.add(new Option(t('नावाने जुळवा','Match by name'),''));for(const c of r.centers)select.add(new Option(c.name,c.id,false,selected[k]===c.id));label.append(select);mapping.append(label);}
+  const count=document.createElement('b');count.textContent=r.ready+' '+t('खाती तयार','accounts ready');rows.append(count);
+  const list=document.createElement('div');list.className='v479-bank-list';rows.append(list);
+  for(const a of r.rows)v479Line(list,a.roll+' · '+a.name,a.reason||a.masked_account+' · '+a.ifsc,document.createTextNode(a.status));
+  if(r.ready)rows.append(v479Button(t('जुळलेली खाती जतन करा','Save matched accounts'),async()=>{
+   if(!last||!confirm(t('जुळलेली खाती आणि मूळ पासबुक तपासले आहेत?','Have you verified the matched accounts against the source bank records?')))return;
+   const saved=await submit(true);closeModal();toast(saved.saved+' '+t('खाती जतन झाली','accounts saved'));await go('billing');
+  },true));
+ },true));
+}
+async function applyOpenBakshis(){
+ showModal(t('चालू टर्म दूध दर दुरुस्ती','Correct open-term milk rates'),'<div class="stack" id="openBakshisHost"><p></p><label></label><input id="openBakshisDate" type="date"><div id="openBakshisActions"></div><div id="openBakshisRows"></div></div>');
+ const host=$('#openBakshisHost'),date=$('#openBakshisDate'),rows=$('#openBakshisRows');
+ host.querySelector('p').textContent=t('जतन केलेले बक्षीस नियम वापरून चालू टर्मचे दर तपासा. आधी पाठवलेले दर वाढल्यास दुरुस्तीचा संदेश जाईल.','Review saved Bakshis settings for the open term. Previously sent rates that increase will receive a correction message.');
+ host.querySelector('label').textContent=t('जतन केलेल्या नियमांची तारीख','Saved settings date');date.value=billingNextDate(dairyDay());date.min=dairyDay();date.max=billingNextDate(dairyDay());
+ date.onchange=()=>rows.replaceChildren();
+ $('#openBakshisActions').append(v479Button(t('दर तपासा','Preview corrections'),async()=>{
+  const settings_date=date.value,r=await post('/api/v2/billing/apply-saved-bakshis',{settings_date});if(!host.isConnected||date.value!==settings_date)return;
+  rows.replaceChildren();const p=document.createElement('p');p.textContent=r.start+' – '+r.end+' · '+r.rows+' '+t('नोंदी','entries')+' · +'+money(r.increase);rows.append(p);
+  for(const f of r.farmers)v479Line(rows,f.code+' · '+f.name,f.count+' '+t('नोंदी','entries'),document.createTextNode('+'+money(f.increase)));
+  rows.append(v479Button(t('दर लागू करा व दुरुस्ती पाठवा','Apply rates and send corrections'),async()=>{
+   if(!confirm(t('शेतकऱ्यांशी ठरलेले दर चालू टर्मला लागू करायचे?','Apply the agreed farmer rates to this open term and notify affected farmers?')))return;
+   await post('/api/v2/billing/apply-saved-bakshis',{settings_date,expected_digest:r.digest});closeModal();toast(t('दर लागू झाले','Rates applied'));await go('billing');
+  },true));
+ },true));
+}
+
 async function billingPage(){
  const request=++settlementLoad,scope=ownerOfflineScope(),start=state.start,end=state.end;
  state.billing=null;state.bankPeriod=null;
@@ -4220,8 +4378,16 @@ async function billingPage(){
  catch(e){if(!scope||!cache||!ownerTemporaryReadError(e))throw e;
   const summary=await cache.get(scope,path+'&summary=true').catch(()=>null);if(!summary)throw e;
   fullPreviewAvailable=false;return summary;}};
- const [preview,history,pendingFees]=await Promise.all([
- readPreview(),api('/api/v2/billing/history'),
+ const history=await api('/api/v2/billing/history');
+ if(request!==settlementLoad||state.page!=='billing'||scope!==ownerOfflineScope()||start!==state.start||end!==state.end)return;
+ const exact=history.some(p=>p.status==='FINALIZED'&&p.start===start&&p.end===end);
+ if(!exact&&history.some(p=>p.status==='FINALIZED'&&p.start<=end&&p.end>=start)){
+  const open=billingOpenWindow(start,history);const span=termFor(start);
+  const target=open.start<=open.end?open:history.find(p=>p.status==='FINALIZED'&&p.start<=span.end&&p.end>=span.end);
+  if(target&&(target.start!==start||target.end!==end)){Object.assign(state,{start:target.start,end:target.end});return billingPage();}
+ }
+ const [preview,pendingFees]=await Promise.all([
+ readPreview(),
  state.session.role==='OWNER'&&navigator.onLine!==false?api('/api/v2/finance/platform-fees/pending').catch(()=>null):Promise.resolve(null)]);
  if(request!==settlementLoad||state.page!=='billing'||scope!==ownerOfflineScope()||start!==state.start||end!==state.end)return;
  state.billing=preview;state.pendingFees=pendingFees;
@@ -4230,11 +4396,13 @@ async function billingPage(){
  state.bankPeriod=finalized?preview.period_id:null;
  const openPeriod=end>dairyDay(),blockedRows=Number(preview.unreconciled_v3_count||0)+Number(preview.pending_scan_count||0);
  const issues=preview.settlement_issues||[],partial=issues.length>0||preview.totals_partial;
- const canFinalize=!partial&&fullPreviewAvailable&&state.session.role==='OWNER'&&!finalized&&!openPeriod&&!blockedRows&&navigator.onLine!==false&&pendingFees!==null;
+ const canFinalize=!preview.platform_bank_blocked&&!partial&&fullPreviewAvailable&&state.session.role==='OWNER'&&!finalized&&!openPeriod&&!blockedRows&&navigator.onLine!==false&&pendingFees!==null;
  const totals=preview.totals;
  const status=finalized?t('अंतिम हिशोब तयार','Finalized'):openPeriod?t('कालावधी सुरू आहे · अंदाजित हिशोब','Current term · preview'):blockedRows?t('तपासणी बाकी','Review required'):t('अंतिम करण्यासाठी तयार','Ready for finalization');
- const current=termFor(today());
- const terms=[{start,end},...state.bankHistory.filter(p=>p.start!==start||p.end!==end)].sort((a,b)=>b.start.localeCompare(a.start));
+ const current=termFor(dairyDay()),open=billingOpenWindow(dairyDay(),history);
+ const isEarly=!finalized&&start===open.start&&end<open.end&&end<=dairyDay();
+ const choices=[{start,end},...state.bankHistory];if(open.start<=open.end)choices.push(open);
+ const terms=[...new Map(choices.map(p=>[p.start+'|'+p.end,p])).values()].sort((a,b)=>b.start.localeCompare(a.start));
  $('#view').innerHTML=`<section class="panel settlement-workspace">
  <div class="settlement-picker"><button class="btn outline" id="settlementOlder" ${start<='2000-01-01'?'disabled':''} aria-label="${t('मागील टर्म','Previous term')}">‹</button><select id="settlementTerm" aria-label="${t('कालावधी','Term')}">${terms.map(p=>`<option value="${p.start}|${p.end}" ${p.start===start&&p.end===end?'selected':''}>${clean(compactTermLabel(p))}</option>`).join('')}</select><button class="btn outline" id="settlementNewer" aria-label="${t('पुढील टर्म','Next term')}" ${end>=current.end?'disabled':''}>›</button></div>
  ${!blockedRows&&!partial?`<div class="settlement-status" role="status">${clean(status)}</div>`:''}
@@ -4243,14 +4411,19 @@ async function billingPage(){
  ${!finalized&&navigator.onLine===false?`<p class="notice warn">${t('जतन केलेला अंदाज · अंतिम करण्यासाठी इंटरनेट आवश्यक','Cached preview · internet required to finalize')}</p>`:''}
  ${partial?`<div class="notice warn"><b>${num(issues.length)} ${t('शेतकऱ्यांचा हिशोब तपासा','Farmers need settlement review')}</b><p>${t('खालील एकूण रक्कम फक्त योग्य बिलांची आहे. सर्व त्रुटी सोडवल्यावरच अंतिम करा.','Totals below exclude blocked bills. Resolve every issue before finalizing.')}</p></div>${issues.map((issue,i)=>settlementIssueMarkup(issue,i)).join('')}`:''}
  <div class="settlement-totals ${Number(totals.payable)<0?'has-negative-net':''}">${stat(t('एकूण जमा','Total credits'),totals.total_earnings==null?'—':money(totals.total_earnings),'','')}${stat(t('एकूण कपात','Total deductions'),totals.total_deductions==null?'—':money(totals.total_deductions),'','')}${stat(t('निव्वळ देय','Net payable'),money(totals.payable),'','')}</div>
+${!finalized&&state.session.role==='OWNER'&&navigator.onLine!==false&&start===current.start?`<button id="openTrialBilling" class="btn outline">${t('नमुना बिल (PDF / Excel)','Trial bill (PDF / Excel)')}</button>`:''}
+ <div id="v479BillingControls"></div>
  <div id="settlementDetails"><div id="settlementRows"></div></div>
  <div class="settlement-actions">${finalized?`${state.session.role==='OWNER'?btn(t('बँक Excel','Bank Excel'),'bankPreview','primary',`data-id="${preview.period_id}"`):''}${btn(t('सर्व बिले छापा','Print all bills'),'printTermBills','outline',`data-id="${preview.period_id}"`)}`:state.session.role==='OWNER'?btn(t('बिले अंतिम करा','Finalize bills'),'finalizeBills','primary',canFinalize?'':`disabled title="${t('कालावधी पूर्ण, तपासणी पूर्ण व इंटरनेट आवश्यक.','Completed term, review and internet required.')}"`):''}</div></section>
 
  ${state.session.role==='OWNER'&&(pendingFees&&(pendingFees.dairy_pricing.length||pendingFees.farmer_overrides.length))?panel('नवीन प्लॅटफॉर्म शुल्क — मालक मंजुरी',`<div class="notice warn">आपल्या मंजुरीशिवाय कोणतेही नवीन प्लॅटफॉर्म शुल्क आकारले जाणार नाही.</div>${pendingFees.dairy_pricing.map(p=>`<div class="moneyline"><span>${p.effective_from}: प्रति शेतकरी ₹${p.farmer_term_fee} · डेअरी ₹${p.owner_term_fee} · ${p.collection_cycle==='YEARLY'?'वार्षिक':p.collection_cycle==='MONTHLY'?'मासिक':'टर्म'}</span></div>`).join('')}${pendingFees.farmer_overrides.map(p=>`<div class="moneyline"><span>${clean(p.code)} · ${clean(p.name)} · ${p.effective_from}: ₹${p.fee}</span></div>`).join('')}${btn('सर्व दाखविलेले शुल्क मान्य करा','acceptPlatformFees','primary')}`):''}`;
  for(const el of $$('.v466-anamat-review'))el.onclick=()=>run(()=>resolveAnamatIssue(issues[Number(el.dataset.issue)],el.dataset.choice,start,end));
- const selectPeriod=p=>{if(!p||p.start>current.start||p.start<'2000-01-01')return;Object.assign(state,{start:p.start,end:p.end});return go('billing');};
- $('#settlementOlder').onclick=()=>selectPeriod(settlementAdjacent({start,end},-1));
- $('#settlementNewer').onclick=()=>selectPeriod(settlementAdjacent({start,end},1));
+ const selectPeriod=p=>{if(!p||p.start>dairyDay()||p.start<'2000-01-01')return;Object.assign(state,{start:p.start,end:p.end});return go('billing');};
+ if($('#openTrialBilling'))$('#openTrialBilling').onclick=()=>run(openTrialBill);
+ renderV479BillingControls(preview,open,{start,end,finalized,isEarly});
+ const adjacent=(step)=>{const day=billingNextDate(step<0?start:end,step),stored=history.find(p=>p.status==='FINALIZED'&&p.start<=day&&p.end>=day);return stored||billingOpenWindow(day,history)};
+ $('#settlementOlder').onclick=()=>selectPeriod(adjacent(-1));
+ $('#settlementNewer').onclick=()=>selectPeriod(adjacent(1));
  $('#settlementTerm').onchange=e=>{const [start,end]=e.target.value.split('|');selectPeriod({start,end});};
  const details=$('#settlementDetails'),root=$('#settlementRows');let loadingDetails=false,loaded=false;
  const showMode=async excel=>{details.hidden=!excel;if(!excel||loaded||loadingDetails)return;loadingDetails=true;root.textContent=t('हिशोब लोड होत आहे…','Loading settlements…');try{
@@ -4261,6 +4434,7 @@ async function billingPage(){
  let payments=null;
  if(finalized&&state.session.role==='OWNER'&&navigator.onLine!==false)payments=await api(`/api/v2/bank/billing/${preview.period_id}/preview`).catch(()=>null);
  if(request!==settlementLoad||!root.isConnected||scope!==ownerOfflineScope())return;
+ if(payments?.missing?.length)renderV479BillingControls({bank_issues:payments.missing.filter(m=>m.code!=='PLATFORM'),platform_bank_blocked:payments.missing.some(m=>m.code==='PLATFORM')},open,{start,end,finalized,isEarly:false});
  const bank=new Map((payments?.farmer_transfers||[]).map(r=>[r.customer_id,r.amount]));
  const cash=new Map((payments?.cash||[]).map(r=>[r.customer_id,r.amount]));
  const missing=new Set((payments?.missing||[]).map(r=>r.customer_id));
@@ -4361,8 +4535,9 @@ async function finalizeBills(){
  if(state.end>dairyDay())throw Error(t('हा टर्म अजून संपला नाही. मागील पूर्ण १० दिवस निवडा.','This term has not ended. Choose the previous completed term.'));
  if(Number(state.billing.unreconciled_v3_count||0)+Number(state.billing.pending_scan_count||0)>0)
    throw Error(t('अपूर्ण दूध नोंदी तपासणी/Send मध्ये पूर्ण करा; त्यानंतर बिल अंतिम करता येईल.','Finish pending milk checks, Send and duplicate review before finalizing.'));
- if(!confirm(t('सर्व बिलं अंतिम करायची? नंतर थेट बदलता येणार नाहीत.','Finalize all bills? Final bills cannot be edited directly.')))return;
- const result=await post('/api/v2/billing/finalize',{start:state.start,end:state.end});toast(result.already_finalized?t('आधीच अंतिम झाले','Already finalized'):t('बिलं अंतिम झाली','Bills finalized'));await go('billing')}
+ const normal=termFor(state.start),early_close=state.end<normal.end&&normal.start===termFor(dairyDay()).start;
+ if(!confirm(t('सर्व बिलं अंतिम करून शेतकऱ्यांना पाठवायची? सर्व संकलकांच्या ऑफलाइन नोंदी Sync केल्या आहेत? नंतर थेट बदलता येणार नाहीत.','Finalize and send all bills? Confirm that all collectors have synced. Finalized bills cannot be directly edited.')+(early_close?'\n'+t('पुढील बिल','Next bill')+' '+billingNextDate(state.end)+' – '+normal.end:'')))return;
+ const result=await post('/api/v2/billing/finalize',{start:state.start,end:state.end,early_close});toast(result.already_finalized?t('आधीच अंतिम झाले','Already finalized'):t('बिलं अंतिम झाली','Bills finalized'));await go('billing')}
 async function acceptPlatformFees(){const p=state.pendingFees;if(!p)return;const ok=confirm('दाखविलेले सर्व नवीन शेतकरी व डेअरी टर्म शुल्क मंजूर करायचे?');if(!ok)return;await post('/api/v2/finance/platform-fees/accept',{pricing_ids:p.dairy_pricing.map(x=>x.id),farmer_override_ids:p.farmer_overrides.map(x=>x.id),acknowledge:'I_ACCEPT_PLATFORM_FEES',farmer_authorization_confirmed:confirm('शुल्क कपातीसाठी संबंधित शेतकऱ्यांची लेखी / नोंदवलेली मंजुरी घेतली आहे का?')});toast('नवीन शुल्क मंजूर झाले');await go('billing')}
 function shareBill(){const b=state.billToShare;if(!b)return;
  const phone=b.phone?.replace(/\D/g,'');if(!phone)throw Error(t('शेतकऱ्याचा मोबाईल क्रमांक नाही','Farmer phone number missing'));
@@ -4490,11 +4665,11 @@ async function customerBankDialog(el){const id=Number(el.dataset.id);state.bankC
  `<div class="notice">${current.configured?`${t('सध्याचे खाते','Current account')}: ${clean(current.masked_account)} · ${clean(current.ifsc)}`:t('खाते जोडलेले नाही','No bank account saved')}</div>${bankAccountFields('bankFarmer',current)}`,
  btn(t('सुरक्षितपणे जतन करा','Save securely'),'saveFarmerBank','primary'));attachLegacyBankSuggestions('bankFarmer')}
 async function saveFarmerBank(){await put(`/api/v2/bank/customers/${state.bankCustomerId}`,readBankFields('bankFarmer'));closeModal();toast(t('बँक खाते जतन झाले','Bank account saved'));
- if(state.bankPeriod)await bankPreviewDialog();}
+ if(state.bankPeriod)await bankPreviewDialog();else if(state.page==='billing')await go('billing');}
 async function dairyBankDialog(){const current=await api('/api/v2/bank/dairy');showModal(t('डेअरी बँक खाते','Dairy debit bank account'),
  `<div class="notice">${current.configured?`${t('सध्याचे खाते','Current account')}: ${clean(current.masked_account)}`:t('बँक खाते जोडलेले नाही','No bank account saved')}</div>${bankAccountFields('bankDairy',current)}`,
  btn(t('सुरक्षितपणे जतन करा','Save securely'),'saveDairyBank','primary'));attachLegacyBankSuggestions('bankDairy')}
-async function saveDairyBank(){await put('/api/v2/bank/dairy',readBankFields('bankDairy'));closeModal();toast(t('डेअरी खाते जतन झाले','Dairy bank account saved'));await go('settings')}
+async function saveDairyBank(){await put('/api/v2/bank/dairy',readBankFields('bankDairy'));closeModal();toast(t('डेअरी खाते जतन झाले','Dairy bank account saved'));if(state.bankPeriod)await bankPreviewDialog();else await go(state.page==='billing'?'billing':'settings')}
 // Download a real PDF from immutable, tenant-checked finalized snapshots. This
 // works in installed PWAs without a blocked popup or the browser print dialog.
 // Bank details are never required or included in these farmer slips.
@@ -4579,7 +4754,7 @@ async function bankPreviewDialog(periodId=null){
  state.bankPeriod=id;
  const result=await api(`/api/v2/bank/billing/${id}/preview`);
  state.bankPreview=result;
- const issues=result.missing.slice(0,30).map(m=>`<div class="moneyline bank-issue"><span><b>${clean(m.code)} · ${clean(m.name)}</b><small>${clean(m.reason)}</small></span>${m.customer_id?`<button class="iconbutton icon-edit" data-action="customerBank" data-id="${m.customer_id}" title="${t('खाते जोडा','Add bank account')}" aria-label="${t('खाते जोडा','Add bank account')}">✎</button>`:btn(t('सेटिंग्ज','Settings'),'goBankSettings')}</div>`).join('');
+ const issues=result.missing.map(m=>`<div class="moneyline bank-issue"><span><b>${clean(m.code)} · ${clean(m.name)}</b><small>${clean(m.reason)}</small></span>${m.customer_id?`<button class="iconbutton icon-edit" data-action="customerBank" data-id="${m.customer_id}" title="${t('खाते जोडा','Add bank account')}" aria-label="${t('खाते जोडा','Add bank account')}">✎</button>`:btn(t('खाते जोडा','Add account'),m.code==='DAIRY'?'dairyBank':'goBankSettings')}</div>`).join('');
  const shown=result.preview_rows||[];
  const cashRows=result.cash||[];
  showModal(t('शेतकरी पेमेंट · रोख / ICICI Excel','Farmer payouts · Cash / ICICI Excel'),`<div class="stack">
@@ -4592,7 +4767,7 @@ async function bankPreviewDialog(periodId=null){
  <p class="small-muted">${t('टर्म अंतिम करतानाच रोख देयकांचा हिशोब आपोआप पूर्ण मानला जातो. स्वतंत्र बटण दाबण्याची गरज नाही.','Cash payouts are assumed settled automatically at finalization. No manual confirmation is needed.')}</p></section>`:''}
  ${Number(result.subscription_due)>0?`<div class="notice">${t('या फाईलमध्ये ॲप सदस्यत्व भरणा','Subscription payment included')}: ${money(result.subscription_due)}</div>`:''}
  ${result.exported_before?`<div class="notice warn">⚠ ${t('या टर्मची Excel आधी डाउनलोड केली होती. दुबार बँक पेमेंट होणार नाही याची खात्री करा.','A bank file has already been downloaded for this period. Avoid duplicate payments.')}</div>`:''}
- ${result.missing.length?`<div class="notice warn">${num(result.missing.length)} ${t('खाते अपूर्ण; संपूर्ण फाईल डाउनलोड करण्यापूर्वी दुरुस्त करा.','account issues; fix before a complete download.')}</div><div class="bank-preview-issues">${issues}</div>${result.missing.length>30?`<small>${num(result.missing.length-30)} ${t('इतर खाती प्रलंबित','additional accounts need attention')}</small>`:''}`:''}
+ ${result.missing.length?`<div class="notice warn">${num(result.missing.length)} ${t('खाते अपूर्ण; संपूर्ण फाईल डाउनलोड करण्यापूर्वी दुरुस्त करा.','account issues; fix before a complete download.')}</div><div class="bank-preview-issues v479-bank-list">${issues}</div>${btn(t('Excel मधून खाती','Import bank accounts'),'bulkBankAccounts','outline')}`:''}
  <div class="moneyline"><span>${t('बँकेद्वारे पाठवायची रक्कम','Bank transfer total')}</span><b>${money(result.total)}</b></div>
  ${shown.length?`<div class="bank-view-tools"><button type="button" class="btn outline" id="bankColumns" aria-pressed="false">${t('सर्व स्तंभ','All columns')}</button></div><div id="bankExcelTable" data-columns="main">${bankPreviewTable(shown,today())}</div>`:''}
  <small>ICICI · PAB_VENDOR · 19 columns · ${t('NEFT / FT / RTGS पर्याय खात्यानुसार','NEFT / FT / RTGS as saved per farmer')}</small></div>`,
@@ -4607,6 +4782,7 @@ function goBankSettings(){closeModal();go('settings')}
 async function downloadBankExcel(){
  const period=state.bankPeriod, preview=state.bankPreview;
  if(!state.bankPreview?.can_export || period!==state.bankPreview.period_id)throw Error(t('फाईलसाठी बँक तपशील अपूर्ण आहेत','Bank details must be completed before export'));
+ if(preview.exported_before&&!confirm(t('ही फाईल आधी डाउनलोड झाली आहे. दुबार पेमेंट टाळण्यासाठी आधीची फाईल तपासली?','This file was already downloaded. Have you checked prior bank payments to avoid duplicate payment?')))return;
  const paymentDate=value('bankPaymentDate');
  if(!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate))throw Error(t('पेमेंटची तारीख निवडा','Choose a valid payment date'));
  const subscription=state.bankPreview.subscription_due||'0.00';
@@ -4853,7 +5029,7 @@ async function rebatesPage(){
  host.innerHTML=`<details><summary>${t('लगेच देण्याचा अतिरिक्त दर','Immediate bonus settings')}</summary><div class="formgrid">
  ${input('v472BonusRate',t('अतिरिक्त दर ₹/लि. (० = बंद)','Immediate premium ₹/L (0 = off)'),policy.per_litre,'number','min="0" max="100" step="0.0001"')}
  ${select('v472BonusBasis',t('दरपत्रक','Rate chart'),[['BASE',t('मूळ दूध दर','Base chart (premium added for immediate farmers)')],['GROSS',t('जुने पूर्ण दरपत्रक','Legacy full chart (premium already included)')]],policy.chart_basis)}
- ${input('v472BonusFrom',t('लागू तारीख','Effective date'),policy.effective_from<dairyDay()?dairyDay():policy.effective_from,'date')}
+ ${input('v472BonusFrom',t('लागू तारीख','Effective date'),[policy.effective_from,policy.next_allowed_from||dairyDay()].sort().pop(),'date',`min="${policy.next_allowed_from||dairyDay()}"`)}
  </div><button class="btn primary" id="v472BonusSave">${t('नियम जतन करा','Save rule')}</button></details>
  <button class="btn outline" id="v472BonusRelease" ${reserve&&!reserve.rows.length?'hidden':''}>${t('जुने जमा बक्षीस · पूर्ण रक्कम','Previous withheld bonus · full balance')} →</button><div id="v472BonusRegister"></div>`;
  $('#view').prepend(host);
@@ -4982,7 +5158,7 @@ const handlers={
  studioCopy:studioCopyGrid,studioSave,studioActivate,
  studioOpenScan:()=>{state.ratePurpose=state.scanRatePurpose||'PURCHASE';rateStudio.model=null;state.studioIncoming=state.chartDraft;state.scanRatePurpose=null;state.rateMilk=state.studioIncoming.milk_type||state.rateMilk;return go('rates')},
  activateChart:el=>activateChart(el.dataset.id),previewRate,
- newCustomer:customerDialog,saveCustomer,farmerContact,saveFarmerContact,saveCompleteFarmer,saveInlineFarmerBank,farmerCenter:farmerCenterDialog,saveFarmerCenter,customerDetail:el=>customerDetail(el.dataset.id),customerBank:customerBankDialog,saveFarmerBank,dairyBank:dairyBankDialog,saveDairyBank,goBankSettings,bankPreview:el=>bankPreviewDialog(Number(el?.dataset.id)||null),downloadBankExcel,downloadSettlementExcel,shareAccount:el=>shareAccount(el.dataset.id),
+ newCustomer:customerDialog,saveCustomer,farmerContact,saveFarmerContact,saveCompleteFarmer,saveInlineFarmerBank,farmerCenter:farmerCenterDialog,saveFarmerCenter,customerDetail:el=>customerDetail(el.dataset.id),customerBank:customerBankDialog,saveFarmerBank,dairyBank:dairyBankDialog,saveDairyBank,bulkBankAccounts,goBankSettings,bankPreview:el=>bankPreviewDialog(Number(el?.dataset.id)||null),downloadBankExcel,downloadSettlementExcel,shareAccount:el=>shareAccount(el.dataset.id),
  newAdvance:advanceDialog,saveAdvance,saveFarmerDifference,openRebates:()=>go('rebates'),messageTemplate,sendSingleMessage,openSingleWhatsapp,anamatPayout:anamatDialog,saveAnamat,
  billDetail:el=>billDetail(el.dataset.id),acceptPlatformFees,finalizeBills,reviewBillingV3,reviewHomeV3,printBill,printTermBills,shareBill,
  saveDispatch,newExpense:expenseDialog,saveExpense,businessToday:()=>{const day=dairyDay();reportRange={start:day,end:day};return go('reports')},
@@ -5034,7 +5210,7 @@ function ownerKeepFocusedVisible(){
  const viewport=window.visualViewport;
  const height=Math.floor(viewport?.height||window.innerHeight);
  const quick=!!el?.matches('#quickMilkForm input,#quickMilkForm select');
- const review=!!el?.matches('#checkRows input[data-cell],#checkRows button[data-cell]');
+ const review=!!el?.matches('#checkRows input[data-cell]');
  const registerForm=!!el?.matches('#feedQuickForm input,#feedQuickForm select,#stockQuickForm input,#stockQuickForm select,.v450-sale-form input,.v450-sale-form select');
  const feedModal=!!el?.matches('#dialog .compact-sale-form input:not([type=hidden]),#dialog .compact-sale-form select');
  const compactForm=registerForm||feedModal||!!el?.matches('.v450-sale-form input,.v450-sale-form select,.v450-rules input,.v450-quick-rate input,.v450-quick-rate select,#feedSearch');

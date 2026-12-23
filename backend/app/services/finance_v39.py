@@ -24,15 +24,18 @@ def selected_at(rules, day):
 class TermAdjustments:
     def __init__(self, db, dairy_id: int, start: date, end: date):
         self.db, self.dairy_id, self.start, self.end = db, dairy_id, start, end
+        from .billing_segments import segment_info
+        segment=segment_info(db,dairy_id,start,end)
+        self.fee_start=segment[0] if segment and segment[2] else start
         self.pricing = selected_at(db.query(PlatformDairyPricing).filter(
             PlatformDairyPricing.dairy_id == dairy_id,
-            PlatformDairyPricing.effective_from <= start,
+            PlatformDairyPricing.effective_from <= self.fee_start,
             PlatformDairyPricing.accepted_at.isnot(None)
-        ).order_by(PlatformDairyPricing.effective_from).all(), start)
+        ).order_by(PlatformDairyPricing.effective_from).all(), self.fee_start)
         self.fees = defaultdict(list)
         for rule in db.query(PlatformFarmerFee).filter(
             PlatformFarmerFee.dairy_id == dairy_id,
-            PlatformFarmerFee.effective_from <= start,
+            PlatformFarmerFee.effective_from <= self.fee_start,
             PlatformFarmerFee.accepted_at.isnot(None)
         ).order_by(PlatformFarmerFee.effective_from).all():
             self.fees[rule.customer_id].append(rule)
@@ -63,21 +66,21 @@ class TermAdjustments:
             MilkBonusAward.payout_end == end).all():
             self.bonus_awards[award.customer_id].append(award)
 
-    def difference(self, customer_id, milk_rows):
+    def difference(self, customer_id, milk_rows, override=None):
         amount = ZERO
         details = []
         rules = self.differences[customer_id]
         for row in milk_rows:
             date_value = date.fromisoformat(row['date'])
             rule = selected_at(rules, date_value)
-            per_litre = dec(rule.per_litre) if rule else ZERO
+            per_litre = dec(override) if override is not None else dec(rule.per_litre) if rule else ZERO
             difference = cash(dec(row['litres']) * per_litre)
             # A negative differential must not exceed the milk value on a collection.
             if difference < -cash(row['amount']):
                 raise InvalidFinancialRule('Farmer per-litre deduction exceeds milk amount; fix the rate')
             amount += difference
             details.append({'date': row['date'], 'scan_row_id': row['scan_row_id'],
-                            'per_litre': str(per_litre), 'difference': str(difference)})
+                            'per_litre': str(per_litre), 'litres':str(row['litres']), 'v3_collection_id':row.get('v3_collection_id'), 'difference': str(difference)})
         return cash(amount), details
 
     def ghasara(self, farmer_id, milk_rows):
@@ -96,8 +99,8 @@ class TermAdjustments:
                 'base_litres': str(rule.base_litres), 'deduction_litres': str(rule.deduction_litres)}
         return litres.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP), cash(amount), list(used.values())
 
-    def for_farmer(self, farmer_id, milk_rows, base_payable, litres):
-        difference, details = self.difference(farmer_id, milk_rows)
+    def for_farmer(self, farmer_id, milk_rows, base_payable, litres, *, difference_override=None, fee_litres=None):
+        difference, details = self.difference(farmer_id, milk_rows, difference_override)
         rebate = self.rebates.get(farmer_id)
         annual_bonus = cash(rebate.amount_snapshot) if rebate else ZERO
         annual_bonus += sum((cash(a.amount_snapshot) for a in self.bonus_awards[farmer_id]
@@ -106,11 +109,11 @@ class TermAdjustments:
                              if a.kind == 'SPECIAL'), ZERO)
         total_bonus = cash(annual_bonus + special_bonus)
         before_fee = cash(dec(base_payable) + difference + total_bonus)
-        override = selected_at(self.fees[farmer_id], self.start)
+        override = selected_at(self.fees[farmer_id], self.fee_start)
         default_fee = self.pricing.farmer_term_fee if self.pricing else ZERO
         if self.pricing and self.pricing.collection_cycle != "LEGACY" and not override:
             default_fee = ZERO  # individual accepted fee rule is required for new plans
-        fee_due = cash(override.fee if override else default_fee) if dec(litres) > 0 else ZERO
+        fee_due = cash(override.fee if override else default_fee) if dec(litres if fee_litres is None else fee_litres) > 0 else ZERO
         # Never send money to platform that has not actually been withheld from an eligible payout.
         fee_collected = min(fee_due, max(ZERO, before_fee))
         fee_uncollected = cash(fee_due - fee_collected)
@@ -130,6 +133,9 @@ class TermAdjustments:
 
     @property
     def owner_subscription(self):
+        from .billing_segments import is_early_segment
+        if is_early_segment(self.db,self.dairy_id,self.start,self.end):
+            return ZERO
         if not self.pricing:
             return ZERO
         base = cash(self.pricing.owner_term_fee)
@@ -137,7 +143,7 @@ class TermAdjustments:
             return base
         from .referrals import discounted_fee
         dairy = self.db.get(Dairy, self.dairy_id)
-        return discounted_fee(base, dairy.referral_discount_from if dairy else None, self.start, self.end)
+        return discounted_fee(base, dairy.referral_discount_from if dairy else None, self.fee_start, self.end)
 
 
 def beneficiary_ready(db):

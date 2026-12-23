@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const src = fs.readFileSync(path.join(__dirname,'../ecosystem/collector-fast.js'),'utf8');
+const qualityHelper=src.slice(src.indexOf(' const qualityFmt='),src.indexOf(' const fmt='));
 const section = src.slice(src.indexOf(' function buildTodayGroups(){'),src.indexOf(' function feedFarmers(){'));
 assert(section.startsWith(' function buildTodayGroups()'));
 const expectedTabs = ['data-collector-view="milk"','data-collector-view="feed"','data-collector-view="today"'];
@@ -19,7 +20,7 @@ function boot() {
       feed_sales:[{id:5,total_amount:'1400.00',created_at:'2026-11-22T10:05:00Z',voided:false,items:[{product_name:'कंपाउंड फीड',quantity:'50.000',unit:'KG'}]}]}]},
     baselines:new Map()};
   const esc=x=>String(x??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const f=new Function('state','$','esc','navigator','document','vagueFor','pageSize','matches','fmt','editable',section+'; return {buildTodayGroups,renderToday};');
+  const f=new Function('state','$','esc','navigator','document','vagueFor','pageSize','matches','fmt','editable',qualityHelper+section+'; return {buildTodayGroups,renderToday};');
   const api=f(state,k=>dom[k],esc,{onLine:true},{createElement:()=>({})},()=>null,7,(f,q)=>!q||String(f.code)===q||f.name.includes(q),v=>v==null?'—':String(Number(v)),r=>r.editable!==false&&(!r.collection_id||r.status==='RECEIVED'));
   return {state,dom,api};
 }
@@ -32,6 +33,7 @@ function boot() {
  api.renderToday();
  assert(dom['#todayRecords'].innerHTML.includes('कंपाउंड फीड'));
  assert(dom['#todayRecords'].innerHTML.includes('v471-single-row'));
+ assert(dom['#todayRecords'].innerHTML.includes('4.2'));
  assert(!dom['#todayRecords'].innerHTML.includes('सर्व्हरवर जतन'));
  assert(dom['#todayRecords'].innerHTML.includes('data-edit-today="47"'));
  assert.equal(dom['#todayTotals'].innerHTML.includes('1400.00'), false); // totals show counts, never sum deductions

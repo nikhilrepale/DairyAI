@@ -11,19 +11,19 @@
    if(quality&&/^\d$/.test(raw)&&!inputType.startsWith('delete')&&!inputType.includes('Paste')&&!inputType.includes('Replacement'))return raw+'.';
    return raw;
  };
- const finish=raw=>/^\d+\.$/.test(raw)?raw+'0':raw;
+ const finish=(raw,kind='quality')=>/^\d+\.$/.test(raw)?raw+'0':kind!=='litres'&&/^\d+$/.test(raw)?raw+'.0':raw;
  const kind=input=>{
    if(!input?.matches?.('input:not([readonly]):not([disabled])'))return null;
    if(input.matches('#quickLitres,#milkSaleLitres,#activeLitres,#sentL,#mQuantity,#cmQuantity,[data-litre],[data-cell="litres"],[data-term-field="litres"],[data-term-input="litres"],#collectionForm input[name="quantity"]'))return 'litres';
-   if(input.matches('#quickFat,#milkSaleFat,#sentF,#mFat,#cmFat,[data-cell="fat"],[data-term-field="fat"],[data-term-input="fat"],[data-field="fat"],[data-fat]:not([data-studio-rate])'))return 'fat';
-   if(input.matches('#quickSnf,#milkSaleSnf,#sentS,#mSnf,#cmSnf,[data-cell="snf"],[data-term-field="snf"],[data-term-input="snf"],[data-field="snf"],[data-snf]:not([data-studio-rate])'))return 'snf';
+   if(input.matches('#quickFat,#milkSaleFat,#sentF,#mFat,#cmFat,[data-cell="fat"],[data-term-field="fat"],[data-term-input="fat"],[data-scan-edit="fat"],[data-field="fat"],[data-fat]:not([data-studio-rate])'))return 'fat';
+   if(input.matches('#quickSnf,#milkSaleSnf,#sentS,#mSnf,#cmSnf,[data-cell="snf"],[data-term-field="snf"],[data-term-input="snf"],[data-scan-edit="snf"],[data-field="snf"],[data-snf]:not([data-studio-rate])'))return 'snf';
    return null;
  };
  const prior=new WeakMap();
  function setup(input){if(!kind(input))return;if(input.type==='number'){input.type='text';input.inputMode='decimal';}
    if(!prior.has(input))prior.set(input,input.value);
  }
- function finalize(input){if(!kind(input))return;const value=finish(input.value);if(value!==input.value){input.value=value;prior.set(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}}
+ function finalize(input){if(!kind(input))return;const value=finish(input.value,kind(input));if(value!==input.value){input.value=value;prior.set(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}}
  if(root.document){
    document.addEventListener('focusin',e=>{setup(e.target);if(kind(e.target))prior.set(e.target,e.target.value)},true);
    document.addEventListener('beforeinput',e=>setup(e.target),true);
