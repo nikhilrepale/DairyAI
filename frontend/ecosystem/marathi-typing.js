@@ -201,7 +201,7 @@
   }
   function eligible(el) {
     if (!el || !el.matches || !el.matches('input,textarea') || el.disabled || el.readOnly ||
-        el.dataset.marathiPhonetic === 'off') return false;
+        el.dataset.marathiPhonetic === 'off' || ['numeric','decimal','tel'].includes(el.inputMode)) return false;
     const type=(el.getAttribute('type') || 'text').toLowerCase();
     // Never convert credentials or numeric/financial fields, even when toggled.
     if (!['text','search'].includes(type) && el.tagName !== 'TEXTAREA') return false;
@@ -305,28 +305,39 @@
   if (typeof document.createElement !== 'function') return;
   const toolbar=document.createElement('div');
   toolbar.id='dairyaiMarathiToolbar';
-  toolbar.style.cssText='position:fixed;right:12px;bottom:76px;z-index:12000;display:flex;gap:5px;align-items:center;background:#fff;border:1px solid #c8dfcf;border-radius:11px;padding:5px;box-shadow:0 3px 15px #123b2b22;font:12px system-ui,sans-serif';
+  // Contextual writing assistance lives in the field's normal layout.
+  // Never float over numeric entry, search, submit actions or a native dialog.
+  toolbar.style.cssText='position:static;grid-column:1/-1;flex-basis:100%;box-sizing:border-box;max-width:100%;display:flex;flex-wrap:wrap;gap:5px;align-items:center;background:#f1f6f2;border:1px solid #d5e3d8;border-radius:7px;padding:5px;font:13px system-ui,sans-serif';
   toolbar.hidden=true;toolbar.style.display='none';
   const toggle=document.createElement('button'),correct=document.createElement('button');
-  for(const b of [toggle,correct])b.style.cssText='border:0;border-radius:7px;padding:7px 9px;background:#e7f4e9;color:#125e3b;cursor:pointer';
+  for(const b of [toggle,correct]){b.type='button';b.style.cssText='border:0;border-radius:7px;padding:7px 9px;background:#e7f4e9;color:#125e3b;cursor:pointer';}
   const suggestions=document.createElement('span');
   suggestions.className='dairyai-marathi-suggestions';
   toolbar.append(toggle,correct,suggestions);
   (document.body||document.documentElement).appendChild(toolbar);
   let focused=null;
+  const userMode=new WeakSet();
   let remoteTimer=0,remotePending='';
   function isTextCandidate(el){
     if(!el || !el.matches?.('input,textarea') || el.disabled || el.readOnly || el.dataset.marathiSuggestions==='off')return false;
     const type=(el.getAttribute('type')||'text').toLowerCase();
-    if(el.tagName!=='TEXTAREA' && !['text','search'].includes(type))return false;
+    if(el.tagName!=='TEXTAREA' && type!=='text')return false;
+    if(['numeric','decimal','tel'].includes(el.inputMode)||
+       /(?:search|roll|litres|litre|qty|fat|snf|credit)/i.test(el.id||'')||
+       (el.dataset.marathiPhonetic==='off'&&!userMode.has(el)))return false;
     if(excluded.test(el.id||'')||excluded.test(el.name||'')||
        ['username','one-time-code','email','tel','cc-number'].includes(el.autocomplete))return false;
     return true;
   }
   repaint=function(){
+    if(focused&&(!focused.isConnected||!isTextCandidate(focused)))focused=null;
     toolbar.hidden=!focused;
     toolbar.style.display=focused?'flex':'none';
-    if(!focused)return;
+    if(!focused){clearTimeout(remoteTimer);remotePending='';return;}
+    const field=focused.closest('.field')||focused.closest('label')||focused;
+    // Placing it after the field, rather than inside a label, avoids nested
+    // interactive labels and keeps the controls inside native modal dialogs.
+    if(field.nextElementSibling!==toolbar)field.after(toolbar);
     const mode=eligible(focused);
     toggle.textContent=mode?'अ · मराठी':'EN · English';
     toggle.title='Change typing mode for this field only';
@@ -358,10 +369,10 @@
       }
     }
   };
-  toolbar.addEventListener('mousedown',event=>event.preventDefault());
+  toolbar.addEventListener('pointerdown',event=>event.preventDefault());
   toggle.addEventListener('click',()=>{
     if(!focused)return;
-    focused.dataset.marathiPhonetic=eligible(focused)?'off':'on';
+    userMode.add(focused);focused.dataset.marathiPhonetic=eligible(focused)?'off':'on';
     activeWords.delete(focused);repaint();focused.focus();
   });
   correct.addEventListener('click',()=>{
@@ -388,9 +399,20 @@
     focused=isTextCandidate(event.target)?event.target:null;
     repaint();
   });
+  document.addEventListener('focusout',event=>{
+    if(event.target!==focused&&!toolbar.contains(event.target))return;
+    requestAnimationFrame(()=>{
+      if(document.activeElement!==focused&&!toolbar.contains(document.activeElement)){
+        focused=null;repaint();
+      }
+    });
+  });
   document.addEventListener('input',event=>{
     if(event.target===focused)repaint();
   });
+  if(typeof MutationObserver==='function')new MutationObserver(()=>{
+    if(focused&&!focused.isConnected){focused=null;repaint();}
+  }).observe(document.body||document.documentElement,{childList:true,subtree:true});
   document.addEventListener('focusin', event => {
     const el=event.target;
     if (eligible(el) && el.dataset.marathiPhonetic !== 'off' && !el.title) {

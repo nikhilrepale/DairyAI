@@ -1867,3 +1867,177 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 @media(max-width:720px){.v473-report-breakdown,.v473-day-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.v473-daily-list header{font-size:16px}}
 
 .v473-credit-center{display:block;color:var(--muted);font-size:11px;line-height:1.25}
+
+/* v475: one visible square toolbar; entry controls remain scrollable above the keyboard. */
+@media screen and (max-width:720px){
+ #shell.v470-secondary-page .topbar,
+ #shell.v470-secondary-page.owner-keyboard-edit .topbar,
+ #shell.v470-secondary-page.owner-term-search .topbar{
+  display:flex!important;position:sticky;top:0;z-index:30;flex-shrink:0;
+  margin:0 -5px 7px;width:calc(100% + 10px);max-width:none;
+  background:#123b2b;color:white;border-radius:0;min-height:52px;padding:3px 8px;
+ }
+ #shell.v470-secondary-page .topbar h1{font-size:18px;font-weight:750;line-height:1.35}
+ #shell.v470-secondary-page.owner-keyboard-edit .workspace,
+ #shell.v470-secondary-page.owner-term-search .workspace{padding-top:0;padding-inline:5px}
+ #shell.v470-secondary-page:is(.owner-keyboard-edit,.owner-term-search) .mobile-nav{display:none!important}
+ #shell.v470-secondary-page:is(.owner-keyboard-edit,.owner-term-search) .topbar{min-height:48px;margin-bottom:4px;padding-block:1px}
+ #shell.v470-secondary-page :is(input,select,textarea,.term-search-line,.compact-term-panel,.review-register,#quickMilkForm,.v456-register-form,.v450-sale-form){scroll-margin-top:60px;scroll-margin-bottom:10px}
+ /* Previous two rows remain visible, including when the keyboard reduces height.
+    Use the four-column register; no rate/amount duplicated in the last-two history. */
+ #shell :is(#quickRegister,#termRegisterHistory) .dai-register-grid .dai-register-row{
+  grid-template-columns:minmax(0,2.35fr) repeat(3,minmax(0,.7fr));
+  font-size:14px;min-height:42px;padding:5px 4px;gap:4px;
+ }
+ #shell :is(#quickRegister,#termRegisterHistory) .dai-register-row :is(b,span){min-width:0}
+ #shell :is(#quickRegister,#termRegisterHistory) .dai-register-row .register-person b{white-space:normal;overflow-wrap:anywhere;line-height:1.28;font-size:14px}
+ #shell.owner-register-tight :is(#quickRegister,#termRegisterHistory) .dai-register-row{display:grid!important;min-height:34px;padding:3px 4px}
+ #shell.owner-register-tight #quickRegister .v472-history-label,#shell.owner-register-tight #termRegisterHistory .v472-history-label{padding:2px 4px}
+ #shell .milk-work-tabset .tab{min-height:46px;font-size:14px;white-space:normal;line-height:1.3}
+ #shell #quickMilkForm :is(input,select),#shell .compact-term-panel.v472-register-open #compactTermSearch{font-size:17px;min-height:45px}
+ #shell #quickMilkForm .quality-row input,#shell .compact-term-panel.v472-register-open .term-active-row input{font-size:20px;min-height:48px}
+ #shell .v472-selected-bar{gap:5px;padding:1px 0 7px}
+ #shell .v472-selected-bar strong{font-size:17px;line-height:1.4}
+ #shell .v472-selected-summary{padding:2px 0 8px}
+ #shell .v472-selected-summary .btn{font-size:14px;min-height:44px;padding:7px 10px}
+ /* Selected shift: a true read-only list until a farmer is selected. All six
+    columns remain in the viewport. Long names/large amounts wrap, never clip. */
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table{table-layout:fixed;width:100%;min-width:0!important}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table tr[data-term-key]{height:73px}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table :is(th,td){font-size:clamp(12px,3.6vw,14px);line-height:1.35;padding:6px 2px;white-space:normal;overflow-wrap:anywhere}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table th{font-size:12px;font-weight:700;line-height:1.25}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-person{font-size:15px!important;line-height:1.35}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table :is(td,th):nth-child(1){width:32%}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table :is(td,th):nth-child(2){width:11%;white-space:normal}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table :is(td,th):nth-child(3),
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table :is(td,th):nth-child(4){width:10%}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table :is(td,th):nth-child(5){width:16%}
+ #shell .compact-term-panel:not(.v472-register-open) .compact-term-table :is(td,th):nth-child(6){width:21%}
+ #shell .compact-term-panel.v472-register-open .term-edit-heading #termEditContext{font-size:15px;line-height:1.35;white-space:normal}
+ #shell .compact-term-panel.v472-register-open .term-active-row td:nth-child(5),
+ #shell .compact-term-panel.v472-register-open .term-active-row td:nth-child(6){font-size:15px;font-weight:700}
+ #shell .compact-term-panel.v472-register-open .compact-term-footer{position:static;gap:6px}
+ #shell .compact-term-panel.v472-register-open #termSaveNext{font-size:15px;min-height:46px}
+ #shell .v471-history-row button,#shell .compact-term-modes button{font-size:14px}
+ #shell .v471-history-row{font-size:16px}
+ /* Seven generous directory rows; the exact roll, financial fields and send
+    icon keep their own columns. Search and add controls are touch sized. */
+ #shell .farmer-register-panel .farmer-register-row{height:67px}
+ #shell .farmer-register-panel .directory-compact-head{font-size:13px}
+ #shell .farmer-register-panel .compact-directory-tools :is(input,select){font-size:14px;min-height:44px;height:44px}
+ #shell .farmer-register-panel .v470-add-farmer{font-size:14px;min-height:44px}
+ #shell .farmer-financial-register .v469-roll-col{width:10%}
+ #shell .farmer-financial-register .farmer-name-col{width:34%}
+ #shell .farmer-financial-register .v469-fin-col{width:14%}
+ #shell .farmer-financial-register .v469-interest-col{width:17%}
+ #shell .farmer-financial-register .v469-share-col{width:11%}
+ #shell .farmer-financial-register tbody td{font-size:13px;line-height:1.32;white-space:normal;overflow-wrap:anywhere}
+ #shell .farmer-financial-register th{font-size:12px;line-height:1.3}
+ #shell .farmer-register-panel .farmer-directory-name b{font-size:15px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+ #shell .farmer-register-panel .farmer-directory-name small{font-size:12px;line-height:1.25}
+ #shell .review-register .review-toolbar{gap:5px}
+ #shell .review-register .review-toolbar .btn{font-size:13px;min-height:44px}
+ #shell .review-register .review-toolbar input{font-size:15px;min-height:44px}
+ #shell .review-register .workflow-table :is(th,td){line-height:1.3;font-size:12px}
+ #shell .review-register .workflow-table .review-person{font-size:14px}
+ #shell .review-register .workflow-table input[data-cell]{font-size:14px;min-height:44px;height:44px}
+ #shell .review-register .workflow-table td:last-child .btn{min-height:44px;font-size:20px}
+ #shell .review-register .workflow-table .milk-money-cell strong{font-size:13px}
+ #shell .review-register .review-meta{font-size:12px}
+ /* Annual payment footer belongs to the scroll flow, avoiding overlap with
+    sticky bottom navigation, numeric fields or the keyboard. */
+ #shell .credit-footer{position:static;bottom:auto;z-index:auto;gap:8px;padding:10px 0}
+ #shell .credit-footer .btn{font-size:14px;min-height:46px}
+ #shell .credit-table.rebate-table td{font-size:14px;line-height:1.35}
+ #shell .credit-table.rebate-table th{font-size:13px;line-height:1.3}
+ #shell .credit-table.rebate-table input{font-size:16px;min-height:44px;width:100%;min-width:0}
+ #shell .v473-report-breakdown span,#shell .v473-day-metrics span{font-size:14px}
+ #shell .v473-report-breakdown b,#shell .v473-day-metrics b{font-size:17px}
+ #shell .v473-daily-list article{scroll-margin-top:62px;scroll-margin-bottom:84px}
+ #dialog .farmer-profile .v475-payout-field{grid-column:1/-1;min-width:0}
+ #dialog .farmer-profile .v475-payout-field select{width:100%;min-width:0;min-height:46px;font-size:16px}
+ #dialog .farmer-profile .v469-rates-grid :is(input,select){min-height:46px;font-size:16px}
+ #dialog .farmer-profile .v469-effective-row{align-items:start}
+ #dialog .farmer-profile .v469-effective-row small{white-space:normal;padding:4px 0 0}
+}
+@media screen and (max-width:359px){
+ #shell .milk-work-tabset .tab{font-size:13px}
+ #shell .farmer-financial-register tbody td{font-size:12px}
+ #shell .farmer-register-panel .farmer-directory-name b{font-size:14px}
+ #shell .review-register .workflow-table .review-person{font-size:13px}
+ #shell .credit-table.rebate-table td{font-size:13px}
+}
+
+@media screen and (max-width:720px){
+ #shell .unified-workspace-nav:has([data-page="anamat"]) .workspace-tabbar .workspace-tab{min-height:44px;padding:5px 4px;font-size:14px;line-height:1.3}
+ #shell .unified-workspace-nav:has([data-page="anamat"]) .workspace-tabbar .workspace-tab b{font-size:14px;line-height:1.3}
+}
+
+@media screen and (max-width:720px){
+ /* The persistent header already provides back navigation in the compact editor. */
+ #shell.owner-register-tight .compact-term-panel.v472-register-open .v472-register-toolbar{display:none!important}
+ #shell.owner-register-tight .compact-term-panel.v472-register-open .term-edit-heading{margin-block:3px}
+ #shell.owner-register-tight .compact-term-panel.v472-register-open #termSaveNext{scroll-margin-bottom:7px}
+ #shell.owner-register-tight .compact-term-panel.v472-register-open .v472-selected-bar strong{font-size:14px}
+}
+
+/* v476 — historical edits follow the original daily milk register:
+   last two entries, inline roll + centre, farmer name, quality, save. */
+#shell .compact-term-panel.v472-register-open .v472-register-toolbar{display:none!important}
+#shell .compact-term-panel.v472-register-open .v472-selected-bar{padding:0 0 7px;margin:0}
+#shell .compact-term-panel.v472-register-open .v472-selected-bar strong{font-size:15px;line-height:1.4}
+#shell .compact-term-panel.v472-register-open #termRegisterHistory{margin:0 0 5px}
+#shell .compact-term-panel.v472-register-open .term-search-line:has(#compactTermClear){
+ display:grid!important;grid-template-columns:minmax(68px,.65fr) minmax(0,1.35fr);
+ align-items:end;gap:5px;margin:0;width:100%
+}
+#shell .compact-term-panel.v472-register-open .term-search-line .field{
+ display:flex;flex-direction:column;gap:2px;margin:0;min-width:0
+}
+#shell .compact-term-panel.v472-register-open .term-search-line .field span{
+ font-size:12px;line-height:1.3;color:#50685a;font-weight:500
+}
+#shell .compact-term-panel.v472-register-open .term-search-line #compactTermSearch,
+#shell .compact-term-panel.v472-register-open .term-search-line #compactTermCenter{
+ display:block!important;min-width:0;width:100%;height:44px;min-height:44px;
+ padding:5px 7px;font-size:16px;border:1px solid var(--line);border-radius:6px;background:white
+}
+#shell .compact-term-panel.v472-register-open #compactTermClear{display:none!important}
+#shell .compact-term-panel[data-term-view="farmer"].v472-register-open .term-search-line:has(#compactTermClear){grid-template-columns:minmax(0,1fr)}
+#shell .compact-term-panel[data-term-view="farmer"].v472-register-open .v476-center-field{display:none}
+#shell .compact-term-panel.v472-register-open .term-edit-heading{margin:3px 0;min-height:0}
+#shell .compact-term-panel.v472-register-open .term-edit-heading[hidden]{display:none!important}
+#shell .compact-term-panel.v472-register-open .term-edit-heading #termEditContext,
+#shell .compact-term-panel.v472-register-open .v476-name-preview{
+ display:block;margin:0;padding:2px 3px;border:0;background:transparent;color:var(--ink,#1e3028);
+ text-align:left;font-size:15px;line-height:1.35;font-weight:700;min-height:0;overflow-wrap:anywhere
+}
+#shell .compact-term-panel .v476-name-preview[hidden],
+#shell .compact-term-panel .v476-empty-editor{display:none!important}
+#shell .compact-term-panel.v472-register-open.v476-single-pick .compact-term-scroll{display:none!important}
+#shell .compact-term-panel.v472-register-open:not(.v471-active-editor):is(:not(.v472-register-searching),.v476-single-pick) .v476-empty-editor{
+ display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:4px 0 6px
+}
+#shell .compact-term-panel.v472-register-open .v476-empty-editor .field{display:flex;flex-direction:column;min-width:0;gap:2px;margin:0}
+#shell .compact-term-panel.v472-register-open .v476-empty-editor .field span{font-size:12px;color:#50685a;font-weight:650}
+#shell .compact-term-panel.v472-register-open .v476-empty-editor input{width:100%;min-width:0;height:48px;border:1px solid var(--line);border-radius:6px;background:#fff;opacity:.8}
+#shell .compact-term-panel.v472-register-open.v471-active-editor .term-active-row{padding:3px 0;gap:5px}
+#shell .compact-term-panel.v472-register-open.v471-active-editor .term-active-row td{padding:0}
+#shell .compact-term-panel.v472-register-open.v471-active-editor .term-active-row td:nth-child(2):before,
+#shell .compact-term-panel.v472-register-open.v471-active-editor .term-active-row td:nth-child(3):before,
+#shell .compact-term-panel.v472-register-open.v471-active-editor .term-active-row td:nth-child(4):before{font-size:12px;margin-bottom:2px}
+#shell .compact-term-panel.v472-register-open.v471-active-editor .term-active-row input{height:48px;min-height:48px;text-align:left;padding:5px 7px;font-size:19px}
+#shell .compact-term-panel.v472-register-open .compact-term-footer{padding:3px 0 0;box-shadow:none;border:0}
+#shell .compact-term-panel.v472-register-open #termSaveNext{width:100%;flex:1 0 100%;margin:0;min-height:45px}
+#shell .compact-term-panel.v472-register-open #termCancelSelected:not([hidden]){order:3;min-height:40px}
+#shell .compact-term-panel.v472-register-open #compactTermStatus:not(:empty){font-size:11px;flex:1 0 100%;order:4}
+#shell .compact-term-panel.v472-register-open .term-keyboard-nav{order:2}
+@media (max-width:720px){
+ #shell .compact-term-panel.v472-register-open{padding:7px}
+ #shell .compact-term-panel.v472-register-open .v472-selected-bar strong{font-size:14px}
+ #shell.owner-register-tight .compact-term-panel.v472-register-open .v472-selected-bar{padding-bottom:3px}
+ #shell.owner-register-tight .compact-term-panel.v472-register-open #termRegisterHistory{margin-bottom:3px}
+ #shell.owner-register-tight .compact-term-panel.v472-register-open .term-active-row input,
+ #shell.owner-register-tight .compact-term-panel.v472-register-open .term-search-line :is(input,select){height:43px;min-height:43px}
+ #shell.owner-register-tight .compact-term-panel.v472-register-open .term-edit-heading{margin-block:2px}
+}

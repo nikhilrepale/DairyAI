@@ -14,6 +14,8 @@ def main():
                     phone='9876543210', bachat_per_litre=2, difference_per_litre=0.5,
                     term_interest_rate=None, center_id=1, milk_category='COW1') for n in (1, 10, 11, 100, 2, 3, 4, 5, 6, 7, 8, 9)]
     invites = []
+    corrections = []
+    selected_day = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or None,
                                      args=['--no-sandbox'])
@@ -70,10 +72,15 @@ def main():
                 data = {'collectors': []}
             elif p.endswith('/term-ledger/locked'):
                 data={'periods':[]}
+            elif p.endswith('/term-ledger/milk/2') and r.request.method=='PUT':
+                body=r.request.post_data_json
+                corrections.append(body)
+                data={'row':dict(id=2,version=2,farmer_id=2,code='2',name='Test farmer 2',center_id=1,date=selected_day[-1],shift='morning',milk_type='cow',litres=body['litres'],fat=body['fat'],snf=body['snf'],rate='40',amount='360',editable=True)}
             elif p.endswith('/term-ledger/milk'):
                 day=q.get('start',['2026-12-23'])[0]
+                selected_day.append(day)
                 selected=q.get('farmer_id',[None])[0]
-                data={'rows':[dict(id=f['id'],version=1,farmer_id=f['id'],code=f['code'],name=f['name'],center_id=1,date=day,shift='morning',milk_type='cow',litres='8.5',fat='4.2',snf='8.5',rate='40',amount='340',editable=True) for f in farmers if not selected or f['id']==int(selected)],'next_offset':None}
+                data={'rows':[dict(id=f['id'],version=1,farmer_id=f['id'],code=f['code'],name=f['name'],center_id=1,date=day,shift='morning',milk_type='cow',litres='8.5',fat='4.2',snf='8.5',rate='40',amount='340',editable=True) for f in farmers if f['id']!=9 and (not selected or f['id']==int(selected))],'next_offset':None}
             elif p.endswith('/term-ledger/feed'):
                 data = {'rows': [], 'next_offset': None}
             r.fulfill(json=data)
@@ -154,16 +161,61 @@ def main():
         assert '40' in page.locator('#compactTermRows').inner_text()
         widths()
         page.locator('#v472OpenRegister').click()
+        assert page.locator('#compactTermSearch').get_attribute('inputmode')=='numeric'
+        assert page.locator('#compactTermCenter').input_value()=='1'
+        assert page.locator('#compactTermSearch').input_value()==''
+        assert page.locator('.v476-empty-editor input:disabled:visible').count()==3
+        assert page.locator('#termSaveNext').is_disabled()
+        assert page.locator('#termRegisterHistory').bounding_box()['y'] < page.locator('#compactTermSearch').bounding_box()['y']
+        assert not page.locator('#v472BackToList').is_visible()
         page.locator('#compactTermSearch').fill('1')
+        assert page.locator('#v476TermPick').inner_text()=='Test farmer 1'
+        assert not page.locator('.compact-term-scroll').is_visible()
         page.locator('#compactTermSearch').press('Enter')
         page.locator('#compactTermRows input[data-term-field=litres]:visible').wait_for()
         assert page.locator('#compactTermRows tr[data-term-key]').count()==1
+        assert page.locator('#compactTermSearch').input_value()=='1'
+        assert page.locator('#termEditContext').inner_text()=='Test farmer 1'
+        assert not page.locator('#termOriginalValues').is_visible()
+        assert page.locator('#compactTermRows input[data-term-field=litres]').input_value()=='8.5'
+        assert page.locator('#termSaveNext').is_enabled()
         assert page.locator('#compactTermRows input[data-term-field=litres]').evaluate('(e)=>e===document.activeElement')
         page.locator('#compactTermRows input[data-term-field=litres]').press('Enter')
         assert page.locator('#compactTermRows input[data-term-field=fat]').evaluate('(e)=>e===document.activeElement')
         if os.environ.get('V472_SCREENSHOTS'):page.screenshot(path='/tmp/v472-owner-register.png')
-        page.locator('#v472BackToList').click()
-        page.locator('#v471HistoryBack').click(timeout=5000)
+        # Real reduced-height viewport: emulate the usable area above a mobile keyboard.
+        page.set_viewport_size({'width':360,'height':390})
+        page.wait_for_timeout(150)
+        assert page.evaluate("""()=>{const h=document.querySelector('.topbar').getBoundingClientRect(),r=document.activeElement.getBoundingClientRect(),save=document.querySelector('#termSaveNext').getBoundingClientRect();return h.top>=-1&&h.top<2&&r.top>=h.bottom-1&&r.bottom<=innerHeight&&save.bottom<=innerHeight+1}""")
+        assert not page.locator('#dairyaiMarathiToolbar').is_visible()
+        assert page.locator('#termRegisterHistory .dai-register-row').count()>=2
+        page.set_viewport_size({'width':360,'height':800})
+        # The square toolbar back button follows the local register history.
+        # Save & next without a changed draft: no correction request, clear roll.
+        page.locator('#termSaveNext').click()
+        assert page.locator('#compactTermSearch').input_value()==''
+        assert page.locator('#termSaveNext').is_disabled()
+        page.locator('#compactTermSearch').fill('9')
+        page.locator('#v476TermPick').click()
+        assert page.locator('#termEditContext').inner_text()=='Test farmer 9'
+        for field in ('litres','fat','snf'):
+            assert page.locator(f'#compactTermRows input[data-term-field={field}]').input_value()==''
+        page.locator('#ownerPageBack').click()
+        page.locator('#v472OpenRegister').wait_for()
+        # Clicking the existing record uses the same inline register, not a separate form.
+        page.locator('#compactTermRows tr[data-term-key]').filter(has_text='Test farmer 2').first.click()
+        assert page.locator('#compactTermSearch').input_value()=='2'
+        assert page.locator('#termEditContext').inner_text()=='Test farmer 2'
+        assert page.locator('#termSaveNext').is_enabled()
+        page.locator('#compactTermRows input[data-term-field=litres]:visible').fill('9')
+        assert page.locator('#termOriginalValues').is_visible()
+        page.locator('#termSaveNext').click()
+        page.wait_for_function("document.querySelector('#compactTermSearch').value===''")
+        assert len(corrections)==1 and corrections[0]['litres']=='9'
+        assert corrections[0]['stage_for_review'] is True and corrections[0]['expected_version']==1
+        page.locator('#ownerPageBack').click()
+        page.locator('#v472OpenRegister').wait_for()
+        page.locator('#ownerPageBack').click(timeout=5000)
         page.locator('#v471HistoryLanding [data-landing-mode=farmer]').click()
         page.locator('#v471HistorySearch').fill('1')
         assert page.locator('[data-history-farmer]').count()==1
@@ -198,7 +250,7 @@ def main():
         widths()
         assert not errors, errors
         browser.close()
-        print('v472 owner directory paging, continuous shift, exact history search, rate/amount, keyboard and layout passed at 320–1440 px.')
+        print('v476 owner inline register: exact roll, empty and existing entry, Save & Next, correction staged for review, continuous shift, keyboard and layout passed at 320–1440 px.')
 
 
 if __name__ == '__main__':

@@ -412,6 +412,13 @@ function syncOwnerPageHeader(){
  if(back){back.hidden=home;back.title=t('मागे जा','Go back');back.setAttribute('aria-label',back.title);}
 }
 function ownerPageBack(){
+ // The toolbar back button follows the register's own navigation. These
+ // transitions retain the durable drafts just like the in-panel controls.
+ if(state.page==='check'&&state.workflowStage==='TERM'&&typeof termUI!=='undefined'&&!termUI.landing){
+   if(termUI.saving)return;
+   const target=$(termUI.v472Register?'#v472BackToList':'#v471HistoryBack');
+   if(target){target.click();return;}
+ }
  // The same guards used for navigation tabs also protect the new toolbar.
  if(!ledgerConfirmDiscard()||!studioConfirmDiscard()||!milkSaleConfirmDiscard())return;
  if(state.page==='scan'&&scanFastDirty()&&!scanFastClose())return;
@@ -1801,7 +1808,9 @@ function termOriginalText(row){
 }
 function termUpdateOriginal(row){
  const host=$('#termOriginalValues');if(!host)return;
- const old=row?.record?.pending_action==='DELETE'?t('रद्द करण्यासाठी तपासणी बाकी','Cancellation awaiting review'):termOriginalText(row);host.textContent=old;host.hidden=!old;
+ const draft=row&&termUI.drafts.get(row.key);
+ const changed=!!(draft&&row.record&&['litres','fat','snf'].some(field=>milkDecimal(draft[field]??'')!==milkDecimal(row.record[field]??'')));
+ const old=row?.record?.pending_action==='DELETE'?t('रद्द करण्यासाठी तपासणी बाकी','Cancellation awaiting review'):changed?termOriginalText(row):'';host.textContent=old;host.hidden=!old;
 }
 function termMarkActiveRow(input){
  const row=input?.closest('tr');if(!row)return;
@@ -1811,11 +1820,19 @@ function termMarkActiveRow(input){
 function termFocusCell(input){
  if(!input||input.disabled)return;
  const row=input.closest('tr'),previous=document.activeElement?.closest?.('#compactTermRows tr');
- if(!termUI.v472Register){termUI.v472ReturnScroll=window.scrollY;termUI.v472Register=true;$('.compact-term-panel')?.classList.add('v472-register-open');window.scrollTo({top:0,behavior:'instant'});}
+ if(!termUI.v472Register){termUI.v472ReturnScroll=window.scrollY;termUI.v476ReturnCenter=termUI.center;termUI.v472Register=true;$('.compact-term-panel')?.classList.add('v472-register-open');window.scrollTo({top:0,behavior:'instant'});}
+ const selected=termUI.visible?.get(row?.dataset.termKey);
+ if(selected&&termUI.mode==='day'){
+  const roll=$('#compactTermSearch'),center=$('#compactTermCenter');termUI.q=String(selected.f.code);
+  if(roll)roll.value=termUI.q;
+  if(center&&selected.f.center_id&&[...center.options].some(o=>o.value===String(selected.f.center_id))){termUI.center=String(selected.f.center_id);center.value=termUI.center;}
+ }
+ $('.compact-term-panel')?.classList.remove('v476-single-pick');
+ const preview=$('#v476TermPick');if(preview)preview.hidden=true;
  $('.compact-term-panel')?.classList.remove('v472-register-searching');
  // Reveal the next actual input before focus; keyboard mode hides inactive rows.
  row?.classList.add('term-active-row');termUI.activeKey=row?.dataset.termKey;$('.compact-term-panel')?.classList.add('v471-active-editor');input.focus({preventScroll:true});
- if(document.activeElement===input)termMarkActiveRow(input);
+ if(document.activeElement===input){termMarkActiveRow(input);termUpdateFooter();}
  else if(row!==previous){row?.classList.remove('term-active-row');$('.compact-term-panel')?.classList.remove('v471-active-editor');}
 }
 function termPaintRows(){
@@ -1832,7 +1849,13 @@ function termPaintRows(){
  const count=$('#v472SelectedCount');if(count)count.textContent=browse.filter(r=>r.record||r.queue||r.ack).length+' / '+browse.length+' '+t('नोंदी','entries');
  const future=display.futureDays?`<tr class="term-future-summary"><td colspan="6"><button type="button" data-toggle-term-future aria-expanded="${termUI.showFuture}">${termUI.showFuture?'▾':'▸'} ${display.futureDays} ${t('पुढील दिवस','future days')} · ${termUI.showFuture?t('लपवा','Hide'):t('पहा','Show')}</button></td></tr>`:'';
  table.innerHTML=(pageRows.map(termRowMarkup).join('')+future)||`<tr><td colspan="6">${(termUI.q?t('शेतकरी उपलब्ध नाहीत','No farmers found'):t('नोंदी नाहीत. रोल नंबर शोधून नोंद करा.','No entries. Search a roll to add one.'))}</td></tr>`;
- termUI.visible=new Map(list.map(r=>[r.key,r]));bindMilkQualityFields(table,'input[data-term-field=fat],input[data-term-field=snf]','termField');termUpdateFooter();termUpdateShiftProgress();requestAnimationFrame(ownerKeepFocusedVisible);
+ termUI.visible=new Map(list.map(r=>[r.key,r]));
+ const preview=$('#v476TermPick');
+ const candidate=termUI.mode==='day'&&termUI.v472Register&&!termUI.activeKey&&termUI.q&&pageRows.length===1&&termSearchExact(termMasters(true),termUI.q).length===1?pageRows[0]:null;
+ const pick=candidate&&!candidate.locked&&!candidate.queue&&!candidate.ack&&(!candidate.record||candidate.record.editable)&&(!candidate.draft||termDraftMatches(candidate.draft,candidate.record))?candidate:null;
+ panel?.classList.toggle('v476-single-pick',!!pick);
+ if(preview){preview.hidden=!pick;preview.textContent=pick?pick.f.name+(!termUI.center?' · '+centerLabel(pick.f.center_id):''):'';preview.dataset.key=pick?.key||'';}
+ bindMilkQualityFields(table,'input[data-term-field=fat],input[data-term-field=snf]','termField');termUpdateFooter();termUpdateShiftProgress();requestAnimationFrame(ownerKeepFocusedVisible);
 }
 function termFocusKey(key){
  const row=termRowList(termUI.shift,true).find(r=>r.key===key);if(!row)return;
@@ -1883,7 +1906,7 @@ function termUpdateFooter(){
  if(termUI.cached||termUI.masterCached)notes.push(t('जतन केलेली माहिती','Cached data'));
  $('#compactTermStatus').textContent=notes.join(' · ');
  const footer=$('.compact-term-footer');if(footer)footer.classList.toggle('term-no-drafts',!drafts.length&&!notes.length);
- const single=$('#termSaveNext');if(single)single.disabled=termUI.saving||termUI.loading||termUI.loadFailed;
+ const single=$('#termSaveNext');if(single)single.disabled=!termUI.activeKey||termUI.saving||termUI.loading||termUI.loadFailed;
  const cancel=$('#termCancelSelected'),row=termUI.visible?.get(termUI.activeKey);
  if(cancel){cancel.hidden=!(row?.record?.editable&&!row.locked&&!row.queue&&!row.ack&&!termUI.drafts.has(row.key));cancel.disabled=termUI.saving||termUI.loading||termUI.loadFailed||termUI.cached||navigator.onLine===false;}
 }
@@ -2108,8 +2131,9 @@ async function termLedgerPage(){
  <nav class="compact-term-modes" aria-label="${t('नोंद पद्धत','Entry view')}"><button type="button" data-term-mode="day" aria-pressed="${termUI.mode==='day'}" aria-label="${t('दिनांकानुसार','By date')}">${t('दिनांक','Date')}</button><button type="button" data-term-mode="farmer" aria-pressed="${termUI.mode==='farmer'}" aria-label="${t('शेतकऱ्यानुसार','By farmer')}">${t('शेतकरी','Farmer')}</button></nav></div>
  <div class="term-session-line"><div class="term-navigation"><button type="button" id="compactTermPrev" aria-label="${t('मागील','Previous')}">‹</button><div id="compactTermDayWrap"><input type="date" id="compactTermDay" aria-label="${t('दिनांक','Date')}" value="${termUI.day}" max="${dairyDay()}"></div><div id="compactTermFarmerWrap"><select id="compactTermFarmer" aria-label="${t('शेतकरी','Farmer')}"></select></div><button type="button" id="compactTermNext" aria-label="${t('पुढील','Next')}">›</button></div>
  <div class="term-shifts"><button type="button" data-term-shift="morning">${t('सकाळ','Morning')}</button><button type="button" data-term-shift="evening">${t('संध्याकाळ','Evening')}</button></div></div>
- <div class="term-search-line"><input type="search" id="compactTermSearch" aria-label="${t('शेतकरी शोधा','Search farmers')}" placeholder="${t('रोल / नाव शोधा','Roll / name')}" value="${clean(termUI.q)}" enterkeyhint="search" autocomplete="off"><button type="button" id="compactTermClear" aria-label="${t('शोध काढा','Clear search')}" ${termUI.q?'':'hidden'}>×</button><select id="compactTermCenter" aria-label="${t('केंद्र','Centre')}"><option value="">${t('सर्व केंद्रे','All centres')}</option>${state.centers.map(c=>`<option value="${Number(c.id)}" ${String(c.id)===termUI.center?'selected':''}>${clean(c.name)}</option>`).join('')}</select></div></div>
- <div id="termRegisterHistory" class="dai-live-register v456-edit-history" hidden></div><div class="term-edit-heading" hidden><div class="term-edit-identity"><div id="termEditContext" hidden></div><div id="termOriginalValues" hidden></div></div><button type="button" id="termEditDone" aria-label="${t('नोंदवहीकडे परत','Back to register')}">${t('नोंदवही','Register')}</button></div><div class="compact-term-scroll"><table class="compact-term-table"><thead><tr><th id="compactTermPersonHead"></th><th>${t('लिटर','Litres')}</th><th>FAT</th><th>SNF</th><th>${t('दर ₹/लि.','Rate ₹/L')}</th><th>${t('रक्कम','Amount')} ₹</th></tr></thead><tbody id="compactTermRows"></tbody></table></div><div id="v471TermPager" class="v471-pager"></div>
+ <div id="termRegisterHistory" class="dai-live-register v456-edit-history" hidden></div>
+ <div class="term-search-line quick-identity"><label class="field v476-roll-field"><span>${t('रोल','Roll')}</span><input type="text" id="compactTermSearch" aria-label="${t('रोल / नाव शोधा','Roll / name')}" placeholder="" value="${clean(termUI.q)}" enterkeyhint="next" inputmode="numeric" data-marathi-phonetic="off" autocomplete="off"></label><button type="button" id="compactTermClear" aria-label="${t('शोध काढा','Clear search')}" hidden>×</button><label class="field v476-center-field"><span>${t('केंद्र','Centre')}</span><select id="compactTermCenter" aria-label="${t('केंद्र','Centre')}"><option value="">${t('सर्व केंद्रे','All centres')}</option>${state.centers.map(c=>`<option value="${Number(c.id)}" ${String(c.id)===termUI.center?'selected':''}>${clean(c.name)}</option>`).join('')}</select></label></div>
+ <button type="button" class="v476-name-preview" id="v476TermPick" hidden></button></div><div class="term-edit-heading" hidden><div class="term-edit-identity"><div id="termEditContext" hidden></div><div id="termOriginalValues" hidden></div></div><button type="button" id="termEditDone" aria-label="${t('नोंदवहीकडे परत','Back to register')}">${t('नोंदवही','Register')}</button></div><div class="v476-empty-editor" aria-label="${t('दूध नोंद','Milk entry')}"><label class="field"><span>${t('लिटर','Litres')}</span><input disabled inputmode="decimal"></label><label class="field"><span>FAT</span><input disabled inputmode="decimal"></label><label class="field"><span>SNF</span><input disabled inputmode="decimal"></label></div><div class="compact-term-scroll"><table class="compact-term-table"><thead><tr><th id="compactTermPersonHead"></th><th>${t('लिटर','Litres')}</th><th>FAT</th><th>SNF</th><th>${t('दर ₹/लि.','Rate ₹/L')}</th><th>${t('रक्कम','Amount')} ₹</th></tr></thead><tbody id="compactTermRows"></tbody></table></div><div id="v471TermPager" class="v471-pager"></div>
  <div class="compact-term-footer"><div class="term-keyboard-nav" hidden><button type="button" id="termEditPrev" aria-label="${t('मागील नोंद','Previous entry')}">‹</button><button type="button" id="termEditNext" aria-label="${t('पुढील नोंद','Next entry')}">›</button></div><span id="compactTermStatus" role="status"></span><button type="button" id="termSaveNext" class="btn primary" hidden>${t('जतन व पुढे','Save & next')} →</button><button type="button" id="termCancelSelected" class="btn outline" hidden>${t('नोंद रद्द करा','Cancel entry')}</button><button type="button" id="compactTermSave" class="btn primary" disabled>${t('जतन करा','Save')}</button></div></section>`;
  const showLanding=()=>{
  const landing=$('#v471HistoryLanding');if(!landing)return;
@@ -2131,19 +2155,22 @@ async function termLedgerPage(){
  for(const id of ['v471HistoryFrom','v471HistoryTo'])$('#'+id).onchange=()=>{const a=value('v471HistoryFrom'),b=value('v471HistoryTo');if(validCalendarDate(a)&&validCalendarDate(b)&&a<=b&&(Date.parse(b)-Date.parse(a))/86400000<=34){state.ledgerStart=a;state.ledgerEnd=b;termUI.landingPage=0;void go('check');}else toast(t('योग्य तारीख निवडा','Select a valid range'),true);};
  };
  $('#v471HistoryBack').onclick=()=>{termUI.landing=true;termUI.landingMode=termUI.mode;termUI.landingPage=0;showLanding();};
- $('#v472OpenRegister').onclick=()=>{if(termUI.mode==='farmer'){const first=termRowList().find(r=>!r.locked&&!r.queue&&!r.ack&&(!r.record||r.record.editable));if(first){termFocusKey(first.key);return;}}termUI.v472ReturnScroll=window.scrollY;termUI.v472Register=true;termUI.activeKey=null;termUI.q='';$('.compact-term-panel')?.classList.add('v472-register-open');$('#compactTermSearch').value='';termPaintRows();window.scrollTo({top:0,behavior:'instant'});$('#compactTermSearch').focus({preventScroll:true});ownerKeepFocusedVisible();};
- const backToList=()=>{document.activeElement?.blur();termUI.v472Register=false;termUI.activeKey=null;$('.compact-term-panel')?.classList.remove('v472-register-open','v471-active-editor','v472-register-searching');termUI.q='';$('#compactTermSearch').value='';$('#compactTermClear').hidden=true;termPaintRows();ownerKeepFocusedVisible();$('#shell')?.classList.remove('owner-term-edit','owner-term-search','owner-keyboard-edit');requestAnimationFrame(()=>window.scrollTo({top:termUI.v472ReturnScroll||0,behavior:'instant'}));};
+ $('#v472OpenRegister').onclick=()=>{if(termUI.mode==='farmer'){const first=termRowList().find(r=>!r.locked&&!r.queue&&!r.ack&&(!r.record||r.record.editable));if(first){termFocusKey(first.key);return;}}termUI.v472ReturnScroll=window.scrollY;termUI.v476ReturnCenter=termUI.center;termUI.v472Register=true;termUI.activeKey=null;termUI.q='';if(!termUI.center&&state.centers.length===1){termUI.center=String(state.centers[0].id);$('#compactTermCenter').value=termUI.center;}$('.compact-term-panel')?.classList.add('v472-register-open');$('#compactTermSearch').value='';termPaintRows();window.scrollTo({top:0,behavior:'instant'});$('#compactTermSearch').focus({preventScroll:true});ownerKeepFocusedVisible();};
+ const backToList=()=>{document.activeElement?.blur();termUI.v472Register=false;termUI.activeKey=null;$('.compact-term-panel')?.classList.remove('v472-register-open','v471-active-editor','v472-register-searching','v476-single-pick');termUI.center=termUI.v476ReturnCenter??termUI.center;$('#compactTermCenter').value=termUI.center;termUI.q='';$('#compactTermSearch').value='';$('#compactTermClear').hidden=true;termPaintRows();ownerKeepFocusedVisible();$('#shell')?.classList.remove('owner-term-edit','owner-term-search','owner-keyboard-edit');requestAnimationFrame(()=>window.scrollTo({top:termUI.v472ReturnScroll||0,behavior:'instant'}));};
  $('#v472BackToList').onpointerdown=e=>e.preventDefault();$('#v472BackToList').onclick=backToList;
 
- const updateMode=()=>{const dayMode=termUI.mode==='day';$('.compact-term-panel').dataset.termView=termUI.mode;$('#compactTermDayWrap').hidden=!dayMode;$('#compactTermFarmerWrap').hidden=dayMode;$('#compactTermPersonHead').textContent=dayMode?t('रोल · शेतकरी','Roll · Farmer'):t('दिनांक','Date');$$('[data-term-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.termMode===termUI.mode)));termChooseFarmerOptions();termUpdateNav();};
+ const updateMode=()=>{const dayMode=termUI.mode==='day';$('.compact-term-panel').dataset.termView=termUI.mode;$('#compactTermDayWrap').hidden=!dayMode;$('#compactTermFarmerWrap').hidden=dayMode;$('#compactTermPersonHead').textContent=dayMode?t('रोल · शेतकरी','Roll · Farmer'):t('दिनांक','Date');$('#compactTermSearch').inputMode=dayMode?'numeric':'text';$$('[data-term-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.termMode===termUI.mode)));termChooseFarmerOptions();termUpdateNav();};
  $$('[data-term-mode]').forEach(b=>b.onclick=()=>{if(termUI.saving||b.dataset.termMode===termUI.mode)return;termUI.mode=b.dataset.termMode;termUI.q='';termUI.page=0;$('#compactTermSearch').value='';$('#compactTermClear').hidden=true;updateMode();void termLoadSelection();});
  $('#compactTermPrev').onclick=()=>termMove(-1);$('#compactTermNext').onclick=()=>termMove(1);
  $('#compactTermDay').onchange=e=>{if(!termSelectDay(e.target.value))e.target.value=termUI.day;};
  $('#compactTermFarmer').onchange=e=>{if(termUI.saving)return;termUI.farmer=e.target.value;termUI.page=0;$('#compactTermSearch').value='';$('#compactTermClear').hidden=true;termUpdateNav();void termLoadSelection();};
- $('#compactTermCenter').onchange=e=>{if(termUI.saving)return;termUI.center=e.target.value;termUI.page=0;termChooseFarmerOptions();termUpdateNav();if(termUI.mode==='farmer')void termLoadSelection();else termPaintRows();};
+ $('#compactTermCenter').onchange=e=>{if(termUI.saving)return;termUI.center=e.target.value;termUI.page=0;termUI.activeKey=null;termChooseFarmerOptions();termUpdateNav();if(termUI.mode==='farmer')void termLoadSelection();else{termPaintRows();$('#compactTermSearch').focus({preventScroll:true});}};
  $$('[data-term-shift]').forEach(b=>b.onclick=()=>{if(termUI.saving)return;termUI.shift=b.dataset.termShift;termUI.page=0;termUpdateNav();termPaintRows();});
  const search=$('#compactTermSearch'),clearSearch=$('#compactTermClear');
+ $('#v476TermPick').onpointerdown=e=>e.preventDefault();
+ $('#v476TermPick').onclick=e=>{if(!termUI.saving&&e.currentTarget.dataset.key)termFocusKey(e.currentTarget.dataset.key);};
  const setSearch=q=>{search.value=q;clearSearch.hidden=!q;if(termUI.mode==='day'){termUI.activeKey=null;termUI.q=q;termUI.page=0;termPaintRows();}};
+ search.onfocus=()=>{if(termUI.activeKey)search.select();};
  search.oninput=e=>{if(!termUI.saving)setSearch(e.target.value);};
  clearSearch.onpointerdown=e=>{if(document.activeElement===search)e.preventDefault();};
  clearSearch.onclick=()=>{if(!termUI.saving){setSearch('');search.focus();}};
@@ -3520,7 +3547,7 @@ async function saveFarmerContact(){
  await put(`/api/v3/owner/farmers/${id}/contact`,{phone:value('fcPhone'),whatsapp_phone:value('fcWhatsapp')||null,village:value('fcVillage')});
  closeModal();await loadFarmerRegister();toast(t('संपर्क जतन झाला','Contact saved'));
 }
-function payoutChoice(id,existing='BANK'){return select(id,t('पैसे देण्याची पद्धत','Payout method'),[['CASH',t('रोख रक्कम (बँक खाते लागत नाही)','Cash (no bank account needed)')],['BANK',t('बँकेत जमा','Bank transfer')]],existing)}
+function payoutChoice(id,existing='BANK'){return select(id,t('पैसे देण्याची पद्धत','Payout method'),[['CASH',t('रोख रक्कम','Cash')],['BANK',t('बँकेत जमा','Bank transfer')]],existing)}
 function farmerSections(prefix,basic,bank,financial,share=''){
  return `<div class="farmer-profile" data-farmer-profile="${prefix}"><nav class="farmer-profile-tabs" role="tablist">${[t('माहिती','Information'),t('बँक खाते','Bank account'),t('दर व कपात','Rates & deductions')].map((label,i)=>`<button type="button" role="tab" aria-selected="${i===0}" aria-controls="${prefix}Section${i}" data-profile-tab="${i}">${label}</button>`).join('')}</nav>${[basic,bank,financial].map((html,i)=>`<section id="${prefix}Section${i}" role="tabpanel" class="profile-section" ${i?'hidden':''}>${i===0?share:''}${html}</section>`).join('')}</div>`;
 }
@@ -3537,6 +3564,7 @@ function bindFarmerSections(payoutId,phoneId,whatsappId){
  $('#dialog').classList.add('farmer-profile-dialog');
  profile.querySelectorAll('[data-profile-tab]').forEach(b=>b.onclick=()=>selectFarmerSection(Number(b.dataset.profileTab)));
  const payout=$('#'+payoutId),phone=$('#'+phoneId),wa=$('#'+whatsappId);
+ payout.closest('.field')?.classList.add('v475-payout-field');
  const updateBank=()=>{const tab=profile.querySelector('[data-profile-tab="1"]');tab.disabled=payout.value==='CASH';if(tab.disabled&&tab.getAttribute('aria-selected')==='true')selectFarmerSection(0);};
  payout.addEventListener('change',updateBank);updateBank();
  const field=wa.closest('.field');
@@ -5031,35 +5059,47 @@ function ownerKeepFocusedVisible(){
  shell.classList.toggle('owner-review-edit',review&&mobile);shell.classList.toggle('owner-register-form-edit',registerForm&&editing);
  const reviewRow=review&&mobile?el.closest('tr'):null;if(reviewRow){reviewRow.classList.add('review-active-row');reviewRow.parentElement.querySelectorAll('.review-active-row').forEach(r=>{if(r!==reviewRow)r.classList.remove('review-active-row');});}
  const reviewEdit=$('.v456-review-edit'),reviewHistory=$('#reviewRegisterHistory');if(reviewEdit)reviewEdit.hidden=!reviewRow;if(reviewHistory){reviewHistory.hidden=!reviewRow;const record=reviewRow?state.workflowRows.find(r=>r.id===Number(reviewRow.dataset.workflowRow)):null;const markup=record?flowingRegisterMarkup(reviewRegisterSaved.filter(r=>r.date===record.date&&r.shift===record.shift&&r.center_id===record.center_id).slice().reverse(),{animate:reviewRegisterSaved.at(-1)?.request_id}):'';if(reviewHistory.dataset.markup!==markup){reviewHistory.innerHTML=markup;reviewHistory.dataset.markup=markup;}}
- const termHistory=$('#termRegisterHistory'),single=$('#termSaveNext');if(!term&&!termUI.v472Register)$('.compact-term-panel')?.classList.remove('v471-active-editor');if(single)single.hidden=!(term||termUI.v472Register&&termUI.activeKey);if(termHistory){termHistory.hidden=!(termUI.v472Register||term&&editing||searchEdit);if(termUI.v472Register||term&&editing||searchEdit){const row=termUI.visible?.get(el?.closest('tr')?.dataset.termKey||termUI.activeKey);const fallback=termRowList(termUI.shift,true).filter(r=>r.record).slice(-2).reverse().map(r=>({...r.record,code:r.f.code,name:r.f.name}));const recent=(termUI.recentSaved||[]).filter(r=>r.scope===termUI.scope&&r.shift===termUI.shift&&r.day===termUI.day&&(!termUI.center||String(r.centerId)===termUI.center)).slice().reverse();const markup='<div class="v472-history-label">'+t('मागील दोन नोंदी','Previous two entries')+'</div>'+ (row?termRegisterHistory(row):flowingRegisterMarkup(recent.length?recent:fallback));if(termHistory.dataset.markup!==markup){termHistory.innerHTML=markup;termHistory.dataset.markup=markup;}}}
+ const termHistory=$('#termRegisterHistory'),single=$('#termSaveNext');if(!term&&!termUI.v472Register)$('.compact-term-panel')?.classList.remove('v471-active-editor');if(single)single.hidden=!(term||termUI.v472Register&&(termUI.activeKey||!termUI.q||$('.compact-term-panel')?.classList.contains('v476-single-pick')));if(termHistory){termHistory.hidden=!(termUI.v472Register||term&&editing||searchEdit);if(termUI.v472Register||term&&editing||searchEdit){const row=termUI.visible?.get(el?.closest('tr')?.dataset.termKey||termUI.activeKey);const fallback=termRowList(termUI.shift,true).filter(r=>r.record).slice(-2).reverse().map(r=>({...r.record,code:r.f.code,name:r.f.name}));const recent=(termUI.recentSaved||[]).filter(r=>r.scope===termUI.scope&&r.shift===termUI.shift&&r.day===termUI.day&&(!termUI.center||String(r.centerId)===termUI.center)).slice().reverse();const historyRows=(row?termRegisterHistory(row):flowingRegisterMarkup(recent.length?recent:fallback));const markup=historyRows?'<div class="v472-history-label">'+t('मागील दोन नोंदी','Previous two entries')+'</div>'+historyRows:'';if(termHistory.dataset.markup!==markup){termHistory.innerHTML=markup;termHistory.dataset.markup=markup;}}}
  shell.style.setProperty('--owner-visible-height',height+'px');
  const dialog=$('#dialog');if(dialog?.classList){dialog.classList.toggle('owner-feed-keyboard',feedModal&&editing);if(feedModal&&editing){dialog.style.setProperty('--owner-visible-height',height+'px');dialog.style.setProperty('--owner-visible-top',(viewport?.offsetTop||0)+'px');}}
- const nav=$('.term-keyboard-nav');if(nav)nav.hidden=!(term&&editing);
+ const nav=$('.term-keyboard-nav');if(nav)nav.hidden=!(term&&editing&&(!termUI.v472Register||termUI.mode==='farmer'));
  const heading=$('.term-edit-heading');if(heading)heading.hidden=!(termUI.v472Register&&termUI.activeKey||term&&editing);
  const context=$('#termEditContext');if(context){context.hidden=!(termUI.v472Register&&termUI.activeKey||term&&editing);if(termUI.v472Register&&termUI.activeKey||term&&editing){
   const row=termUI.visible?.get(el?.closest('tr')?.dataset.termKey||termUI.activeKey);
-  if(row)context.textContent=row.f.code+' · '+row.f.name+' · '+centerLabel(row.f.center_id)+(termUI.mode==='farmer'?' · '+row.day.split('-').reverse().join('-'):'')+(row.showType?' · '+(row.type==='buffalo'?t('म्हैस','Buffalo'):t('गाय','Cow')):'');
+  if(row)context.textContent=(termUI.v472Register?(termUI.mode==='farmer'?row.day.split('-').reverse().join('-'):row.f.name+(!termUI.center?' · '+centerLabel(row.f.center_id):'')):row.f.code+' · '+row.f.name+' · '+centerLabel(row.f.center_id)+(termUI.mode==='farmer'?' · '+row.day.split('-').reverse().join('-'):''))+(row.showType?' · '+(row.type==='buffalo'?t('म्हैस','Buffalo'):t('गाय','Cow')):'');
   if(row)termUpdateOriginal(row);
  }}
  cancelAnimationFrame(compactEditFrame);
  if(!editing&&!searchEdit)return;
  compactEditFrame=requestAnimationFrame(()=>{
   if(document.activeElement!==el||!el.isConnected)return;
+  const visualTop=viewport?.offsetTop||0,visibleBottom=visualTop+height;
+  const bar=shell.querySelector?.('.topbar');
+  // Sticky header is part of the visible viewport, not entry space.
+  const headerBottom=bar?.getClientRects().length?bar.getBoundingClientRect().bottom:visualTop;
+  const contentTop=Math.max(visualTop,Math.min(headerBottom,visibleBottom));
+  const usableHeight=Math.max(0,visibleBottom-contentTop);
   if(searchEdit){
-   const line=el.closest('.term-search-line'),area=line?.getBoundingClientRect(),top=viewport?.offsetTop||0;
-   if(area&&(area.top<top+4||area.bottom>top+height-4))line.scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});
+   const line=el.closest('.term-search-line'),area=line?.getBoundingClientRect(),top=contentTop;
+   if(area&&(area.top<top+4||area.bottom>visibleBottom-4))line.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
    return;
   }
-  if(review){const panel=el.closest('.review-register'),area=panel?.getBoundingClientRect(),rect=el.getBoundingClientRect(),top=viewport?.offsetTop||0;if(area&&area.height<=height-12&&(area.top<top+4||area.bottom>top+height-6))panel.scrollIntoView({block:'center',behavior:'instant'});else if(rect.top<top+4||rect.bottom>top+height-6)el.scrollIntoView({block:'center',behavior:'instant'});return;}
-  if(compactForm){const rect=el.getBoundingClientRect(),top=viewport?.offsetTop||0,form=el.closest('.v456-register-form,.v450-sale-form'),area=form?.getBoundingClientRect();if(area&&area.height<=height-14&&(area.top<top+6||area.bottom>top+height-8))form.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});else if(rect.top<top+6||rect.bottom>top+height-8)el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});return;}
-  if(quick){const rect=el.getBoundingClientRect(),top=viewport?.offsetTop||0,bottom=top+height;
+  if(review){const panel=el.closest('.review-register'),area=panel?.getBoundingClientRect(),rect=el.getBoundingClientRect(),top=contentTop;if(area&&area.height<=usableHeight-12&&(area.top<top+4||area.bottom>visibleBottom-6))panel.scrollIntoView({block:'center',behavior:'instant'});else if(rect.top<top+4||rect.bottom>visibleBottom-6)el.scrollIntoView({block:'center',behavior:'instant'});return;}
+  if(compactForm){const rect=el.getBoundingClientRect(),top=contentTop,form=el.closest('.v456-register-form,.v450-sale-form'),area=form?.getBoundingClientRect();if(area&&area.height<=usableHeight-14&&(area.top<top+6||area.bottom>visibleBottom-8))form.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});else if(rect.top<top+6||rect.bottom>visibleBottom-8)el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});return;}
+  if(quick){const rect=el.getBoundingClientRect(),top=contentTop,bottom=visibleBottom;
    const form=el.closest('#quickMilkForm'),area=form?.getBoundingClientRect();
-   if(area&&area.height<=height-14&&(area.top<top+6||area.bottom>bottom-8))form.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+   if(area&&area.height<=usableHeight-14&&(area.top<top+6||area.bottom>bottom-8))form.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
    else if(rect.top<top+6||rect.bottom>bottom-8)el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});return;}
   if(term){
-   const panel=el.closest('.compact-term-panel'),area=panel?.getBoundingClientRect(),rect=el.getBoundingClientRect(),top=viewport?.offsetTop||0,bottom=top+height;
-   if(area&&area.height<=height-8&&(area.top<top+4||area.bottom>bottom-4))panel.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+   const panel=el.closest('.compact-term-panel'),area=panel?.getBoundingClientRect(),rect=el.getBoundingClientRect(),top=contentTop,bottom=visibleBottom;
+   if(area&&area.height<=usableHeight-8&&(area.top<top+4||area.bottom>bottom-4))panel.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
    else if(rect.top<top+4||rect.bottom>bottom-4)el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+   else if(termUI.v472Register&&height<430){
+    const save=$('#termSaveNext'),end=save?.getBoundingClientRect();
+    // Keep Save & Next available as well as the active numeric field, when
+    // both can fit above the keyboard. The register remains vertically scrollable.
+    if(end&&end.bottom>bottom-5&&end.bottom-rect.top<usableHeight-12)save.scrollIntoView({block:'end',inline:'nearest',behavior:'instant'});
+   }
    return;
   }
   const scroll=el.closest('.studio-scroll');
@@ -5071,7 +5111,7 @@ function ownerKeepFocusedVisible(){
   if(rate){const axis=scroll.querySelector('.studio-corner')?.getBoundingClientRect().width||0;
    if(box.left<area.left+axis)scroll.scrollLeft+=box.left-area.left-axis;else if(box.right>area.right)scroll.scrollLeft+=box.right-area.right;}
   const rect=el.getBoundingClientRect(),footer=term?$('.compact-term-footer'):$('.studio-savebar');
-  const visibleBottom=(viewport?.offsetTop||0)+height,limit=Math.min(visibleBottom,footer?.getBoundingClientRect().top||visibleBottom);
+  const limit=Math.min(visibleBottom,footer?.getBoundingClientRect().top||visibleBottom);
   if(rect.bottom>limit||rect.top<0)el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
  });
 }

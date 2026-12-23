@@ -61,6 +61,7 @@ def main():
     threading.Thread(target=server.serve_forever,daemon=True).start()
     origin='http://127.0.0.1:'+str(server.server_port)
     old_release=release(OLD)
+    target=release(NEW)
     try:
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or None,args=['--no-sandbox'])
@@ -137,7 +138,7 @@ def main():
             automatic=True
             try:
                 for p in pages:
-                    p.wait_for_function("window.DairyAIUpdate?.version==='474'",timeout=15000,polling=100)
+                    p.wait_for_function(f"window.DairyAIUpdate?.version==='{target}'",timeout=15000,polling=100)
             except Exception:
                 automatic=False
                 print('Old running views did not all reload; exercising natural close/reopen.',flush=True)
@@ -146,7 +147,7 @@ def main():
                 pages=[]
                 for role in ('owner','collector','farmer'):
                     p=context.new_page();p.goto(origin+'/'+role+'/',wait_until='domcontentloaded')
-                    p.wait_for_function("window.DairyAIUpdate?.version==='474'",timeout=30000,polling=100)
+                    p.wait_for_function(f"window.DairyAIUpdate?.version==='{target}'",timeout=30000,polling=100)
                     pages.append(p)
                 owner,collector,farmer=pages
                 diagnostic=context.new_page();diagnostic.goto(origin+'/api/version')
@@ -157,11 +158,11 @@ def main():
             assert farmer.evaluate("DairyAIFarmerOffline.get('upgrade-scope','bill')")=={'amount':'123.45'}
             assert diagnostic.url.endswith('/api/version')
             for p in pages:
-                assert p.locator('#dairyai-version-label').inner_text()=='DairyAI v474'
+                assert p.locator('#dairyai-version-label').inner_text()==f'DairyAI v{target}'
             # Assets come from the verified new shell, not the old UI.
-            assert 'v473-report-breakdown' in owner.evaluate("fetch('/app.js?v=474').then(r=>r.text())")
+            assert 'v473-report-breakdown' in owner.evaluate(f"fetch('/app.js?v={target}').then(r=>r.text())")
             context.close();browser.close()
-            print(f'Chromium {old_release} → 474: all three roles updated ({"automatic live handover" if automatic else "normal close/reopen"}); migration blocked then ready, owner and collector queues/drafts and farmer cache unchanged.')
+            print(f'Chromium {old_release} → {target}: all three roles updated ({"automatic live handover" if automatic else "normal close/reopen"}); migration blocked then ready, owner and collector queues/drafts and farmer cache unchanged.')
     finally:server.shutdown();server.server_close()
 
 if __name__=='__main__':main()

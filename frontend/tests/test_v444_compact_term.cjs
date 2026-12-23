@@ -26,11 +26,12 @@ test('keyboard navigation reveals target original input before moving focus',()=
   rows.push(r);
  }
  doc.activeElement=rows[0].input;rows[0].classes.add('term-active-row');
- const c=vm.createContext({document:doc,termUI:{},window:{scrollY:0,scrollTo(){}},$:()=>null});vm.runInContext(extract('function termMarkActiveRow','function termPaintRows'),c);
+ let footerUpdates=0;
+ const c=vm.createContext({document:doc,termUI:{},window:{scrollY:0,scrollTo(){}},$:()=>null,termUpdateFooter:()=>footerUpdates++});vm.runInContext(extract('function termMarkActiveRow','function termPaintRows'),c);
  c.termFocusCell(rows[1].input);
  assert.equal(doc.activeElement,rows[1].input);assert.equal(body.querySelectorAll().length,1);
- assert.equal(rows[0].classes.size,0);assert.equal(rows[1].classes.size,1);
- rows[2].input.disabled=true;c.termFocusCell(rows[2].input);assert.equal(doc.activeElement,rows[1].input);
+ assert.equal(rows[0].classes.size,0);assert.equal(rows[1].classes.size,1);assert.equal(footerUpdates,1);
+ rows[2].input.disabled=true;c.termFocusCell(rows[2].input);assert.equal(doc.activeElement,rows[1].input);assert.equal(footerUpdates,1);
 });
 test('save count appears once, but cached, incomplete and failed drafts remain visible',()=>{
  const nodes={'#compactTermSave':{},'#compactTermStatus':{}},termUI={drafts:new Map([['a',{date:'2026-12-21'}]]),errors:new Map(),mode:'day',day:'2026-12-21'};

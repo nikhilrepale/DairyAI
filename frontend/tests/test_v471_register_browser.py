@@ -111,6 +111,11 @@ def main():
         page.locator('[data-fat]').fill('4.1')
         page.locator('[data-fat]').press('Enter')
         page.locator('[data-snf]').fill('8.5')
+        page.set_viewport_size({'width':360,'height':390})
+        page.wait_for_timeout(150)
+        assert page.evaluate("""()=>{const h=document.querySelector('.mobileHead').getBoundingClientRect(),r=document.activeElement.getBoundingClientRect(),save=document.querySelector('.saveFarmer').getBoundingClientRect();return h.top>=-1&&h.top<2&&r.top>=h.bottom-1&&r.bottom<=innerHeight&&save.bottom<=innerHeight+1}""")
+        assert not page.locator('#dairyaiMarathiToolbar').is_visible()
+        page.set_viewport_size({'width':360,'height':800})
         page.locator('[data-snf]').press('Enter')
         page.wait_for_function("document.querySelector('#farmerSearch').value === ''")
         assert page.locator('#recent .v471-single-row:not(.v471-register-head)').count()==2

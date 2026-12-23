@@ -301,3 +301,49 @@
 .collectorApp #recent .v471-single-row>span:nth-child(5),.collectorApp #recent .v471-single-row>b{display:none}
 .collectorApp .v472-recent-label{display:block;font-size:13px;color:#516b5a;padding:3px 5px}
 .collectorApp .selectedFarmerHeader .farmer-identity small:empty{display:none}
+
+/* v475: retain the real toolbar during entry and keyboard resizes. */
+@media screen and (max-width:720px){
+ .collectorApp .mobileHead,.collectorApp.v471-typing .mobileHead{
+  display:flex!important;position:sticky;top:0;z-index:30;
+  width:100%;min-height:52px;border-radius:0;background:#123b2b;padding:5px 8px;
+ }
+ .collectorApp.v471-typing .mobileHead{min-height:48px;padding-block:2px}
+ .collectorApp .mobileHead strong{font-size:19px;line-height:1.3}
+ .collectorApp .mobileHead .centerLabel{font-size:12px}
+ .collectorApp :is(input,select,textarea,.searchbar,.entryEditor){scroll-margin-top:62px;scroll-margin-bottom:10px}
+ .collectorApp .collectorTabs button{font-size:14px;min-height:48px;line-height:1.3;white-space:normal}
+ .collectorApp .v471-single-row{min-height:64px;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,.66fr)) minmax(0,.9fr) minmax(0,1.15fr);font-size:clamp(12px,3.65vw,14px);gap:3px;line-height:1.3}
+ .collectorApp .v471-single-row strong{font-size:14px;overflow-wrap:anywhere}
+ .collectorApp .v471-register-head{min-height:34px;font-size:12px}
+ .collectorApp .v471-register-head strong{font-size:12px}
+ .collectorApp #recent .v471-single-row{grid-template-columns:minmax(0,2.35fr) repeat(3,minmax(0,.7fr));min-height:42px;font-size:14px}
+ .collectorApp.v471-typing #recent .v471-single-row{min-height:34px;padding:3px 4px}
+ .collectorApp #recent .v471-single-row strong{line-height:1.28;font-size:14px}
+ .collectorApp .searchbar input{font-size:16px}
+ .collectorApp .v471-directory-row{min-height:67px}
+}
+@media screen and (max-width:359px){
+ .collectorApp .collectorTabs button{font-size:13px}
+ .collectorApp .v471-single-row strong{font-size:13px}
+}
+
+@media screen and (max-width:720px){
+ body:has(.collectorApp){margin:0}
+ body:has(.collectorApp) #dairyai-version-label{position:static!important;display:block;text-align:right;padding:3px 8px;color:#64748b}
+ .collectorApp{max-width:none;width:100%;margin:0;border-radius:0;box-shadow:none;min-height:100dvh}
+ .collectorApp .collectorMain{padding:7px 8px 18px!important}
+ .collectorApp .register .selectedFarmerHeader{padding:5px 4px;gap:6px}
+ .collectorApp .register .entryEditor{padding:5px 4px;margin:4px 0;gap:6px}
+ .collectorApp .register .saveFarmer{min-height:46px}
+ .collectorApp.v471-typing .collectorMain{padding:3px 7px 8px!important}
+ .collectorApp.v471-typing #recent{margin:2px 0 4px;padding:1px 3px}
+ .collectorApp.v471-typing .v472-recent-label{padding:1px 4px;line-height:1.25}
+ .collectorApp.v471-typing .searchbar{min-height:42px;margin:4px 0;padding:4px 8px;border-radius:8px}
+ .collectorApp.v471-typing .farmer-selected{padding:3px 5px!important}
+ .collectorApp.v471-typing .register .selectedFarmerHeader{padding:2px 3px;gap:4px}
+ .collectorApp.v471-typing .register .entryEditor{padding:2px 3px;margin:2px 0;gap:4px}
+ .collectorApp.v471-typing .qualityEditor label{gap:2px}
+ .collectorApp.v471-typing .qualityEditor input.litres{height:46px;min-height:46px}
+ .collectorApp.v471-typing .qualityEditor :is(.saveFarmer,.outline){min-height:44px;padding-block:6px}
+}
