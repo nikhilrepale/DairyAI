@@ -68,3 +68,14 @@
 .br-workspace #kapatConfig h4{margin:14px 0 7px}
 .br-workspace #kapatConfig textarea{width:100%;box-sizing:border-box}
 @media(min-width:701px){#shell .v489-dynamic-directory .v490-mobile-only{display:none!important}}
+
+/* v491: compact review of carry-forward; no per-farmer configuration required. */
+.br-migration{border:1px solid #bad8c5;background:#f4faf5;padding:14px;border-radius:10px;margin:12px 0;overflow:hidden}
+.br-migration h4{margin:0 0 8px}.br-migration .br-note{margin:6px 0}
+.br-migration-count{font-size:15px;margin:8px 0;color:#165b40}
+.br-migration .br-grid>div{background:white;border:1px solid #dfebe1;padding:9px;border-radius:7px}
+.br-migration .br-grid small,.br-migration .br-grid b{display:block;color:#24523c}
+.br-migration-table{width:100%;border-collapse:collapse;margin:9px 0;background:white}
+.br-migration-table td,.br-migration-table th{padding:7px;text-align:left;border-bottom:1px solid #e0eae2}
+.br-migration-table td:not(:first-child),.br-migration-table th:not(:first-child){text-align:right}
+.br-warning{background:#fff3d6;color:#684600;padding:9px;border-radius:7px;font-size:13px}

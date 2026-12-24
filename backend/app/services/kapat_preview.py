@@ -30,11 +30,12 @@ class KapatPreview(BaseModel):
     installment: Decimal = Field(default=ZERO,ge=0,le=1000000)
     fee: Decimal = Field(default=ZERO,ge=0,le=100000)
 
-def kapat_preview(db,did,body):
+def kapat_preview(db,did,body,*,include_plan=False):
     from types import SimpleNamespace
     from ..services.bakshis import quote
     day=start_for(db,did,pending(db,did))
-    spec=body.definition
+    from .kapat_migration import prepare_migration
+    spec,operations,migration=prepare_migration(db,did,day,body.definition)
     check_custom_conflicts(db,did,spec,day)
     chart=None
     rate=body.sample_rate
@@ -90,7 +91,8 @@ def kapat_preview(db,did,body):
     # Digest binds the exact preview, chart, effective term and approved revision.
     last=db.query(func.max(DairyKapatVersion.id)).filter_by(dairy_id=did).scalar()
     payload=dict(dairy_id=did,day=str(day),input=KapatPreview.model_validate(body.model_dump()).model_dump(mode='json'),
-        samples=samples,version=last,chart=(chart.id if chart else None))
+        samples=samples,version=last,chart=(chart.id if chart else None),migration=migration,definition=spec.model_dump(mode='json'))
     token=sha256(json.dumps(payload,sort_keys=True).encode()).hexdigest()
-    return dict(samples=samples,effective_from=str(day),chart_name=chart.name if chart else 'नमुना दर (प्रत्यक्ष दरपत्रक नाही)',digest=token,
+    result=dict(samples=samples,effective_from=str(day),migration=migration,definition=spec.model_dump(mode='json'),chart_name=chart.name if chart else 'नमुना दर (प्रत्यक्ष दरपत्रक नाही)',digest=token,
         interest_example=str(cash(interest_for(spec,principal=Decimal(10000),outstanding=Decimal(10000),override=None,days=Decimal(10),duration=Decimal(10)))))
+    return (result,operations) if include_plan else result

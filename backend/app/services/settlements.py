@@ -106,27 +106,15 @@ class SettlementService:
         for idx, row in enumerate(milk_lines):
             row_day = date.fromisoformat(row['date'])
             row_policy = self.policy(row_day)
-            farmer_rate = dec(profile.bachat_per_litre) if profile else ZERO
-            effective_from = profile.financial_effective_from if profile else None
-            agreement = next((r for r in reversed(agreements) if r.effective_from <= row_day),None)
             managed = self._kapat.at(row_day)
             if override is not None:
                 rate = override
-            elif managed is not None:
+            elif managed is not None and 'anamat' not in managed.legacy_passthrough:
                 from .kapat import managed_anamat
-                rate = managed_anamat(managed,row_day,agreements,profile)
-            elif agreement is not None:
-                rate = agreement.per_litre  # zero is an explicit opt-out
-            elif not agreements and farmer_rate > ZERO and (effective_from is None or effective_from <= row_day):
-                rate = farmer_rate
-            elif not row_policy or not row_policy.anamat_enabled:
-                rate = ZERO
-            elif row['milk_type'] == 'cow' and row_policy.anamat_cow_rate is not None:
-                rate = row_policy.anamat_cow_rate
-            elif row['milk_type'] == 'buffalo' and row_policy.anamat_buffalo_rate is not None:
-                rate = row_policy.anamat_buffalo_rate
+                rate = managed_anamat(managed,row_day,agreements,profile,carry=self._kapat.carries(farmer_id,row_day),milk_type=row['milk_type'])
             else:
-                rate = row_policy.anamat_rate
+                from .kapat_migration import legacy_anamat
+                rate = legacy_anamat(row_policy,agreements,profile,row_day,row['milk_type'])
             custom=(configured or {}).get(idx)
             basis=dec(row['litres'])
             if custom is not None and override is None:

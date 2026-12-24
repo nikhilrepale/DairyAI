@@ -96,7 +96,7 @@ class TermAdjustments:
         for line in milk_rows:
             day = date.fromisoformat(line['date'])
             managed = self.kapat.at(day)
-            if managed is not None and not managed.has('quantity'):
+            if managed is not None and not managed.has('quantity') and 'quantity' not in managed.legacy_passthrough:
                 continue
             rule = selected_at(self.ghasara_rules[farmer_id], day)
             if not rule or not rule.deduction_litres:

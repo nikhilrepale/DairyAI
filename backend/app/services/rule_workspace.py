@@ -37,7 +37,7 @@ def directory(db,did,day,items):
     """Only visible-page assignments, in bounded queries; preserve legacy fields."""
     from sqlalchemy import func
     from .kapat import at, managed_anamat
-    from ..models import FarmerAnamatRule, FarmerMasterProfile
+    from ..models import FarmerAnamatRule, FarmerMasterProfile, DairyKapatFarmerCarry
     spec=at(db,did,day)
     prefs=preferences(db,did)
     policies=policy_rows(db,did,day)
@@ -61,7 +61,10 @@ def directory(db,did,day,items):
             ghat[r.customer_id].append(r)
     advances=dict(db.query(Advance.customer_id,func.sum(Advance.installment)).filter(Advance.dairy_id==did,Advance.customer_id.in_(ids),Advance.outstanding>0).group_by(Advance.customer_id)) if 'advance' in keys else {}
     agreements=defaultdict(list);profiles={}
+    carries=defaultdict(list)
     if spec:
+        for r in db.query(DairyKapatFarmerCarry).filter(DairyKapatFarmerCarry.dairy_id==did,DairyKapatFarmerCarry.farmer_id.in_(ids),DairyKapatFarmerCarry.effective_from<=day).order_by(DairyKapatFarmerCarry.effective_from):
+            carries[r.farmer_id].append(r)
         for r in db.query(FarmerAnamatRule).filter(FarmerAnamatRule.dairy_id==did,FarmerAnamatRule.farmer_id.in_(ids)).order_by(FarmerAnamatRule.effective_from):
             agreements[r.farmer_id].append(r)
         profiles={r.farmer_id:r for r in db.query(FarmerMasterProfile).filter(FarmerMasterProfile.dairy_id==did,FarmerMasterProfile.farmer_id.in_(ids))}
@@ -75,7 +78,7 @@ def directory(db,did,day,items):
                 'quantity':number(q.deduction_litres)+' / '+number(q.base_litres)+' लि.' if q and q.deduction_litres else '—',
                 'advance':'₹'+number(advances.get(fid,0)), 'digital':'डेअरी नियम'}
         if spec:
-            a=managed_anamat(spec,day,agreements[fid],profiles.get(fid))
+            a=managed_anamat(spec,day,agreements[fid],profiles.get(fid),carry=latest(carries[fid],day))
             values['anamat']='₹'+number(a)+'/लि.'
             if item['term_interest_rate'] is None:
                 values['interest']=number(spec.interest_rate)+'%'+('/वर्ष' if spec.interest_basis=='ANNUAL' else '/बिल')

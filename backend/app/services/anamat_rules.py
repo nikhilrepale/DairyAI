@@ -71,7 +71,7 @@ def current_anamat_rate(db,dairy_id,farmer_id,profile):
     day=today()
     from .kapat import at, anamat_for_farmer
     spec=at(db,dairy_id,day)
-    if spec is not None:return anamat_for_farmer(db,dairy_id,farmer_id,day,spec)
+    if spec is not None and 'anamat' not in spec.legacy_passthrough:return anamat_for_farmer(db,dairy_id,farmer_id,day,spec)
     rules=db.query(FarmerAnamatRule).filter_by(dairy_id=dairy_id,farmer_id=farmer_id).order_by(FarmerAnamatRule.effective_from.desc()).all()
     active=next((rule for rule in rules if rule.effective_from<=day),None)
     if active is not None:

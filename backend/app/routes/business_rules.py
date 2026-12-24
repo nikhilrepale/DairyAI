@@ -197,7 +197,11 @@ def owner_preview(body:Preview,context:OwnerDep,db:Session=Depends(get_db)):
 
 @platform_router.get('')
 def admin_config(dairy_id:int,admin:PlatformDep,db:Session=Depends(get_db)):
-    support(db,dairy_id);return config(db,dairy_id,True)
+    support(db,dairy_id)
+    data=config(db,dairy_id,True)
+    from ..services.kapat_migration import admin_migration_state
+    data['kapat']['migration']=admin_migration_state(db,dairy_id,date.fromisoformat(data['kapat']['next_start']))
+    return data
 
 @platform_router.post('/draft')
 def admin_draft(dairy_id:int,body:Draft,admin:PlatformDep,db:Session=Depends(get_db)):
@@ -338,13 +342,13 @@ def farmer_config(farmer_id:int,context:OwnerDep,db:Session=Depends(get_db)):
     data=config(db,did,include_farmers=False)
     data.pop('farmers')
     from ..models import FarmerAnamatRule, FarmerMasterProfile
-    from ..services.kapat import managed_anamat
+    from ..services.kapat import managed_anamat, carry_for
     day=date.fromisoformat(data['kapat']['next_start'])
     spec=kapat_at(db,did,day)
     if spec is not None:
         agreements=db.query(FarmerAnamatRule).filter_by(dairy_id=did,farmer_id=farmer_id).order_by(FarmerAnamatRule.effective_from).all()
         profile=db.query(FarmerMasterProfile).filter_by(dairy_id=did,farmer_id=farmer_id).first()
-        data['farmer_anamat_rate']=str(managed_anamat(spec,day,agreements,profile))
+        data['farmer_anamat_rate']=str(managed_anamat(spec,day,agreements,profile,carry=carry_for(db,did,farmer_id,day)))
         data['farmer_anamat_inherited']=not any(r.effective_from<=day for r in agreements) and not (not agreements and profile and profile.bachat_per_litre>0)
     data['assignments']=[dict(group_id=r.group_id,effective_from=str(r.effective_from)) for r in db.query(DairyRuleAssignment).filter_by(dairy_id=did,farmer_id=farmer_id).order_by(DairyRuleAssignment.effective_from)]
     data['overrides']=[dict(rule_key=r.rule_key,effective_from=str(r.effective_from),**r.settings) for r in db.query(DairyRuleOverride).filter_by(dairy_id=did,farmer_id=farmer_id).order_by(DairyRuleOverride.effective_from)]
@@ -508,11 +512,15 @@ class KapatApproval(KapatPreview):
     approval_note: str = Field(min_length=5,max_length=500)
     owner_confirmed: bool
     setup_confirmed: bool = False
+    migration_changes_confirmed: bool = False
 
 @platform_router.get('/kapat')
 def admin_kapat(dairy_id:int,admin:PlatformDep,db:Session=Depends(get_db)):
     lock(db,dairy_id)
-    return kapat_state(db,dairy_id)
+    state=kapat_state(db,dairy_id)
+    from ..services.kapat_migration import admin_migration_state
+    state['migration']=admin_migration_state(db,dairy_id,date.fromisoformat(state['next_start']))
+    return state
 
 @platform_router.post('/kapat/chart')
 def onboarding_chart(dairy_id:int,body:MilkRateChartIn,admin:PlatformDep,db:Session=Depends(get_db)):
@@ -537,17 +545,22 @@ def admin_kapat_preview(dairy_id:int,body:KapatPreview,admin:PlatformDep,db:Sess
 def publish_kapat(dairy_id:int,body:KapatApproval,admin:PlatformDep,db:Session=Depends(get_db)):
     lock(db,dairy_id)
     initial=pending(db,dairy_id)
-    result=kapat_preview(db,dairy_id,body)
+    result,operations=kapat_preview(db,dairy_id,body,include_plan=True)
     if result['digest']!=body.digest:fail('Preview the current setup again',409)
     if not body.owner_confirmed or not body.approval_note.strip():fail('Record the owner approval before publishing')
+    migration=result.get('migration')
+    if migration and (migration['counts'].get('bonus_changed') or migration['disabled_existing'] or migration['dairy_rate_changes']) and not body.migration_changes_confirmed:
+        fail('Confirm the changes from the existing farmer rules before activating',409)
     if initial and (not body.setup_confirmed or not body.chart_id):
         fail('Confirm the dairy setup and select its actual purchase chart')
     effective=date.fromisoformat(result['effective_from'])
     future=db.query(DairyKapatVersion.id).filter_by(dairy_id=dairy_id).filter(DairyKapatVersion.effective_from>effective).first()
     if future:fail('A later policy is already scheduled',409)
     row=DairyKapatVersion(dairy_id=dairy_id,effective_from=effective,
-        definition=body.definition.model_dump(mode='json'),approved_by=admin.id,approval_note=body.approval_note.strip())
+        definition=result['definition'],approved_by=admin.id,approval_note=body.approval_note.strip())
     db.add(row);db.flush()
+    from ..services.kapat_migration import apply_carry
+    apply_carry(db,dairy_id,operations)
     access=db.get(DairyRuleAccess,dairy_id) or DairyRuleAccess(dairy_id=dairy_id)
     access.ui_settings={'basic':body.definition.enabled,'mobile':['anamat','difference','interest']}
     if initial:
@@ -555,7 +568,7 @@ def publish_kapat(dairy_id:int,body:KapatApproval,admin:PlatformDep,db:Session=D
             'chart_id':body.chart_id,'approval_note':body.approval_note.strip(),'effective_from':str(effective)}
     db.add(access)
     record_audit(db,dairy_id,admin.id,'KAPAT_PUBLISH','dairy',dairy_id,
-        {'version_id':row.id,'effective_from':str(effective),'definition':row.definition,'approval_note':row.approval_note})
+        {'version_id':row.id,'effective_from':str(effective),'definition':row.definition,'approval_note':row.approval_note,'migration':result.get('migration')})
     db.commit()
     return kapat_state(db,dairy_id)
 

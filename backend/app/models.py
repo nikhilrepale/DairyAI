@@ -1412,3 +1412,13 @@ class DairyKapatVersion(Base):
     approved_by = Column(Integer, ForeignKey('users.id'), nullable=False)
     approval_note = Column(String(500), nullable=False)
     __table_args__ = (Index('ix_dairy_kapat_date', 'dairy_id', 'effective_from', 'id'),)
+
+
+class DairyKapatFarmerCarry(Base):
+    """First managed term's inherited legacy Anamat rates; never used by legacy bills."""
+    __tablename__ = 'dairy_kapat_farmer_carry'
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), primary_key=True)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), primary_key=True)
+    effective_from = Column(Date, primary_key=True)
+    cow_rate = Column(Numeric(12,4), nullable=False)
+    buffalo_rate = Column(Numeric(12,4), nullable=False)

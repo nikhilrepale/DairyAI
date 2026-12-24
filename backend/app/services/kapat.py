@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 from fastapi import HTTPException
 from sqlalchemy import func
-from ..models import DairyKapatVersion, DairyRuleAccess, BillingPeriod, FarmerAnamatRule, FarmerMasterProfile
+from ..models import DairyKapatVersion, DairyRuleAccess, BillingPeriod, FarmerAnamatRule, FarmerMasterProfile, DairyKapatFarmerCarry
 
 BASIC_KEYS = ('anamat', 'difference', 'interest', 'bonus', 'quantity', 'advance', 'digital')
 ZERO = Decimal(0)
@@ -13,6 +13,8 @@ ZERO = Decimal(0)
 
 class KapatSpec(BaseModel):
     enabled: list[Literal['anamat','difference','interest','bonus','quantity','advance','digital']] = Field(default_factory=list, max_length=7)
+    # Migration-only compatibility for already-approved custom rules. Not a second basic rule.
+    legacy_passthrough: list[Literal['anamat','bonus','quantity']] = Field(default_factory=list,max_length=3)
     anamat_rate: Decimal = Field(default=ZERO, ge=0, le=100, decimal_places=4)
     anamat_distribution: str = Field(default='', max_length=300)
     bonus_rate: Decimal = Field(default=ZERO, ge=0, le=100, decimal_places=4)
@@ -27,6 +29,8 @@ class KapatSpec(BaseModel):
     def valid(self):
         if len(set(self.enabled)) != len(self.enabled):
             raise ValueError('Duplicate basic rule')
+        if len(set(self.legacy_passthrough)) != len(self.legacy_passthrough) or set(self.enabled) & set(self.legacy_passthrough):
+            raise ValueError('Legacy compatibility and basic rule cannot both be selected')
         return self
 
     def has(self, key):
@@ -44,9 +48,19 @@ class KapatSpec(BaseModel):
 
 class KapatBook:
     def __init__(self, db, did):
+        self.db,self.did=db,did
+        self._carry=None
         self.rows = [(r.effective_from, KapatSpec.model_validate(r.definition))
                      for r in db.query(DairyKapatVersion).filter_by(dairy_id=did)
                      .order_by(DairyKapatVersion.effective_from, DairyKapatVersion.id)]
+
+    def carries(self,fid,day):
+        if self._carry is None:
+            from collections import defaultdict
+            self._carry=defaultdict(list)
+            for row in self.db.query(DairyKapatFarmerCarry).filter_by(dairy_id=self.did).order_by(DairyKapatFarmerCarry.effective_from):
+                self._carry[row.farmer_id].append(row)
+        return next((row for row in reversed(self._carry[fid]) if row.effective_from<=day),None)
 
     def at(self, day):
         return next((spec for start, spec in reversed(self.rows) if start <= day), None)
@@ -88,24 +102,32 @@ def require_ready(db, did):
         raise HTTPException(409,'Dairy setup is pending. Ask the platform administrator to approve billing configuration.')
 
 
-def managed_anamat(spec, day, agreements, profile):
+def carry_for(db,did,fid,day):
+    return db.query(DairyKapatFarmerCarry).filter_by(dairy_id=did,farmer_id=fid).filter(
+        DairyKapatFarmerCarry.effective_from<=day).order_by(DairyKapatFarmerCarry.effective_from.desc()).first()
+
+
+def managed_anamat(spec, day, agreements, profile, *, carry=None, milk_type=None):
     if not spec.has('anamat'):
         return ZERO
     agreement = next((r for r in reversed(agreements) if r.effective_from <= day), None)
     if agreement is not None:
         return Decimal(agreement.per_litre)
+    if carry is not None:
+        buffalo=milk_type=='buffalo' or (milk_type is None and profile and profile.milk_category=='BUFFALO')
+        return Decimal(carry.buffalo_rate if buffalo else carry.cow_rate)
     if not agreements and profile and profile.bachat_per_litre > 0 and (
             not profile.financial_effective_from or profile.financial_effective_from <= day):
         return Decimal(profile.bachat_per_litre)
     return spec.anamat_rate
 
 
-def anamat_for_farmer(db, did, fid, day, spec):
+def anamat_for_farmer(db, did, fid, day, spec, *, milk_type=None):
     if not spec.has('anamat'):
         return ZERO
     agreements = db.query(FarmerAnamatRule).filter_by(dairy_id=did,farmer_id=fid).order_by(FarmerAnamatRule.effective_from).all()
     profile = db.query(FarmerMasterProfile).filter_by(dairy_id=did,farmer_id=fid).first()
-    return managed_anamat(spec, day, agreements, profile)
+    return managed_anamat(spec, day, agreements, profile,carry=carry_for(db,did,fid,day),milk_type=milk_type)
 
 
 def interest_for(spec, *, principal, outstanding, override, days, duration):

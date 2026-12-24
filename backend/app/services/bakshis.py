@@ -57,8 +57,8 @@ def quote(db, row, chart_rate, litres, valuation=None, *, rules=None, managed=Tr
         if managed:
             from .kapat import at, anamat_for_farmer
             spec = at(db,row.dairy_id,row.collection_date)
-            if spec is not None and cow:
-                mode = spec.bonus_choice(anamat_for_farmer(db,row.dairy_id,row.farmer_id,row.collection_date,spec)
+            if spec is not None and cow and 'bonus' not in spec.legacy_passthrough:
+                mode = spec.bonus_choice(anamat_for_farmer(db,row.dairy_id,row.farmer_id,row.collection_date,spec,milk_type=row.milk_type)
                     if spec.bonus_mode == 'AUTO_ANAMAT' else ZERO, mode)
                 premium = spec.bonus_rate if spec.has('bonus') else ZERO
                 bonus = premium if mode in ('IMMEDIATE','DEFERRED') else ZERO
