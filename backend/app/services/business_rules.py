@@ -38,6 +38,23 @@ class Condition(BaseModel):
             raise ValueError('Enter an ordered range')
         return self
 
+class Override(BaseModel):
+    rule_key:str
+    effective_from:date
+    mode:Literal['INHERIT','OVERRIDE','EXEMPT']
+    amount:Decimal|None=Field(default=None,ge=0,le=1000000)
+    payout:Literal['IMMEDIATE','DEFERRED','NONE']|None=None
+    base_litres:Decimal|None=Field(default=None,gt=0,le=1000000,max_digits=12,decimal_places=3)
+    variant_key:str|None=Field(default=None,max_length=48)
+
+class RuleVariant(BaseModel):
+    """A named category local to one policy, never a physical milk species."""
+    model_config = ConfigDict(extra='forbid')
+    name: str = Field(min_length=1, max_length=100)
+    amount: Decimal | None = Field(default=None, ge=0, le=1000000, max_digits=12, decimal_places=4)
+    base_litres: Decimal | None = Field(default=None, gt=0, le=1000000, max_digits=12, decimal_places=3)
+    payout: Literal['IMMEDIATE','DEFERRED','NONE'] | None = None
+
 class RuleSpec(BaseModel):
     model_config = ConfigDict(extra='forbid')
     name: str = Field(min_length=1, max_length=100)
@@ -55,6 +72,9 @@ class RuleSpec(BaseModel):
     farmer_ids: list[int] = Field(default_factory=list, max_length=5000)
     center_ids: list[int] = Field(default_factory=list, max_length=500)
     group_ids: list[int] = Field(default_factory=list, max_length=500)
+    assignment_required: bool = False
+    variants: dict[str, RuleVariant] = Field(default_factory=dict, max_length=20)
+    default_variant: str | None = None
     conditions: list[Condition] = Field(default_factory=list, max_length=12)
     condition_match: Literal['ALL','ANY'] = 'ALL'
     cap: Decimal | None = Field(default=None, ge=0, le=100000000, max_digits=12, decimal_places=3)
@@ -98,7 +118,64 @@ class RuleSpec(BaseModel):
             raise ValueError('Quantity rules cannot have a monetary lifetime cap')
         if self.kind == 'ANAMAT' and self.frequency == 'MONTH':
             raise ValueError('Anamat is calculated per milk line')
+        if self.assignment_required and not self.allow_override:
+            raise ValueError('Selected farmers require farmer assignments')
+        if self.default_variant is not None and self.default_variant not in self.variants:
+            raise ValueError('Unknown default farmer type')
+        if self.assignment_required and self.default_variant is not None:
+            raise ValueError('Selected farmers cannot have an automatic farmer type')
+        if self.variants and not self.assignment_required and self.default_variant is None:
+            raise ValueError('Choose the default farmer type')
+        names=set()
+        for key, variant in self.variants.items():
+            variant.name=variant.name.strip()
+            if not key or len(key)>48 or not variant.name or variant.name.casefold() in names:
+                raise ValueError('Farmer types need distinct names and stable keys')
+            names.add(variant.name.casefold())
+            if variant.base_litres is not None and self.kind!='QUANTITY':
+                raise ValueError('Base litres are only for litre deduction')
+            if variant.payout is not None and self.kind!='RATE':
+                raise ValueError('Payout is only for rate rules')
+            # Validate the effective operator/amount, without recursing into variants.
+            self.with_values(variant.model_dump(exclude={'name'},exclude_none=True))
         return self
+
+    def with_values(self, values):
+        return RuleSpec.model_validate(self.model_dump() | {
+            'variants':{}, 'default_variant':None, 'assignment_required':False
+        } | values)
+
+
+def resolve_rule(spec, group, override):
+    """Resolve a single farmer's policy identically for settlement and previews.
+
+    Legacy scope remains independent; a type never expands centre, group or
+    explicit farmer filters. No assignment means no charge for opt-in rules.
+    """
+    o=override if spec.allow_override else None
+    if o and o.get('mode')=='EXEMPT':
+        if spec.assignment_required: return None
+        return (spec.with_values({'amount':0}),spec.payout) if spec.kind=='ANAMAT' else None
+    opted=bool(o and o.get('mode')=='OVERRIDE')
+    if spec.assignment_required and not opted:
+        return None
+    variant_key=o.get('variant_key') if opted else None
+    variant_key=variant_key or spec.default_variant
+    if spec.variants and not variant_key:
+        raise ValueError('Select a farmer type for this rule')
+    payout=spec.group_modes.get(group,spec.payout)
+    values={}
+    if variant_key:
+        variant=spec.variants.get(variant_key)
+        if variant is None:
+            raise ValueError('Assigned farmer type is no longer available')
+        values.update(variant.model_dump(exclude={'name'},exclude_none=True))
+    if opted:
+        values.update({k:o[k] for k in ('amount','base_litres','payout') if o.get(k) is not None})
+    if values:
+        spec=spec.with_values(values)
+        payout=values.get('payout',payout)
+    return spec,payout
 
 @dataclass(frozen=True)
 class Version:
@@ -198,18 +275,12 @@ def evaluate(lines, versions, *, farmer_id=None, center_id=None, group_at=lambda
                 sp.milk_type not in ('all',r['milk_type']) or
                 sp.shift not in ('all',r.get('session'))):
                 continue
-            o=override_at(key,day) if sp.allow_override else None
-            if o and o.get('mode')=='EXEMPT':
-                if sp.kind!='ANAMAT': continue
-                sp=RuleSpec.model_validate(sp.model_dump()|{'amount':0})
-            # Payout mapping is independent from physical milk species.
-            payout=sp.group_modes.get(group,sp.payout)
-            if o and o.get('mode')=='OVERRIDE':
-                sp=RuleSpec.model_validate(sp.model_dump() | {k:o[k] for k in ('amount','payout') if o.get(k) is not None})
-                if o.get('payout') is not None: payout=sp.payout
+            resolved=resolve_rule(sp,group,override_at(key,day))
+            if resolved is None: continue
+            sp,payout=resolved
             if sp.kind=='RATE' and payout=='NONE' and sp.chart_basis=='BASE': continue
             if sp.frequency=='MONTH' and end.day != monthrange(end.year,end.month)[1]: continue
-            bucket=(v.revision,str(sp.amount),payout)
+            bucket=(v.revision,str(sp.amount),str(sp.base_litres),payout)
             if bucket not in selected: selected[bucket]=(v,sp,payout,[])
             selected[bucket][3].append(idx)
         # Fixed bill/month fees are charged once, using the last applicable

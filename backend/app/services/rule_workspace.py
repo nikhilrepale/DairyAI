@@ -1,0 +1,77 @@
+"""Read-only owner workspace projection; no accounting mutations."""
+from collections import defaultdict
+from ..models import (DairyRuleAccess, DairyRuleVersion, DairyRuleAssignment,
+    DairyRuleOverride, FarmerLitreGhasara, Advance)
+from .business_rules import RuleSpec, resolve_rule, latest, number
+
+BASIC = {
+    'anamat':'अनामत', 'difference':'फरक', 'interest':'उचल व्याज',
+    'bonus':'बक्षीस', 'quantity':'लिटर घट', 'advance':'उचल हप्ता',
+    'digital':'डिजिटल सेवा शुल्क',
+}
+DEFAULT_BASIC = ['anamat','difference','interest','bonus','quantity','advance','digital']
+DEFAULT_MOBILE = ['anamat','difference','interest']
+
+def preferences(db,did):
+    row=db.get(DairyRuleAccess,did)
+    data=row.ui_settings if row and row.ui_settings is not None else {}
+    return {'basic':data.get('basic',DEFAULT_BASIC), 'mobile':data.get('mobile',DEFAULT_MOBILE)}
+
+def policy_rows(db,did,day):
+    active={}
+    for row in db.query(DairyRuleVersion).filter_by(dairy_id=did,status='ACTIVE').filter(
+            DairyRuleVersion.effective_from<=day).order_by(DairyRuleVersion.effective_from,DairyRuleVersion.revision):
+        active[row.rule_key]=row
+    return [(row,RuleSpec.model_validate(row.definition)) for row in active.values() if row.definition['enabled']]
+
+def summary(spec,payout):
+    a=number(spec.amount)
+    if spec.kind=='RATE':
+        return {'IMMEDIATE':'नियमित बिल','DEFERRED':'नंतर वाटप','NONE':'लागू नाही'}[payout]+(' · ₹'+a+'/लि.' if payout!='NONE' else '')
+    if spec.operator=='RATIO': return a+' / '+number(spec.base_litres)+' लि.'
+    if spec.operator=='PER_LITRE': return '₹'+a+'/लि.'
+    if spec.operator=='PERCENT': return a+'%'
+    return '₹'+a
+
+def directory(db,did,day,items):
+    """Only visible-page assignments, in bounded queries; preserve legacy fields."""
+    from sqlalchemy import func
+    prefs=preferences(db,did)
+    policies=policy_rows(db,did,day)
+    columns=[{'key':k,'label':BASIC[k]} for k in prefs['basic'] if k in BASIC]
+    columns.extend({'key':r.rule_key,'label':sp.name} for r,sp in policies)
+    keys={c['key'] for c in columns}
+    mobile=[k for k in prefs['mobile'] if k in keys][:3]
+    for c in columns: c['mobile']=c['key'] in mobile
+    ids=[i['id'] for i in items]
+    if not ids:return columns
+    assignments=defaultdict(list); overrides=defaultdict(list); ghat=defaultdict(list)
+    if policies:
+        for r in db.query(DairyRuleAssignment).filter(DairyRuleAssignment.dairy_id==did,DairyRuleAssignment.farmer_id.in_(ids),DairyRuleAssignment.effective_from<=day).order_by(DairyRuleAssignment.effective_from):
+            assignments[r.farmer_id].append(r)
+        for r in db.query(DairyRuleOverride).filter(DairyRuleOverride.dairy_id==did,DairyRuleOverride.farmer_id.in_(ids),DairyRuleOverride.effective_from<=day).order_by(DairyRuleOverride.effective_from):
+            overrides[(r.farmer_id,r.rule_key)].append(r)
+    if 'quantity' in keys:
+        for r in db.query(FarmerLitreGhasara).filter(FarmerLitreGhasara.dairy_id==did,FarmerLitreGhasara.customer_id.in_(ids),FarmerLitreGhasara.effective_from<=day).order_by(FarmerLitreGhasara.effective_from):
+            ghat[r.customer_id].append(r)
+    advances=dict(db.query(Advance.customer_id,func.sum(Advance.installment)).filter(Advance.dairy_id==did,Advance.customer_id.in_(ids),Advance.outstanding>0).group_by(Advance.customer_id)) if 'advance' in keys else {}
+    for item in items:
+        fid=item['id']; assignment=latest(assignments[fid],day); gid=assignment.group_id if assignment else None
+        q=latest(ghat[fid],day)
+        values={'anamat':'₹'+number(item['bachat_per_litre'])+'/लि.',
+                'difference':'₹'+number(item['difference_per_litre'])+'/लि.',
+                'interest':number(item['term_interest_rate'])+'%' if item['term_interest_rate'] is not None else 'डेअरी दर',
+                'bonus':{'IMMEDIATE':'नियमित बिल','DEFERRED':'दिवाळी','NONE':'लागू नाही'}[item['bakshis_mode']],
+                'quantity':number(q.deduction_litres)+' / '+number(q.base_litres)+' लि.' if q and q.deduction_litres else '—',
+                'advance':'₹'+number(advances.get(fid,0)), 'digital':'डेअरी नियम'}
+        for r,sp in policies:
+            scope=(not sp.farmer_ids or fid in sp.farmer_ids) and (not sp.center_ids or item['center_id'] in sp.center_ids) and (not sp.group_ids or gid in sp.group_ids)
+            o=latest(overrides[(fid,r.rule_key)],day)
+            try: resolved=resolve_rule(sp,gid,o.settings if o else None) if scope else None
+            except ValueError: values[r.rule_key]='तपासा';continue
+            if not resolved:values[r.rule_key]='लागू नाही';continue
+            variant=(o.settings.get('variant_key') if o and o.settings.get('mode')=='OVERRIDE' else None) or sp.default_variant
+            prefix=sp.variants[variant].name+' · ' if variant in sp.variants else ''
+            values[r.rule_key]=prefix+summary(*resolved)+(' · अटी' if sp.conditions or sp.milk_type!='all' or sp.shift!='all' else '')
+        item['rule_values']={k:values[k] for k in keys if k in values}
+    return columns

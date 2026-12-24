@@ -9,7 +9,7 @@ def main():
     calls=[];errors=[];rules=[]
     config=dict(rules=rules,groups=[dict(id=1,name='गाय २')],farmers=[dict(id=1,code='1',name='Sample Farmer',center_id=1)],
         centers=[dict(id=1,name='Centre')],charts=[],open_start='2026-12-21',term_end='2026-12-31',
-        today='2026-12-24',standard_labels={'anamat':'अनामत'},presentation={},support_until=None)
+        today='2026-12-24',basic_rules={'anamat':'अनामत','quantity':'लिटर घट'},ui={'basic':['anamat'],'mobile':['anamat']},standard_labels={'anamat':'अनामत'},presentation={},support_until=None)
     def route(r):
         path=urlsplit(r.request.url).path
         if not path.startswith('/api/'):
@@ -48,6 +48,7 @@ def main():
         page.evaluate("go('rules')")
         page.locator('[data-br=new]').click()
         page.locator('[name=name]').fill('लिटर घट')
+        page.locator('[data-br=step-next]').click()
         page.locator('[name=kind]').select_option('QUANTITY')
         assert page.locator('[name=operator]').input_value()=='RATIO'
         page.locator('[name=amount]').fill('1')

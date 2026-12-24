@@ -18,7 +18,8 @@ from ..models import (Dairy, Customer, DairyCenter, MilkRateChart, BillingPeriod
 from ..security import OwnerDep
 from .platform_v39 import PlatformDep
 from ..services.audit import record_audit
-from ..services.business_rules import RuleSpec, Version, RuleBook, evaluate, cash, dec, ZERO, latest, custom_presentation
+from ..services.business_rules import RuleSpec, Version, RuleBook, evaluate, cash, dec, ZERO, latest, custom_presentation, resolve_rule, Override
+from ..services.rule_workspace import BASIC, preferences, policy_rows
 from ..services.bill_presentation import farmer_bill
 from ..services.recovery import allocate, LABELS
 from ..services.rate_charts import RateChartService
@@ -61,19 +62,19 @@ def serialize(r):
     return dict(id=r.id,rule_key=r.rule_key,revision=r.revision,status=r.status,
                 effective_from=r.effective_from.isoformat(),definition=r.definition,created_by=r.created_by,approved_by=r.approved_by)
 
-def config(db,did,admin=False):
+def config(db,did,admin=False,include_farmers=True):
     g=db.get(DairyRuleAccess,did)
     start=open_start(db,did)
     p=db.query(DairyRulePresentation).filter(DairyRulePresentation.dairy_id==did,
         DairyRulePresentation.effective_from<=start).order_by(DairyRulePresentation.effective_from.desc(),DairyRulePresentation.id.desc()).first()
     return dict(rules=[serialize(r) for r in rows(db,did)],
         groups=[dict(id=x.id,name=x.name) for x in db.query(DairyRuleGroup).filter_by(dairy_id=did).order_by(DairyRuleGroup.name)],
-        farmers=[dict(id=x.id,name=x.code if admin else x.name,code=x.code,center_id=x.center_id) for x in db.query(Customer).filter_by(dairy_id=did).order_by(Customer.code)],
+        farmers=[dict(id=x.id,name=x.code if admin else x.name,code=x.code,center_id=x.center_id) for x in db.query(Customer).filter_by(dairy_id=did).order_by(Customer.code)] if include_farmers else [],
         centers=[dict(id=x.id,name=x.name) for x in db.query(DairyCenter).filter_by(dairy_id=did)],
         charts=[dict(id=x.id,name=x.name,milk_type=x.milk_type,version=x.version) for x in db.query(MilkRateChart).filter_by(dairy_id=did,purpose='PURCHASE').filter(MilkRateChart.status!='DRAFT').order_by(MilkRateChart.version.desc())],
         open_start=start.isoformat(),term_end=term_for(start)[1].isoformat(),
         today=india_today().isoformat(),support_until=g.support_until.isoformat() if g and g.support_until else None,
-        standard_labels=LABELS,presentation=p.settings if p else {})
+        standard_labels=LABELS,presentation=p.settings if p else {}, basic_rules=BASIC, ui=preferences(db,did))
 
 class Draft(BaseModel):
     rule_key: str | None = None
@@ -89,6 +90,11 @@ def draft(db,did,uid,body):
     scoped(db,DairyRuleGroup,did,sp.group_ids+list(sp.group_modes))
     history=db.query(DairyRuleVersion).filter_by(dairy_id=did,rule_key=body.rule_key).order_by(DairyRuleVersion.revision.desc()).all() if body.rule_key else []
     if body.rule_key and not history: fail('Rule not found',404)
+    # Existing named categories remain stable across revisions; changing a name
+    # or rate is versioned, removing an assigned key cannot silently change bills.
+    if history:
+        old_keys={k for r in history if r.status=='ACTIVE' for k in r.definition.get('variants',{})}
+        if old_keys-set(sp.variants): fail('Keep existing farmer types; rename or change their rates instead')
     if history and history[0].definition['kind']!=sp.kind: fail('Create a new rule to change the calculation type')
     if history and any(x.status=='ACTIVE' and x.effective_from>body.effective_from for x in history):
         fail('New revision cannot precede an already approved future version')
@@ -111,6 +117,7 @@ class Preview(BaseModel):
     chart_id: int | None = None
     farmer_id: int | None = None
     group_id: int | None = None
+    variant_keys: dict[str,str] = Field(default_factory=dict,max_length=100)
     milk_type: Literal['cow','buffalo'] = 'cow'
     fat: Decimal = Field(default=Decimal('3.5'),ge=0,le=15)
     snf: Decimal = Field(default=Decimal('8.5'),ge=0,le=20)
@@ -145,9 +152,17 @@ def preview(db,did,b):
         DairyRuleAssignment.effective_from<=ref).order_by(DairyRuleAssignment.effective_from).all() if b.farmer_id else []
     assignment=latest(assignments,ref)
     group=b.group_id if b.group_id is not None else assignment.group_id if assignment else None
+    specs={v.key:v.spec for v in versions}
+    for key,variant in b.variant_keys.items():
+        if key not in specs or variant not in specs[key].variants: fail('Unknown sample farmer type')
     def override(key,_):
+        if key in b.variant_keys:
+            return {'mode':'OVERRIDE','variant_key':b.variant_keys[key]}
         o=latest(book.overrides[(b.farmer_id,key)],ref)
-        return o.settings if o else None
+        if o: return o.settings
+        if b.farmer_id is None and specs[key].assignment_required and not specs[key].variants:
+            return {'mode':'OVERRIDE'}  # synthetic enrolled farmer
+        return None
     try:
         ev=evaluate(base,versions,farmer_id=b.farmer_id,center_id=customer.center_id if customer else None,
             group_at=lambda _:group,override_at=override,
@@ -219,6 +234,19 @@ def activate(rule_id:int,body:Approval,context:OwnerDep,db:Session=Depends(get_d
                 disjoint=any(a[k] and b[k] and not set(a[k])&set(b[k]) for k in ('farmer_ids','center_ids','group_ids'))
                 disjoint=disjoint or any(a[k]!='all' and b[k]!='all' and a[k]!=b[k] for k in ('milk_type','shift'))
                 if not disjoint:fail('An overlapping Anamat rule is already approved. Disable or narrow the other rule first.',409)
+    # Validate stored overrides against this definition before approval. An
+    # incompatible old amount/type must be reviewed, not fail during billing.
+    sp=RuleSpec.model_validate(row.definition)
+    if sp.enabled and sp.allow_override:
+        by_farmer={}
+        for o in db.query(DairyRuleOverride).filter_by(dairy_id=did,rule_key=row.rule_key).order_by(DairyRuleOverride.effective_from):
+            if o.effective_from<=row.effective_from: by_farmer[o.farmer_id]=o
+            else:
+                try: resolve_rule(sp,None,o.settings)
+                except ValueError as e: fail(str(e))
+        for o in by_farmer.values():
+            try: resolve_rule(sp,None,o.settings)
+            except ValueError as e: fail(str(e))
     row.status='ACTIVE';row.approved_by=context.user.id
     record_audit(db,did,context.user.id,'RULE_ACTIVATE','dairy_rule',row.id,serialize(row))
     db.commit();return serialize(row)
@@ -276,36 +304,87 @@ def assign(body:Assignment,context:OwnerDep,db:Session=Depends(get_db)):
     record_audit(db,did,context.user.id,'RULE_ASSIGN','dairy',did,body.model_dump(mode='json'));db.commit()
     return {'saved':len(set(body.farmer_ids))}
 
-class Override(BaseModel):
-    rule_key:str
-    effective_from:date
-    mode:Literal['INHERIT','OVERRIDE','EXEMPT']
-    amount:Decimal|None=Field(default=None,ge=0,le=1000000)
-    payout:Literal['IMMEDIATE','DEFERRED','NONE']|None=None
+@router.get('/profile-options')
+def profile_options(context:OwnerDep,db:Session=Depends(get_db)):
+    return config(db,context.dairy.id,include_farmers=False)
 
 @router.get('/farmers/{farmer_id}')
 def farmer_config(farmer_id:int,context:OwnerDep,db:Session=Depends(get_db)):
     did=context.dairy.id;scoped(db,Customer,did,[farmer_id])
-    data=config(db,did)
+    data=config(db,did,include_farmers=False)
     data.pop('farmers')
     data['assignments']=[dict(group_id=r.group_id,effective_from=str(r.effective_from)) for r in db.query(DairyRuleAssignment).filter_by(dairy_id=did,farmer_id=farmer_id).order_by(DairyRuleAssignment.effective_from)]
     data['overrides']=[dict(rule_key=r.rule_key,effective_from=str(r.effective_from),**r.settings) for r in db.query(DairyRuleOverride).filter_by(dairy_id=did,farmer_id=farmer_id).order_by(DairyRuleOverride.effective_from)]
     return data
-@router.put('/farmers/{farmer_id}/override')
-def save_override(farmer_id:int,body:Override,context:OwnerDep,db:Session=Depends(get_db)):
-    did=context.dairy.id;lock(db,did);check_date(db,did,body.effective_from);scoped(db,Customer,did,[farmer_id])
+def checked_override(db,did,body):
+    check_date(db,did,body.effective_from)
     rule=db.query(DairyRuleVersion).filter_by(dairy_id=did,rule_key=body.rule_key,status='ACTIVE').filter(DairyRuleVersion.effective_from<=body.effective_from).order_by(DairyRuleVersion.effective_from.desc(),DairyRuleVersion.revision.desc()).first()
     if not rule:fail('No approved rule effective on this date')
     sp=RuleSpec.model_validate(rule.definition)
     if not sp.allow_override:fail('This rule does not allow farmer overrides')
     if body.mode=='OVERRIDE':
-        if body.amount is None and body.payout is None:fail('Enter an override')
-        try:RuleSpec.model_validate(sp.model_dump()|{k:getattr(body,k) for k in ('amount','payout') if getattr(body,k) is not None})
+        if body.base_litres is not None and sp.kind!='QUANTITY':fail('Base litres are only for litre deduction')
+        if body.variant_key is not None and body.variant_key not in sp.variants:fail('Unknown farmer type')
+        if not (sp.assignment_required or sp.variants or any(v is not None for v in (body.amount,body.payout,body.base_litres,body.variant_key))):fail('Enter an override')
+        try:resolve_rule(sp,None,body.model_dump(mode='json'))
         except ValueError as e:fail(str(e))
+        # Also verify any already scheduled revisions.
+        for row in db.query(DairyRuleVersion).filter_by(dairy_id=did,rule_key=body.rule_key,status='ACTIVE').filter(DairyRuleVersion.effective_from>body.effective_from):
+            try:resolve_rule(RuleSpec.model_validate(row.definition),None,body.model_dump(mode='json'))
+            except ValueError as e:fail(str(e))
+    return sp
+
+def write_override(db,did,farmer_id,body):
     r=db.query(DairyRuleOverride).filter_by(dairy_id=did,farmer_id=farmer_id,rule_key=body.rule_key,effective_from=body.effective_from).first()
     if not r:r=DairyRuleOverride(dairy_id=did,farmer_id=farmer_id,rule_key=body.rule_key,effective_from=body.effective_from)
     r.settings=body.model_dump(mode='json',exclude={'rule_key','effective_from'});db.add(r)
-    record_audit(db,did,context.user.id,'RULE_OVERRIDE','farmer',farmer_id,body.model_dump(mode='json'));db.commit();return r.settings
+    return r.settings
+
+@router.put('/farmers/{farmer_id}/override')
+def save_override(farmer_id:int,body:Override,context:OwnerDep,db:Session=Depends(get_db)):
+    did=context.dairy.id;lock(db,did);scoped(db,Customer,did,[farmer_id]);checked_override(db,did,body)
+    result=write_override(db,did,farmer_id,body)
+    record_audit(db,did,context.user.id,'RULE_OVERRIDE','farmer',farmer_id,body.model_dump(mode='json'));db.commit();return result
+
+class FarmerChanges(BaseModel):
+    changes:list[Override]=Field(min_length=1,max_length=100)
+
+@router.put('/farmers/{farmer_id}/overrides')
+def save_farmer_rules(farmer_id:int,body:FarmerChanges,context:OwnerDep,db:Session=Depends(get_db)):
+    did=context.dairy.id;lock(db,did);scoped(db,Customer,did,[farmer_id])
+    if len({r.rule_key for r in body.changes})!=len(body.changes):fail('Duplicate rule')
+    for change in body.changes:checked_override(db,did,change)
+    for change in body.changes:write_override(db,did,farmer_id,change)
+    record_audit(db,did,context.user.id,'RULE_OVERRIDE','farmer',farmer_id,body.model_dump(mode='json'))
+    db.commit();return {'saved':len(body.changes)}
+
+class BulkType(BaseModel):
+    farmer_ids:list[int]=Field(min_length=1,max_length=5000)
+    change:Override
+
+@router.put('/farmer-types')
+def bulk_types(body:BulkType,context:OwnerDep,db:Session=Depends(get_db)):
+    did=context.dairy.id;lock(db,did);checked_override(db,did,body.change)
+    scoped(db,Customer,did,body.farmer_ids)
+    for fid in set(body.farmer_ids):write_override(db,did,fid,body.change)
+    record_audit(db,did,context.user.id,'RULE_OVERRIDE','dairy',did,body.model_dump(mode='json'))
+    db.commit();return {'saved':len(set(body.farmer_ids))}
+
+class UISettings(BaseModel):
+    basic:list[str]=Field(max_length=7)
+    mobile:list[str]=Field(max_length=3)
+
+@router.put('/workspace')
+def save_workspace(body:UISettings,context:OwnerDep,db:Session=Depends(get_db)):
+    did=context.dairy.id;lock(db,did)
+    allowed=set(body.basic)|{r.rule_key for r,sp in policy_rows(db,did,max(open_start(db,did),india_today()))}
+    if set(body.basic)-set(BASIC) or set(body.mobile)-allowed or len(set(body.mobile))!=len(body.mobile) or len(set(body.basic))!=len(body.basic):
+        fail('Select valid, distinct display rules (maximum three mobile columns)')
+    row=db.get(DairyRuleAccess,did) or DairyRuleAccess(dairy_id=did)
+    row.ui_settings=body.model_dump();db.add(row)
+    record_audit(db,did,context.user.id,'RULE_WORKSPACE','dairy',did,row.ui_settings)
+    db.commit();return row.ui_settings
+
 
 class Display(BaseModel):
     label:str=Field(min_length=1,max_length=100)

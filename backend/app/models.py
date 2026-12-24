@@ -1382,6 +1382,7 @@ class DairyRuleAccess(Base):
     __tablename__ = 'dairy_rule_access'
     dairy_id = Column(Integer, ForeignKey('dairies.id'), primary_key=True)
     support_until = Column(Date, nullable=True)
+    ui_settings = Column(JSON, nullable=True)  # display/onboarding only; never used in settlement
 
 
 class DairyRulePresentation(Base):
