@@ -72,7 +72,7 @@ def apply_saved_bakshis(db,ctx,as_of,expected_digest=None):
         rate,amount,meta=quote(db,proxy,base,qty,rules=(policy,rule))
         if amount<cash(old_amount):
             raise HTTPException(409,'This would reduce a previously priced milk amount; review the individual correction first')
-        if meta['bakshis_mode']==val.bakshis_mode and rate==old_rate and amount==cash(old_amount) and dec(adjustment)==dec(meta['bakshis_rate_adjustment']) and (source=='V2' or dec(val.bakshis_rate)==dec(meta['bakshis_rate'])):return
+        if meta['bakshis_mode']==val.bakshis_mode and rate==old_rate and amount==cash(old_amount) and dec(adjustment)==dec(meta['bakshis_rate_adjustment']) and (val.bakshis_rate is not None and dec(val.bakshis_rate)==dec(meta['bakshis_rate'])):return
         if db.query((MilkBonusAllocation if source=='V2' else MilkBonusV3Allocation).id).filter_by(
                 **({'scan_row_id':row.id} if source=='V2' else {'collection_id':row.id})).first():
             raise HTTPException(409,'Milk has an allocated annual bonus; review this farmer first')
@@ -116,7 +116,7 @@ def apply_saved_bakshis(db,ctx,as_of,expected_digest=None):
                     'सुधारित: '+milk_message(day,shift,qty,fat,snf,rate,amount))
         else:
             row.calculated_amount=amount;row.amount=amount
-            row.bakshis_mode=meta['bakshis_mode'];row.bakshis_rate_adjustment=meta['bakshis_rate_adjustment']
+            row.bakshis_mode=meta['bakshis_mode'];row.bakshis_rate_adjustment=meta['bakshis_rate_adjustment'];row.bakshis_rate=meta['bakshis_rate']
             if amount!=old_amount:
                 ledger.post(fid,'milk_correction',amount-old_amount,'Milk rate correction',ref,day)
                 note=V3Notification(dairy_id=did,farmer_id=fid,kind='MILK_RATE_CORRECTED',title='दूध दर दुरुस्ती',

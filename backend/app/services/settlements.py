@@ -149,7 +149,7 @@ class SettlementService:
             'chart_id': r.rate_chart_id, 'source': 'V2',
             'bakshis_mode': r.bakshis_mode,
             # Legacy scans have a signed adjustment, not the full rule rate.
-            'bakshis_rate': str(r.bakshis_rate_adjustment) if r.bakshis_mode=='IMMEDIATE' and r.bakshis_rate_adjustment and r.bakshis_rate_adjustment>0 else None,
+            'bakshis_rate': str(r.bakshis_rate) if r.bakshis_rate is not None else (str(r.bakshis_rate_adjustment) if r.bakshis_mode=='IMMEDIATE' and r.bakshis_rate_adjustment and r.bakshis_rate_adjustment>0 else None),
         } for r in milk_rows if r.id not in reconciliation.invalid_legacy_ids]
         milk_lines.extend(dict(line) for line in reconciliation.lines_by_farmer.get(customer.id, []))
         milk_lines = self._prepare_milk_lines(customer,milk_lines)

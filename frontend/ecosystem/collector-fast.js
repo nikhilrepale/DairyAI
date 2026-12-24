@@ -187,7 +187,7 @@
     </section>
     <section id="collectorSalePanel" hidden>
       <div class="todayHeader"><h2>दूध विक्री / संकलन</h2><button type="button" id="collectorSaleBack" class="outline">‹ मागे</button></div>
-      <form id="collectorSaleForm" class="v482-collector-sale">
+      <form id="collectorSaleForm" autocomplete="off" class="v482-collector-sale">
         <div class="v482-sale-grid"><label>तारीख<input type="date" id="csDay" required value="${state.date}"></label><label>पाळी<select id="csShift"><option value="morning">सकाळ</option><option value="evening">संध्याकाळ</option></select></label></div>
         <label>खरेदीदार / संकलनाचे नाव<input id="csBuyer" required maxlength="160" autocomplete="off" list="csBuyers"></label><datalist id="csBuyers"></datalist>
         <label>दूध प्रकार<select id="csType"><option value="cow">गाय</option><option value="buffalo">म्हैस</option></select></label>

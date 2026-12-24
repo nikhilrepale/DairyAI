@@ -289,6 +289,7 @@ class ScanRow(Base):
     rate_per_litre = Column(Numeric(12, 4), nullable=True)
     calculated_amount = Column(Numeric(12, 2), nullable=True)
     bakshis_mode = Column(String(12), nullable=True)
+    bakshis_rate = Column(Numeric(12,4), nullable=True)  # Frozen premium; NULL for unknown legacy rows.
     bakshis_rate_adjustment = Column(Numeric(12,4), nullable=True)
     calculation_status = Column(String(24), nullable=False, default="NEEDS_REVIEW")
     calculation_method = Column(String(32), nullable=True)

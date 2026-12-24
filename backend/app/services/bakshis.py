@@ -37,14 +37,18 @@ def quote(db, row, chart_rate, litres, valuation=None, *, rules=None):
         adjustment = valuation.bakshis_rate_adjustment
     else:
         dairy = rules[0] if rules is not None else dairy_rule(db, row.dairy_id, row.collection_date)
-        enabled = bool(dairy and dairy.per_litre > 0 and row.milk_type == 'cow')
-        farmer = (rules[1] if rules is not None else farmer_rule(db, row.dairy_id, row.farmer_id, row.collection_date)) if enabled else None
-        mode = (farmer.mode if farmer else 'NONE') if enabled else None
-        bonus = dec(dairy.per_litre) if mode in ('IMMEDIATE', 'DEFERRED') else ZERO
+        cow = row.milk_type == 'cow'
+        enabled = bool(dairy and dairy.per_litre > 0 and cow)
+        farmer = (rules[1] if rules is not None else farmer_rule(db, row.dairy_id, row.farmer_id, row.collection_date)) if cow else None
+        # Freeze an explicitly chosen preference even while the rate is unset.
+        # That milk earns the chart rate only, and IMMEDIATE is never made
+        # eligible for an annual award by a missing policy.
+        mode = farmer.mode if farmer else ('NONE' if enabled else None)
+        bonus = dec(dairy.per_litre) if enabled and mode in ('IMMEDIATE', 'DEFERRED') else ZERO
         adjustment = ZERO
-        if mode == 'IMMEDIATE' and dairy.chart_basis == 'BASE':
+        if enabled and mode == 'IMMEDIATE' and dairy.chart_basis == 'BASE':
             adjustment = bonus
-        elif mode == 'DEFERRED' and dairy.chart_basis == 'GROSS':
+        elif enabled and mode == 'DEFERRED' and dairy.chart_basis == 'GROSS':
             adjustment = -bonus
         add = adjustment > ZERO
     rate = dec(chart_rate) + (dec(adjustment) if adjustment is not None else bonus if add else ZERO)

@@ -32,7 +32,7 @@ def main():
                 requests.append(q)
                 data=dict(milk_purchase='855',milk_cost='867.50',milk_revenue='1000',milk_margin='145',
                     feed_margin='0',expenses='20',annual_bonus='0',scheduled_bonus='12.50',difference='0',
-                    complete=True,estimated_surplus='112.50',daily=[dict(date=q['start'][0],
+                    complete=True,incomplete_milk_days=0,estimated_surplus='112.50',daily=[dict(date=q['start'][0],
                     milk_purchase='855',milk_revenue='1000',milk_margin='145',annual_bonus='0',
                     scheduled_bonus='12.50',estimated_surplus='112.50',pending_prices=0)])
             elif p.endswith('/settlement-credits/REBATE'):
@@ -53,9 +53,10 @@ def main():
         page.goto('http://localhost:8765/owner/')
         page.locator('.v451-home-grid').wait_for()
         before=page.evaluate('[state.start,state.end]')
-        page.locator('[data-action=businessToday]').click()
+        assert page.locator('[data-action=businessToday]').count()==0
+        page.evaluate("go('reports')")
         page.locator('.v473-daily-list article').wait_for()
-        assert requests[-1]['start']==requests[-1]['end']
+        assert requests[-1]['start']==[before[0]] and requests[-1]['end']==[before[1]]
         assert page.evaluate('[state.start,state.end]')==before
         assert '112.50' in page.locator('.v473-daily-list article strong').inner_text()
         def width_check():

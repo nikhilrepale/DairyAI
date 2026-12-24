@@ -21,10 +21,16 @@
  };
  const prior=new WeakMap();
  function setup(input){if(!kind(input))return;if(input.type==='number'){input.type='text';input.inputMode='decimal';}
+   for(const [key,val] of Object.entries({autocomplete:'off',autocorrect:'off',spellcheck:'false',autocapitalize:'off','data-marathi-phonetic':'off','data-marathi-suggestions':'off'}))if(input.getAttribute(key)!==val)input.setAttribute(key,val);
    if(!prior.has(input))prior.set(input,input.value);
  }
  function finalize(input){if(!kind(input))return;const value=finish(input.value,kind(input));if(value!==input.value){input.value=value;prior.set(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}}
  if(root.document){
+   // Set the browser history/keyboard attributes before first focus, including
+   // dynamically generated owner and collector registers. No custom keyboard.
+   const prepare=node=>{if(node.nodeType===1&&node.matches('input'))setup(node);node.querySelectorAll?.('input').forEach(setup);};
+   prepare(document);
+   if(root.MutationObserver)new root.MutationObserver(records=>{for(const r of records)for(const node of r.addedNodes)prepare(node);}).observe(document.documentElement,{childList:true,subtree:true});
    document.addEventListener('focusin',e=>{setup(e.target);if(kind(e.target))prior.set(e.target,e.target.value)},true);
    document.addEventListener('beforeinput',e=>setup(e.target),true);
    document.addEventListener('input',e=>{

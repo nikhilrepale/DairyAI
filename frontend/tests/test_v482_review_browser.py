@@ -11,7 +11,7 @@ def main():
     rows=[]
     calls=[]
     farmer=dict(id=1,code='1',name='Synthetic farmer',center_id=1,center_name='Centre',
-                milk_category='COW1',payout_method='CASH',bachat_per_litre='2',bakshis_rate='1.5',
+                milk_category='COW1',payout_method='CASH',bachat_per_litre='2',bakshis_rate='0',
                 bakshis_mode='DEFERRED',version=1,phone='',cow_ids=[])
     def route(r):
         path=urlsplit(r.request.url).path
@@ -78,7 +78,7 @@ def main():
         elif path.endswith('/term-ledger/milk'):
             data={'rows':[],'next_offset':None}
         elif path.endswith('/version'):
-            data={'release':'482','pwa_release':'482'}
+            data={'release':'483','pwa_release':'483'}
         elif path.endswith('/banks/directory'):
             data={'branches':[]}
         elif path=='/api/feed/products':
@@ -115,13 +115,19 @@ def main():
         owner=open('owner')
         owner.locator('.v451-home-grid').wait_for()
         assert owner.locator('.v464-margin strong').inner_text()=='—'
-        assert 'FAT 3.75' in owner.locator('.dai-metric-incoming').inner_text()
+        assert owner.locator('.dai-metric-incoming .v483-quality').inner_text().replace('\n',' ').startswith('FAT 3.75')
+        assert owner.locator('[data-action=businessToday]').count()==0
         owner.locator('#view [data-page=milk]').click()
         owner.locator('.v482-milk-landing').wait_for()
         assert owner.locator('.milk-work-tabs [role=tab]').count()==3
         assert owner.locator('#quickMilkForm').count()==0
         owner.locator('[data-action=milkEntryOpen]').click()
         owner.locator('#quickMilkForm').wait_for()
+        for key in ['quickLitres','quickFat','quickSnf']:
+            el=owner.locator('#'+key)
+            assert el.get_attribute('autocomplete')=='off'
+            assert el.get_attribute('inputmode')=='decimal'
+            assert el.get_attribute('spellcheck')=='false'
         owner.locator('#ownerPageBack').click()
         owner.locator('.v482-milk-landing').wait_for()
         owner.locator('[data-action=openTermLedger]').click()
@@ -142,7 +148,7 @@ def main():
         owner.locator('#ownerPageBack').click()
         owner.locator('.v451-home-grid').wait_for()
         owner.wait_for_function("document.querySelector('.v464-margin strong')?.textContent.includes('50.00')")
-        assert 'FAT 3.5' in owner.locator('.dai-metric-outgoing').inner_text()
+        assert '3.50' in owner.locator('.dai-metric-outgoing .v483-quality').inner_text()
         assert owner.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
         # Real profile UI: exclusive checkbox choices and retained NONE option.
         owner.locator('#mobileNav [data-action=mobileMenu]').click()
@@ -153,6 +159,15 @@ def main():
         daily=owner.locator('[data-bakshis-choice=feBakshis][value=IMMEDIATE]')
         annual=owner.locator('[data-bakshis-choice=feBakshis][value=DEFERRED]')
         assert annual.is_checked() and not daily.is_checked()
+        assert daily.is_enabled() and annual.is_enabled()
+        assert owner.locator('.v483-bonus-rate').inner_text()=='Rate not set'
+        for width in (320,360,390,412):
+            owner.set_viewport_size({'width':width,'height':800})
+            assert owner.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+            assert owner.locator('.v483-bakshis-choice').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+            assert owner.locator('.v472-bakshis-mode').evaluate('e=>Math.abs(e.getBoundingClientRect().width-e.parentElement.getBoundingClientRect().width)<3')
+            assert daily.bounding_box()['height']<=24
+        owner.set_viewport_size({'width':390,'height':800})
         daily.check();assert not annual.is_checked()
         assert owner.locator('#feBakshis').input_value()=='IMMEDIATE'
         annual.check();assert not daily.is_checked()
@@ -160,7 +175,7 @@ def main():
         annual.uncheck();assert owner.locator('#feBakshis').input_value()=='NONE'
         assert not errors,errors
         browser.close()
-    print('v482 owner/collector browser flow passed')
+    print('v483 owner/collector browser flow and responsive profile passed')
 
 
 if __name__=='__main__':

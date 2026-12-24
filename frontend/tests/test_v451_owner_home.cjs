@@ -27,16 +27,16 @@ test('four clickable cards, mixed quantities, and action-only alerts',async()=>{
  assert.match(html,/data-page="milk" title="Milk entries">/);assert.match(html,/data-page="milkSales" title="Sales records">/);
  assert.match(html,/data-page="feed" title="Sales & stock">/);assert.match(html,/data-page="advances" title="Advance details · interest billed this month">/);
  assert.match(html,/₹2,820\.00/);assert.match(html,/2 bags · 5\.5 kg/);
- assert.match(html,/data-action="openCheck"[\s\S]*?3 ›/);
- assert.match(html,/data-action="homeFeedStock"[\s\S]*?1 ›/);
+ assert.match(html,/data-action="openCheck"[\s\S]*?3<\/b>/);
+ assert.match(html,/data-action="homeFeedStock"[\s\S]*?1<\/b>/);
  assert.match(app,/homeFeedStock:\(\)=>go\('feed',\{feedTab:'stock'\}\)/);
  assert.match(app,/page==='feed'&&options\.feedTab==='stock'\)state\.feedTab='stock'/);
- assert.equal(h.calls.length,1);
+ assert.equal(h.calls.length,1);assert.doesNotMatch(html,/businessToday|Business report/);
 });
 test('zero sales is real zero and zero alerts leave no empty panel',async()=>{
  const h=harness({data:{...payload,feed_sales_amount:0,feed_sales_quantities:[],low_stock_count:0,pending_review_count:0}});
  await h.c.homePage();
- assert.match(h.html(),/₹0\.00/);assert.match(h.html(),/Today’s sales/);assert.doesNotMatch(h.html(),/No sales today/);assert.match(h.html(),/FAT 3.75 · SNF 8.75/);
+ assert.match(h.html(),/₹0\.00/);assert.match(h.html(),/Today’s sales/);assert.doesNotMatch(h.html(),/No sales today/);assert.match(h.html(),/FAT <b>3.75<\/b><\/span><span>SNF <b>8.75/);
  assert.doesNotMatch(h.html(),/v451-home-alerts|data-action="openCheck"|data-action="homeFeedStock"/);
 });
 test('fresh pre-v451 cache refreshes online but offline missing fields stay unknown',async()=>{
@@ -75,5 +75,5 @@ test('unknown balances do not become zero and whole rupees are not abbreviated',
 
 test('daily margin is signed, and pending values are not fabricated',async()=>{
  const h=harness();await h.c.homePage();assert.match(h.html(),/Today’s milk margin/);assert.match(h.html(),/v464-margin-negative/);assert.match(h.html(),/2,670\.00/);
- const p=harness({data:{...payload,milk_margin:null,milk_approval_complete:false,pending_prices:1}});await p.c.homePage();assert.match(p.html(),/Margin available after purchase and sales review/);assert.match(p.html(),/Today’s milk margin<\/span><strong>—/);
+ const p=harness({data:{...payload,milk_margin:null,milk_approval_complete:false,pending_prices:1}});await p.c.homePage();assert.match(p.html(),/Margin available after purchase and sales review/);assert.match(p.html(),/Today’s milk margin[\s\S]*?<strong>—/);
 });

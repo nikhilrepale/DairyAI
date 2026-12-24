@@ -29,3 +29,15 @@
 
 .v458-feed-table td:last-child {color:inherit;background:transparent}
 .v482-bill-bakshis{font-size:13px;color:#205a43;margin:6px 0;padding:6px;background:#e7f3eb;border-radius:5px;line-height:1.4}
+
+/* v483: highlight the actual payable and frozen Bakshis facts without editing the ledger. */
+.v483-bill-payable{display:grid;gap:3px;padding:12px;margin:8px 0;background:#eaf4e9;border:1px solid #d7e6d7;border-radius:10px;color:#195b3a;min-width:0}
+.v483-bill-payable small{font-size:13px;font-weight:700;color:#3a684e}
+.v483-bill-payable strong{font-size:clamp(23px,7vw,32px);line-height:1.25;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.v483-bill-payable span{font-size:12px;color:#536f5d}
+.v483-bill-bonus-list{display:grid;gap:7px;margin:8px 0}
+.v483-bill-bonus{display:grid;gap:5px;background:#f1f8f1;border:1px solid #dbe9db;border-radius:9px;padding:10px 11px;color:#28664a;min-width:0}
+.v483-bill-bonus.annual{background:#fff8e8;border-color:#f0e0bb;color:#805b28}
+.v483-bill-bonus b{font-size:13px}
+.v483-bill-bonus strong{font-size:14px;line-height:1.4;color:#18382c;overflow-wrap:anywhere}
+.v483-bill-bonus small{font-size:12px;line-height:1.5;color:#526b5b}

@@ -348,6 +348,7 @@ def farmer_profile(farmer_id:int,ctx:Manage,db:Session=Depends(get_db)):
             'pan_status':_masked_pan(profile), 'verified':bool(profile.verified) if profile else False,
             'cow_ids':[c[0] for c in cows],
             'bakshis_rate':str(policy.per_litre) if policy else '0',
+            'bakshis_policy_effective_from':str(policy.effective_from) if policy else None,
             'bakshis_mode':bonus.mode if bonus else 'NONE',
             'bakshis_effective_from':str(bonus.effective_from) if bonus else None,
             'ghasara':ghasara_info(latest_ghasara(db,ctx.dairy.id,farmer_id))}
@@ -501,12 +502,12 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
             if ctx.membership.role!='OWNER':
                 raise HTTPException(403,'Owner permission required for bonus configuration')
             if body.bakshis_mode!='NONE':
-                from ..models import DairyBakshisRule,FarmerBakshisRule
-                policy=db.query(DairyBakshisRule).filter_by(dairy_id=ctx.dairy.id).order_by(DairyBakshisRule.effective_from.desc()).first()
-                if not policy or policy.per_litre<=0:
-                    raise HTTPException(422,'Configure the dairy bonus rate first')
+                from ..models import FarmerBakshisRule
+                effective=next_profile_financial_date(db,ctx.dairy.id)
                 db.add(FarmerBakshisRule(dairy_id=ctx.dairy.id,farmer_id=farmer.id,
-                    effective_from=max(next_profile_financial_date(db,ctx.dairy.id),policy.effective_from),mode=body.bakshis_mode))
+                    effective_from=effective,mode=body.bakshis_mode))
+                record_audit(db,ctx.dairy.id,ctx.user.id,'farmer_bakshis_mode_saved','customer',farmer.id,
+                    {'mode':body.bakshis_mode,'effective_from':str(effective)})
         if body.ghasara is not None:
             save_ghasara(db,ctx,farmer.id,body.ghasara)
         if body.difference is not None:
@@ -819,14 +820,12 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
     if body.bakshis_mode is not None:
         if ctx.membership.role != 'OWNER':
             raise HTTPException(403,'Owner permission required for bonus configuration')
-        from ..models import DairyBakshisRule,FarmerBakshisRule,V3MilkCollection,V3MilkValuation
+        from ..models import FarmerBakshisRule,V3MilkCollection,V3MilkValuation
         latest=db.query(FarmerBakshisRule).filter_by(dairy_id=did,farmer_id=farmer_id).order_by(FarmerBakshisRule.effective_from.desc()).first()
         if (latest.mode if latest else 'NONE') != body.bakshis_mode:
-            policy=db.query(DairyBakshisRule).filter_by(dairy_id=did).order_by(DairyBakshisRule.effective_from.desc()).first()
-            if body.bakshis_mode!='NONE' and (not policy or policy.per_litre<=0):
-                raise HTTPException(422,'Configure the dairy bonus rate first')
+            # Selecting a preference is independent of configuring a premium.
+            # Keep the existing last-priced/finalized date guards.
             effective=next_profile_financial_date(db,did)
-            if policy: effective=max(effective,policy.effective_from)
             last_priced=db.query(func.max(V3MilkCollection.collection_date)).join(V3MilkValuation,V3MilkValuation.collection_id==V3MilkCollection.id).filter(
                 V3MilkCollection.dairy_id==did,V3MilkCollection.farmer_id==farmer_id).scalar()
             from ..models import ScanRow, ScanBatch

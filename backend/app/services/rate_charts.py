@@ -541,7 +541,7 @@ class MilkRateCalculationService:
                         self._bonus_dairy_rules[day]=dairy_rule(self.db,self.dairy_id,day)
                     policy=self._bonus_dairy_rules[day]
                     key=(row.customer_id,day)
-                    if policy and policy.per_litre>0 and row.milk_type=='cow' and key not in self._bonus_farmer_rules:
+                    if row.milk_type=='cow' and key not in self._bonus_farmer_rules:
                         self._bonus_farmer_rules[key]=farmer_rule(self.db,self.dairy_id,row.customer_id,day)
                     rate, amount, meta = quote(self.db, proxy, Decimal(result["rate_per_litre"]), Decimal(str(row.quantity)),
                         rules=(policy,self._bonus_farmer_rules.get(key)))
@@ -550,6 +550,7 @@ class MilkRateCalculationService:
                     rate = amount = None
                 else:
                     row.bakshis_mode = meta["bakshis_mode"]
+                    row.bakshis_rate = meta["bakshis_rate"]
                     row.bakshis_rate_adjustment = meta["bakshis_rate_adjustment"]
             if rate is not None:
                 if rate < 0:

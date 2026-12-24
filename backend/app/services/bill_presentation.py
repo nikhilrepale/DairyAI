@@ -70,30 +70,57 @@ def deduction_parts(b):
     return carry, residual, b.get('opening_carry_forward') is None and bool(residual)
 
 
-def bakshis_notes(b):
-    '''Payment method from frozen milk valuations, never live customer settings.
-
-    The daily premium is informational and already part of milk earnings.
-    v473+ Diwali milk is eligible for a discretionary annual award, not a
-    withholding or a guaranteed debt at the daily premium rate.
-    '''
+def bakshis_cards(b):
+    """Explain only frozen pricing facts. Never recompute or change bill totals."""
     from decimal import ROUND_HALF_UP
-    immediate = [r for r in b.get('milk_lines',[]) if r.get('bakshis_mode')=='IMMEDIATE']
-    deferred = [r for r in b.get('milk_lines',[]) if r.get('bakshis_mode')=='DEFERRED' and not dec(r.get('bakshis_withheld'))]
-    notes=[]
+    lines = b.get('milk_lines') or []
+    def total_litres(rows):
+        return sum((dec(r.get('litres')) for r in rows), ZERO)
+    def fmt(value):
+        # Preserve up to the stored four-decimal precision; at least two decimals.
+        whole, _, fraction = short_number(value).partition('.')
+        return '₹'+whole+'.'+fraction.ljust(2,'0')
+    def common_rate(rows):
+        if not rows or any(r.get('rate') is None for r in rows):
+            return None
+        values = {dec(r['rate']) for r in rows}
+        return next(iter(values)) if len(values)==1 else None
+
+    cards=[]
+    immediate=[r for r in lines if r.get('bakshis_mode')=='IMMEDIATE' and
+               (r.get('bakshis_rate') is None or dec(r['bakshis_rate'])>0)]
+    pending=[r for r in lines if r.get('bakshis_mode')=='IMMEDIATE' and
+             r.get('bakshis_rate') is not None and dec(r['bakshis_rate'])==0]
+    deferred=[r for r in lines if r.get('bakshis_mode')=='DEFERRED' and not dec(r.get('bakshis_withheld'))]
     if immediate:
-        litres=sum((dec(r['litres']) for r in immediate),ZERO)
-        note='बक्षीस: नियमित दूध दरात समाविष्ट ('+short_number(litres)+' लि.)'
-        if all(r.get('bakshis_rate') is not None for r in immediate):
+        rate=common_rate(immediate)
+        known=all(r.get('bakshis_rate') is not None and dec(r['bakshis_rate'])>0 for r in immediate)
+        premiums={dec(r['bakshis_rate']) for r in immediate} if known else set()
+        premium=next(iter(premiums)) if len(premiums)==1 else None
+        formula=fmt(rate-premium)+' + '+fmt(premium)+' = '+fmt(rate)+'/लि.' if rate is not None and premium is not None and rate>=premium else 'दूध नोंदीतील दरात बक्षीस समाविष्ट'
+        detail=[short_number(total_litres(immediate))+' लि. · '+(fmt(premium)+'/लि. बक्षीस दूध दरात समाविष्ट' if premium is not None else 'बक्षीस दूध दरात समाविष्ट')]
+        if known:
             amount=sum(((dec(r['litres'])*dec(r['bakshis_rate'])).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) for r in immediate),ZERO)
-            note+=' · ₹'+format(amount,'.2f')+' (वेगळी जमा नाही)'
-        notes.append(note)
+            detail.append(fmt(amount)+' वेगळी जमा नाही')
+        cards.append({'kind':'IMMEDIATE','title':'नियमित बिलात बक्षीस','formula':formula,'detail':detail})
+    if pending:
+        cards.append({'kind':'PENDING','title':'नियमित बिल · बक्षीस दर सेट नाही',
+                      'formula':'या दूध नोंदींना बक्षीस जोडलेले नाही',
+                      'detail':[short_number(total_litres(pending))+' लि. · मूळ दूध दर लागू']})
     if deferred:
-        litres=sum((dec(r['litres']) for r in deferred),ZERO)
-        notes.append('बक्षीस: दिवाळीला वाटप · '+short_number(litres)+' लि. पात्र दूध · या दूध दरात समाविष्ट नाही')
+        rate=common_rate(deferred)
+        cards.append({'kind':'DEFERRED','title':'दिवाळीला बक्षीस',
+                      'formula':'मूळ दूध दर '+fmt(rate)+'/लि.' if rate is not None else 'दूध नोंदीतील मूळ दर लागू',
+                      'detail':['या दूध दरात बक्षीस समाविष्ट नाही',short_number(total_litres(deferred))+' लि. पात्र दूध · दिवाळीला स्वतंत्र वाटप']})
     if dec(b.get('bakshis_withheld')):
-        notes.append('जुने राखीव बक्षीस: कपातीच्या तपशिलात दाखवले आहे')
-    return notes
+        cards.append({'kind':'LEGACY','title':'जुने राखीव बक्षीस','formula':'',
+                      'detail':['कपातीच्या तपशिलात दाखवले आहे']})
+    return cards
+
+
+def bakshis_notes(b):
+    # Plain text for PDF, print and sharing; same facts as the on-screen cards.
+    return [' · '.join([c['title']]+([c['formula']] if c['formula'] else [])+c['detail']) for c in bakshis_cards(b)]
 
 
 def bill_breakdown(b):
@@ -166,6 +193,7 @@ def bill_breakdown(b):
         'deduction_detail_difference': str(debit_total-computed_debit),
         'feed_register': feed_register(b),
         'bakshis_notes': bakshis_notes(b),
+        'bakshis_cards': bakshis_cards(b),
         'payable': str(payable), 'net_difference': str(payable-(credit_total-debit_total)),
     }
 

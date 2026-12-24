@@ -57,7 +57,7 @@ test('V447 farmer receipt pairs shifts per date and includes complete bill',()=>
   assert.match(html,/Hira/);
   assert.match(html,/class="v458-finance"/);
   assert.ok(html.indexOf('farmer-register')<html.indexOf('v458-finance'));
-  assert.ok(html.indexOf('Hira')<html.indexOf('डेअरीला द्यायची रक्कम'));
+  assert.ok(html.indexOf('Hira')<html.lastIndexOf('डेअरीला द्यायची रक्कम'));
   assert.doesNotMatch(html,/23-12-2026/);
 });
 

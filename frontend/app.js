@@ -722,17 +722,19 @@ function ownerDashboardValue(value,formatter){
  if(value==null||String(value).trim()===''||!Number.isFinite(Number(value)))return '—';
  return formatter.format(Number(value));
 }
-function ownerDashboardCard({page,kind,legacy='',icon,label,value,unit='',secondary='',secondaryLabel='',note='',warning='',description=''}){
+function ownerDashboardCard({page,kind,legacy='',icon,label,value,unit='',secondary='',secondaryLabel='',note='',quality=null,description=''}){
  const primary=clean(value),hasUnit=value!=='—'&&unit;
- // Long balances keep every digit; only their font size is reduced, never their precision.
  const valueClass=primary.length>13?' dai-value-long':primary.length>10?' dai-value-medium':'';
  return `<button type="button" class="v451-home-card dai-metric-card dai-metric-${kind} ${legacy}" data-page="${page}" title="${clean(description)}">
-  <span class="dai-metric-heading"><span class="dai-metric-icon" aria-hidden="true">${dairyNavIcon(icon)}</span><span>${clean(label)}</span></span>
+  <span class="dai-metric-heading"><span class="dai-metric-icon" aria-hidden="true">${dairyNavIcon(icon)}</span><span class="v483-metric-title">${clean(label)}</span><span class="dai-metric-arrow" aria-hidden="true">${dairyNavIcon('chevron-right')}</span></span>
   <strong class="dai-metric-value${valueClass}">${primary}${hasUnit?` <span class="dai-metric-unit">${clean(unit)}</span>`:''}</strong>
-  <span class="dai-metric-footer"><span class="dai-metric-detail">${secondaryLabel?`<small class="dai-metric-label">${clean(secondaryLabel)}</small>`:''}${secondary!==''?`<b class="dai-metric-secondary">${clean(secondary)}</b>`:''}</span><span class="dai-metric-arrow" aria-hidden="true">${dairyNavIcon('chevron-right')}</span></span>
+  <span class="dai-metric-footer"><span class="dai-metric-detail">${secondaryLabel?`<small class="dai-metric-label">${clean(secondaryLabel)}</small>`:''}${secondary!==''?`<b class="dai-metric-secondary">${clean(secondary)}</b>`:''}</span></span>
+  ${quality?`<span class="v483-quality"><span>FAT <b>${clean(quality[0])}</b></span><span>SNF <b>${clean(quality[1])}</b></span></span>`:''}
   ${note?`<small class="dai-metric-note">${clean(note)}</small>`:''}
-  ${warning?`<small class="dai-metric-warning">${clean(warning)}</small>`:''}
  </button>`;
+}
+function dashboardReviewRow(action,icon,label,count,detail=''){
+ return `<button type="button" class="v451-home-alert" data-action="${action}"><span class="v483-review-icon">${dairyNavIcon(icon)}</span><span class="v483-review-label">${clean(label)}${detail?`<small>${clean(detail)}</small>`:''}</span><b>${num(count)}</b>${dairyNavIcon('chevron-right')}</button>`;
 }
 let ownerHomeSeq=0;
 async function ownerSummaryPage(force=false){
@@ -744,24 +746,26 @@ async function ownerSummaryPage(force=false){
   const qty=v=>ownerDashboardValue(v,ownerDashboardNumber);
   const amount=(v,whole=false)=>ownerDashboardValue(v,whole&&Number.isInteger(Number(v))?ownerDashboardWholeMoney:ownerDashboardMoney);
   const feedQty=Array.isArray(data?.feed_sales_quantities)?data.feed_sales_quantities.map(r=>ownerDashboardValue(r.quantity,ownerDashboardQuantity)+' '+feedUnit(r.unit)).join(' · '):'';
-  const pending=Number(data?.pending_review_count)||0,pendingSales=Number(data?.pending_sales_count)||0,lowStock=Number(data?.low_stock_count)||0;
+  const pending=Math.max(Number(data?.pending_review_count)||0,Number(data?.pending_purchase_count)||0,Number(data?.pending_prices)||0),pendingSales=Number(data?.pending_sales_count)||0,lowStock=Number(data?.low_stock_count)||0;
+  const approved=data?.milk_approval_complete===true,known=data?.milk_approval_complete!==undefined;
+  const quality=v=>ownerDashboardValue(v, new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}));
   const alerts=[
-   pending>0?'<button type="button" class="v451-home-alert" data-action="openCheck"><span><svg class="dairy-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#check"/></svg>'+t('दूध तपासणी बाकी','Milk review pending')+'</span><b>'+num(pending)+' ›</b></button>':'',
-   pendingSales>0?'<button type="button" class="v451-home-alert" data-action="openMilkSaleReview"><span>'+t('विक्री तपासणी बाकी','Sales review pending')+'</span><b>'+num(pendingSales)+' ›</b></button>':'',
-   lowStock>0?'<button type="button" class="v451-home-alert" data-action="homeFeedStock"><span><svg class="dairy-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#alert"/></svg>'+t('पशुखाद्याचा कमी साठा','Feed stock low')+'</span><b>'+num(lowStock)+' ›</b></button>':''
+   pending>0?dashboardReviewRow('openCheck','check',t('दूध खरेदी','Milk purchase'),pending,data?.pending_prices?t('दर तपासणी बाकी','Rates pending')+' · '+num(data.pending_prices):''):'',
+   pendingSales>0?dashboardReviewRow('openMilkSaleReview','truck',t('दूध विक्री','Milk sales'),pendingSales):'',
   ].filter(Boolean).join('');
-  $('#view').innerHTML=`<section class="v451-home" aria-label="${t('आजचा हिशोब','Today’s totals')}">
-   <div class="v449-day">${clean(day.split('-').reverse().join('-'))}${cached?` <small>${t('जतन केलेली माहिती','Cached data')}</small>`:''}</div>
-   <div class="v464-margin ${data?.milk_approval_complete===true&&Number(data?.milk_margin)<0?'v464-margin-negative':''}"><div><span>${t('आजचा दूध नफा','Today’s milk margin')}</span><strong>${amount(data?.milk_approval_complete===true?data.milk_margin:null)}</strong><small>${t('दूध विक्री − दूध खरेदी (इतर खर्च वगळून)','Milk sales − milk purchase (before other expenses)')}</small><button class="btn outline v473-report-link" data-action="businessToday">${t('व्यवसाय अहवाल','Business report')} →</button></div>${data&&data.milk_approval_complete!==true?`<p>${t('खरेदी आणि विक्रीची तपासणी पूर्ण झाल्यावर नफा दिसेल','Margin available after purchase and sales review')}</p>`:''}</div>
-   <div class="v451-home-grid">
-    ${ownerDashboardCard({page:'milk',kind:'incoming',legacy:'v449-milk-box incoming',icon:'milk-in',label:t('दूध खरेदी','Milk purchase'),value:qty(data?.milk_approval_complete===undefined?null:data.incoming_litres),unit:t('लि.','L'),secondary:amount(data?.milk_approval_complete===undefined?null:data.incoming_amount),
-       note:'FAT '+qty(data?.incoming_fat)+' · SNF '+qty(data?.incoming_snf),
-       warning:data?.pending_prices?t('दर तपासणी बाकी','Rates pending')+' · '+ownerDashboardValue(data.pending_prices,ownerDashboardQuantity):data?.pending_purchase_count?t('तपासणी बाकी','Review pending')+' · '+num(data.pending_purchase_count):'',description:t('दूध नोंदी','Milk entries')})}
-    ${ownerDashboardCard({page:'milkSales',kind:'outgoing',legacy:'v449-milk-box outgoing',icon:'truck',label:t('दूध विक्री','Milk sold'),value:qty(data?.milk_approval_complete===undefined?null:data.outgoing_litres),unit:t('लि.','L'),secondary:amount(data?.milk_approval_complete===undefined?null:data.outgoing_amount),note:'FAT '+qty(data?.outgoing_fat)+' · SNF '+qty(data?.outgoing_snf),warning:pendingSales?t('तपासणी बाकी','Review pending')+' · '+num(pendingSales):'',description:t('विक्री नोंदी','Sales records')})}
+  const dateLabel=new Intl.DateTimeFormat(t('mr-IN-u-nu-latn','en-IN'),{day:'numeric',month:'long',year:'numeric'}).format(new Date(day+'T12:00:00'));
+  $('#view').innerHTML=`<section class="v451-home v483-home" aria-label="${t('आजचा हिशोब','Today’s totals')}">
+   <div class="v449-day v483-date"><span>${dairyNavIcon('calendar')} ${clean(dateLabel)}</span>${cached?` <small>${t('जतन केलेली माहिती','Cached data')}</small>`:`<small>${t('आज','Today')}</small>`}</div>
+   <div class="v464-margin ${approved&&Number(data?.milk_margin)<0?'v464-margin-negative':''}"><div class="v483-profit-head"><span>${t('आजचा दूध नफा','Today’s milk margin')}</span>${known?`<span class="v483-profit-tag ${approved?'is-approved':'is-pending'}">${dairyNavIcon(approved?'check':'alert')} ${approved?t('तपासणी पूर्ण','Review complete'):t('तपासणी बाकी','Review pending')}</span>`:''}</div><strong>${amount(approved?data.milk_margin:null)}</strong><small>${approved?t('विक्री','Sales')+' '+amount(data.outgoing_amount)+' − '+t('खरेदी','Purchase')+' '+amount(data.incoming_amount)+' · '+t('इतर खर्च वगळून','Before other expenses'):known?t('खरेदी आणि विक्रीची तपासणी पूर्ण झाल्यावर नफा दिसेल','Margin available after purchase and sales review'):t('दूध विक्री − दूध खरेदी (इतर खर्च वगळून)','Milk sales − milk purchase (before other expenses)')}</small></div>
+   <div class="v483-home-section"><b>${t('दूध व्यवहार','Milk transactions')}</b><small>${t('मंजूर नोंदी','Approved records')}</small></div>
+   <div class="v451-home-grid v483-metric-grid">
+    ${ownerDashboardCard({page:'milk',kind:'incoming',legacy:'v449-milk-box incoming',icon:'milk-in',label:t('दूध खरेदी','Milk purchase'),value:qty(known?data.incoming_litres:null),unit:t('लि.','L'),secondary:amount(known?data.incoming_amount:null),quality:[quality(data?.incoming_fat),quality(data?.incoming_snf)],description:t('दूध नोंदी','Milk entries')})}
+    ${ownerDashboardCard({page:'milkSales',kind:'outgoing',legacy:'v449-milk-box outgoing',icon:'truck',label:t('दूध विक्री','Milk sold'),value:qty(known?data.outgoing_litres:null),unit:t('लि.','L'),secondary:amount(known?data.outgoing_amount:null),quality:[quality(data?.outgoing_fat),quality(data?.outgoing_snf)],description:t('विक्री नोंदी','Sales records')})}
     ${ownerDashboardCard({page:'feed',kind:'feed',legacy:'v451-feed-card',icon:'feed',label:t('पशुखाद्य','Cattle feed'),value:amount(data?.feed_sales_amount),secondaryLabel:t('आजची विक्री','Today’s sales'),note:feedQty,description:t('विक्री व साठा','Sales & stock')})}
     ${ownerDashboardCard({page:'advances',kind:'advance',legacy:'v449-advance-box',icon:'advance',label:t('बाकी उचल','Outstanding advance'),value:amount(data?.advance_outstanding,true),secondaryLabel:t('महिन्याचे व्याज','Billed interest this month'),secondary:amount(data?.month_billed_interest),description:t('उचल तपशील · या महिन्यातील बिलातील व्याज','Advance details · interest billed this month')})}
    </div>
-   ${alerts?`<div class="v451-home-alerts">${alerts}</div>`:''}
+   ${alerts?`<div class="v483-home-section"><b>${t('तपासणी बाकी','Review pending')}</b></div><div class="v451-home-alerts">${alerts}</div>`:''}
+   ${lowStock?`<div class="v451-home-alerts">${dashboardReviewRow('homeFeedStock','alert',t('पशुखाद्याचा कमी साठा','Feed stock low'),lowStock)}</div>`:''}
    </section>`;
  };
  paint(null);
@@ -977,7 +981,7 @@ async function milkSalesPage(){
 function renderMilkSales(){
  const e=saleUI.edit,shift=['morning','evening'].includes(e?.shift)?e.shift:['morning','evening'].includes(saleUI.shift)?saleUI.shift:dairyShift(),kind=e?.milk_type||saleUI.kind||'cow';
  const offline=navigator.onLine===false,buyer=e?.buyer??saleUI.buyer??'';
- $('#view').innerHTML=`${saleRegisterTabs(saleUI.all)}<div class="entry-workflow v464-milk-entry"><section class="panel manual-milk-panel"><form id="milkSaleForm" class="quick-milk-form v464-sale-form v450-sale-form">
+ $('#view').innerHTML=`${saleRegisterTabs(saleUI.all)}<div class="entry-workflow v464-milk-entry"><section class="panel manual-milk-panel"><form id="milkSaleForm" autocomplete="off" class="quick-milk-form v464-sale-form v450-sale-form">
  ${e?`<div class="v464-edit-head"><strong>${t('विक्री दुरुस्त करा','Edit sale')} · ${clean(e.buyer||'—')}</strong>${btn(t('मागे','Back'),'milkSaleCancel','outline','type="button"')}</div>`:''}
  <div class="entry-shifts"><label class="entry-date-label"><input id="milkSaleDay" type="date" aria-label="${t('तारीख','Date')}" value="${clean(e?.dispatch_date||saleUI.day)}" ${e?'readonly':''}></label><input type="hidden" id="milkSaleShift" value="${shift}">${['morning','evening'].map(s=>`<button type="button" class="chip ${s===shift?'active':''}" aria-pressed="${s===shift}" data-action="milkSaleFormShift" data-value="${s}">${saleShiftLabel(s)}</button>`).join('')}</div>
  <div id="milkSaleHistory" class="dai-live-register" aria-label="${t('मागील विक्री नोंदी','Recent sales')}"></div>
@@ -1338,16 +1342,16 @@ async function milkPage(){
  ${!masterAvailable||!state.centers.length?'<p class="notice">शेतकरी किंवा केंद्रांची यादी उपलब्ध नाही. नोंद करण्यापूर्वी इंटरनेट जोडून यादी मिळवा.</p>':''}
 
  <div class="entry-workflow"><section class="panel manual-milk-panel">
- <form id="quickMilkForm" class="quick-milk-form"><div class="v482-register-back"><button type="button" class="btn outline" data-action="milkRegisterBack">‹ ${t('दूध खरेदी','Milk purchase')}</button></div> <div class="entry-shifts"><label class="entry-date-label"><input id="quickDate" type="date" aria-label="${t('तारीख','Date')}" value="${clean(state.entryDay)}" max="${dairyDay()}"></label>
+ <form id="quickMilkForm" autocomplete="off" class="quick-milk-form"><div class="v482-register-back"><button type="button" class="btn outline" data-action="milkRegisterBack">‹ ${t('दूध खरेदी','Milk purchase')}</button></div> <div class="entry-shifts"><label class="entry-date-label"><input id="quickDate" type="date" aria-label="${t('तारीख','Date')}" value="${clean(state.entryDay)}" max="${dairyDay()}"></label>
  <button type="button" class="chip ${state.entryShift==='morning'?'active':''}" aria-pressed="${state.entryShift==='morning'}" data-action="entryShift" data-value="morning">${t('सकाळ','Morning')}</button>
  <button type="button" class="chip ${state.entryShift==='evening'?'active':''}" aria-pressed="${state.entryShift==='evening'}" data-action="entryShift" data-value="evening">${t('संध्याकाळ','Evening')}</button></div>
  <div id="quickRegister" class="dai-live-register" aria-label="${t('दूध नोंदवही','Milk register')}"></div>
  <div class="quick-identity"><label class="field"><span>${t('रोल','Roll')}</span><input aria-label="${t('शेतकरी रोल नं.','Farmer roll')}" id="quickRoll" enterkeyhint="next" data-marathi-phonetic="off" required autocomplete="off" inputmode="numeric"></label><label class="field"><span>${t('केंद्र','Centre')}</span><select id="quickCenter" required><option value="">${t('केंद्र निवडा','Select centre')}</option>${state.centers.map(c=>`<option value="${Number(c.id)}" ${state.centers.length===1?'selected':''}>${clean(c.name)}</option>`).join('')}</select></label></div>
  <div id="quickName" class="quick-farmer-name" aria-live="polite" hidden>—</div>
  <div id="quickPrevious" class="quick-previous" role="status" hidden></div><div id="quickDuplicate" class="quick-duplicate" role="status" hidden><b>नोंद आधीच आहे</b><small></small><div class="actions"><button type="button" class="btn outline small" data-action="quickExisting">नोंद पहा</button><button type="button" class="btn outline small" data-action="quickNext">पुढील शेतकरी</button></div></div>
- <label class="field"><span>${t('लिटर','Litres')}</span><input id="quickLitres" enterkeyhint="next" type="text" inputmode="decimal" required></label>
- <label class="field"><span>FAT</span><input id="quickFat" enterkeyhint="next" type="text" inputmode="decimal" data-marathi-phonetic="off" autocomplete="off" pattern="[0-9]{1,2}[.][0-9]" required></label>
- <label class="field"><span>SNF</span><input id="quickSnf" enterkeyhint="done" type="text" inputmode="decimal" data-marathi-phonetic="off" autocomplete="off" pattern="[0-9]{1,2}[.][0-9]" required></label>
+ <label class="field"><span>${t('लिटर','Litres')}</span><input id="quickLitres" enterkeyhint="next" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="off" data-marathi-phonetic="off" required></label>
+ <label class="field"><span>FAT</span><input id="quickFat" autocorrect="off" spellcheck="false" autocapitalize="off" enterkeyhint="next" type="text" inputmode="decimal" data-marathi-phonetic="off" autocomplete="off" pattern="[0-9]{1,2}[.][0-9]" required></label>
+ <label class="field"><span>SNF</span><input id="quickSnf" autocorrect="off" spellcheck="false" autocapitalize="off" enterkeyhint="done" type="text" inputmode="decimal" data-marathi-phonetic="off" autocomplete="off" pattern="[0-9]{1,2}[.][0-9]" required></label>
  <div class="dai-register-action"><small id="quickVague" class="workflow-volume-hint" hidden></small><div id="quickPrice" class="quick-price" hidden></div><button type="submit" class="btn primary">${t('जतन व पुढे','Save & next')}</button></div></form></section>
  <section class="panel milk-scan-panel"><div class="panelhead"><h2>▤ ${t('फोटो स्कॅन करा','Scan and fill')}</h2>${pill(t('तपासून जतन','Review first'),'gray')}</div>
  <div class="filezone"><span class="symbol">📷</span><b>${t('फोटो घ्या किंवा अपलोड करा','Take or upload a photo')}</b>
@@ -3729,17 +3733,25 @@ function selectFarmerSection(index){
  profile.querySelectorAll('[role=tabpanel]').forEach((p,i)=>p.hidden=i!==Number(index));
  $('#dialog').scrollTop=0;
 }
-function bakshisChoices(id,mode,rate){
- const enabled=Number(rate)>0;
- return `<div class="v482-bakshis-choice"><b>${t('बक्षीस वाटप','Bonus payment')}</b><input type="hidden" id="${id}" value="${clean(mode||'NONE')}">
-  ${[['IMMEDIATE',t('नियमित बिलामध्ये','In regular milk bill')],['DEFERRED',t('दिवाळीला','At Diwali')]].map(([m,label])=>`<label><input type="checkbox" data-bakshis-choice="${id}" value="${m}" ${mode===m?'checked':''} ${!enabled?'disabled':''}> ${label}</label>`).join('')}
-  <small>${enabled?t('एकच पर्याय निवडा. दोन्ही रिकामे = लागू नाही.','Choose one. Neither = not applicable.'):t('बक्षीस नियमामध्ये दर जतन केल्यावर पर्याय उपलब्ध होतील.','Set the dairy Bakshis rate to enable these options.')}</small>
-  ${enabled?`<small>${t('डेअरीचा बक्षीस दर','Dairy bonus rate')} ${money(rate)}/${t('लि.','L')}</small>`:''}</div>`;
+function bakshisChoices(id,mode,rate,effectiveDate=null,preferenceDate=null){
+ const configured=Number(rate)>0;
+ return `<div class="v483-bakshis-choice" role="group" aria-labelledby="${id}Label"><div class="v483-bonus-head"><b id="${id}Label">${t('बक्षीस वाटप','Bonus payment')}</b><span class="v483-bonus-rate ${configured?'':'unset'}">${configured?money(rate)+' / '+t('लि.','L'):t('दर सेट नाही','Rate not set')}</span></div><input type="hidden" id="${id}" value="${clean(mode||'NONE')}">
+  <div class="v483-bonus-options">${[['IMMEDIATE',t('नियमित बिल','Regular bill'),t('दूध दरात समाविष्ट','Included in milk rate')],['DEFERRED',t('दिवाळीला','At Diwali'),t('आत्ता बक्षीस नाही','No bonus now')]].map(([m,label,detail])=>`<label class="v483-bonus-option ${mode===m?'is-selected':''}"><input type="checkbox" data-bakshis-choice="${id}" value="${m}" ${mode===m?'checked':''}><span><b>${label}</b><small>${detail}</small></span></label>`).join('')}</div>
+  <small>${t('एकच पर्याय निवडा. दोन्ही रिकामे = बक्षीस लागू नाही.','Choose one. Neither = not applicable.')}</small>
+  ${configured&&effectiveDate&&effectiveDate>today()?`<small>${t('दर लागू तारीख','Rate effective from')}: ${clean(effectiveDate)}</small>`:''}
+  ${preferenceDate?`<small>${t('नियम लागू तारीख','Preference from')}: ${clean(preferenceDate)}</small>`:''}
+  ${!configured?`<div class="v483-bonus-setup"><small>${t('पर्याय जतन होईल. दर ठरवल्यावर लागू होईल.','Save the preference now; the premium applies once configured.')}</small><button type="button" class="v483-bonus-link" data-action="openBakshisSettings">${t('दर सेट करा','Set rate')} ${dairyNavIcon('chevron-right')}</button></div>`:''}</div>`;
 }
 function bindBakshisChoice(id){
  const input=$('#'+id);if(!input)return;
  const choices=$$('[data-bakshis-choice="'+id+'"]');
- choices.forEach(box=>box.onchange=()=>{if(box.checked)choices.forEach(other=>{if(other!==box)other.checked=false;});input.value=choices.find(b=>b.checked)?.value||'NONE';});
+ choices.forEach(box=>box.onchange=()=>{if(box.checked)choices.forEach(other=>{if(other!==box)other.checked=false;});input.value=choices.find(b=>b.checked)?.value||'NONE';choices.forEach(b=>b.closest('label')?.classList.toggle('is-selected',b.checked));});
+}
+async function openBakshisSettings(){
+ if($('#dialog [data-farmer-profile]')?.dataset.dirty==='true'){
+  toast(t('आधी शेतकऱ्याचे बदल जतन करा, नंतर दर सेट करा.','Save the farmer changes first, then configure the rate.'),true);return;
+ }
+ closeModal();await go('rebates');const details=$('.v472-bakshis-panel details');if(details){details.open=true;details.scrollIntoView({block:'start'});}
 }
 function bindFarmerSections(payoutId,phoneId,whatsappId){
  const profile=$('#dialog [data-farmer-profile]');if(!profile)return;
@@ -3831,13 +3843,13 @@ function customerDialog(){
  const bank=profileBankFields('newBank');
  const financial=`<div class="formgrid v469-rates-grid">
  ${select('cCategory',t('दूध / बचत वर्ग','Milk savings category'),[['COW1',t('गाय','Cow')],['BUFFALO',t('म्हैस','Buffalo')]],'COW1')}
- ${input('cBachat',t('अनामत (बचत) ₹/लिटर','Anamat / savings per litre'),'0','number','min="0" max="100" step="0.001"')}<div id="cBakshisSlot" class="v472-bakshis-mode" hidden></div>
+ ${input('cBachat',t('अनामत (बचत) ₹/लिटर','Anamat / savings per litre'),'0','number','min="0" max="100" step="0.001"')}${state.session?.role==='OWNER'?'<div id="cBakshisSlot" class="v472-bakshis-mode">'+bakshisChoices('cBakshis','NONE',null)+'</div>':''}
  ${input('cInterest',t('उचल व्याज % / टर्म','Advance interest % per term'),'','number',`min="0" max="100" step="0.0001" placeholder="${t('डेअरीचा दर','Dairy rate')}"`)}
 ${state.session?.role==='OWNER'?input('cDifference',t('फरक ₹/लि.','Difference ₹/L'),'0','number','min="-100" max="100" step="0.0001"'):''}
 </div>${state.session?.role==='OWNER'?ghasaraFields('c'):''}${profileEffectiveField('cEffective')}`;
  showModal(t('नवीन शेतकरी','Add farmer'),farmerSections('new',basic,bank,financial),btn(t('शेतकरी जतन करा','Save farmer'),'saveCustomer','primary'));
  bindFarmerSections('cPayout','cPhone','cWhatsapp');attachSavedBankPicker('newBank','cName');$('#cCenter').onchange=previewFarmerRoll;previewFarmerRoll();
- const bonusSlot=$('#cBakshisSlot');if(bonusSlot&&state.session?.role==='OWNER')void api('/api/v2/bakshis-policy').then(p=>{if(bonusSlot.isConnected){bonusSlot.innerHTML=bakshisChoices('cBakshis','NONE',p.per_litre);bonusSlot.hidden=false;bindBakshisChoice('cBakshis');}}).catch(()=>{});
+ const bonusSlot=$('#cBakshisSlot');bindBakshisChoice('cBakshis');if(bonusSlot&&state.session?.role==='OWNER')void api('/api/v2/bakshis-policy').then(p=>{if(bonusSlot.isConnected){bonusSlot.innerHTML=bakshisChoices('cBakshis',value('cBakshis')||'NONE',p.per_litre,p.effective_from);bindBakshisChoice('cBakshis');}}).catch(()=>{});
  $('#cName')?.focus();
 }
 function togglePayoutBank(inputId,detailsId){const bank=$('#'+detailsId);if(bank){bank.hidden=value(inputId)==='CASH';if(bank.hidden)bank.open=false;}}
@@ -4193,11 +4205,11 @@ async function customerDetail(id){
  ${select('feCategory',t('दूध प्रकार','Milk type'),[[profile.milk_category==='COW2'?'COW2':'COW1',t('गाय','Cow')],['BUFFALO',t('म्हैस','Buffalo')]],profile.milk_category)}
  ${input('feBachat',t('अनामत ₹/लि.','Anamat ₹/L'),profile.bachat_per_litre||'0','number','min="0" max="100" step="0.001"')}
  ${owner?`<div class="v478-anamat-start">${select('feAnamatStart',t('अनामत लागू','Anamat starts'),[['NEXT',t('पुढील बिलापासून','Next billing term')],['CURRENT',t('चालू बिलाच्या पहिल्या दिवसापासून','Start of current term (agreed)')]],'NEXT')}${profile.anamat_scheduled_from?`<small>${t('नियोजित तारीख','Scheduled from')}: ${clean(profile.anamat_scheduled_from)} · ${t('सध्याचा दर','Current rate')}: ${clean(profile.anamat_current_rate??t('पूर्वीचा नियम','Previous rule'))}</small>`:''}</div>`:''}
- ${owner?`<div class="v472-bakshis-mode">${bakshisChoices('feBakshis',profile.bakshis_mode||'NONE',profile.bakshis_rate)}${profile.bakshis_effective_from?`<small class="v469-scheduled-rule">${t('नियम लागू तारीख','Preference from')}: ${clean(profile.bakshis_effective_from)}</small>`:''}</div>`:''}
  ${input('feInterest',t('उचल व्याज % / टर्म','Advance interest % per term'),profile.term_interest_rate??'','number',`min="0" max="100" step="0.0001" placeholder="${t('डेअरीचा दर','Dairy rate')}"`)}
+ ${owner?`<div class="v472-bakshis-mode">${bakshisChoices('feBakshis',profile.bakshis_mode||'NONE',profile.bakshis_rate,profile.bakshis_policy_effective_from,profile.bakshis_effective_from)}</div>`:''}
  ${input('farmerDifferenceRate',t('फरक ₹/लि.','Difference ₹/L'),editDifference?.per_litre??'0','number',`step="0.0001" min="-100" max="100" ${owner?'':'readonly'}`)}
- </div>${owner?ghasaraFields('fe',ghasara):`<p class="small-muted">${t('लिटर घट','Litre deduction')}: ${ghasara.enabled?clean(ghasara.deduction_litres)+' / '+clean(ghasara.base_litres):'—'}</p>`}
- ${profileEffectiveField('feEffective')}${scheduledDifference?`<small class="v469-scheduled-rule">${t('सध्याचा फरक','Current difference')}: ${clean(currentDifference?.per_litre??'0')} ₹/L · ${t('नियोजित तारीख','Scheduled date')}: ${clean(scheduledDifference.effective_from)}</small>`:''}`;
+ ${profileEffectiveField('feEffective')}</div>${owner?ghasaraFields('fe',ghasara):`<p class="small-muted">${t('लिटर घट','Litre deduction')}: ${ghasara.enabled?clean(ghasara.deduction_litres)+' / '+clean(ghasara.base_litres):'—'}</p>`}
+ ${scheduledDifference?`<small class="v469-scheduled-rule">${t('सध्याचा फरक','Current difference')}: ${clean(currentDifference?.per_litre??'0')} ₹/L · ${t('नियोजित तारीख','Scheduled date')}: ${clean(scheduledDifference.effective_from)}</small>`:''}`;
  showModal(`${clean(d.customer.code)} · ${clean(d.customer.name)}`,farmerSections('edit',basic,bankSection,finances,
  btn(dairyNavIcon('messages')+' '+t('पाठवा','Send'),'shareAccount','outline v469-profile-send',`data-id="${id}"`)),btn(t('बदल जतन करा','Save changes'),'saveCompleteFarmer','primary'));
  bindFarmerSections('fePayout','fePhone','feWhatsapp');bindBakshisChoice('feBakshis');
@@ -4682,9 +4694,11 @@ async function billDetail(id){const bill=state.billing?.bills.find(b=>b.customer
  const feed=b.feed_register||[];
  const payable=Number(b.payable);
  showModal(t('दूध बिल','Milk bill'),`<div class="receipt v458-owner-receipt"><div class="receipt-head"><strong>${clean(bill.name)} · ${clean(bill.code)}</strong><p>${clean(bill.start)} — ${clean(bill.end)}</p></div>
+ ${layout.payableSummary(b,bill)}
+ ${layout.bakshisSummary(b)}
  ${layout.milkTable(bill.milk_lines,bill.start,bill.end)}
  <div class="moneyline"><span>एकूण दूध</span><b>${layout.compact(bill.litres,true)} लि.</b></div>
- ${layout.financeTable(b,bill)}
+ ${layout.financeTable(b,bill,false)}
  ${feed.length?`<table class="v458-finance-table v458-feed-table"><thead><tr><th>दि.</th><th>पशुखाद्य</th><th>प्रमाण</th><th>खरेदी ₹</th></tr></thead><tbody>${feed.map(r=>`<tr><td>${clean(r.date||'—')}</td><td>${clean(r.product)}</td><td>${r.quantity==null?'—':clean(layout.compact(r.quantity)+' '+(r.unit||''))}</td><td>${layout.number(r.amount)}</td></tr>`).join('')}</tbody></table>`:''}
  <div class="moneyline total"><span>${payable<0?'डेअरीला द्यायची रक्कम':'तुम्हाला मिळणारी रक्कम'}</span><b>${money(Math.abs(payable))}</b></div>
  <div class="small-muted">अक्षरी: ${clean(bill.payable_in_words||'')}</div></div>`,btn('WhatsApp','shareBill','primary'))}
@@ -5352,7 +5366,7 @@ const handlers={
  newCustomer:customerDialog,saveCustomer,farmerContact,saveFarmerContact,saveCompleteFarmer,saveInlineFarmerBank,farmerCenter:farmerCenterDialog,saveFarmerCenter,customerDetail:el=>customerDetail(el.dataset.id),customerBank:customerBankDialog,saveFarmerBank,dairyBank:dairyBankDialog,saveDairyBank,bulkBankAccounts,goBankSettings,bankPreview:el=>bankPreviewDialog(Number(el?.dataset.id)||null),downloadBankExcel,downloadSettlementExcel,shareAccount:el=>shareAccount(el.dataset.id),
  newAdvance:advanceDialog,saveAdvance,saveFarmerDifference,openRebates:()=>go('rebates'),messageTemplate,sendSingleMessage,openSingleWhatsapp,anamatPayout:anamatDialog,saveAnamat,
  billDetail:el=>billDetail(el.dataset.id),acceptPlatformFees,finalizeBills,reviewBillingV3,reviewHomeV3,printBill,printTermBills,shareBill,
- saveDispatch,newExpense:expenseDialog,saveExpense,businessToday:()=>{const day=dairyDay();reportRange={start:day,end:day};return go('reports')},
+ saveDispatch,newExpense:expenseDialog,saveExpense,openBakshisSettings,
  savePolicy,moveRecoveryPriority,saveRecoveryPriority,refreshFcmStatus,assistantAsk:askAssistant,voiceInput,
  previousCompletedTerm:()=>{Object.assign(state,previousCompletedTerm());return go('billing')},
  currentTerm:()=>{// Bounded and editable term ledgers. Filters survive a refresh, but unsaved values do not.
