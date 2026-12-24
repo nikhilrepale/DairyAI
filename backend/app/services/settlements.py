@@ -48,6 +48,8 @@ class SettlementService:
         self._segment_cache = {}
         self._dairy_name = None
         self._rule_books = {}
+        from .kapat import KapatBook
+        self._kapat = KapatBook(db,dairy_id)
 
     def recovery_priority(self):
         if self._recovery_priority is None:
@@ -107,8 +109,12 @@ class SettlementService:
             farmer_rate = dec(profile.bachat_per_litre) if profile else ZERO
             effective_from = profile.financial_effective_from if profile else None
             agreement = next((r for r in reversed(agreements) if r.effective_from <= row_day),None)
+            managed = self._kapat.at(row_day)
             if override is not None:
                 rate = override
+            elif managed is not None:
+                from .kapat import managed_anamat
+                rate = managed_anamat(managed,row_day,agreements,profile)
             elif agreement is not None:
                 rate = agreement.per_litre  # zero is an explicit opt-out
             elif not agreements and farmer_rate > ZERO and (effective_from is None or effective_from <= row_day):
@@ -225,6 +231,7 @@ class SettlementService:
         annual = dec(policy.annual_interest_rate) if policy and policy.interest_enabled else ZERO
         duration=Decimal((segment[1]-segment[0]).days+1 if segment else (end-start).days+1)
         basis=Decimal(360 if policy and policy.day_count_convention == 'ACTUAL_360' else 365)
+        managed = self._kapat.at(start)
         for adv in advances:
             installment = ZERO if early else min(cash(adv.outstanding), cash(adv.installment))
             # New advances only accrue from their actual issue date.
@@ -236,6 +243,14 @@ class SettlementService:
                                 * effective_days / duration)
             else:
                 interest = cash(interest_basis * annual / Decimal(100) * effective_days / basis)
+            if managed is not None:
+                from .kapat import interest_for
+                if not managed.has('advance'):
+                    installment = ZERO
+                interest = cash(interest_for(managed, principal=dec(adv.principal),
+                    outstanding=dec(adv.outstanding),
+                    override=dec(adv.term_interest_rate) if adv.term_interest_rate is not None else None,
+                    days=effective_days,duration=duration))
             planned.append({'advance_id':adv.id,'installment':str(installment),
                             'interest':str(interest),'opening_principal':str(cash(adv.outstanding))})
         # Recover only the unpaid lots from the latest finalized snapshot.

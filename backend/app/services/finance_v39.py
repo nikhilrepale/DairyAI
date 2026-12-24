@@ -24,6 +24,8 @@ def selected_at(rules, day):
 class TermAdjustments:
     def __init__(self, db, dairy_id: int, start: date, end: date):
         self.db, self.dairy_id, self.start, self.end = db, dairy_id, start, end
+        from .kapat import KapatBook
+        self.kapat = KapatBook(db,dairy_id)
         from .billing_segments import segment_info
         segment=segment_info(db,dairy_id,start,end)
         self.fee_start=segment[0] if segment and segment[2] else start
@@ -74,6 +76,9 @@ class TermAdjustments:
             date_value = date.fromisoformat(row['date'])
             rule = selected_at(rules, date_value)
             per_litre = dec(override) if override is not None else dec(rule.per_litre) if rule else ZERO
+            managed = self.kapat.at(date_value)
+            if managed is not None and not managed.has('difference'):
+                per_litre = ZERO
             difference = cash(dec(row['litres']) * per_litre)
             # A negative differential must not exceed the milk value on a collection.
             if difference < -cash(row['amount']):
@@ -89,7 +94,11 @@ class TermAdjustments:
         litres, amount = ZERO, ZERO
         used = {}
         for line in milk_rows:
-            rule = selected_at(self.ghasara_rules[farmer_id], date.fromisoformat(line['date']))
+            day = date.fromisoformat(line['date'])
+            managed = self.kapat.at(day)
+            if managed is not None and not managed.has('quantity'):
+                continue
+            rule = selected_at(self.ghasara_rules[farmer_id], day)
             if not rule or not rule.deduction_litres:
                 continue
             ratio = dec(rule.deduction_litres) / dec(rule.base_litres)
@@ -114,6 +123,9 @@ class TermAdjustments:
         if self.pricing and self.pricing.collection_cycle != "LEGACY" and not override:
             default_fee = ZERO  # individual accepted fee rule is required for new plans
         fee_due = cash(override.fee if override else default_fee) if dec(litres if fee_litres is None else fee_litres) > 0 else ZERO
+        managed = self.kapat.at(self.fee_start)
+        if managed is not None and not managed.has('digital'):
+            fee_due = ZERO
         # Never send money to platform that has not actually been withheld from an eligible payout.
         fee_collected = min(fee_due, max(ZERO, before_fee))
         fee_uncollected = cash(fee_due - fee_collected)

@@ -69,6 +69,15 @@ def save_profile_difference(db, context, farmer_id, body: ProfileDifferenceIn):
         raise HTTPException(403, 'Only the owner can change milk rate difference')
     db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
     day = max(date.today(), datetime.now(ZoneInfo('Asia/Kolkata')).date())
+    from ..services.kapat import at, start_for
+    next_term=start_for(db,context.dairy.id)
+    if at(db,context.dairy.id,next_term) is not None:
+        row=db.query(FarmerMilkDifference).filter_by(dairy_id=context.dairy.id,customer_id=farmer_id,effective_from=next_term).first()
+        if row:
+            row.per_litre=body.per_litre
+            record_audit(db,context.dairy.id,context.user.id,'milk_difference_set','customer',farmer_id,{'effective_from':str(next_term),'per_litre':str(body.per_litre)})
+            return row
+        return add_difference_rule(db,context,farmer_id,DifferenceIn(effective_from=next_term,per_litre=body.per_litre,note='Farmer profile rate adjustment'))
     effective = body.effective_from
     if effective is None:
         frozen = db.query(func.max(BillingPeriod.end_date)).filter_by(

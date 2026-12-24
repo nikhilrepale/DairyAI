@@ -1255,6 +1255,13 @@ def get_bakshis_policy(context:OwnerDep,db:Session=Depends(get_db)):
     from ..services.billing_segments import open_segment
     did=context.dairy.id
     day=today()
+    from ..services.kapat import at, start_for
+    managed=at(db,did,start_for(db,did))
+    if managed is not None:
+        return {'managed':True,'per_litre':str(managed.bonus_rate if managed.has('bonus') else 0),
+            'chart_basis':managed.chart_basis,'effective_from':str(start_for(db,did)),
+            'next_allowed_from':str(start_for(db,did)), 'active_rule':None,'scheduled_rules':[],
+            'open_term':{'available':False}}
     rules=db.query(DairyBakshisRule).filter_by(dairy_id=did).order_by(DairyBakshisRule.effective_from.desc()).all()
     row=rules[0] if rules else None
     # Consecutive identical rows are one continuously effective rate. This
@@ -1296,6 +1303,9 @@ def apply_open_term_policy(body:OpenTermPolicyIn,context:OwnerDep,db:Session=Dep
 
 @router.put('/bakshis-policy')
 def put_bakshis_policy(body:BakshisPolicyIn,context:OwnerDep,db:Session=Depends(get_db)):
+    from ..services.kapat import at, start_for
+    if at(db,context.dairy.id,start_for(db,context.dairy.id)) is not None:
+        raise HTTPException(409,'Bonus policy is managed by the platform administrator')
     from ..models import DairyBakshisRule,Dairy,BillingPeriod,V3MilkCollection,V3MilkValuation
     from ..services.bakshis import today
     did=context.dairy.id

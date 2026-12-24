@@ -51,9 +51,7 @@ def scoped(db,model,did,ids):
         fail('Record not found in this dairy',404)
 
 def support(db,did):
-    grant=db.get(DairyRuleAccess,did)
-    if not grant or not grant.support_until or grant.support_until<india_today():
-        fail('Owner must first enable temporary rule support',403)
+    lock(db,did)  # Platform administrators administer dairy policy directly.
 
 def rows(db,did):
     return db.query(DairyRuleVersion).filter_by(dairy_id=did).order_by(DairyRuleVersion.rule_key,DairyRuleVersion.revision).all()
@@ -74,7 +72,7 @@ def config(db,did,admin=False,include_farmers=True):
         charts=[dict(id=x.id,name=x.name,milk_type=x.milk_type,version=x.version) for x in db.query(MilkRateChart).filter_by(dairy_id=did,purpose='PURCHASE').filter(MilkRateChart.status!='DRAFT').order_by(MilkRateChart.version.desc())],
         open_start=start.isoformat(),term_end=term_for(start)[1].isoformat(),
         today=india_today().isoformat(),support_until=g.support_until.isoformat() if g and g.support_until else None,
-        standard_labels=LABELS,presentation=p.settings if p else {}, basic_rules=BASIC, ui=preferences(db,did))
+        standard_labels=LABELS,presentation=p.settings if p else {}, basic_rules=BASIC, ui=preferences(db,did), kapat=kapat_state(db,did))
 
 class Draft(BaseModel):
     rule_key: str | None = None
@@ -190,6 +188,7 @@ def owner_config(context:OwnerDep,db:Session=Depends(get_db)):
 
 @router.post('/draft')
 def owner_draft(body:Draft,context:OwnerDep,db:Session=Depends(get_db)):
+    if db.query(DairyKapatVersion.id).filter_by(dairy_id=context.dairy.id).first():fail('Contact the platform administrator for rule configuration',403)
     return draft(db,context.dairy.id,context.user.id,body)
 
 @router.post('/preview')
@@ -202,7 +201,9 @@ def admin_config(dairy_id:int,admin:PlatformDep,db:Session=Depends(get_db)):
 
 @platform_router.post('/draft')
 def admin_draft(dairy_id:int,body:Draft,admin:PlatformDep,db:Session=Depends(get_db)):
-    lock(db,dairy_id);support(db,dairy_id);return draft(db,dairy_id,admin.id,body)
+    lock(db,dairy_id);support(db,dairy_id)
+    if body.effective_from<start_for(db,dairy_id,pending(db,dairy_id)):fail('Admin rule changes start from the next bill')
+    return draft(db,dairy_id,admin.id,body)
 
 @platform_router.post('/preview')
 def admin_preview(dairy_id:int,body:Preview,admin:PlatformDep,db:Session=Depends(get_db)):
@@ -210,9 +211,22 @@ def admin_preview(dairy_id:int,body:Preview,admin:PlatformDep,db:Session=Depends
 
 class Approval(BaseModel):
     digest: str
+    approval_note: str = Field(default="",max_length=500)
 @router.post('/activate/{rule_id}')
 def activate(rule_id:int,body:Approval,context:OwnerDep,db:Session=Depends(get_db)):
-    did=context.dairy.id;lock(db,did)
+    did=context.dairy.id
+    if db.query(DairyKapatVersion.id).filter_by(dairy_id=did).first():fail('Contact platform administrator to publish rules',403)
+    return activate_rule(db,did,context.user.id,rule_id,body)
+
+@platform_router.post('/activate/{rule_id}')
+def admin_activate(rule_id:int,dairy_id:int,body:Approval,admin:PlatformDep,db:Session=Depends(get_db)):
+    if len(body.approval_note.strip())<5:fail('Record owner approval')
+    row=db.query(DairyRuleVersion).filter_by(id=rule_id,dairy_id=dairy_id,status='DRAFT').first()
+    if row and row.effective_from<start_for(db,dairy_id,pending(db,dairy_id)):fail('Create a new draft for the next bill')
+    return activate_rule(db,dairy_id,admin.id,rule_id,body)
+
+def activate_rule(db,did,uid,rule_id,body):
+    lock(db,did)
     row=db.query(DairyRuleVersion).filter_by(id=rule_id,dairy_id=did,status='DRAFT').first()
     if not row: fail('Draft not found',404)
     check_date(db,did,row.effective_from)
@@ -247,12 +261,19 @@ def activate(rule_id:int,body:Approval,context:OwnerDep,db:Session=Depends(get_d
         for o in by_farmer.values():
             try: resolve_rule(sp,None,o.settings)
             except ValueError as e: fail(str(e))
-    row.status='ACTIVE';row.approved_by=context.user.id
-    record_audit(db,did,context.user.id,'RULE_ACTIVATE','dairy_rule',row.id,serialize(row))
+    from ..services.kapat import KapatBook
+    basic={'ANAMAT':'anamat','QUANTITY':'quantity','RATE':'bonus'}.get(sp.kind)
+    if sp.enabled and basic:
+        book=KapatBook(db,did)
+        specs=[book.at(row.effective_from)]+[s for day,s in book.rows if day>row.effective_from]
+        if any(s and s.has(basic) for s in specs):fail('This calculation already has an enabled basic rule',409)
+    row.status='ACTIVE';row.approved_by=uid
+    record_audit(db,did,uid,'RULE_ACTIVATE','dairy_rule',row.id,{**serialize(row),'approval_note':body.approval_note})
     db.commit();return serialize(row)
 
 @router.delete('/draft/{rule_id}')
 def discard(rule_id:int,context:OwnerDep,db:Session=Depends(get_db)):
+    if db.query(DairyKapatVersion.id).filter_by(dairy_id=context.dairy.id).first():fail('Contact the platform administrator for rule configuration',403)
     did=context.dairy.id;lock(db,did)
     row=db.query(DairyRuleVersion).filter_by(id=rule_id,dairy_id=did,status='DRAFT').first()
     if not row:fail('Draft not found',404)
@@ -271,6 +292,7 @@ class Grant(BaseModel):
     days:int=Field(ge=0,le=30)
 @router.put('/support')
 def grant(body:Grant,context:OwnerDep,db:Session=Depends(get_db)):
+    if db.query(DairyKapatVersion.id).filter_by(dairy_id=context.dairy.id).first():fail('Contact the platform administrator for rule configuration',403)
     did=context.dairy.id;lock(db,did)
     row=db.get(DairyRuleAccess,did) or DairyRuleAccess(dairy_id=did)
     row.support_until=india_today()+timedelta(days=body.days-1) if body.days else None
@@ -282,6 +304,7 @@ class Group(BaseModel):
     name:str=Field(min_length=1,max_length=100)
 @router.post('/groups')
 def group_create(body:Group,context:OwnerDep,db:Session=Depends(get_db)):
+    if db.query(DairyKapatVersion.id).filter_by(dairy_id=context.dairy.id).first():fail('Contact the platform administrator for rule configuration',403)
     did=context.dairy.id;lock(db,did);name=body.name.strip()
     if not name:fail('Group name required')
     if db.query(DairyRuleGroup).filter_by(dairy_id=did,name=name).first():fail('Group already exists',409)
@@ -295,6 +318,7 @@ class Assignment(BaseModel):
     effective_from:date
 @router.put('/assignments')
 def assign(body:Assignment,context:OwnerDep,db:Session=Depends(get_db)):
+    if db.query(DairyKapatVersion.id).filter_by(dairy_id=context.dairy.id).first():fail('Contact the platform administrator for rule configuration',403)
     did=context.dairy.id;lock(db,did);check_date(db,did,body.effective_from)
     scoped(db,Customer,did,body.farmer_ids);scoped(db,DairyRuleGroup,did,[body.group_id] if body.group_id else [])
     for fid in set(body.farmer_ids):
@@ -313,11 +337,21 @@ def farmer_config(farmer_id:int,context:OwnerDep,db:Session=Depends(get_db)):
     did=context.dairy.id;scoped(db,Customer,did,[farmer_id])
     data=config(db,did,include_farmers=False)
     data.pop('farmers')
+    from ..models import FarmerAnamatRule, FarmerMasterProfile
+    from ..services.kapat import managed_anamat
+    day=date.fromisoformat(data['kapat']['next_start'])
+    spec=kapat_at(db,did,day)
+    if spec is not None:
+        agreements=db.query(FarmerAnamatRule).filter_by(dairy_id=did,farmer_id=farmer_id).order_by(FarmerAnamatRule.effective_from).all()
+        profile=db.query(FarmerMasterProfile).filter_by(dairy_id=did,farmer_id=farmer_id).first()
+        data['farmer_anamat_rate']=str(managed_anamat(spec,day,agreements,profile))
+        data['farmer_anamat_inherited']=not any(r.effective_from<=day for r in agreements) and not (not agreements and profile and profile.bachat_per_litre>0)
     data['assignments']=[dict(group_id=r.group_id,effective_from=str(r.effective_from)) for r in db.query(DairyRuleAssignment).filter_by(dairy_id=did,farmer_id=farmer_id).order_by(DairyRuleAssignment.effective_from)]
     data['overrides']=[dict(rule_key=r.rule_key,effective_from=str(r.effective_from),**r.settings) for r in db.query(DairyRuleOverride).filter_by(dairy_id=did,farmer_id=farmer_id).order_by(DairyRuleOverride.effective_from)]
     return data
 def checked_override(db,did,body):
     check_date(db,did,body.effective_from)
+    if db.query(DairyKapatVersion.id).filter_by(dairy_id=did).first() and body.effective_from<start_for(db,did):fail('Farmer deduction changes apply from the next bill')
     rule=db.query(DairyRuleVersion).filter_by(dairy_id=did,rule_key=body.rule_key,status='ACTIVE').filter(DairyRuleVersion.effective_from<=body.effective_from).order_by(DairyRuleVersion.effective_from.desc(),DairyRuleVersion.revision.desc()).first()
     if not rule:fail('No approved rule effective on this date')
     sp=RuleSpec.model_validate(rule.definition)
@@ -376,6 +410,7 @@ class UISettings(BaseModel):
 
 @router.put('/workspace')
 def save_workspace(body:UISettings,context:OwnerDep,db:Session=Depends(get_db)):
+    if db.query(DairyKapatVersion.id).filter_by(dairy_id=context.dairy.id).first():fail('Contact the platform administrator for rule configuration',403)
     did=context.dairy.id;lock(db,did)
     allowed=set(body.basic)|{r.rule_key for r,sp in policy_rows(db,did,max(open_start(db,did),india_today()))}
     if set(body.basic)-set(BASIC) or set(body.mobile)-allowed or len(set(body.mobile))!=len(body.mobile) or len(set(body.basic))!=len(body.basic):
@@ -396,6 +431,7 @@ class Presentation(BaseModel):
     standard:dict[str,Display]
 @router.put('/presentation')
 def presentation(body:Presentation,context:OwnerDep,db:Session=Depends(get_db)):
+    if db.query(DairyKapatVersion.id).filter_by(dairy_id=context.dairy.id).first():fail('Contact the platform administrator for rule configuration',403)
     did=context.dairy.id;lock(db,did);check_date(db,did,body.effective_from)
     if set(body.standard)-set(LABELS):fail('Unknown standard deduction')
     data={'standard':{k:v.model_dump() for k,v in body.standard.items()}}
@@ -446,3 +482,100 @@ def release(body:AccountChange,context:OwnerDep,db:Session=Depends(get_db)):
     r.amount=body.amount;db.add(r)
     record_audit(db,did,context.user.id,'RULE_RELEASE_DRAFT','farmer',body.farmer_id,body.model_dump(mode='json'));db.commit()
     return {'saved':True,'term_start':str(start),'term_end':str(end)}
+
+# Administrative setup is distinct from the custom-rule workspace. Existing
+# dairies have no onboarding flag and retain their current access/calculations.
+from ..services.kapat import KapatSpec, at as kapat_at, start_for, pending
+from ..services.kapat_preview import KapatPreview, kapat_preview
+from ..models import DairyKapatVersion
+from ..schemas import MilkRateChartIn
+from ..services.rate_charts import RateChartError
+
+def kapat_state(db,did):
+    access=db.get(DairyRuleAccess,did)
+    initial=pending(db,did)
+    day=start_for(db,did,initial)
+    row=db.query(DairyKapatVersion).filter_by(dairy_id=did).order_by(
+        DairyKapatVersion.effective_from.desc(),DairyKapatVersion.id.desc()).first()
+    return dict(managed=bool(row),pending=initial,next_start=str(day),
+        definition=row.definition if row else None,
+        effective_from=str(row.effective_from) if row else None,
+        current=(spec.model_dump(mode='json') if (spec:=kapat_at(db,did,india_today())) else None),
+        onboarding=access.onboarding if access else None)
+
+class KapatApproval(KapatPreview):
+    digest: str
+    approval_note: str = Field(min_length=5,max_length=500)
+    owner_confirmed: bool
+    setup_confirmed: bool = False
+
+@platform_router.get('/kapat')
+def admin_kapat(dairy_id:int,admin:PlatformDep,db:Session=Depends(get_db)):
+    lock(db,dairy_id)
+    return kapat_state(db,dairy_id)
+
+@platform_router.post('/kapat/chart')
+def onboarding_chart(dairy_id:int,body:MilkRateChartIn,admin:PlatformDep,db:Session=Depends(get_db)):
+    lock(db,dairy_id)
+    if not pending(db,dairy_id): fail('Use the existing rate-chart workflow for an operational dairy',409)
+    if body.purpose!='PURCHASE' or body.effective_from!=start_for(db,dairy_id,True):
+        fail('Initial purchase chart must start from the first open term')
+    try:
+        service=RateChartService(db,dairy_id,admin.id)
+        chart=service.create_draft(body.model_dump())
+        service.activate(chart.id)
+    except RateChartError as exc: fail(str(exc))
+    record_audit(db,dairy_id,admin.id,'KAPAT_ONBOARDING_CHART','milk_rate_chart',chart.id,{'name':chart.name})
+    db.commit()
+    return {'id':chart.id}
+
+@platform_router.post('/kapat/preview')
+def admin_kapat_preview(dairy_id:int,body:KapatPreview,admin:PlatformDep,db:Session=Depends(get_db)):
+    lock(db,dairy_id);return kapat_preview(db,dairy_id,body)
+
+@platform_router.post('/kapat/publish')
+def publish_kapat(dairy_id:int,body:KapatApproval,admin:PlatformDep,db:Session=Depends(get_db)):
+    lock(db,dairy_id)
+    initial=pending(db,dairy_id)
+    result=kapat_preview(db,dairy_id,body)
+    if result['digest']!=body.digest:fail('Preview the current setup again',409)
+    if not body.owner_confirmed or not body.approval_note.strip():fail('Record the owner approval before publishing')
+    if initial and (not body.setup_confirmed or not body.chart_id):
+        fail('Confirm the dairy setup and select its actual purchase chart')
+    effective=date.fromisoformat(result['effective_from'])
+    future=db.query(DairyKapatVersion.id).filter_by(dairy_id=dairy_id).filter(DairyKapatVersion.effective_from>effective).first()
+    if future:fail('A later policy is already scheduled',409)
+    row=DairyKapatVersion(dairy_id=dairy_id,effective_from=effective,
+        definition=body.definition.model_dump(mode='json'),approved_by=admin.id,approval_note=body.approval_note.strip())
+    db.add(row);db.flush()
+    access=db.get(DairyRuleAccess,dairy_id) or DairyRuleAccess(dairy_id=dairy_id)
+    access.ui_settings={'basic':body.definition.enabled,'mobile':['anamat','difference','interest']}
+    if initial:
+        access.onboarding={'ready':True,'approved_by':admin.id,'version_id':row.id,
+            'chart_id':body.chart_id,'approval_note':body.approval_note.strip(),'effective_from':str(effective)}
+    db.add(access)
+    record_audit(db,dairy_id,admin.id,'KAPAT_PUBLISH','dairy',dairy_id,
+        {'version_id':row.id,'effective_from':str(effective),'definition':row.definition,'approval_note':row.approval_note})
+    db.commit()
+    return kapat_state(db,dairy_id)
+
+@router.get('/kapat')
+def owner_kapat(context:OwnerDep,db:Session=Depends(get_db)):
+    return kapat_state(db,context.dairy.id)
+
+class InterestChange(BaseModel):
+    rate: Decimal = Field(ge=0,le=100,decimal_places=4)
+
+@router.put('/kapat/interest')
+def owner_interest(body:InterestChange,context:OwnerDep,db:Session=Depends(get_db)):
+    did=context.dairy.id;lock(db,did)
+    day=start_for(db,did);spec=kapat_at(db,did,day)
+    if not spec or not spec.has('interest'):fail('Interest is not enabled by your administrator',409)
+    if db.query(DairyKapatVersion.id).filter_by(dairy_id=did).filter(DairyKapatVersion.effective_from>day).first():
+        fail('A later policy is already scheduled',409)
+    spec.interest_rate=body.rate
+    row=DairyKapatVersion(dairy_id=did,effective_from=day,definition=spec.model_dump(mode='json'),
+        approved_by=context.user.id,approval_note='Owner changed permitted dairy default interest rate')
+    db.add(row);db.flush()
+    record_audit(db,did,context.user.id,'KAPAT_INTEREST','dairy',did,{'version_id':row.id,'rate':str(body.rate),'effective_from':str(day)})
+    db.commit();return kapat_state(db,did)

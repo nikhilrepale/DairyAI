@@ -36,12 +36,17 @@ def summary(spec,payout):
 def directory(db,did,day,items):
     """Only visible-page assignments, in bounded queries; preserve legacy fields."""
     from sqlalchemy import func
+    from .kapat import at, managed_anamat
+    from ..models import FarmerAnamatRule, FarmerMasterProfile
+    spec=at(db,did,day)
     prefs=preferences(db,did)
     policies=policy_rows(db,did,day)
-    columns=[{'key':k,'label':BASIC[k]} for k in prefs['basic'] if k in BASIC]
+    enabled=set(spec.enabled if spec else BASIC)
+    columns=[{'key':k,'label':('व्याज' if k=='interest' else BASIC[k]),'mobile_only':k not in enabled} for k in DEFAULT_MOBILE]
+    columns.extend({'key':k,'label':BASIC[k]} for k in DEFAULT_BASIC if k in enabled and k not in DEFAULT_MOBILE)
     columns.extend({'key':r.rule_key,'label':sp.name} for r,sp in policies)
     keys={c['key'] for c in columns}
-    mobile=[k for k in prefs['mobile'] if k in keys][:3]
+    mobile=DEFAULT_MOBILE
     for c in columns: c['mobile']=c['key'] in mobile
     ids=[i['id'] for i in items]
     if not ids:return columns
@@ -55,6 +60,11 @@ def directory(db,did,day,items):
         for r in db.query(FarmerLitreGhasara).filter(FarmerLitreGhasara.dairy_id==did,FarmerLitreGhasara.customer_id.in_(ids),FarmerLitreGhasara.effective_from<=day).order_by(FarmerLitreGhasara.effective_from):
             ghat[r.customer_id].append(r)
     advances=dict(db.query(Advance.customer_id,func.sum(Advance.installment)).filter(Advance.dairy_id==did,Advance.customer_id.in_(ids),Advance.outstanding>0).group_by(Advance.customer_id)) if 'advance' in keys else {}
+    agreements=defaultdict(list);profiles={}
+    if spec:
+        for r in db.query(FarmerAnamatRule).filter(FarmerAnamatRule.dairy_id==did,FarmerAnamatRule.farmer_id.in_(ids)).order_by(FarmerAnamatRule.effective_from):
+            agreements[r.farmer_id].append(r)
+        profiles={r.farmer_id:r for r in db.query(FarmerMasterProfile).filter(FarmerMasterProfile.dairy_id==did,FarmerMasterProfile.farmer_id.in_(ids))}
     for item in items:
         fid=item['id']; assignment=latest(assignments[fid],day); gid=assignment.group_id if assignment else None
         q=latest(ghat[fid],day)
@@ -64,6 +74,14 @@ def directory(db,did,day,items):
                 'bonus':{'IMMEDIATE':'नियमित बिल','DEFERRED':'दिवाळी','NONE':'लागू नाही'}[item['bakshis_mode']],
                 'quantity':number(q.deduction_litres)+' / '+number(q.base_litres)+' लि.' if q and q.deduction_litres else '—',
                 'advance':'₹'+number(advances.get(fid,0)), 'digital':'डेअरी नियम'}
+        if spec:
+            a=managed_anamat(spec,day,agreements[fid],profiles.get(fid))
+            values['anamat']='₹'+number(a)+'/लि.'
+            if item['term_interest_rate'] is None:
+                values['interest']=number(spec.interest_rate)+'%'+('/वर्ष' if spec.interest_basis=='ANNUAL' else '/बिल')
+            values['bonus']={'IMMEDIATE':'नियमित बिल','DEFERRED':'दिवाळी','NONE':'लागू नाही'}[spec.bonus_choice(a,item['bakshis_mode'])]
+            for key in BASIC:
+                if not spec.has(key):values[key]='—'
         for r,sp in policies:
             scope=(not sp.farmer_ids or fid in sp.farmer_ids) and (not sp.center_ids or item['center_id'] in sp.center_ids) and (not sp.group_ids or gid in sp.group_ids)
             o=latest(overrides[(fid,r.rule_key)],day)

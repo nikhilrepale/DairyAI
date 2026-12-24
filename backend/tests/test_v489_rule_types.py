@@ -91,8 +91,8 @@ def test_directory_projection_is_tenant_scoped_and_never_changes_billing():
         db.add(DairyRuleAccess(dairy_id=d.id,ui_settings={'basic':['anamat'],'mobile':['custom-bonus','anamat']}));db.commit()
         items=[dict(id=a.id,bachat_per_litre='2',difference_per_litre='0',term_interest_rate=None,bakshis_mode='NONE',center_id=None)]
         columns=directory(db,d.id,START,items)
-        assert {c['key'] for c in columns}=={'anamat','custom-bonus'}
-        assert all(c['mobile'] for c in columns)
+        assert {c['key'] for c in columns}=={'anamat','difference','interest','bonus','quantity','advance','digital','custom-bonus'}
+        assert {c['key'] for c in columns if c['mobile']}=={'anamat','difference','interest'}
         assert 'Diwali' in items[0]['rule_values']['custom-bonus'] and '1.5' in items[0]['rule_values']['custom-bonus']
         assert 'custom-bonus' not in [c['key'] for c in directory(db,other.id,START,[])]
         assert preferences(db,other.id)['basic']!=['anamat']

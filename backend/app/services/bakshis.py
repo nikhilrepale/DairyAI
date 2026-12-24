@@ -25,7 +25,7 @@ def farmer_rule(db, did, fid, day):
     ).order_by(FarmerBakshisRule.effective_from.desc()).first()
 
 
-def quote(db, row, chart_rate, litres, valuation=None, *, rules=None):
+def quote(db, row, chart_rate, litres, valuation=None, *, rules=None, managed=True):
     """New milk: gross premium for both opted-in modes, deferred mode withholds it.
     NULL adjustment denotes an existing pre-v473 valuation; preserve its terms.
     """
@@ -54,6 +54,16 @@ def quote(db, row, chart_rate, litres, valuation=None, *, rules=None):
         elif enabled and mode == 'NONE' and dairy.chart_basis == 'GROSS':
             adjustment = -dec(dairy.per_litre)
         defer = enabled and mode == 'DEFERRED'
+        if managed:
+            from .kapat import at, anamat_for_farmer
+            spec = at(db,row.dairy_id,row.collection_date)
+            if spec is not None and cow:
+                mode = spec.bonus_choice(anamat_for_farmer(db,row.dairy_id,row.farmer_id,row.collection_date,spec)
+                    if spec.bonus_mode == 'AUTO_ANAMAT' else ZERO, mode)
+                premium = spec.bonus_rate if spec.has('bonus') else ZERO
+                bonus = premium if mode in ('IMMEDIATE','DEFERRED') else ZERO
+                adjustment = bonus if spec.chart_basis == 'BASE' else (-premium if mode == 'NONE' else ZERO)
+                defer = mode == 'DEFERRED' and bonus > ZERO
         add = adjustment > ZERO
     rate = dec(chart_rate) + (dec(adjustment) if adjustment is not None else bonus if add else ZERO)
     held = cash(dec(litres) * bonus) if defer else ZERO

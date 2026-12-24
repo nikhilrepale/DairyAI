@@ -117,12 +117,11 @@ def test_scope_and_support(fx,clock):
     alien=Customer(dairy_id=other.id,code='1',name='Other');db.add(alien);db.commit()
     with pytest.raises(HTTPException):
         rules.owner_draft(rules.Draft(effective_from=START,definition=spec('DEDUCTION','1',farmer_ids=[alien.id])),ctx,db)
-    with pytest.raises(HTTPException) as exc:rules.admin_config(ctx.dairy.id,SimpleNamespace(id=ctx.user.id),db)
-    assert exc.value.status_code==403
+    assert rules.admin_config(ctx.dairy.id,SimpleNamespace(id=ctx.user.id),db)['farmers'][0]['name']==f.code
     rules.grant(rules.Grant(days=7),ctx,db)
     assert rules.admin_config(ctx.dairy.id,SimpleNamespace(id=ctx.user.id),db)['farmers'][0]['name']==f.code
     rules.grant(rules.Grant(days=0),ctx,db)
-    with pytest.raises(HTTPException):rules.admin_config(ctx.dairy.id,SimpleNamespace(id=ctx.user.id),db)
+    assert rules.admin_config(ctx.dairy.id,SimpleNamespace(id=ctx.user.id),db)['farmers'][0]['name']==f.code
 
 def test_group_payout_farmer_override_and_date(fx,clock):
     db,ctx,a=fx

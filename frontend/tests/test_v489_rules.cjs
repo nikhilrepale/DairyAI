@@ -4,7 +4,7 @@ const script=fs.readFileSync(path.join(__dirname,'../ecosystem/business-rules.js
 const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
 const css=fs.readFileSync(path.join(__dirname,'../ecosystem/business-rules.css'),'utf8');
 const ctx=vm.createContext({window:{}});
-vm.runInContext(script.replace('root.DairyAIRules=Object.freeze({mount,farmer});','root.DairyAIRules=Object.freeze({mount,farmer,ruleTypeOptions,typeChoice,ruleAmountLabel});'),ctx);
+vm.runInContext(script.replace('root.DairyAIRules=Object.freeze({mount,farmer,adminSetup});','root.DairyAIRules=Object.freeze({mount,farmer,ruleTypeOptions,typeChoice,ruleAmountLabel});'),ctx);
 const rules=ctx.window.DairyAIRules;
 test('rule-specific category options and defaults are independent',()=>{
  const sp={assignment_required:true,variants:{now:{name:'Regular'},later:{name:'Diwali'}}};

@@ -27,11 +27,11 @@ return `<div class="br-receipt"><div class="br-receipt-head"><b>दूध बि
 <div class="br-grid br-summary"><div>मूळ दूध रक्कम<br><b>₹${l.number(data.original_amount)}</b></div><div>बदलानंतर देय<br><b>₹${l.number(b.payable)}</b></div></div>${l.milkTable(b.milk_lines,b.start,b.end)}
 <p class="br-total">एकूण दूध <b>${esc(b.litres)} लि.</b></p>${Number(b.billable_litres)!==Number(b.litres)?`<p class="br-total">देय दूध <b>${esc(b.billable_litres)} लि.</b></p>`:''}${l.financeTable(b.bill_breakdown,b)}</div>${Number(data.owner_reserve)?`<p class="br-note">फक्त मालकासाठी · राखीव ₹${l.number(data.owner_reserve)} (शेतकऱ्याच्या नियमित बिलात दाखवले जात नाही)</p>`:''}`;
 }
-async function mount(host,{api,base='/api/v2/rules',admin=false,initialTab='rules'}){
+async function mount(host,{api,base='/api/v2/rules',admin=false,initialTab='rules',legacyPolicy=null}){
  host.classList.add('br-workspace');host.innerHTML='<p>माहिती येत आहे…</p>';
  let d,selected=new Set(),tab=initialTab,editing=null,previewResult=null,previewSeq=0,previewTimer=null;
  const request=(path='',method='GET',body)=>api(base+path,method,body);
- try{d=await request()}catch(e){host.textContent=e.message;return}
+ try{d=await request();if(admin&&d.kapat?.next_start)d.open_start=d.kapat.next_start}catch(e){host.textContent=e.message;return}
  if(!host.isConnected)return;
  selected=new Set(latest(d.rules,d.open_start).filter(r=>r.definition.enabled).map(r=>r.id));
  const tabs={rules:'नियम',preview:'बिल नमुना',...(admin?{}:{accounts:'बाकी / वाटप'})};
@@ -46,9 +46,20 @@ async function mount(host,{api,base='/api/v2/rules',admin=false,initialTab='rule
  if(tab==='setup')renderSetup(content);
  if(tab==='types')renderTypes(content);
  };
- const refresh=async()=>{d=await request();render()};
+ const refresh=async()=>{d=await request();if(admin&&d.kapat?.next_start)d.open_start=d.kapat.next_start;render()};
  function renderRules(h){
  const active=latest(d.rules),drafts=d.rules.filter(r=>r.status==='DRAFT');
+ if(!admin){
+  const k=d.kapat||{},sp=k.definition,keys=sp?.enabled||Object.keys(d.basic_rules||{});
+  h.innerHTML=section('कपात',`<p class="br-note">डेअरीसाठी मंजूर कपात. शेतकऱ्याचा वेगळा दर शेतकरी → कपात येथे बदला.</p>
+  ${keys.map(key=>`<div class="br-example-row"><b>${esc(d.basic_rules[key])}</b><span>${key==='anamat'&&sp?'₹'+esc(sp.anamat_rate)+'/लि.':key==='bonus'&&sp?'₹'+esc(sp.bonus_rate)+'/लि.':key==='interest'&&sp?esc(sp.interest_rate)+'% · '+(sp.interest_basis==='ANNUAL'?'वार्षिक':'प्रति बिल'):'लागू'}</span></div>`).join('')}
+  ${sp?.enabled.includes('bonus')?`<p class="br-note">${sp.bonus_mode==='AUTO_ANAMAT'?'अनामत असल्यास दिवाळीला; नसल्यास दूध दरात.':({MANUAL:'शेतकऱ्यानुसार',ALL_IMMEDIATE:'सर्वांना दूध दरात',ALL_DEFERRED:'सर्वांना दिवाळीला'})[sp.bonus_mode]}</p>`:''}
+  ${active.filter(r=>r.definition.enabled).map(r=>`<div class="br-example-row"><b>${esc(r.definition.name)}</b><span>लागू</span></div>`).join('')}
+  ${sp?.enabled.includes('interest')?`<form data-br-form="kapat-interest"><div class="br-grid">${num('rate','डेअरी व्याज दर (%)',sp.interest_rate)}<button>दर जतन करा</button></div><small>नवीन दर पुढील बिलापासून.</small></form>`:''}
+  ${k.effective_from?`<small>लागू: ${esc(k.effective_from)}</small>`:'<div data-legacy-policy></div>'}`);
+  if(!sp&&typeof legacyPolicy==='function')void legacyPolicy(h.querySelector('[data-legacy-policy]'));
+  return;
+ }
  if(editing){h.innerHTML='<div data-br-editor></div>';editor(h.firstElementChild,editing);return}
  h.innerHTML=section('डेअरीचे नियम',`<div class="br-actions br-top-actions">${btn('＋ नवीन नियम','new')}${!admin?btn('मूलभूत नियम निवडा','tab:setup'):''}</div>
  ${!admin?`<div class="br-basic-chips">${(d.ui?.basic||[]).map(k=>'<span>'+esc(d.basic_rules[k])+'</span>').join('')||'मूलभूत नियम निवडलेले नाहीत'}</div>`:''}
@@ -163,7 +174,7 @@ async function mount(host,{api,base='/api/v2/rules',admin=false,initialTab='rule
  const body={version_ids:[...selected],variant_keys:Object.fromEntries(d.rules.filter(r=>selected.has(r.id)&&v['variant_'+r.id]).map(r=>[r.rule_key,v['variant_'+r.id]])),...Object.fromEntries(['chart_id','farmer_id','group_id'].filter(k=>v[k]).map(k=>[k,Number(v[k])])),milk_type:v.milk_type,
  ...Object.fromEntries(['fat','snf','litres','standard_anamat','demo_debt'].map(k=>[k,v[k]]))};
  const result=await request('/preview','POST',body);if(!h.isConnected||seq!==previewSeq)return;previewResult=result;
- h.innerHTML=billView(result)+(!admin?Object.keys(result.activation_digests).map(id=>`<div class="br-approval"><b>${esc(d.rules.find(r=>r.id===Number(id))?.definition.name)}</b>${btn('नियम मंजूर करा','activate:'+id)}</div>`).join(''):'<p class="br-note">अंतिम मंजुरी डेअरी मालक देईल.</p>');
+ h.innerHTML=billView(result)+(admin?Object.keys(result.activation_digests).map(id=>`<div class="br-approval"><b>${esc(d.rules.find(r=>r.id===Number(id))?.definition.name)}</b>${btn('नियम मंजूर करा','activate:'+id)}</div>`).join(''):'');
  }
  function renderGroups(h){h.innerHTML=section('शेतकरी गट',`<form data-br-form="group" class="br-inline">${input('name','नवीन गटाचे नाव','','text','required') }<button>जोडा</button></form><p>${d.groups.map(g=>esc(g.name)).join(' · ')||'गट नाहीत'}</p><form data-br-form="assign">${select('group_id','गट',{'':'गट काढा',...obj(d.groups)},'')}${multi('farmer_ids','शेतकरी',d.farmers)}${dates(d)}<button>गट जतन करा</button></form>`)+section('शेतकरीनुसार नियम',`${select('farmer','शेतकरी निवडा',{'':'निवडा',...obj(d.farmers)},'')}<div data-br-farmer></div>`);
  h.querySelector('[name=farmer]').onchange=e=>{const fh=h.querySelector('[data-br-farmer]');if(e.target.value)void farmer(fh,{api,farmerId:Number(e.target.value)});else fh.innerHTML=''};
@@ -193,7 +204,7 @@ async function mount(host,{api,base='/api/v2/rules',admin=false,initialTab='rule
  if(action==='pick'){const r=d.rules.find(r=>r.id===Number(id));selected=new Set([...selected].filter(i=>d.rules.find(x=>x.id===i)?.rule_key!==r.rule_key));selected.add(r.id);tab='preview';render();return}
  b.disabled=true;
  if(action==='activate'){if(!previewResult?.activation_digests[id]||!confirm('या नियमाची गणना आणि लागू तारीख तपासली आहे? मंजूर केल्यावर खुल्या बिलांवर लागू होईल.'))return;
- await request('/activate/'+id,'POST',{digest:previewResult.activation_digests[id]});previewResult=null;tab='rules';await refresh();}
+ const approval_note=prompt('मालकाची मंजुरी संदर्भ / नोंद');if(!approval_note||approval_note.trim().length<5)return;await request('/activate/'+id,'POST',{digest:previewResult.activation_digests[id],approval_note});previewResult=null;tab='rules';await refresh();}
  if(action==='discard'){if(!confirm('हा मसुदा रद्द करायचा?'))return;await request('/draft/'+id,'DELETE');selected.delete(Number(id));await refresh();}
  if(action==='grant'||action==='revoke'){await request('/support','PUT',{days:action==='grant'?7:0});await refresh();host.querySelector('[data-br-status]').textContent=action==='grant'?'DairyAI मदत परवानगी ७ दिवसांसाठी जतन झाली. आणखी नियम तयार करण्यासाठी संपर्क करा.':'मदत बंद केली.';}
  }catch(e){error(host,e)}finally{b.disabled=false}};
@@ -210,6 +221,7 @@ async function mount(host,{api,base='/api/v2/rules',admin=false,initialTab='rule
  const r=await request('/draft','POST',{rule_key:editing?.rule_key||null,effective_from:v.effective_from,definition});
  selected=new Set([...selected].filter(id=>d.rules.find(x=>x.id===id)?.rule_key!==r.rule_key));selected.add(r.id);editing=null;tab='preview';await refresh();
  }else if(action==='preview'){await runPreview(f);return}
+ else if(action==='kapat-interest'){await request('/kapat/interest','PUT',{rate:v.rate});await refresh()}
  else if(action==='workspace'){await request('/workspace','PUT',{basic:new FormData(f).getAll('basic'),mobile:new FormData(f).getAll('mobile')});tab='rules';await refresh()}
  else if(action==='bulk-type'){const farmer_ids=new FormData(f).getAll('farmer_ids').map(Number);if(!farmer_ids.length)throw Error('शेतकरी निवडा');if(!confirm(farmer_ids.length+' शेतकऱ्यांसाठी नियम बदलायचा?'))return;const choice=v.choice;await request('/farmer-types','PUT',{farmer_ids,change:{rule_key:typeRule.rule_key,effective_from:v.effective_from,mode:choice.startsWith('type:')?'OVERRIDE':choice,variant_key:choice.startsWith('type:')?choice.slice(5):null,amount:choice==='OVERRIDE'?v.amount||null:null,base_litres:choice==='OVERRIDE'?v.base_litres||null:null}});tab='rules';await refresh()}
  else if(action==='group'){await request('/groups','POST',{name:v.name});await refresh()}
@@ -224,10 +236,10 @@ async function farmer(host,{api,farmerId,embedded=false,data=null}){
  const base='/api/v2/rules',url=base+'/farmers/'+farmerId;
  try{
  const d=data||await api(farmerId?url:base+'/profile-options');if(!host.isConnected)return;
- const day=d.open_start,reference=d.today>day?d.today:day,current=latest(d.rules,reference),rs=[...current,...latest(d.rules).filter(r=>!current.some(c=>c.rule_key===r.rule_key))].filter(r=>r.definition.enabled&&r.definition.allow_override);
+ const day=d.kapat?.next_start||d.open_start,reference=d.today>day?d.today:day,current=latest(d.rules,reference),rs=[...current,...latest(d.rules).filter(r=>!current.some(c=>c.rule_key===r.rule_key))].filter(r=>r.definition.enabled&&r.definition.allow_override);
  const a=(d.assignments||[]).filter(r=>r.effective_from<=reference).at(-1);
  const overrides=d.overrides||[];
- host.innerHTML=rs.length?`<div class="br-profile-head"><b>शेतकरी प्रकार / नियम</b><small>फक्त लागू प्रकार निवडा</small></div><form data-br-profile-rules>${rs.map(r=>{
+ host.innerHTML=rs.length?`<div class="br-profile-head"><b>शेतकरी प्रकार</b></div><form data-br-profile-rules>${rs.map(r=>{
   const sp=r.definition,asOf=r.effective_from>reference?r.effective_from:reference,o=overrides.filter(o=>o.rule_key===r.rule_key&&o.effective_from<=asOf).at(-1)||{},choices=ruleTypeOptions(sp);
   const choice=typeChoice(sp,o),legacyCustom=choice==='OVERRIDE'&&!choices.OVERRIDE;
   if(legacyCustom)choices.OVERRIDE='पूर्वीचा वेगळा दर';
@@ -237,8 +249,8 @@ async function farmer(host,{api,farmerId,embedded=false,data=null}){
   return `<div class="br-profile-rule" data-br-profile-rule="${esc(r.rule_key)}" data-br-initial="${esc(selected)}"><div class="br-profile-row">${select('choice',esc(sp.name),choices,selected)}</div>
   <div class="br-grid" data-br-individual ${selected==='OVERRIDE'?'':'hidden'}>${num('amount',ruleAmountLabel(sp),o.amount??'')}${sp.kind==='QUANTITY'?num('base_litres','प्रति (लि.)',o.base_litres??''):''}${sp.kind==='RATE'?select('payout','वाटप',{'':'मूळ पर्याय',...payouts},o.payout||''):''}</div>
   ${(sp.farmer_ids?.length||sp.center_ids?.length||sp.group_ids?.length)?'<small>जुनी व्याप्ती कायम.</small>':''}<small data-br-type-summary></small>${future?`<small>नियोजित बदल: ${esc(future.effective_from)}</small>`:''}
-  <small>लागू: ${esc(effective)}</small><input type="hidden" name="effective_from" value="${esc(effective)}"></div>`;
- }).join('')}${embedded?'': '<button type="submit">बदल जतन करा</button>'}</form>`:'<p class="br-note">स्वतंत्र शेतकरी प्रकार नाहीत.</p>';
+  <input type="hidden" name="effective_from" value="${esc(effective)}"></div>`;
+ }).join('')}${embedded?'': '<button type="submit">बदल जतन करा</button>'}</form>` :'';
  const form=host.querySelector('[data-br-profile-rules]');
  const changed=new Set();
  function adapt(row){
@@ -257,10 +269,39 @@ async function farmer(host,{api,farmerId,embedded=false,data=null}){
  const initial=new Map([...host.querySelectorAll('[data-br-profile-rule]')].map(row=>[row.dataset.brProfileRule,JSON.stringify(collectRow(row))]));
  host.collectRuleChanges=()=>[...host.querySelectorAll('[data-br-profile-rule]')].filter(row=>changed.has(row.dataset.brProfileRule)).map(collectRow).filter(c=>JSON.stringify(c)!==initial.get(c.rule_key));
  // Existing v488 global assignments remain accessible only on demand.
- if(farmerId&&d.groups.length){const details=document.createElement('details');details.innerHTML='<summary>जुना नियम गट</summary>'+ (embedded?`<small>${esc(d.groups.find(g=>g.id===a?.group_id)?.name||'गट नाही')} · बदल: कपात व नियम → अधिक पर्याय</small>`:`<form data-br-farmer-group>${select('group_id','गट',{'':'गट नाही',...obj(d.groups)},a?.group_id||'')}${dates(d)}<button type="submit">गट जतन करा</button></form>`);host.append(details)}
+ if(!embedded&&farmerId&&d.groups.length){const details=document.createElement('details');details.innerHTML='<summary>जुना नियम गट</summary>'+ (embedded?`<small>${esc(d.groups.find(g=>g.id===a?.group_id)?.name||'गट नाही')} · बदल: कपात व नियम → अधिक पर्याय</small>`:`<form data-br-farmer-group>${select('group_id','गट',{'':'गट नाही',...obj(d.groups)},a?.group_id||'')}${dates(d)}<button type="submit">गट जतन करा</button></form>`);host.append(details)}
  host.insertAdjacentHTML('beforeend','<p data-br-status role="status"></p>');
  host.onsubmit=async e=>{e.preventDefault();e.stopPropagation();if(embedded)return;const f=e.target,b=f.querySelector('button');if(b)b.disabled=true;try{if(f.hasAttribute('data-br-farmer-group')){const v=formValues(f);await api(base+'/assignments','PUT',{farmer_ids:[farmerId],group_id:Number(v.group_id)||null,effective_from:v.effective_from});}else {const changes=host.collectRuleChanges();if(changes.length)await api(url+'/overrides','PUT',{changes});}host.querySelector('[data-br-status]').textContent='जतन झाले';for(const row of host.querySelectorAll('[data-br-profile-rule]'))initial.set(row.dataset.brProfileRule,JSON.stringify(collectRow(row)));changed.clear();}catch(e){error(host,e)}finally{if(b)b.disabled=false}};
  }catch(e){host.textContent=e.message}
 }
-root.DairyAIRules=Object.freeze({mount,farmer});
+async function adminSetup(host,{api,base}){
+ host.classList.add('br-workspace');
+ const request=(path,method='GET',body)=>api(base+path,method,body);
+ let d=await request(''),k=d.kapat,sp=k.definition||{enabled:[],anamat_rate:0,bonus_rate:0,bonus_mode:'AUTO_ANAMAT',chart_basis:'BASE',interest_rate:0,interest_basis:'ANNUAL',interest_method:'REDUCING_BALANCE',day_count:'ACTUAL_365',anamat_distribution:''};
+ let result=null,reviewed=null;
+ const modes={AUTO_ANAMAT:'अनामत असेल तर दिवाळी; नसेल तर नियमित दर',MANUAL:'शेतकऱ्यानुसार प्रकार',ALL_IMMEDIATE:'सर्वांना नियमित दर',ALL_DEFERRED:'सर्वांना दिवाळी'};
+ host.innerHTML=`<div class="br-card"><h3>${k.pending?'नवीन डेअरी · बिलिंग सेटअप':'डेअरी · कपात सेटअप'}</h3><p class="br-note">${k.pending?'सेटअप मंजूर झाल्यावरच निमंत्रण पाठवता येईल.':'बदल पुढील बिलापासून. जुनी बिले तशीच राहतील.'} · ${esc(k.next_start)}</p>
+ <form id="kapatConfig"><h4>१. दरपत्रक</h4>
+ ${select('chart_id','दूध खरेदी दरपत्रक',{'':'फक्त नमुना दर',...obj(d.charts)},d.charts[0]?.id||'')}
+ ${k.pending?`<details><summary>खरेदी दरपत्रक जोडा</summary><div class="br-grid">${select('milk_type','दूध प्रकार',{cow:'गाय',buffalo:'म्हैस'},'cow')}${select('chart_type','दरपत्रक प्रकार',{FIXED_RATE:'ठराविक दर',FAT_ONLY:'FAT',FAT_SNF_MATRIX:'FAT / SNF'},'FIXED_RATE')}${num('fixed_rate','ठराविक दर ₹/लि.','')}${num('fat_increment','FAT पायरी','0.1')}${num('snf_increment','SNF पायरी','0.1')}</div><label>दरपत्रक CSV (FAT,SNF,दर; FAT-only साठी SNF रिकामे)<textarea name="chart_rows" rows="4" placeholder="3.5,8.5,42"></textarea></label><button type="button" data-add-chart>दरपत्रक जतन करा</button></details>`:''}
+ <div class="br-grid">${num('fat','नमुना FAT','3.5')}${num('snf','नमुना SNF','8.5')}${num('sample_rate','नमुना दर ₹/लि.','42')}</div>
+ <h4>२. लागू कपात</h4><div class="br-checklist">${Object.entries(d.basic_rules).map(([key,label])=>`<label class="br-check"><input type="checkbox" name="enabled" value="${key}" ${sp.enabled.includes(key)?'checked':''}>${esc(label)}</label>`).join('')}</div>
+ <div data-kapat-fields="anamat"><h4>३. अनामत</h4><div class="br-grid">${num('anamat_rate','मूळ अनामत ₹/लि.',sp.anamat_rate)}${input('anamat_distribution','वाटपाची नोंद (मालकाशी ठरलेली)',sp.anamat_distribution)}</div></div>
+ <div data-kapat-fields="bonus"><h4>४. बक्षीस</h4><div class="br-grid">${num('bonus_rate','बक्षीस ₹/लि.',sp.bonus_rate)}${select('bonus_mode','वाटप',modes,sp.bonus_mode)}${select('chart_basis','दरपत्रकात बक्षीस',{BASE:'समाविष्ट नाही',GROSS:'आधीच समाविष्ट'},sp.chart_basis)}</div></div>
+ <div data-kapat-fields="interest"><h4>५. उचल व्याज</h4><div class="br-grid">${num('interest_rate','डेअरीचा व्याज दर %',sp.interest_rate)}${select('interest_basis','कालावधी',{ANNUAL:'वार्षिक',PER_TERM:'प्रति बिल'},sp.interest_basis)}${select('interest_method','हिशोब',{REDUCING_BALANCE:'बाकी रकमेवर',SIMPLE:'मूळ रकमेवर'},sp.interest_method)}${select('day_count','वार्षिक दिवस',{ACTUAL_365:'365',ACTUAL_360:'360'},sp.day_count)}</div></div>
+ <p class="br-note">फरक व लिटर घट शेतकऱ्यानुसार; उचल हप्ता उचल खात्यातून; डिजिटल शुल्क मंजूर शुल्क करारानुसार.</p>
+ <details><summary>नमुना शेतकऱ्याची कपात</summary><div class="br-grid">${num('sample_anamat','अनामत ₹/लि. (दुसरा नमुना)',sp.anamat_rate||'2')}${input('difference','फरक ₹/लि.','0','number','min="-100" max="100" step=".0001"')}${num('base_litres','प्रति लिटर','100')}${num('deduction_litres','लिटर घट','0')}${num('advance','नमुना उचल ₹','0')}${num('installment','हप्ता ₹','0')}${num('fee','मंजूर डिजिटल शुल्क ₹','0')}</div></details>
+ <button type="submit">बिल नमुना तपासा</button></form><div data-kapat-preview></div><p role="status" data-br-status></p></div>
+ <details ${k.pending?'hidden':''}><summary>अधिक नियम (Admin)</summary><div data-custom-rules></div></details>`;
+ const f=host.querySelector('#kapatConfig'),pv=host.querySelector('[data-kapat-preview]');
+ function values(){const v=formValues(f);return {definition:{enabled:new FormData(f).getAll('enabled'),anamat_rate:v.anamat_rate||0,anamat_distribution:v.anamat_distribution||'',bonus_rate:v.bonus_rate||0,bonus_mode:v.bonus_mode,chart_basis:v.chart_basis,interest_rate:v.interest_rate||0,interest_basis:v.interest_basis,interest_method:v.interest_method,day_count:v.day_count},chart_id:Number(v.chart_id)||null,fat:v.fat||0,snf:v.snf||0,sample_rate:v.sample_rate||0,sample_anamat:v.sample_anamat||null,difference:v.difference||0,base_litres:v.base_litres||100,deduction_litres:v.deduction_litres||0,advance:v.advance||0,installment:v.installment||0,fee:v.fee||0}}
+ function adapt(){const enabled=new FormData(f).getAll('enabled');for(const el of f.querySelectorAll('[data-kapat-fields]'))el.hidden=!enabled.includes(el.dataset.kapatFields)}
+ adapt();f.oninput=()=>{adapt();result=null;pv.replaceChildren()};f.onchange=f.oninput;
+ f.querySelector('[data-add-chart]')?.addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;try{const v=formValues(f),fixed=v.chart_type==='FIXED_RATE',entries=fixed?[]:v.chart_rows.trim().split(/\r?\n/).filter(Boolean).map(line=>{const [fat,snf,rate]=line.split(',').map(x=>x.trim());if(!fat||!rate)throw Error('CSV मध्ये FAT,SNF,दर द्या');return {fat_value:fat,snf_value:snf||null,rate}});const saved=await request('/kapat/chart','POST',{name:v.milk_type==='cow'?'गाय दरपत्रक':'म्हैस दरपत्रक',milk_type:v.milk_type,chart_type:v.chart_type,effective_from:k.next_start,fixed_rate:fixed?v.fixed_rate:null,fat_increment:fixed?null:v.fat_increment,snf_increment:v.chart_type==='FAT_SNF_MATRIX'?v.snf_increment:null,entries});const data=await request('');f.elements.chart_id.replaceChildren(new Option('फक्त नमुना दर',''),...data.charts.map(c=>new Option(c.name,c.id)));f.elements.chart_id.value=String(saved.id);host.querySelector('[data-br-status]').textContent='दरपत्रक जतन झाले';result=null;pv.replaceChildren()}catch(err){error(host,err)}finally{b.disabled=false}});
+ f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('[type=submit]');b.disabled=true;try{reviewed=values();result=await request('/kapat/preview','POST',reviewed);if(JSON.stringify(reviewed)!==JSON.stringify(values())){result=null;return;}pv.innerHTML=`<h4>१० दिवस · १०० लिटर · ${esc(result.chart_name)}</h4><div class="br-grid">${result.samples.map(x=>`<div><h4>${esc(x.name)}</h4>${billView({bill:x.bill,chart_name:result.chart_name,original_amount:x.original_amount,owner_reserve:x.reserve})}</div>`).join('')}</div><p class="br-note">₹१०,००० उचलीवर १० दिवस व्याज नमुना: ₹${esc(result.interest_example)}. हे फक्त नमुना बिल आहे; कोणतीही नोंद तयार होत नाही.</p><form data-publish>${check('owner_confirmed','मालकाने बिल आणि नियम मान्य केले',false)}${k.pending?check('setup_confirmed','केंद्र, शेतकरी, दूध दर व शुल्क करार तपासले',false):''}${input('approval_note','मंजुरी संदर्भ / नोंद','','text','required minlength="5" maxlength="500"')}<button>नियम सक्रिय करा</button></form>`;
+ pv.querySelector('[data-publish]').onsubmit=async ev=>{ev.preventDefault();const form=ev.target,btn=form.querySelector('button');btn.disabled=true;try{const v=formValues(form);await request('/kapat/publish','POST',{...reviewed,digest:result.digest,owner_confirmed:!!v.owner_confirmed,setup_confirmed:!!v.setup_confirmed,approval_note:v.approval_note});await adminSetup(host,{api,base});host.querySelector('[data-br-status]').textContent='मंजूर झाले. नियम लागू होतील; निमंत्रण पाठवता येईल.'}catch(err){error(host,err)}finally{btn.disabled=false}};
+ }catch(err){error(host,err)}finally{b.disabled=false}};
+ const custom=host.querySelector('[data-custom-rules]');if(custom)void mount(custom,{api,base,admin:true});
+}
+root.DairyAIRules=Object.freeze({mount,farmer,adminSetup});
 })(window);

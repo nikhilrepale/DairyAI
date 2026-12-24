@@ -364,6 +364,7 @@ class FarmerProfileUpdate(BaseModel):
     term_interest_rate: Decimal | None = Field(default=None, ge=0, le=100, max_digits=8, decimal_places=4)
     financial_effective_from: date | None = None
     anamat_apply_current_term: bool = False
+    anamat_override_changed: bool = False
     cow_ids: list[str] = Field(default_factory=list,max_length=30)
     pan: str | None = None
     aadhaar_last4: str | None = None
@@ -445,6 +446,10 @@ class OwnerFarmerCreate(FarmerProfileUpdate):
 
 
 def next_profile_financial_date(db, dairy_id):
+    from ..services.kapat import at, start_for
+    next_term=start_for(db,dairy_id)
+    if at(db,dairy_id,next_term) is not None:
+        return next_term
     day = max(date.today(), datetime.now(ZoneInfo('Asia/Kolkata')).date())
     frozen = db.query(func.max(BillingPeriod.end_date)).filter_by(
         dairy_id=dairy_id, status='FINALIZED').scalar()
@@ -539,7 +544,9 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
             financial_effective_from=(next_profile_financial_date(db,ctx.dairy.id) if body.auto_financial_effective and body.financial_effective_from is None else body.financial_effective_from),verified=body.verified,
             pan_encrypted=pan_encrypted,aadhaar_encrypted=aadhaar_encrypted,
             aadhaar_last4=body.aadhaar_number[-4:] if aadhaar_encrypted else body.aadhaar_last4))
-        if body.bachat_per_litre > 0:
+        from ..services.kapat import at, start_for
+        managed_create=at(db,ctx.dairy.id,start_for(db,ctx.dairy.id))
+        if body.bachat_per_litre > 0 or managed_create is not None:
             db.add(FarmerAnamatRule(dairy_id=ctx.dairy.id,farmer_id=farmer.id,
                 effective_from=max(next_profile_financial_date(db,ctx.dairy.id),body.financial_effective_from or date.min),
                 per_litre=body.bachat_per_litre))
@@ -746,7 +753,7 @@ def save_ghasara(db, ctx, farmer_id, body):
     # Only future/current milk dates, never dates covered by a frozen bill.
     day = datetime.now(ZoneInfo('Asia/Kolkata')).date()
     frozen = db.query(func.max(BillingPeriod.end_date)).filter_by(dairy_id=did,status='FINALIZED').scalar()
-    effective = max(day, frozen+timedelta(days=1)) if frozen else day
+    effective = next_profile_financial_date(db,did)
     if current and current.effective_from >= effective:
         current.base_litres, current.deduction_litres, current.created_by = base, deduction, ctx.user.id
     else:
@@ -865,7 +872,11 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
                 {'mode':body.bakshis_mode,'effective_from':str(effective)})
     profile.milk_category = body.milk_category
     from ..services.anamat_rules import schedule_anamat
-    schedule_anamat(db,ctx,farmer_id,profile,body.bachat_per_litre,current_term=body.anamat_apply_current_term)
+    from ..services.kapat import at, start_for
+    managed=at(db,did,start_for(db,did))
+    schedule_anamat(db,ctx,farmer_id,profile,body.bachat_per_litre,
+        current_term=body.anamat_apply_current_term and managed is None,
+        force=body.anamat_override_changed and managed is not None)
     profile.bachat_per_litre = body.bachat_per_litre
     if 'annual_interest_rate' in body.model_fields_set:
         profile.annual_interest_rate = body.annual_interest_rate

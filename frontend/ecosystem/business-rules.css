@@ -57,3 +57,14 @@
 .br-example-row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--br-line);font-size:12px}
 .br-basic-preview>div{margin-bottom:8px}
 #shell .v482-directory-filter[hidden]{display:none!important}
+
+/* v490: simple deductions, same compact owner profile and directory. */
+#dialog .v490-profile-rules:empty{display:none}
+#dialog [data-farmer-profile] [hidden]{display:none!important}
+#dialog .v490-next-term{display:block;margin-top:10px;color:#50675b}
+#dialog .v490-auto-bonus{grid-column:1/-1;background:#edf5ef;border-radius:7px;padding:9px}
+#dialog .v490-profile-rules .br-profile-rule{margin-block:6px;padding:8px}
+.br-workspace [data-kapat-fields][hidden]{display:none!important}
+.br-workspace #kapatConfig h4{margin:14px 0 7px}
+.br-workspace #kapatConfig textarea{width:100%;box-sizing:border-box}
+@media(min-width:701px){#shell .v489-dynamic-directory .v490-mobile-only{display:none!important}}

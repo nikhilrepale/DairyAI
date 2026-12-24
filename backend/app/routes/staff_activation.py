@@ -135,6 +135,8 @@ def issue_staff_invite(dairy_id: int, user_id: int, actor_id: int,
                        response: Response, db: Session, required_role: str | None = None):
     response.headers['Cache-Control'] = 'no-store'
     member, user = member_for(db, dairy_id, user_id, lock=True, role=required_role)
+    from ..services.kapat import require_ready
+    require_ready(db,dairy_id)
     dairy = db.query(Dairy).filter_by(id=dairy_id, active=True).first()
     if not dairy:
         raise HTTPException(404, 'Dairy not found')
@@ -234,6 +236,8 @@ def activate_invite_row(body, invite, response, db):
     dairy = db.get(Dairy, invite.dairy_id)
     if not dairy or not dairy.active:
         raise HTTPException(410, 'Dairy inactive')
+    from ..services.kapat import require_ready
+    require_ready(db,dairy.id)
     if body.pin != body.confirm_pin:
         raise HTTPException(422, 'PIN confirmation does not match')
     if invite.role == 'OWNER' and len(body.pin) != 4:

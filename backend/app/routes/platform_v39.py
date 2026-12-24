@@ -114,6 +114,8 @@ def create_dairy_with_owner(body:NewDairyIn,admin:PlatformDep,db:Session=Depends
         owner=_new_owner(db,NewOwnerIn(owner_name=body.owner_name,owner_phone=body.owner_phone,
                                        owner_email=body.owner_email))
         db.add(DairyMembership(dairy_id=dairy.id,user_id=owner.id,role='OWNER',active=True))
+        from ..models import DairyRuleAccess
+        db.add(DairyRuleAccess(dairy_id=dairy.id,onboarding={'ready':False}))
         record_audit(db,dairy.id,admin.id,'dairy_created','dairy',dairy.id,
                      {'code':code,'initial_owner_user_id':owner.id})
         db.commit()
@@ -125,7 +127,7 @@ def create_dairy_with_owner(body:NewDairyIn,admin:PlatformDep,db:Session=Depends
         raise
     return {'dairy':{'id':dairy.id,'name':dairy.name,'code':dairy.dairy_code},
             'owner':{'user_id':owner.id,'name':owner.name,'phone':owner.phone},
-            'next_step':'Send the owner a WhatsApp activation link from the staff list.'}
+            'next_step':'Complete the billing setup before issuing an activation link.','setup_required':True}
 
 
 @router.post('/dairies/{dairy_id}/owners',status_code=201)

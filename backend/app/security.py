@@ -143,6 +143,8 @@ def get_ecosystem_context(
     user, membership, dairy = identity
     if membership is None:
         raise HTTPException(status_code=403, detail="No active membership for this dairy")
+    from .services.kapat import require_ready
+    require_ready(db,dairy.id)
     if membership.role in ('OWNER', 'COLLECTOR'):
         from .models import StaffPinState
         activated = (membership.role == 'OWNER' and 'pwdv' not in payload

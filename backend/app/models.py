@@ -1382,7 +1382,8 @@ class DairyRuleAccess(Base):
     __tablename__ = 'dairy_rule_access'
     dairy_id = Column(Integer, ForeignKey('dairies.id'), primary_key=True)
     support_until = Column(Date, nullable=True)
-    ui_settings = Column(JSON, nullable=True)  # display/onboarding only; never used in settlement
+    ui_settings = Column(JSON, nullable=True)  # legacy display preferences
+    onboarding = Column(JSON, nullable=True)  # NULL means legacy dairy; no activation gate
 
 
 class DairyRulePresentation(Base):
@@ -1400,3 +1401,14 @@ def _immutable_rule_account(_mapper, _connection, target):
 
 event.listen(DairyRuleAccountEvent, 'before_update', _immutable_rule_account)
 event.listen(DairyRuleAccountEvent, 'before_delete', _immutable_rule_account)
+
+class DairyKapatVersion(Base):
+    """Approved basic-policy revisions; never overwrite historical configuration."""
+    __tablename__ = 'dairy_kapat_versions'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    effective_from = Column(Date, nullable=False)
+    definition = Column(JSON, nullable=False)
+    approved_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    approval_note = Column(String(500), nullable=False)
+    __table_args__ = (Index('ix_dairy_kapat_date', 'dairy_id', 'effective_from', 'id'),)

@@ -21,16 +21,19 @@ def next_anamat_term(db, dairy_id):
     return first
 
 
-def schedule_anamat(db, ctx, farmer_id, profile, new_rate, *, current_term=False):
+def schedule_anamat(db, ctx, farmer_id, profile, new_rate, *, current_term=False, force=False):
     """Called under the dairy/profile lock; never change an earlier agreement."""
     did = ctx.dairy.id
     old_rate = Decimal(str(profile.bachat_per_litre or 0))
     new_rate = Decimal(str(new_rate))
-    if old_rate == new_rate and not current_term:
+    if old_rate == new_rate and not current_term and not force:
         return
     rules = db.query(FarmerAnamatRule).filter_by(
         dairy_id=did, farmer_id=farmer_id).order_by(FarmerAnamatRule.effective_from).all()
     effective = next_anamat_term(db, did)
+    from .kapat import at, start_for
+    managed_start=start_for(db,did)
+    if at(db,did,managed_start) is not None:effective=managed_start
     if current_term:
         from fastapi import HTTPException
         from .bakshis import today
@@ -66,6 +69,9 @@ def current_anamat_rate(db,dairy_id,farmer_id,profile):
     from .bakshis import today
     from ..models import DairyFinancialPolicy
     day=today()
+    from .kapat import at, anamat_for_farmer
+    spec=at(db,dairy_id,day)
+    if spec is not None:return anamat_for_farmer(db,dairy_id,farmer_id,day,spec)
     rules=db.query(FarmerAnamatRule).filter_by(dairy_id=dairy_id,farmer_id=farmer_id).order_by(FarmerAnamatRule.effective_from.desc()).all()
     active=next((rule for rule in rules if rule.effective_from<=day),None)
     if active is not None:

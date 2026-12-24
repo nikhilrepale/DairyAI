@@ -10,7 +10,7 @@ function layout(){root.innerHTML=`<header class="top"><div><h1>◈ DairyAI · Ad
 function switchAdminTab(tab){
   root.querySelectorAll('[data-admin-tab]').forEach(b=>{const active=b.dataset.adminTab===tab;b.classList.toggle('active',active);b.setAttribute('aria-selected',String(active));});
   root.querySelectorAll('[data-admin-section]').forEach(section=>section.hidden=section.dataset.adminSection!==tab||(!selected&&section.id==='staffAdvanced'));
-  root.querySelector('.layout')?.setAttribute('data-current-tab',tab);if(tab==='referrals')loadReferrals();if(tab==='rules'){const picker=$('ruleDairy');picker.replaceChildren(...dairies.map(d=>new Option(d.name,d.id)));picker.value=String(selected||'');const mountRules=()=>{const node=document.createElement('div');$('platformRules').replaceChildren(node);if(picker.value)void window.DairyAIRules.mount(node,{api,base:'/api/platform/dairies/'+Number(picker.value)+'/rules',admin:true});};picker.onchange=mountRules;mountRules();}
+  root.querySelector('.layout')?.setAttribute('data-current-tab',tab);if(tab==='referrals')loadReferrals();if(tab==='rules'){const picker=$('ruleDairy');picker.replaceChildren(...dairies.map(d=>new Option(d.name,d.id)));picker.value=String(selected||'');const mountRules=()=>{const node=document.createElement('div');$('platformRules').replaceChildren(node);if(picker.value)void window.DairyAIRules.adminSetup(node,{api,base:'/api/platform/dairies/'+Number(picker.value)+'/rules'}).catch(e=>{node.textContent=e.message});};picker.onchange=mountRules;mountRules();}
 }
 root.querySelectorAll('[data-admin-tab]').forEach(b=>b.onclick=()=>switchAdminTab(b.dataset.adminTab));
 switchAdminTab('people');

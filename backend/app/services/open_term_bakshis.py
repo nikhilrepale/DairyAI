@@ -23,6 +23,9 @@ def apply_saved_bakshis(db,ctx,as_of,expected_digest=None,*,proposed_policy=None
     A proposed policy is applied from the current open segment, with existing
     dairy rules inside that segment reconciled and later-term rules preserved.
     """
+    from .kapat import at, start_for
+    if at(db,ctx.dairy.id,start_for(db,ctx.dairy.id)) is not None:
+        raise HTTPException(409,'Bonus is managed by the platform administrator; changes start next term')
     from .platform_remittance import india_today
     from ..routes.ecosystem import notify
     did=ctx.dairy.id;today=india_today()
@@ -100,7 +103,7 @@ def apply_saved_bakshis(db,ctx,as_of,expected_digest=None,*,proposed_policy=None
         except (RateChartError, ValueError, ArithmeticError) as exc:
             raise HTTPException(409,'Original milk rate chart cannot price this entry; review it first') from exc
         proxy=SimpleNamespace(dairy_id=did,farmer_id=fid,collection_date=day,milk_type='cow')
-        rate,amount,meta=quote(db,proxy,base,qty,rules=(policy,rule))
+        rate,amount,meta=quote(db,proxy,base,qty,rules=(policy,rule),managed=False)
         if amount-dec(meta['bakshis_withheld'])<cash(old_amount)-dec(val.bakshis_withheld):
             raise HTTPException(409,'This would reduce a previously priced milk amount; review the individual correction first')
         if meta['bakshis_mode']==val.bakshis_mode and rate==old_rate and amount==cash(old_amount) and dec(adjustment)==dec(meta['bakshis_rate_adjustment']) and dec(val.bakshis_withheld)==dec(meta['bakshis_withheld']) and (val.bakshis_rate is not None and dec(val.bakshis_rate)==dec(meta['bakshis_rate'])):return
