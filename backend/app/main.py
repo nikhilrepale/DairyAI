@@ -158,6 +158,8 @@ from .routes.owner_workflow import router as owner_workflow_router
 app.include_router(owner_workflow_router)
 from .routes.term_ledger import router as term_ledger_router
 app.include_router(term_ledger_router)
+from .routes.register_tools import router as register_tools_router
+app.include_router(register_tools_router)
 from .routes.bonus_messages import router as bonus_router, message_router
 app.include_router(bonus_router)
 app.include_router(message_router)

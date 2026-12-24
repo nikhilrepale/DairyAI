@@ -415,6 +415,7 @@ def shift_progress(ctx: Collector, collection_date: date, shift: Literal['mornin
             'created_at': sale.created_at.isoformat() if sale.created_at else None,
             'total_amount': str(sale.total_amount),
             'voided': sale.voided_at is not None,
+            'can_request_cancel': not term_locked and sale.voided_at is None and sale.created_by==ctx.user.id,
             'items': [{'product_name': line.product.product_name if line.product else 'पशुखाद्य',
                        'quantity': str(line.quantity),
                        'unit': line.product.unit if line.product else ''}
@@ -423,6 +424,7 @@ def shift_progress(ctx: Collector, collection_date: date, shift: Literal['mornin
     by_farmer = {}
     for r in rows:
         by_farmer.setdefault(r.farmer_id, []).append(r)
+    baselines=three_day_baselines(db,ctx.dairy.id,collection_date,[f.id for f in farmers],shift=shift)
     result = []
     for farmer in farmers:
         records = by_farmer.get(farmer.id, [])
@@ -433,6 +435,7 @@ def shift_progress(ctx: Collector, collection_date: date, shift: Literal['mornin
                        'entries': [{'id': r.id, 'milk_type': r.milk_type,
                                     'litres': str(r.quantity_litres), 'status': r.state,
                                     'version': r.version,
+                                    'volume_baseline': str(baselines[(r.farmer_id,r.milk_type,shift)]) if (r.farmer_id,r.milk_type,shift) in baselines else None,
                                     'created_at': r.created_at.isoformat() if r.created_at else None,
                                     'editable': not term_locked and r.state == 'RECEIVED'
                                     and r.collector_id == ctx.user.id,

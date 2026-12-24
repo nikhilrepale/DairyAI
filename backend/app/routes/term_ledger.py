@@ -497,7 +497,12 @@ def feed_ledger(ctx: OwnerManagerDep, start: date, end: date,
     locked = [(a,b) for a,b in db.query(BillingPeriod.start_date,BillingPeriod.end_date).filter(
         BillingPeriod.dairy_id == ctx.dairy.id, BillingPeriod.status == 'FINALIZED',
         BillingPeriod.end_date >= start, BillingPeriod.start_date <= end).all()]
-    return {'rows': [_feed_row(s,i,f,p,s.voided_at is None and not any(a<=s.sale_date<=b for a,b in locked))
+    from ..models import AuditLog
+    ids=[str(s.id) for s,_,_,_ in rows[:limit]]
+    requests={x[0] for x in db.query(AuditLog.entity_id).filter_by(dairy_id=ctx.dairy.id,
+        action='feed_cancel_requested',entity_type='feed_sale').filter(AuditLog.entity_id.in_(ids)).all()}
+    return {'rows': [{**_feed_row(s,i,f,p,s.voided_at is None and not any(a<=s.sale_date<=b for a,b in locked)),
+                     'cancellation_requested':str(s.id) in requests and s.voided_at is None}
                      for s,i,f,p in rows[:limit]],
             'next_offset':offset+limit if len(rows)>limit else None}
 

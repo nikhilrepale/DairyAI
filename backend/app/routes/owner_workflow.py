@@ -188,6 +188,11 @@ def recent_register(ctx: Manager, collection_date: date,
     for collection, farmer, quality, valuation in query.order_by(V3MilkCollection.id.desc()).limit(8):
         rows.append({**_row(collection, farmer, quality, valuation),
                      'request_id': collection.client_request_id})
+    from ..services.quantity_alerts import three_day_baselines
+    bases=three_day_baselines(db,ctx.dairy.id,collection_date,[r['farmer_id'] for r in rows],shift=shift)
+    for r in rows:
+        avg=bases.get((r['farmer_id'],r['milk_type'],shift))
+        r['volume_baseline']=str(avg) if avg is not None else None
     return {'rows': rows, 'count': count, 'litres': str(litres or 0),
             'priced_count': priced_count, 'priced_amount': str(amount or 0)}
 

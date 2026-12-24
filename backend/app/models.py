@@ -1260,3 +1260,32 @@ class AppInstallHandoff(Base):
     code_hash = Column(String(64), nullable=False, unique=True)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     consumed_at = Column(DateTime(timezone=True), nullable=True)
+
+# v486: operational milk-supply roster; deliberately independent of accounts.
+class MilkSupplyRule(Base):
+    __tablename__ = 'milk_supply_rules'
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), primary_key=True)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), primary_key=True)
+    effective_from = Column(Date, primary_key=True)
+    status = Column(String(12), nullable=False)
+    morning = Column(Boolean, nullable=False, default=True)
+    evening = Column(Boolean, nullable=False, default=True)
+    __table_args__ = (CheckConstraint("status IN ('ACTIVE','PAUSED','LEFT')", name='ck_milk_supply_status'),)
+
+
+class MilkNoSupply(Base):
+    __tablename__ = 'milk_no_supply'
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), primary_key=True)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), primary_key=True)
+    collection_date = Column(Date, primary_key=True)
+    shift = Column(String(8), primary_key=True)
+    __table_args__ = (CheckConstraint("shift IN ('morning','evening')", name='ck_no_supply_shift'),)
+
+
+class RegisterMilkUndo(Base):
+    __tablename__ = 'register_milk_undo'
+    token = Column(String(36), primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    actor_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    snapshot = Column(JSON, nullable=False)

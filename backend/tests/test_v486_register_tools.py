@@ -1,0 +1,90 @@
+"""Register-only regression checks. Runs against disposable SQLite, not the dairy DB."""
+import unittest
+from datetime import timedelta
+from decimal import Decimal
+from types import SimpleNamespace as NS
+
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.models import (Base, Dairy, DairyCenter, Customer, CenterFarmer, CenterCollector,
+                        V3MilkCollection, V3Notification, MilkSyncReceipt, BillingPeriod)
+from app.routes import register_tools as reg
+from app.services.platform_remittance import india_today
+
+
+class RegisterToolsTest(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine('sqlite:///:memory:')
+        Base.metadata.create_all(self.engine)
+        self.db = Session(self.engine)
+        self.day = india_today()
+        self.ctx = NS(dairy=NS(id=1), user=NS(id=1), membership=NS(role='OWNER'))
+        self.db.add_all([
+            Dairy(id=1, name='Test dairy', dairy_code='TEST486'),
+            DairyCenter(id=1, dairy_id=1, name='Centre', code='C1'),
+            Customer(id=1, dairy_id=1, center_id=1, code='1', name='A'),
+            Customer(id=2, dairy_id=1, center_id=1, code='2', name='B'),
+            CenterFarmer(dairy_id=1, center_id=1, farmer_id=1),
+            CenterFarmer(dairy_id=1, center_id=1, farmer_id=2),
+        ])
+        self.db.commit()
+
+    def tearDown(self):
+        self.db.close()
+        self.engine.dispose()
+
+    def progress(self, start=None, end=None):
+        return reg.progress(self.ctx, start or self.day, end or self.day,
+                            shift='morning', center_id=None, farmer_id=None,
+                            offset=0, limit=100, db=self.db)
+
+    def milk(self, delivery='CHECK'):
+        row = V3MilkCollection(dairy_id=1, center_id=1, farmer_id=1,
+            collector_id=1, collection_date=self.day, shift='morning', milk_type='cow',
+            quantity_litres=Decimal('5'), collector_fat=Decimal('3.8'),
+            collector_snf=Decimal('8.5'), client_request_id='fixture',
+            state='RECEIVED', delivery_state=delivery, version=1)
+        self.db.add(row)
+        self.db.commit()
+        return row.id
+
+    def test_progress_supply_and_no_milk(self):
+        self.assertEqual(self.progress()['remaining'], 2)
+        reg.set_supply(2, reg.SupplyIn(effective_from=self.day, status='LEFT'), self.ctx, self.db)
+        self.assertEqual(self.progress()['remaining'], 1)
+        self.assertEqual(self.progress(self.day-timedelta(days=1), self.day)['remaining'], 3)
+        reg.set_no_milk(reg.NoMilkIn(farmer_id=1, date=self.day, shift='morning'), self.ctx, self.db)
+        self.assertEqual(self.progress()['no_milk'], 1)
+        self.assertEqual(self.progress()['remaining'], 0)
+        reg.set_no_milk(reg.NoMilkIn(farmer_id=1, date=self.day, shift='morning', marked=False), self.ctx, self.db)
+        self.assertEqual(self.progress()['remaining'], 1)
+        self.assertTrue(self.db.get(Customer, 2).active)
+
+    def test_delete_undo_does_not_send(self):
+        ident = self.milk()
+        self.assertEqual(self.progress()['completed'], 1)
+        with self.assertRaises(HTTPException) as stale:
+            reg.delete_pending_milk(ident, self.ctx, expected_version=2, db=self.db)
+        self.assertEqual(stale.exception.status_code, 409)
+        self.db.rollback()
+        result = reg.delete_pending_milk(ident, self.ctx, expected_version=1, db=self.db)
+        self.assertIsNone(self.db.get(V3MilkCollection, ident))
+        self.assertTrue(self.db.get(MilkSyncReceipt, (1, 'fixture')).result['cancelled'])
+        self.assertEqual(self.progress()['remaining'], 2)
+        reg.undo_pending_milk(result['undo_token'], self.ctx, self.db)
+        self.assertEqual(self.db.get(V3MilkCollection, ident).version, 2)
+        self.assertEqual(self.progress()['completed'], 1)
+        self.assertEqual(self.db.query(V3Notification).count(), 0)
+
+    def test_sent_record_requires_existing_correction_flow(self):
+        ident = self.milk('SENT')
+        with self.assertRaises(HTTPException) as sent:
+            reg.delete_pending_milk(ident, self.ctx, expected_version=1, db=self.db)
+        self.assertEqual(sent.exception.status_code, 409)
+        self.db.rollback()
+        self.assertIsNotNone(self.db.get(V3MilkCollection, ident))
+
+if __name__ == '__main__':
+    unittest.main()

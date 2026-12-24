@@ -1,5 +1,5 @@
-const CACHE_NAME = "dairyai-shell-v485-safe-update";
-const RELEASE = "485";
+const CACHE_NAME = "dairyai-shell-v486-safe-update";
+const RELEASE = "486";
 const SHELL_ASSETS = [
   "/device-session.js", "/install-flow.js", "/ecosystem/milk-decimal.js", "/ecosystem/activation-v459.css",
   "/ecosystem/branding.css",
@@ -66,7 +66,7 @@ const SHELL_ASSETS = [
   "/ecosystem/collector-manifest.json",
   "/ecosystem/collector-fast.css",
   "/ecosystem/collector-offline.js",
-  "/ecosystem/collector-fast.js"
+  "/ecosystem/register-v486.js", "/ecosystem/register-v486.css", "/ecosystem/collector-fast.js"
 ];
 
 // The new worker must have all three role shells and their startup code before
@@ -97,7 +97,7 @@ const REQUIRED_SHELL_ASSETS = [
   "/ecosystem/farmer.html", "/ecosystem/collector.html",
   "/ecosystem/farmers.html", "/ecosystem/farmers.css", "/ecosystem/farmers.js",
   "/ecosystem/app.js", "/ecosystem/farmer-offline.js",
-  "/ecosystem/collector-offline.js", "/ecosystem/collector-fast.js"
+  "/ecosystem/collector-offline.js", "/ecosystem/register-v486.js", "/ecosystem/register-v486.css", "/ecosystem/collector-fast.js"
 ];
 
 async function deploymentReady() {
