@@ -79,3 +79,42 @@
 .br-migration-table td,.br-migration-table th{padding:7px;text-align:left;border-bottom:1px solid #e0eae2}
 .br-migration-table td:not(:first-child),.br-migration-table th:not(:first-child){text-align:right}
 .br-warning{background:#fff3d6;color:#684600;padding:9px;border-radius:7px;font-size:13px}
+
+/* v492 · compact admin setup; existing policy and preview share one workspace. */
+.br-admin-setup{max-width:none}
+.br-admin-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0}
+.br-admin-heading h3{margin:0;font-size:19px}
+.br-admin-heading .br-note{margin:0}
+.br-admin-setup .br-admin-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.br-admin-setup .br-card{margin:0;padding:14px}
+.br-admin-setup #kapatConfig .br-card h4{font-size:15px;margin:0 0 10px}
+.br-admin-setup .br-checklist{max-height:none;overflow:visible;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:0;background:transparent}
+.br-admin-setup .br-checklist>.br-check,.br-managed-rule{display:flex;align-items:center;gap:7px;min-height:44px;background:#f4f7f3;border:1px solid #dce7df;border-radius:8px;padding:7px 9px}
+.br-managed-rule{color:#176449;flex-wrap:wrap;background:#eaf5ed;line-height:1.2}
+.br-managed-rule small{margin-left:auto;color:#176449}
+.br-admin-setup .br-grid{margin:8px 0}
+.br-admin-setup .br-existing-rate{border-color:#b9d8c5;background:#f6faf6}
+.br-rate-rule{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 8px;padding:8px 0;border-bottom:1px solid #dce7df}
+.br-rate-rule>div{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.br-rate-rule>b{font-size:18px;color:#176449}.br-rate-rule>small{grid-column:1/-1}
+.br-admin-setup .br-secondary{background:white;color:#176449;margin-top:10px}
+.br-admin-setup .br-sample-tools{display:grid;gap:8px}
+.br-preview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;align-items:start}
+.br-sample-bill{min-width:0;background:#f3f7f3;border:1px solid #dce7df;padding:10px;border-radius:10px}
+.br-sample-bill h4{margin:0 0 8px}
+.br-rate-proof{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-bottom:8px}
+.br-rate-proof>div{min-width:0;padding:7px;background:#fff;border:1px solid #d8e7dd;border-radius:7px;overflow-wrap:anywhere}
+.br-rate-proof small,.br-rate-proof b{display:block}.br-rate-proof b{font-size:17px;font-variant-numeric:tabular-nums;color:#176449}
+.br-rate-proof>div:last-child{background:#e4f3e9;border-color:#b7ddc5}
+.br-reserve-note{margin:4px 0 8px;color:#536b5d;font-size:12px}
+.br-applied-rule{display:block;margin-bottom:6px}
+.br-admin-setup [data-publish]{background:white;border:1px solid #dce7df;border-radius:10px;padding:14px}
+.br-admin-setup .br-receipt table{width:100%;table-layout:fixed;font-size:11px}
+.br-admin-setup .br-receipt :is(td,th){padding:4px 2px;overflow-wrap:anywhere}
+.br-admin-setup .br-advanced-admin{margin-top:14px;background:#fff;border:1px solid #dce7df;border-radius:10px;padding:12px}
+@media(max-width:760px){.br-admin-setup .br-admin-columns{grid-template-columns:1fr}.br-admin-setup .br-card{padding:10px}.br-admin-heading{gap:5px}.br-admin-setup .br-receipt table{font-size:10px}.br-rate-proof b{font-size:15px}}
+@media(max-width:350px){.br-admin-setup .br-checklist{grid-template-columns:1fr}}
+.br-admin-setup .br-current-rate{background:#f7faf7;margin:4px 0}
+.br-current-table{overflow-x:auto}.br-current-table table{width:100%;min-width:480px;border-collapse:collapse;table-layout:auto}
+.br-current-table :is(th,td){font-size:12px;padding:6px;border-bottom:1px solid #dce7df;text-align:right}
+.br-current-table :is(th,td):first-child{text-align:left}

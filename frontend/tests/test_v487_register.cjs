@@ -23,7 +23,7 @@ test('collector recent two sort by individual milk time, not feed group activity
  const mk=(id,at)=>({id,created_at:at,version:1,state:'sent',editable:true});
  const groups=[{milk:new Map([['cow',mk(1,'2026-12-24T01:00:00Z')]])},{milk:new Map([['cow',mk(2,'2026-12-24T03:00:00Z')],['buffalo',mk(3,'2026-12-24T02:00:00Z')]])}];
  const host={hidden:true,innerHTML:''};
- const ctx=vm.createContext({$:()=>host,buildTodayGroups:()=>groups,singleRow:(g,e)=>'<entry>'+e.id+'</entry>'});
+ const ctx=vm.createContext({$:()=>host,buildTodayGroups:()=>groups,registerHead:()=>'<header>rate</header>',singleRow:(g,e)=>'<entry>'+e.id+'</entry>'});
  vm.runInContext(extract(collector,'function renderRecent()','function renderToday()'),ctx);ctx.renderRecent();
  assert.equal(host.hidden,false);assert.match(host.innerHTML,/<entry>3<\/entry><entry>2<\/entry>/);assert.doesNotMatch(host.innerHTML,/<entry>1<\/entry>/);
 });

@@ -378,3 +378,41 @@
 .collectorApp .v487-farmer-recent{margin:5px 0;padding:4px;border:1px solid #dbe7df;border-radius:7px;background:#f4f8f4}
 .collectorApp .v487-farmer-recent .v471-single-row{grid-template-columns:minmax(0,1.9fr) repeat(3,minmax(0,.7fr));padding:3px;gap:3px}
 .collectorApp .v487-farmer-recent .v471-single-row>span:nth-child(5),.collectorApp .v487-farmer-recent .v471-single-row>b{display:none}
+
+/* v492: owner-style daily/history tabs and compact table with a stable action column. */
+.collectorApp .collectorTabs{grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;padding:4px;background:#e7efe8}
+.collectorApp .collectorTabs button{grid-column:span 2;order:3;min-height:38px}
+.collectorApp .collectorTabs [data-collector-view="milk"],.collectorApp .collectorTabs [data-collector-view="today"]{grid-column:span 3;min-height:42px;font-weight:750;order:0}
+.collectorApp .collectorTabs [data-collector-view="today"]{order:1}
+.collectorApp .collectorTabs [data-collector-view="feed"]{order:2}
+.collectorApp .collectorTabs button.active{background:#fff;color:#16583e;box-shadow:0 1px 3px #153c2420}
+.collectorApp .v492-day-control{display:grid;grid-template-columns:34px minmax(0,1fr) 34px;align-items:end;gap:4px;min-width:0}
+.collectorApp .v492-day-control button{min-height:40px;padding:0;border:1px solid #cfddd3;background:white;color:#18573c;font-size:22px;border-radius:7px}
+.collectorApp .v492-day-control button:disabled{opacity:.4}
+.collectorApp .v492-day-control label{min-width:0;margin:0}
+.collectorApp .v492-day-control input{min-width:0;width:100%;font-size:13px}
+.collectorApp .v492-day-control button[hidden]{display:none}
+.collectorApp .controls{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);align-items:end;gap:5px}
+.collectorApp:not(.today-view) #collectorPrevDay,.collectorApp:not(.today-view) #collectorNextDay{display:none}
+.collectorApp:not(.today-view) .controls .v492-day-control{grid-template-columns:1fr}
+.collectorApp .v492-register-back{display:none;align-items:center;justify-content:space-between;gap:6px;padding:4px 0}
+.collectorApp.v492-day-register .v492-register-back{display:flex}
+.collectorApp .v492-register-back button{min-height:36px}
+.collectorApp #collectorFarmerRegisterBack{margin:6px 0}
+.collectorApp .v486-row-wrap{display:grid;grid-template-columns:minmax(0,1fr) 32px;gap:2px;border-bottom:1px solid #dce7df;background:white}
+.collectorApp .v486-row-wrap:nth-child(even){background:#edf4ee}
+.collectorApp .v486-row-wrap>.v471-single-row{background:transparent;border:0;min-height:43px;font-size:12px}
+.collectorApp .v471-register-head{width:calc(100% - 34px);min-height:26px!important;font-size:11px!important;background:#e2efe5!important}
+.collectorApp #recent .v471-single-row,.collectorApp .v487-farmer-recent .v471-single-row{grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,.65fr)) minmax(0,.9fr) minmax(0,1.1fr);font-size:11px;gap:2px}
+.collectorApp #recent .v471-single-row>span:nth-child(5),.collectorApp #recent .v471-single-row>b,.collectorApp .v487-farmer-recent .v471-single-row>span:nth-child(5),.collectorApp .v487-farmer-recent .v471-single-row>b{display:block}
+.collectorApp #recent .v471-single-row strong,.collectorApp .v487-farmer-recent .v471-single-row strong{font-size:11px}
+.collectorApp .v492-subtabs{display:flex;gap:4px;background:#e7efe8;padding:4px;border-radius:9px;margin-bottom:8px}
+.collectorApp .v492-subtabs button{flex:1;min-height:38px;background:transparent;color:#24583f;border:0;border-radius:7px;font-weight:700}
+.collectorApp .v492-subtabs button[aria-selected=true]{background:white;box-shadow:0 1px 3px #153c2420}
+.collectorApp .v492-sale-state{display:block;font-size:10px;font-weight:400;color:#5a6c60}
+.collectorApp .v492-sale-filters{margin:5px 0 8px;padding:8px;background:#fff;border:1px solid #dce7df;border-radius:8px;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+.collectorApp #csRecent{margin:6px 0 10px}
+.collectorApp #csRecent .v471-single-row{min-height:40px;font-size:12px}
+.collectorApp .v492-sale-filters .v492-day-control:has(button[hidden]){grid-template-columns:1fr}
+.collectorApp [hidden]{display:none!important}
+@media(max-width:390px){.collectorApp.today-view .controls{grid-template-columns:1fr}.collectorApp .v492-day-control input{font-size:14px}.collectorApp .v486-row-wrap>.v471-single-row strong{font-size:12px}}

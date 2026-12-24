@@ -69,7 +69,7 @@ def config(db,did,admin=False,include_farmers=True):
         groups=[dict(id=x.id,name=x.name) for x in db.query(DairyRuleGroup).filter_by(dairy_id=did).order_by(DairyRuleGroup.name)],
         farmers=[dict(id=x.id,name=x.code if admin else x.name,code=x.code,center_id=x.center_id) for x in db.query(Customer).filter_by(dairy_id=did).order_by(Customer.code)] if include_farmers else [],
         centers=[dict(id=x.id,name=x.name) for x in db.query(DairyCenter).filter_by(dairy_id=did)],
-        charts=[dict(id=x.id,name=x.name,milk_type=x.milk_type,version=x.version) for x in db.query(MilkRateChart).filter_by(dairy_id=did,purpose='PURCHASE').filter(MilkRateChart.status!='DRAFT').order_by(MilkRateChart.version.desc())],
+        charts=[dict(id=x.id,name=x.name,milk_type=x.milk_type,version=x.version,status=x.status,effective_from=x.effective_from.isoformat(),effective_to=x.effective_to.isoformat() if x.effective_to else None) for x in db.query(MilkRateChart).filter_by(dairy_id=did,purpose='PURCHASE').filter(MilkRateChart.status!='DRAFT').order_by(MilkRateChart.version.desc())],
         open_start=start.isoformat(),term_end=term_for(start)[1].isoformat(),
         today=india_today().isoformat(),support_until=g.support_until.isoformat() if g and g.support_until else None,
         standard_labels=LABELS,presentation=p.settings if p else {}, basic_rules=BASIC, ui=preferences(db,did), kapat=kapat_state(db,did))
@@ -536,6 +536,13 @@ def onboarding_chart(dairy_id:int,body:MilkRateChartIn,admin:PlatformDep,db:Sess
     record_audit(db,dairy_id,admin.id,'KAPAT_ONBOARDING_CHART','milk_rate_chart',chart.id,{'name':chart.name})
     db.commit()
     return {'id':chart.id}
+
+@platform_router.get('/kapat/current-rate')
+def admin_current_rate(dairy_id:int,farmer_id:int,admin:PlatformDep,db:Session=Depends(get_db)):
+    from ..services.kapat_preview import current_rate_review
+    lock(db,dairy_id)
+    start=open_start(db,dairy_id)
+    return current_rate_review(db,dairy_id,farmer_id,start,term_for(start)[1])
 
 @platform_router.post('/kapat/preview')
 def admin_kapat_preview(dairy_id:int,body:KapatPreview,admin:PlatformDep,db:Session=Depends(get_db)):
