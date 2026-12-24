@@ -266,7 +266,13 @@ def give_advance(body:AdvanceIn,context:OwnerManagerDep,db:Session=Depends(get_d
     # per-term percentage. Never reinterpret their legacy annual rate as per-term.
     term_rate = body.term_interest_rate
     rate_source = 'ADVANCE' if term_rate is not None else 'DAIRY_ANNUAL_POLICY'
-    if term_rate is None:
+    from ..services.kapat import at
+    did=context.dairy.id
+    current_policy=at(db,did,body.advance_date)
+    annual_managed=bool(current_policy and current_policy.has('interest') and current_policy.interest_basis=='ANNUAL')
+    if annual_managed and term_rate is not None:
+        raise HTTPException(409,'Advance interest follows the approved annual dairy policy')
+    if term_rate is None and not annual_managed:
         profile = db.query(FarmerMasterProfile).filter_by(
             dairy_id=context.dairy.id, farmer_id=body.customer_id).first()
         if (profile and profile.term_interest_rate is not None and
@@ -297,11 +303,26 @@ def give_advance(body:AdvanceIn,context:OwnerManagerDep,db:Session=Depends(get_d
             'term_interest_rate':str(term_rate) if term_rate is not None else None,
             'rate_source':rate_source}
 
+@router.get('/advances/interest-rate')
+def advance_interest_rate(context:OwnerManagerDep,db:Session=Depends(get_db)):
+    from ..services.kapat import interest_display,start_for
+    from ..services.platform_remittance import india_today
+    did=context.dairy.id
+    day=start_for(db,did)
+    return {'current':interest_display(db,did,india_today()),
+            'next':interest_display(db,did,day),'next_start':str(day)}
+
+
 @router.get('/advances')
 def advances(context:TenantDep,customer_id:int|None=None,db:Session=Depends(get_db)):
     query=db.query(Advance).filter_by(dairy_id=context.dairy.id)
     if customer_id is not None:query=query.filter_by(customer_id=customer_id)
+    from ..services.kapat import interest_display
+    from ..services.platform_remittance import india_today
+    info=interest_display(db,context.dairy.id,india_today())
     return [{'id':a.id,'customer_id':a.customer_id,'principal':str(a.principal),
+             'interest_rate':str(a.term_interest_rate) if a.term_interest_rate is not None else info['rate'],
+             'interest_basis':'PER_TERM' if a.term_interest_rate is not None else info['basis'],
              'outstanding':str(a.outstanding),'installment':str(a.installment),
              'term_interest_rate':str(a.term_interest_rate) if a.term_interest_rate is not None else None,
              'date':str(a.advance_date)} for a in query.order_by(Advance.id.desc()).all()]
@@ -1257,7 +1278,7 @@ def get_bakshis_policy(context:OwnerDep,db:Session=Depends(get_db)):
     day=today()
     from ..services.kapat import at, start_for
     managed=at(db,did,start_for(db,did))
-    if managed is not None:
+    if managed is not None and 'bonus' not in managed.legacy_passthrough:
         return {'managed':True,'per_litre':str(managed.bonus_rate if managed.has('bonus') else 0),
             'chart_basis':managed.chart_basis,'effective_from':str(start_for(db,did)),
             'next_allowed_from':str(start_for(db,did)), 'active_rule':None,'scheduled_rules':[],
@@ -1281,7 +1302,7 @@ def get_bakshis_policy(context:OwnerDep,db:Session=Depends(get_db)):
     last_final=db.query(func.max(BillingPeriod.end_date)).filter_by(dairy_id=did,status='FINALIZED').scalar()
     next_allowed=max([day]+[x+timedelta(days=1) for x in (last_v3,last_v2,last_final) if x])
     start,end=open_segment(db,did,day)
-    return {**(rule_json(row) or {'per_litre':'0','chart_basis':'BASE','effective_from':str(day)}),
+    return {'managed':True,**(rule_json(row) or {'per_litre':'0','chart_basis':'BASE','effective_from':str(day)}),
             'next_allowed_from':str(next_allowed),'active_rule':rule_json(active),
             'scheduled_rules':[rule_json(r) for r in scheduled],
             'open_term':{'start':str(start),'end':str(end),
@@ -1296,39 +1317,12 @@ class OpenTermPolicyIn(BaseModel):
 
 @router.post('/bakshis-policy/apply-open-term')
 def apply_open_term_policy(body:OpenTermPolicyIn,context:OwnerDep,db:Session=Depends(get_db)):
-    """Preview or confirm new dairy settings without first scheduling a future rule."""
-    from ..services.open_term_bakshis import apply_saved_bakshis
-    return apply_saved_bakshis(db,context,None,body.expected_digest,proposed_policy=body)
+    raise HTTPException(403,'Bonus policy is managed by the platform administrator')
 
 
 @router.put('/bakshis-policy')
 def put_bakshis_policy(body:BakshisPolicyIn,context:OwnerDep,db:Session=Depends(get_db)):
-    from ..services.kapat import at, start_for
-    if at(db,context.dairy.id,start_for(db,context.dairy.id)) is not None:
-        raise HTTPException(409,'Bonus policy is managed by the platform administrator')
-    from ..models import DairyBakshisRule,Dairy,BillingPeriod,V3MilkCollection,V3MilkValuation
-    from ..services.bakshis import today
-    did=context.dairy.id
-    db.query(Dairy.id).filter_by(id=did).with_for_update().one()
-    if body.effective_from<today():
-        raise HTTPException(422,'Bonus rule cannot be backdated')
-    if db.query(BillingPeriod.id).filter_by(dairy_id=did,status='FINALIZED').filter(BillingPeriod.end_date>=body.effective_from).first():
-        raise HTTPException(409,'Choose a date after finalized bills')
-    if db.query(V3MilkValuation.id).join(V3MilkCollection,V3MilkCollection.id==V3MilkValuation.collection_id).filter(
-            V3MilkCollection.dairy_id==did,V3MilkCollection.collection_date>=body.effective_from).first():
-        raise HTTPException(409,'Choose a future date after already priced milk')
-    if db.query(ScanRow.id).join(ScanBatch).filter(ScanRow.dairy_id==did,ScanBatch.dairy_id==did,
-            ScanBatch.kind.in_(['milk','MILK_REGISTER']),ScanRow.approved.is_(True),
-            ScanRow.collection_date>=body.effective_from).first():
-        raise HTTPException(409,'Choose a future date after already priced milk')
-    row=db.query(DairyBakshisRule).filter_by(dairy_id=did,effective_from=body.effective_from).first()
-    if not row:
-        row=DairyBakshisRule(dairy_id=did,effective_from=body.effective_from);db.add(row)
-    row.per_litre=body.per_litre;row.chart_basis=body.chart_basis
-    record_audit(db,did,context.user.id,'bakshis_policy_saved','dairy',did,
-        {'rate':str(body.per_litre),'chart_basis':body.chart_basis,'effective_from':str(body.effective_from)})
-    db.commit()
-    return get_bakshis_policy(context,db)
+    raise HTTPException(403,'Bonus policy is managed by the platform administrator')
 
 
 class CreditRow(BaseModel):

@@ -484,6 +484,10 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
     """One transaction for farmer, center, verified identity metadata and optional encrypted bank data."""
     if body.ghasara is not None or body.difference is not None or body.auto_financial_effective or body.bakshis_mode is not None or body.rule_changes:
         db.query(Dairy.id).filter_by(id=ctx.dairy.id).with_for_update().one()
+    from ..services.kapat import at, start_for
+    policy=at(db,ctx.dairy.id,start_for(db,ctx.dairy.id))
+    if body.bakshis_mode is not None and policy and policy.has('bonus') and policy.bonus_mode!='MANUAL':
+        raise HTTPException(409,'Bonus is calculated automatically from the approved dairy policy')
     _validate_rule_changes(db,ctx,body.rule_changes)
     if body.new_center_name is not None:
         if body.center_id is not None:
@@ -819,6 +823,10 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
             encrypted_pan = encrypt_details({'pan': body.pan})
         except BankConfigurationError as exc:
             raise HTTPException(503, str(exc)) from exc
+    from ..services.kapat import at, start_for
+    policy=at(db,did,start_for(db,did))
+    if body.bakshis_mode is not None and policy and policy.has('bonus') and policy.bonus_mode!='MANUAL':
+        raise HTTPException(409,'Bonus is calculated automatically from the approved dairy policy')
     _validate_rule_changes(db,ctx,body.rule_changes)
     _write_rule_changes(db,ctx,farmer_id,body.rule_changes)
     if body.ghasara is not None:

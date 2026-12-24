@@ -118,3 +118,17 @@
 .br-current-table{overflow-x:auto}.br-current-table table{width:100%;min-width:480px;border-collapse:collapse;table-layout:auto}
 .br-current-table :is(th,td){font-size:12px;padding:6px;border-bottom:1px solid #dce7df;text-align:right}
 .br-current-table :is(th,td):first-child{text-align:left}
+
+/* v493: one compact owner policy list and simple farmer value rows. */
+.br-owner-view{max-width:760px;margin:0 auto;width:100%;min-width:0}
+.br-owner-policy{padding:14px;overflow:visible}
+.br-owner-policy h3{margin:0 0 6px}
+.br-owner-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid #e0e9e3;min-width:0}
+.br-owner-row:last-child{border-bottom:0}
+.br-owner-row small,.v490-auto-bonus small,.v493-interest-row small{display:block;font-weight:400;line-height:1.35;color:#536b60;margin-top:4px}
+.br-owner-row strong{text-align:right;max-width:148px;white-space:normal;overflow-wrap:anywhere;color:#145b45}
+.br-owner-next{margin-top:12px;border-radius:10px;background:#edf5ef;padding:10px}
+.br-owner-next summary{cursor:pointer;font-weight:700;color:#145b45}
+.br-rate-rule .br-check{margin-top:10px;background:#f4f8f4;white-space:normal;align-items:center}
+.v490-auto-bonus,.v493-interest-row{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px;border:1px solid #dce8df;border-radius:10px;background:#f4f8f4}
+.v490-auto-bonus span,.v493-interest-row span{font-weight:700;text-align:right}

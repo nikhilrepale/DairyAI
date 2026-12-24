@@ -13,10 +13,10 @@ test('admin renders existing rate as a managed card and calculates actual demo r
  const status={textContent:''},button={},pub={},pv={innerHTML:'',replaceChildren(){this.innerHTML=''},querySelector(){return pub}};
  const f={querySelector:s=>s==='[type=submit]'?button:null,querySelectorAll:()=>[]};
  const host={classList:{add(){}},innerHTML:'',querySelector:s=>s==='#kapatConfig'?f:s==='[data-kapat-preview]'?pv:s==='[data-br-status]'?status:null};
- const ctx=vm.createContext({window:{},FormData:class{*[Symbol.iterator](){yield* Object.entries(values)}getAll(){return ['anamat']}}});
+ const ctx=vm.createContext({window:{},FormData:class{*[Symbol.iterator](){yield* Object.entries(values)}getAll(key){return key==='enabled'?['anamat']:[]}}});
  vm.runInContext(rules,ctx);let request;
  await ctx.window.DairyAIRules.adminSetup(host,{base:'/dairy',api:async(p,m,b)=>{if(p.endsWith('/preview')){request=b;return result}return d}});
- assert.match(host.innerHTML,/₹1.5 \/ लि\./);assert.match(host.innerHTML,/दर नियम पहा \/ बदला/);
+ assert.match(host.innerHTML,/₹1.5 \/ लि\./);assert.match(host.innerHTML,/पुढील बिलापासून हा जुना नियम बंद करा/);
  assert.doesNotMatch(host.innerHTML,/value="bonus"[^>]*disabled/);
  assert.match(host.innerHTML,/value="7"/);
  await f.onsubmit({preventDefault(){}});

@@ -139,17 +139,30 @@ def interest_for(spec, *, principal, outstanding, override, days, duration):
     return basis * spec.interest_rate / 100 * days / (360 if spec.day_count == 'ACTUAL_360' else 365)
 
 
-def check_custom_conflicts(db, did, spec, day):
+def check_custom_conflicts(db, did, spec, day, retiring=()):
     """Do not activate two overlapping implementations of a basic calculation."""
     from ..models import DairyRuleVersion
     mapping = {'ANAMAT':'anamat','QUANTITY':'quantity','RATE':'bonus'}
     active = {}
+    future = {}
     for row in db.query(DairyRuleVersion).filter_by(dairy_id=did,status='ACTIVE').order_by(
             DairyRuleVersion.effective_from,DairyRuleVersion.revision):
+        if row.rule_key in retiring:continue
         if row.effective_from <= day:
             active[row.rule_key] = row
-        elif row.definition.get('enabled') and spec.has(mapping.get(row.definition.get('kind'))):
-            raise HTTPException(409,'A scheduled custom rule overlaps an enabled basic rule. Review it first.')
-    for row in active.values():
+        else:
+            future[(row.rule_key,row.effective_from)] = row
+    for row in [*active.values(),*future.values()]:
         if row.definition.get('enabled') and spec.has(mapping.get(row.definition.get('kind'))):
             raise HTTPException(409,'Custom rule '+row.definition['name']+' overlaps an enabled basic rule. Keep only one implementation.')
+
+def interest_display(db,did,day):
+    """Exactly the stored effective dairy percentage and period."""
+    spec=at(db,did,day)
+    if spec is not None:
+        return {'rate':str(spec.interest_rate if spec.has('interest') else ZERO),
+            'basis':spec.interest_basis,'enabled':spec.has('interest')}
+    from .kapat_migration import policy_at
+    policy=policy_at(db,did,day)
+    return {'rate':str(policy.annual_interest_rate if policy and policy.interest_enabled else ZERO),
+        'basis':'ANNUAL','enabled':bool(policy and policy.interest_enabled)}

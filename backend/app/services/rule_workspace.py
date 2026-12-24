@@ -36,10 +36,11 @@ def summary(spec,payout):
 def directory(db,did,day,items):
     """Only visible-page assignments, in bounded queries; preserve legacy fields."""
     from sqlalchemy import func
-    from .kapat import at, managed_anamat
+    from .kapat import at, managed_anamat, interest_display
     from ..models import FarmerAnamatRule, FarmerMasterProfile, DairyKapatFarmerCarry
     spec=at(db,did,day)
     prefs=preferences(db,did)
+    interest=interest_display(db,did,day)
     policies=policy_rows(db,did,day)
     enabled=set(spec.enabled if spec else BASIC)
     columns=[{'key':k,'label':('व्याज' if k=='interest' else BASIC[k]),'mobile_only':k not in enabled} for k in DEFAULT_MOBILE]
@@ -73,7 +74,7 @@ def directory(db,did,day,items):
         q=latest(ghat[fid],day)
         values={'anamat':'₹'+number(item['bachat_per_litre'])+'/लि.',
                 'difference':'₹'+number(item['difference_per_litre'])+'/लि.',
-                'interest':number(item['term_interest_rate'])+'%' if item['term_interest_rate'] is not None else 'डेअरी दर',
+                'interest':number(item['term_interest_rate'])+'%/बिल' if item['term_interest_rate'] is not None else number(interest['rate'])+'%/'+('वर्ष' if interest['basis']=='ANNUAL' else 'बिल'),
                 'bonus':{'IMMEDIATE':'नियमित बिल','DEFERRED':'दिवाळी','NONE':'लागू नाही'}[item['bakshis_mode']],
                 'quantity':number(q.deduction_litres)+' / '+number(q.base_litres)+' लि.' if q and q.deduction_litres else '—',
                 'advance':'₹'+number(advances.get(fid,0)), 'digital':'डेअरी नियम'}

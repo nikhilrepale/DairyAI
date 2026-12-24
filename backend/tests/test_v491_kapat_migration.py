@@ -58,7 +58,7 @@ def test_carry_preserves_explicit_zero_inherited_zero_and_profile_fallback(dbx):
     assert anamat(db,d,scheduled,END)==300
     assert db.query(FarmerAnamatRule).count()==2
     newcomer=add_farmer(db,d,'5')
-    assert anamat(db,d,newcomer,DAY)==200
+    assert anamat(db,d,newcomer,DAY)==0
     assert at(db,other.id,DAY) is None
     assert prepare_migration(db,d.id,DAY,spec)[1]==[]
 

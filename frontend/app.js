@@ -544,7 +544,7 @@ function ownerPageBack(){
  if(state.page==='scan'&&scanFastDirty()&&!scanFastClose())return;
  return go(ownerPageTrail.at(-1)||'home');
 }
-async function rulesPage(){if(state.session?.role!=='OWNER')throw Error(t('मालकाची परवानगी आवश्यक','Owner permission required'));const host=document.createElement('div');$('#view').replaceChildren(host);const setup=!!state.ruleSetupRequested;state.ruleSetupRequested=false;await window.DairyAIRules.mount(host,{api,initialTab:'rules',legacyPolicy:async node=>{const policies=await api('/api/settings/financial-policy');if(node.isConnected)node.innerHTML=legacyFinancialPolicyPanel(policies[0]||{});}});}
+async function rulesPage(){if(state.session?.role!=='OWNER')throw Error(t('मालकाची परवानगी आवश्यक','Owner permission required'));const host=document.createElement('div');$('#view').replaceChildren(host);const setup=!!state.ruleSetupRequested;state.ruleSetupRequested=false;await window.DairyAIRules.mount(host,{api,initialTab:'rules'});}
 function managementPage(){ $('#view').innerHTML=$('#mobileMoreItems').innerHTML; }
 async function go(page,options={}){if(document.querySelector('.v486-batch [data-save]:disabled')?.disabled||saleUI.saving||rateStudio.loading||feedQuickUI.busy)return;
  if(page==='milk'){if(options.entry)state.milkLanding=false;else if(options.landing||state.page!=='milk')state.milkLanding=true;}if(page==='milkSales'&&state.page!=='milkSales'){saleUI.day=dairyDay();saleUI.shift=dairyShift();saleUI.review=false;}if(page==='rates'&&state.page!=='rates'&&!state.studioIncoming){state.ratePurpose='PURCHASE';state.rateMilk='cow';rateStudio.model=null;rateStudio.dirty=false;rateStudio.ruleDraft=null;rateStudio.rulesOpen=false;}if(typeof termUI!=='undefined'&&termUI.saving)return;if(state.page==='milk'&&$('#quickMilkForm')){state.quickDraft=value('quickRoll')||value('quickLitres')||value('quickFat')||value('quickSnf')?{scope:ownerOfflineScope(),roll:value('quickRoll'),center:value('quickCenter'),litres:value('quickLitres'),fat:value('quickFat'),snf:value('quickSnf'),day:state.entryDay,shift:state.entryShift}:null;}
@@ -3767,11 +3767,11 @@ function v489CompactFarmerRules(prefix,farmerId){
  host.textContent=t('कपात येत आहेत…','Loading deductions…');section.dataset.kapatLoading='true';
  void api(farmerId?'/api/v2/rules/farmers/'+farmerId:'/api/v2/rules/profile-options').then(data=>{
   if(!host.isConnected)return;
-  const sp=data.kapat?.definition,chosen=new Set(sp?.enabled||Object.keys(data.basic_rules||{}));
+  const sp=('next_definition' in (data.kapat||{})?data.kapat.next_definition:data.kapat?.definition),chosen=new Set(sp?.enabled||Object.keys(data.basic_rules||{}));
   for(const [key,ids] of Object.entries(mapping))for(const id of ids){const node=identify(id);if(node)node.hidden=!chosen.has(key);}
   if(sp){
    const a=$('#'+p+'Bachat'),bonus=$('#'+p+'Bakshis');
-   if(a&&chosen.has('anamat')&&(!edit||data.farmer_anamat_inherited)){a.value=sp.anamat_rate;}
+   if(a&&chosen.has('anamat')&&!edit){a.value='0';}
    if(a&&data.farmer_anamat_rate!=null&&edit)a.value=data.farmer_anamat_rate;
    if(edit&&a&&data.farmer_anamat_inherited)section.dataset.anamatInherited='true';
    if(a&&chosen.has('anamat'))a.addEventListener('input',()=>{section.dataset.anamatInherited='false';section.dataset.anamatChanged='true';});
@@ -3779,7 +3779,7 @@ function v489CompactFarmerRules(prefix,farmerId){
     if(sp.bonus_mode!=='MANUAL'){
      const wrapper=identify(p+'Bakshis');wrapper.hidden=true;
      const row=document.createElement('div');row.className='br-example-row v490-auto-bonus';wrapper.after(row);
-     const update=()=>{const deferred=sp.bonus_mode==='ALL_DEFERRED'||(sp.bonus_mode==='AUTO_ANAMAT'&&chosen.has('anamat')&&Number(a?.value)>0);row.innerHTML='<b>'+t('बक्षीस','Bonus')+'</b><span>'+clean(deferred?t('दिवाळीला','Diwali'):t('नियमित दूध दरात','In regular milk rate'))+'</span>';};update();a?.addEventListener('input',update);
+     const update=()=>{const deferred=sp.bonus_mode==='ALL_DEFERRED'||(sp.bonus_mode==='AUTO_ANAMAT'&&chosen.has('anamat')&&Number(a?.value)>0);row.innerHTML='<div><b>'+t('बक्षीस','Bonus')+'</b><small>'+money(sp.bonus_rate)+' / '+t('लि. · गाय दूध','L · cow milk')+'</small></div><span>'+clean(deferred?t('दिवाळीला','Diwali'):t('नियमित दूध दरात','In regular milk rate'))+'</span>';};update();a?.addEventListener('input',update);
      section.dataset.autoBonus='true';
     }else{
      const wrapper=identify(p+'Bakshis');wrapper.querySelectorAll('small').forEach(el=>el.remove());
@@ -3788,6 +3788,14 @@ function v489CompactFarmerRules(prefix,farmerId){
    }
    section.dataset.managed='true';section.dataset.enabled=sp.enabled.join(',');
   }
+  // The annual dairy percentage is read-only; old per-term agreements
+  // are retained and explicitly labelled, never silently converted.
+  const interest=identify(p+'Interest'),info=data.kapat?.interest_next;
+  if(interest){interest.hidden=true;if(chosen.has('interest')&&info){const row=document.createElement('div');row.className='br-example-row v493-interest-row';row.innerHTML='<div><b>'+t('उचल व्याज दर','Advance interest rate')+'</b>'+($('#'+p+'Interest')?.value?'<small>'+t('जुना करार','Existing agreement')+': '+clean(value(p+'Interest'))+'% / '+t('बिल','term')+'</small>':'')+'</div><span>'+clean(info.rate)+'% / '+t(info.basis==='ANNUAL'?'वर्ष':'बिल (जुना नियम)',info.basis==='ANNUAL'?'year':'term (legacy)')+'</span>';interest.after(row);}}
+  if(!sp){const wrapper=identify(p+'Bakshis');if(wrapper)wrapper.hidden=true;section.dataset.autoBonus='true';}
+  const ruleDay=data.kapat?.next_start||data.open_start;
+  const effectiveRules=new Map();for(const r of (data.rules||[]).filter(r=>r.status==='ACTIVE'&&r.effective_from<=ruleDay).sort((a,b)=>a.effective_from.localeCompare(b.effective_from)||a.revision-b.revision))effectiveRules.set(r.rule_key,r);
+  if([...effectiveRules.values()].some(r=>r.definition.enabled&&r.definition.kind==='RATE')&&!sp?.enabled.includes('bonus')){const node=identify(p+'Bakshis');if(node)node.hidden=true;section.dataset.autoBonus='true';}
   for(const [key,label,fallback] of [['advance',t('उचल हप्ता','Advance instalment'),t('उचल खात्यात','Advance account')],['digital',t('डिजिटल सेवा शुल्क','Digital service fee'),t('मंजूर शुल्क','Agreed fee')]])if(chosen.has(key)){const row=document.createElement('div');row.className='br-example-row';row.innerHTML='<b>'+clean(label)+'</b><span>'+clean(fallback)+'</span>';host.before(row);}
   const note=document.createElement('small');note.className='small-muted v490-next-term';note.textContent=t('बदल पुढील बिलापासून लागू.','Changes apply from the next bill.');section.append(note);
   void window.DairyAIRules.farmer(host,{api,farmerId,embedded:true,data});section.dataset.kapatLoading='false';
@@ -4371,13 +4379,13 @@ async function loadFinancialFarmers(){await refreshCustomers();const data=await 
 function financialSearch(id){const el=$('#'+id);el.oninput=()=>{const q=el.value.trim().toLowerCase();$$('[data-financial-search]').forEach(row=>row.hidden=!row.dataset.financialSearch.includes(q));};}
 async function advancesPage(){const [list]=await Promise.all([api('/api/v2/advances'),loadFinancialFarmers()]);
  const farmer=x=>state.customers.find(c=>Number(c.id)===Number(x.customer_id));
- const interest=x=>x.term_interest_rate==null?t('डेअरी दर','Dairy rate'):clean(x.term_interest_rate)+'%';
- $('#view').innerHTML=`<section class="panel finance-compact advance-register"><div class="sectionline"><b>${t('एकूण बाकी','Outstanding')}: ${money(list.reduce((n,x)=>n+Number(x.outstanding),0))}</b>${btn('+ '+t('नवीन उचल','New advance'),'newAdvance','primary')}</div><input class="search" id="advanceSearch" placeholder="${t('रोल / नाव / केंद्र शोधा','Roll / name / centre')}">${table([t('शेतकरी','Farmer'),t('तारीख','Date'),t('रक्कम','Principal'),t('हप्ता','Installment'),t('व्याज / टर्म','Interest / term'),t('बाकी','Outstanding')],list.map((x,i)=>{const f=farmer(x),label=f?`${f.code} · ${f.name} · ${centerLabel(f.center_id)}`:String(x.customer_id);return `<tr data-financial-search="${clean(label.toLowerCase())}"><td><button class="advance-person" type="button" data-advance-index="${i}">${clean(f?`${f.code} · ${f.name}`:label)}<small>${clean(f?centerLabel(f.center_id):'')}</small></button></td><td>${clean(x.date)}</td><td>${money(x.principal)}</td><td>${money(x.installment)}</td><td>${interest(x)}</td><td>${money(x.outstanding)}</td></tr>`}).join(''))}</section>`;financialSearch('advanceSearch');
- $$('.advance-person').forEach(button=>button.onclick=()=>{const x=list[Number(button.dataset.advanceIndex)],f=farmer(x);showModal(clean(f?`${f.code} · ${f.name}`:x.customer_id),`<div class="v438-detail"><p>${clean(f?centerLabel(f.center_id):'')} · ${clean(x.date)}</p>${[[t('रक्कम','Principal'),money(x.principal)],[t('हप्ता','Installment'),money(x.installment)],[t('व्याज / टर्म','Interest / term'),interest(x)],[t('बाकी','Outstanding'),money(x.outstanding)]].map(([k,v])=>`<div class="moneyline"><span>${k}</span><b>${v}</b></div>`).join('')}${x.note?`<p>${clean(x.note)}</p>`:''}</div>`);});
+ const interest=x=>clean(x.interest_rate??x.term_interest_rate??'—')+'% / '+(x.interest_basis==='ANNUAL'?t('वर्ष','year'):t('बिल (जुना)','term (legacy)'));
+ $('#view').innerHTML=`<section class="panel finance-compact advance-register"><div class="sectionline"><b>${t('एकूण बाकी','Outstanding')}: ${money(list.reduce((n,x)=>n+Number(x.outstanding),0))}</b>${btn('+ '+t('नवीन उचल','New advance'),'newAdvance','primary')}</div><input class="search" id="advanceSearch" placeholder="${t('रोल / नाव / केंद्र शोधा','Roll / name / centre')}">${table([t('शेतकरी','Farmer'),t('तारीख','Date'),t('रक्कम','Principal'),t('हप्ता','Installment'),t('व्याज दर','Interest rate'),t('बाकी','Outstanding')],list.map((x,i)=>{const f=farmer(x),label=f?`${f.code} · ${f.name} · ${centerLabel(f.center_id)}`:String(x.customer_id);return `<tr data-financial-search="${clean(label.toLowerCase())}"><td><button class="advance-person" type="button" data-advance-index="${i}">${clean(f?`${f.code} · ${f.name}`:label)}<small>${clean(f?centerLabel(f.center_id):'')}</small></button></td><td>${clean(x.date)}</td><td>${money(x.principal)}</td><td>${money(x.installment)}</td><td>${interest(x)}</td><td>${money(x.outstanding)}</td></tr>`}).join(''))}</section>`;financialSearch('advanceSearch');
+ $$('.advance-person').forEach(button=>button.onclick=()=>{const x=list[Number(button.dataset.advanceIndex)],f=farmer(x);showModal(clean(f?`${f.code} · ${f.name}`:x.customer_id),`<div class="v438-detail"><p>${clean(f?centerLabel(f.center_id):'')} · ${clean(x.date)}</p>${[[t('रक्कम','Principal'),money(x.principal)],[t('हप्ता','Installment'),money(x.installment)],[t('व्याज दर','Interest rate'),interest(x)],[t('बाकी','Outstanding'),money(x.outstanding)]].map(([k,v])=>`<div class="moneyline"><span>${k}</span><b>${v}</b></div>`).join('')}${x.note?`<p>${clean(x.note)}</p>`:''}</div>`);});
 }
 let advanceRequestId=null,advanceSaving=false,advanceFarmer=null;
-async function advanceDialog(){await loadFinancialFarmers();advanceRequestId=milkRequestId();advanceFarmer=null;showModal(t('नवीन उचल','New advance'),`<div class="formgrid">${financialFarmerPicker('a')}${input('aAmount',t('अॅडव्हान्स रक्कम','Advance amount'),'','number','step="0.01" min="0.01"')}${input('aInstallment',t('दर १० दिवसांनी कपात','Repayment per term'),'','number','step="0.01" min="0"')}${input('aTermInterest',t('टर्मसाठी व्याज (%)','Interest per term (%)'),'','number','step="0.0001" min="0" max="100"')}${input('aDate',t('तारीख','Date'),today(),'date')}${input('aNote',t('तपशील (ऐच्छिक)','Notes'))}</div><small>${t('व्याज रिकामे असल्यास शेतकरी किंवा डेअरीचा लागू दर वापरला जाईल.','Blank interest uses the applicable farmer or dairy rate.')}</small>`,btn(t('अॅडव्हान्स जतन','Save advance'),'saveAdvance','primary'));bindSaleFarmerPicker('a','aAmount',c=>{advanceFarmer=c;});$('#aFarmerSearch').focus();}
-async function saveAdvance(){if(advanceSaving)return;if(!advanceFarmer||String(advanceFarmer.id)!==value('aCustomer'))throw Error(t('शोधातून शेतकरी निवडा','Select a farmer from the search results'));if(!Number.isFinite(Number(value('aAmount')))||!(Number(value('aAmount'))>0))throw Error(t('अॅडव्हान्स रक्कम भरा','Enter a positive advance amount'));if(value('aInstallment')===''||Number(value('aInstallment'))<0)throw Error(t('प्रति टर्म हप्ता भरा (शून्य असल्यास ०)','Enter repayment per term (0 if none)'));if(!value('aDate'))throw Error(t('तारीख निवडा','Select date'));if(!confirm(t('अॅडव्हान्स नोंदवायचा?','Record this advance?')))return;advanceSaving=true;try{await post('/api/v2/advances',{request_id:advanceRequestId||(advanceRequestId=milkRequestId()),customer_id:Number(advanceFarmer.id),principal:value('aAmount'),installment:value('aInstallment'),advance_date:value('aDate'),note:value('aNote'),term_interest_rate:value('aTermInterest')===''?null:value('aTermInterest')});closeModal();toast(t('अॅडव्हान्स जतन झाला','Advance recorded'));await go('advances')}finally{advanceSaving=false}}
+async function advanceDialog(){const [,interest]=await Promise.all([loadFinancialFarmers(),api('/api/v2/advances/interest-rate')]);advanceRequestId=milkRequestId();advanceFarmer=null;showModal(t('नवीन उचल','New advance'),`<div class="formgrid">${financialFarmerPicker('a')}${input('aAmount',t('अॅडव्हान्स रक्कम','Advance amount'),'','number','step="0.01" min="0.01"')}${input('aInstallment',t('दर १० दिवसांनी कपात','Repayment per term'),'','number','step="0.01" min="0"')}${input('aDate',t('तारीख','Date'),today(),'date')}${input('aNote',t('तपशील (ऐच्छिक)','Notes'))}</div><div class="moneyline"><b>${t('उचल व्याज दर','Advance interest rate')}</b><span>${clean(interest.current.rate)}% / ${t(interest.current.basis==='ANNUAL'?'वर्ष':'बिल (जुना)',interest.current.basis==='ANNUAL'?'year':'term (legacy)')}</span></div>${JSON.stringify(interest.current)!==JSON.stringify(interest.next)?`<small>${t('पुढील बिलापासून','From next bill')}: ${clean(interest.next.rate)}% / ${t(interest.next.basis==='ANNUAL'?'वर्ष':'बिल',interest.next.basis==='ANNUAL'?'year':'term')} · ${clean(interest.next_start)}</small>`:''}`,btn(t('अॅडव्हान्स जतन','Save advance'),'saveAdvance','primary'));bindSaleFarmerPicker('a','aAmount',c=>{advanceFarmer=c;});$('#aFarmerSearch').focus();}
+async function saveAdvance(){if(advanceSaving)return;if(!advanceFarmer||String(advanceFarmer.id)!==value('aCustomer'))throw Error(t('शोधातून शेतकरी निवडा','Select a farmer from the search results'));if(!Number.isFinite(Number(value('aAmount')))||!(Number(value('aAmount'))>0))throw Error(t('अॅडव्हान्स रक्कम भरा','Enter a positive advance amount'));if(value('aInstallment')===''||Number(value('aInstallment'))<0)throw Error(t('प्रति टर्म हप्ता भरा (शून्य असल्यास ०)','Enter repayment per term (0 if none)'));if(!value('aDate'))throw Error(t('तारीख निवडा','Select date'));if(!confirm(t('अॅडव्हान्स नोंदवायचा?','Record this advance?')))return;advanceSaving=true;try{await post('/api/v2/advances',{request_id:advanceRequestId||(advanceRequestId=milkRequestId()),customer_id:Number(advanceFarmer.id),principal:value('aAmount'),installment:value('aInstallment'),advance_date:value('aDate'),note:value('aNote'),term_interest_rate:null});closeModal();toast(t('अॅडव्हान्स जतन झाला','Advance recorded'));await go('advances')}finally{advanceSaving=false}}
 async function saveFarmerDifference(el){
  const id=Number(el.dataset.id);
  const per_litre=value('farmerDifferenceRate'),effective_from=value('farmerDifferenceFrom'),note=value('farmerDifferenceNote').trim();
@@ -4904,7 +4912,7 @@ function legacyFinancialPolicyPanel(p){return panel(t('डेअरी आर्
  <div class="notice" style="margin-top:12px">${t('व्याज दर हा वार्षिक टक्केवारी आहे. प्रत्यक्ष दिवसांनुसार हिशोब होतो.','Interest is an annual percentage prorated by actual days.')}</div>`);}
 async function settingsPage(){state.recoveryPriority=null;
  $('#view').innerHTML=`<div class="narrow"><p class="small-muted">${t('दर आणि नियम एकदाच सेट करा. नवीन नियम लागू तारखेनुसार चालतील.','Configure policies once for the dairy. Versions apply by date.')}</p>
- ${state.session.role==='OWNER'?panel(t('कपात','Deductions'),btn(t('कपात सेटिंग्ज','Deduction settings'),'openKapat','outline')):''}
+ ${state.session.role==='OWNER'?panel(t('कपात','Deductions'),btn(t('कपात पहा','View deductions'),'openKapat','outline')):''}
  ${state.session.role==='OWNER'?panel(t('कपात वसुली क्रम','Deduction recovery priority'),`<div id="recoveryPriority">${loading()}</div>`):''}
  ${state.session.role==='OWNER'?panel(t('डेअरीचे पैसे जाणारे बँक खाते','Dairy debit bank account'),`<div class="moneyline"><span id="dairyBankStatus">${t('खाते तपासत आहे…','Loading bank account…')}</span><button class="iconbutton icon-edit" data-action="dairyBank" aria-label="${t('बँक खाते बदला','Edit dairy bank account')}" title="${t('बँक खाते बदला','Edit dairy bank account')}">✎</button></div><p class="small-muted">${t('शेतकऱ्यांना बँकेने पैसे देण्यासाठी हे खाते वापरले जाईल.','Account used as debit account in the payment Excel file.')}</p>`):''}
  ${state.session.role==='OWNER'?panel(t('शेतकऱ्यांच्या फोनवरील सूचना','Farmer phone notifications'),`<div id="fcmHealth">${loading()}</div><div class="actions">${btn('↻ '+t('Firebase स्थिती तपासा','Check Firebase status'),'refreshFcmStatus','outline')}</div>`):''}
@@ -5370,32 +5378,11 @@ async function rebatesPage(){
  const [policy,reserve]=await Promise.all([api('/api/v2/bakshis-policy').catch(()=>null),api('/api/v2/settlement-credits/BAKSHIS?'+qs({start,end})).catch(()=>null)]);
  if(!policy||state.page!=='rebates'||scope!==ownerOfflineScope()||start!==state.start||end!==state.end)return;
  const host=document.createElement('section');host.className='panel v472-bakshis-panel';
- host.innerHTML=(policy.managed?`<div class="moneyline"><b>${t('बक्षीस दर','Bonus rate')}</b><span>${money(policy.per_litre)} / ${t('लि.','L')}</span></div><small>${t('दर बदलण्यासाठी प्रशासकाशी संपर्क करा.','Contact administrator to change the rule.')}</small>`:renderBakshisPolicyForm(policy))+`
- <button class="btn outline" id="v472BonusRelease" ${reserve&&!reserve.rows.length?'hidden':''}>${t('जुने जमा बक्षीस · पूर्ण रक्कम','Previous withheld bonus · full balance')} →</button><div id="v472BonusRegister"></div>`;
+ host.innerHTML=`<div class="moneyline"><b>${t('बक्षीस दर','Bonus rate')}</b><span>${money(policy.per_litre)} / ${t('लि.','L')}</span></div><small>${t('दर बदलण्यासाठी प्रशासकाशी संपर्क करा.','Contact administrator to change the rule.')}</small>
+ <button class="btn outline" id="v472BonusRelease" ${reserve&&!reserve.rows.length?'hidden':''}>${t('जुने जमा बक्षीस · पूर्ण रक्कम','Previous withheld bonus · full balance')} →</button><div id="v472BonusRegister"></div>
+ <details id="v493CustomReserve" hidden><summary>${t('इतर नियम · बाकी / वाटप','Other rules · balances / payout')}</summary><div></div></details>`;
  $('#view').prepend(host);
- const fromMode=()=>host.querySelector('input[name="v485BakshisStart"]:checked')?.value;
- const save=host.querySelector('#v472BonusSave'),newDate=host.querySelector('#v485BonusNewDate');
- if(!policy.managed){
- const refreshMode=()=>{const term=fromMode()==='TERM';newDate.hidden=term;save.textContent=term?t('दर तपासा','Preview rates'):t('नियम जतन करा','Save rule');};
- host.querySelectorAll('input[name="v485BakshisStart"]').forEach(el=>el.addEventListener('change',refreshMode));
- refreshMode();
- save.onclick=()=>run(async()=>{
-  const rate=host.querySelector('#v472BonusRate'),basis=host.querySelector('#v472BonusBasis');
-  if(!rate.value.trim()||!rate.reportValidity())throw Error(t('योग्य बक्षीस दर भरा','Enter a valid Bakshis rate'));
-  const payload={per_litre:rate.value,chart_basis:basis.value};
-  save.disabled=true;
-  try{
-   if(fromMode()==='TERM'){
-    if(Number(payload.per_litre)<=0)throw Error(t('चालू टर्मसाठी शून्यापेक्षा जास्त दर भरा','Enter a positive rate for the current term'));
-    await previewDirectBakshis(payload,scope);
-   }else{
-    const date=host.querySelector('#v472BonusFrom');
-    if(!date.value||!date.reportValidity())throw Error(t('योग्य नवीन तारीख निवडा','Choose a valid new effective date'));
-    await put('/api/v2/bakshis-policy',{...payload,effective_from:date.value});toast(t('बक्षीस नियम जतन झाला','Bonus rule saved'));await rebatesPage();
-   }
-  }finally{if(save.isConnected)save.disabled=false;}
- });
- }
+ void api('/api/v2/rules').then(d=>{const details=host.querySelector('#v493CustomReserve');if(!details?.isConnected||!(d.rules||[]).some(r=>r.status==='ACTIVE'&&['RATE','RESERVE','RECOVERY'].includes(r.definition.kind)))return;details.hidden=false;details.addEventListener('toggle',()=>{if(details.open&&!details.dataset.loaded){details.dataset.loaded='true';void window.DairyAIRules.mount(details.lastElementChild,{api,initialTab:'accounts'});}});}).catch(()=>{});
  $('#v472BonusRelease').onclick=()=>run(async()=>{
    const start=state.start,end=state.end;
    const data=await api('/api/v2/settlement-credits/BAKSHIS?'+qs({start,end}));

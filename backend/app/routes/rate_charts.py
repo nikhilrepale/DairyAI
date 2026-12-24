@@ -307,19 +307,4 @@ def create_financial_policy(
     context: OwnerDep,
     db: Session = Depends(get_db),
 ):
-    try:
-        policy = _policy_service(db, context).create_version(body.model_dump())
-        record_audit(
-            db, context.dairy.id, context.user.id, "financial_policy_created",
-            "dairy_financial_policy", policy.id,
-            {"version": policy.version, "effective_from": policy.effective_from.isoformat()},
-        )
-        db.commit()
-        db.refresh(policy)
-        return _policy_payload(policy)
-    except RateChartError as exc:
-        db.rollback()
-        raise HTTPException(409, str(exc)) from exc
-    except IntegrityError as exc:
-        db.rollback()
-        raise HTTPException(409, "Financial policy conflicts with existing data") from exc
+    raise HTTPException(403, "Financial policy is managed by the platform administrator")

@@ -46,15 +46,16 @@ def legacy_anamat(policy,agreements,profile,day,milk_type):
     return Decimal(rate if rate is not None else policy.anamat_rate)
 
 
-def custom_compatibility(db,did,day):
+def custom_compatibility(db,did,day,retiring=()):
     """Keep custom rules and their accounting intact, including future versions."""
     kinds={'ANAMAT':'anamat','RATE':'bonus','QUANTITY':'quantity'}
     rows=db.query(DairyRuleVersion).filter_by(dairy_id=did,status='ACTIVE').order_by(
         DairyRuleVersion.effective_from,DairyRuleVersion.revision).all()
     latest={r.rule_key:r for r in rows if r.effective_from<=day}
-    future=[r for r in rows if r.effective_from>day]
+    future={(r.rule_key,r.effective_from):r for r in rows if r.effective_from>day}
     overlaps=defaultdict(set)
-    for r in [*latest.values(),*future]:
+    for r in [*latest.values(),*future.values()]:
+        if r.rule_key in retiring:continue
         key=kinds.get(r.definition.get('kind'))
         if key and r.definition.get('enabled'):overlaps[key].add(r.definition.get('name') or r.rule_key)
     return {k:sorted(names) for k,names in sorted(overlaps.items())}
@@ -66,7 +67,7 @@ def suggested_definition(db,did,day):
     overlap=custom_compatibility(db,did,day)
     return KapatSpec(enabled=[key for key in BASIC_KEYS if key not in overlap],
         legacy_passthrough=list(overlap),
-        anamat_rate=legacy.anamat_rate if legacy and legacy.anamat_enabled else ZERO,
+        anamat_rate=ZERO,
         bonus_rate=bonus.per_litre if bonus else ZERO,
         chart_basis=bonus.chart_basis if bonus else 'BASE',bonus_mode='MANUAL',
         interest_rate=legacy.annual_interest_rate if legacy and legacy.interest_enabled else ZERO,
@@ -77,10 +78,11 @@ def suggested_definition(db,did,day):
 def admin_migration_state(db,did,day):
     available=migration_available(db,did,day)
     return {'available':available,'suggestion':suggested_definition(db,did,day).model_dump(mode='json') if available else None,
-        'custom_compatibility':custom_compatibility(db,did,day)}
+        'custom_compatibility':custom_compatibility(db,did,day),
+        'legacy_bonus_future':bool(db.query(DairyBakshisRule.id).filter_by(dairy_id=did).filter(DairyBakshisRule.effective_from>day).first())}
 
 
-def prepare_migration(db,did,day,requested):
+def prepare_migration(db,did,day,requested,*,retiring=(),replace_legacy_bonus=False):
     """Return canonical approved definition, snapshot operations and review summary.
 
     Never trust the client to set compatibility flags. On subsequent versions,
@@ -88,14 +90,34 @@ def prepare_migration(db,did,day,requested):
     """
     available=migration_available(db,did,day)
     previous=at(db,did,day)
-    overlaps=custom_compatibility(db,did,day)
+    overlaps=custom_compatibility(db,did,day,retiring)
     bridge=[k for k in (overlaps if available else (previous.legacy_passthrough if previous else []))
             if k not in requested.enabled]
-    spec=KapatSpec.model_validate({**requested.model_dump(),'legacy_passthrough':bridge})
+    spec=KapatSpec.model_validate({**requested.model_dump(),'legacy_passthrough':bridge,'anamat_rate':ZERO})
     if spec.has('bonus') and spec.bonus_mode=='AUTO_ANAMAT' and 'anamat' in bridge:
         raise HTTPException(409,'Anamat uses a custom rule. Keep the farmer-specific bonus types, or choose a common payout method.')
     if not available:
-        return spec,[],None
+        # A v490-v492 dairy may have inherited a nonzero default. Freeze that
+        # amount for existing farmers only; new farmers start at zero.
+        operations=[]
+        if previous and previous.has('anamat') and previous.anamat_rate>0 and spec.has('anamat'):
+            from .kapat import managed_anamat
+            agreements=defaultdict(list)
+            carries=defaultdict(list)
+            for r in db.query(FarmerAnamatRule).filter_by(dairy_id=did).order_by(FarmerAnamatRule.effective_from):
+                agreements[r.farmer_id].append(r)
+            for r in db.query(DairyKapatFarmerCarry).filter_by(dairy_id=did).order_by(DairyKapatFarmerCarry.effective_from):
+                carries[r.farmer_id].append(r)
+            profiles={r.farmer_id:r for r in db.query(FarmerMasterProfile).filter_by(dairy_id=did)}
+            for f in db.query(Customer).filter_by(dairy_id=did).order_by(Customer.id):
+                if any(r.effective_from<=day for r in agreements[f.id]+carries[f.id]):continue
+                # Preserve the old default prior to any already scheduled
+                # explicit agreement or carry-forward.
+                cow=managed_anamat(previous,day,agreements[f.id],profiles.get(f.id),milk_type='cow')
+                buffalo=managed_anamat(previous,day,agreements[f.id],profiles.get(f.id),milk_type='buffalo')
+                if cow or buffalo:
+                    operations.append((f.id,day,cow,buffalo))
+        return spec,operations,None
 
     # The first cutover cannot silently drop a previously scheduled dairy-wide
     # policy. Farmer-specific future versions remain linked automatically.
@@ -104,7 +126,7 @@ def prepare_migration(db,did,day,requested):
         db.query(DairyFinancialPolicy.id).filter_by(dairy_id=did).filter(DairyFinancialPolicy.effective_from>day).first()
         or (policy and policy.effective_to is not None and policy.effective_to>=day)):
         raise HTTPException(409,'A legacy dairy financial policy changes after this cutover. Review the scheduled policy before migrating.')
-    if 'bonus' not in bridge and db.query(DairyBakshisRule.id).filter_by(dairy_id=did).filter(DairyBakshisRule.effective_from>day).first():
+    if 'bonus' not in bridge and not (spec.has('bonus') and replace_legacy_bonus) and db.query(DairyBakshisRule.id).filter_by(dairy_id=did).filter(DairyBakshisRule.effective_from>day).first():
         raise HTTPException(409,'A legacy dairy bonus rate is already scheduled after this cutover. Review that rate before migrating.')
 
     farmers=db.query(Customer).filter_by(dairy_id=did).order_by(Customer.id).all()
@@ -168,7 +190,7 @@ def prepare_migration(db,did,day,requested):
             [(r.id,str(r.installment),str(r.outstanding),str(r.term_interest_rate)) for r in loans[fid]],
             [(r.id,str(r.effective_from),str(r.accepted_at),str(r.fee)) for r in fees[fid]]])
     extras=[]
-    for model,fields in [(DairyRuleVersion,('id','status','effective_from','definition')),
+    for model,fields in [(DairyBakshisRule,('id','effective_from','per_litre','chart_basis')),(DairyRuleVersion,('id','status','effective_from','definition')),
             (DairyRuleAssignment,('id','farmer_id','group_id','effective_from')),
             (DairyRuleOverride,('id','farmer_id','rule_key','effective_from','settings')),
             (PlatformDairyPricing,('id','effective_from','accepted_at','farmer_term_fee','owner_term_fee','collection_cycle'))]:
@@ -200,3 +222,47 @@ def apply_carry(db,did,operations):
     for fid,day,cow,buffalo in operations:
         db.add(DairyKapatFarmerCarry(dairy_id=did,farmer_id=fid,effective_from=day,
             cow_rate=cow,buffalo_rate=buffalo))
+
+
+def plan_bonus_replacement(db,did,day,keys,spec):
+    """Append disabled revisions, never delete an approved rule or its ledger.
+
+    Every scheduled enabled version at/after the cutover is superseded on
+    its own date. Earlier versions continue to settle earlier milk dates.
+    """
+    if not keys:return []
+    if len(set(keys))!=len(keys) or not spec.has('bonus'):
+        raise HTTPException(422,'Select distinct old rate rules and enable the replacement bonus')
+    plans=[]
+    for key in sorted(keys):
+        history=db.query(DairyRuleVersion).filter_by(dairy_id=did,rule_key=key).order_by(
+            DairyRuleVersion.effective_from,DairyRuleVersion.revision).all()
+        active=[r for r in history if r.status=='ACTIVE']
+        relevant=[r for r in active if r.effective_from<=day]
+        dates={day}|{r.effective_from for r in active if r.effective_from>day}
+        revision=max((r.revision for r in history),default=0)
+        key_plans=[]
+        for effective in sorted(dates):
+            source=next((r for r in reversed(active) if r.effective_from<=effective),None)
+            if not source or not source.definition.get('enabled'):continue
+            if source.definition.get('kind')!='RATE':
+                raise HTTPException(409,'Only milk-rate rules can be replaced here')
+            revision+=1
+            key_plans.append(dict(rule_key=key,source_id=source.id,source_revision=source.revision,
+                revision=revision,effective_from=str(effective),name=source.definition['name'],
+                definition={**source.definition,'enabled':False}))
+        if not key_plans:raise HTTPException(409,'Old rate rule is no longer active; refresh the setup')
+        plans.extend(key_plans)
+    return plans
+
+
+def apply_bonus_replacement(db,did,uid,plans):
+    from datetime import date
+    from .audit import record_audit
+    for p in plans:
+        row=DairyRuleVersion(dairy_id=did,rule_key=p['rule_key'],revision=p['revision'],
+            effective_from=date.fromisoformat(p['effective_from']),status='ACTIVE',
+            definition=p['definition'],created_by=uid,approved_by=uid)
+        db.add(row);db.flush()
+        record_audit(db,did,uid,'RULE_RETIRE','dairy_rule',row.id,
+            {k:v for k,v in p.items() if k!='definition'})

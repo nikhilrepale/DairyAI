@@ -20,6 +20,8 @@ def fail(message):
 
 class KapatPreview(BaseModel):
     definition: KapatSpec
+    replace_bonus_keys: list[str] = Field(default_factory=list,max_length=100)
+    replace_legacy_bonus: bool = False
     chart_id: int | None = None
     sample_farmer_id: int | None = None
     sample_shift: Literal["morning","evening"] = "morning"
@@ -38,9 +40,13 @@ def kapat_preview(db,did,body,*,include_plan=False):
     from types import SimpleNamespace
     from ..services.bakshis import quote,dairy_rule,farmer_rule
     day=start_for(db,did,pending(db,did))
-    from .kapat_migration import prepare_migration
-    spec,operations,migration=prepare_migration(db,did,day,body.definition)
-    check_custom_conflicts(db,did,spec,day)
+    from .kapat_migration import prepare_migration,plan_bonus_replacement
+    if body.definition.has('interest') and body.definition.interest_basis!='ANNUAL':
+        fail('Enter the annual interest percentage; existing per-bill agreements remain unchanged')
+    retirement=plan_bonus_replacement(db,did,day,body.replace_bonus_keys,body.definition)
+    spec,operations,migration=prepare_migration(db,did,day,body.definition,retiring=body.replace_bonus_keys,
+        replace_legacy_bonus=body.replace_legacy_bonus)
+    check_custom_conflicts(db,did,spec,day,retiring=body.replace_bonus_keys)
     chart=None
     rate=body.sample_rate
     if body.chart_id:
@@ -57,7 +63,7 @@ def kapat_preview(db,did,body,*,include_plan=False):
     # Compare the actual active RATE versions, not a second basic rule.
     # Other custom financial rules have their own full bill simulator; this
     # onboarding preview uses synthetic deductions, not live farmer balances.
-    rate_keys={v.key for v in book.versions if v.spec.kind=='RATE'}
+    rate_keys={v.key for v in book.versions if v.spec.kind=='RATE' and v.key not in body.replace_bonus_keys}
     # A later revision may change kind: retain it as a disabled marker so a
     # superseded RATE cannot accidentally reappear in the preview.
     rate_versions=[v if v.spec.kind=='RATE' else Version(v.key,v.revision,v.effective,
@@ -67,7 +73,7 @@ def kapat_preview(db,did,body,*,include_plan=False):
         selected_customer=db.query(Customer).filter_by(dairy_id=did,id=body.sample_farmer_id).first()
         if not selected_customer: fail('Sample farmer not found in this dairy')
     scenarios=[('अनामत नाही',ZERO,'IMMEDIATE',None),
-        ('अनामत आहे',body.sample_anamat if body.sample_anamat is not None else spec.anamat_rate,'DEFERRED',None)]
+        ('अनामत आहे',body.sample_anamat if body.sample_anamat is not None else Decimal('2'),'DEFERRED',None)]
     if selected_customer:
         agreements=db.query(FarmerAnamatRule).filter_by(dairy_id=did,farmer_id=selected_customer.id).order_by(FarmerAnamatRule.effective_from).all()
         profile=db.query(FarmerMasterProfile).filter_by(dairy_id=did,farmer_id=selected_customer.id).first()
@@ -177,12 +183,12 @@ def kapat_preview(db,did,body,*,include_plan=False):
     # Digest binds the exact preview, chart, effective term and approved revision.
     last=db.query(func.max(DairyKapatVersion.id)).filter_by(dairy_id=did).scalar()
     payload=dict(dairy_id=did,day=str(day),input=KapatPreview.model_validate(body.model_dump()).model_dump(mode='json'),
-        samples=samples,rate_versions=[(v.key,v.revision,str(v.effective),v.spec.model_dump(mode='json')) for v in rate_versions],version=last,chart=(chart.id if chart else None),migration=migration,definition=spec.model_dump(mode='json'))
+        samples=samples,retirement=retirement,carry_operations=[(fid,str(d),str(c),str(b)) for fid,d,c,b in operations],rate_versions=[(v.key,v.revision,str(v.effective),v.spec.model_dump(mode='json')) for v in rate_versions],version=last,chart=(chart.id if chart else None),migration=migration,definition=spec.model_dump(mode='json'))
     token=sha256(json.dumps(payload,sort_keys=True).encode()).hexdigest()
     rate_rules=[dict(key=v.key,revision=v.revision,effective_from=str(v.effective),definition=v.spec.model_dump(mode='json')) for v in rate_versions if v.spec.kind=='RATE' and v.spec.enabled and (v.effective>=day or active_version(v.key,day)==v)]
-    result=dict(samples=samples,rate_rules=rate_rules,effective_from=str(day),migration=migration,definition=spec.model_dump(mode='json'),chart_name=chart.name if chart else 'नमुना दर (प्रत्यक्ष दरपत्रक नाही)',digest=token,
+    result=dict(samples=samples,rate_rules=rate_rules,retirement=[{k:v for k,v in r.items() if k!='definition'} for r in retirement],preserved_anamat=len({r[0] for r in operations}),effective_from=str(day),migration=migration,definition=spec.model_dump(mode='json'),chart_name=chart.name if chart else 'नमुना दर (प्रत्यक्ष दरपत्रक नाही)',digest=token,
         interest_example=str(cash(interest_for(spec,principal=Decimal(10000),outstanding=Decimal(10000),override=None,days=Decimal(10),duration=Decimal(10)))))
-    return (result,operations) if include_plan else result
+    return (result,operations,retirement) if include_plan else result
 
 
 def current_rate_review(db,did,farmer_id,start,end):
