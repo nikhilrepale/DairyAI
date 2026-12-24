@@ -70,11 +70,12 @@ async def check_production_release():
             os.getenv('DAIRYAI_ENV', '').lower() != 'production'):
         return
     from .services.release_contract import assert_release_contract
-    from .services.deployment import build_assets
+    from .services.deployment import build_assets, missing_required_shell_routes
     root = Path(__file__).resolve().parents[2]
     assert_release_contract(root, RELEASE)
-    if not build_assets(root / 'frontend', RELEASE)[1]:
-        raise RuntimeError(f'DairyAI release {RELEASE}: required frontend shell is incomplete')
+    missing = missing_required_shell_routes(app, root / 'frontend')
+    if missing or not build_assets(root / 'frontend', RELEASE)[1]:
+        raise RuntimeError(f'DairyAI release {RELEASE}: required frontend shell is incomplete; missing HTTP routes: {missing}')
 
 
 # The optional initial-admin bootstrap runs after Render's Alembic migration.
@@ -221,7 +222,7 @@ def platform_admin_js():
 def deployment_version(response: Response):
     """Verify the exact backend and frontend files served by this process."""
     response.headers["Cache-Control"] = "no-store"
-    from .services.deployment import schema_state, build_assets
+    from .services.deployment import schema_state, build_assets, missing_required_shell_routes
     root = Path(__file__).resolve().parents[2] / 'frontend'
     assets = {
         'collector_login': 'ecosystem/collector-fast.js',
@@ -229,6 +230,7 @@ def deployment_version(response: Response):
         'farmer_dashboard': 'ecosystem/app.js',
         'owner_dashboard': 'app.js',
         'owner_offline': 'owner-offline.js',
+        'finalized_bills': 'finalized-bills.js',
         'owner_adaptive_css': 'owner-adaptive.css',
         'platform_setup': 'platform-admin/setup.js',
         'service_worker': 'service-worker.js',
@@ -238,11 +240,13 @@ def deployment_version(response: Response):
         'collector_offline': 'ecosystem/collector-offline.js', 'sync_policy': 'ecosystem/sync-policy.js',
     }
     hashes, shell_ready = build_assets(root, RELEASE)
+    missing_routes = missing_required_shell_routes(app, root)
+    shell_ready = shell_ready and not missing_routes
     expected, actual, ready = schema_state(engine, Path(__file__).resolve().parents[1] / 'migrations')
     return {'release': RELEASE, 'pwa_release': RELEASE, 'schema_ready': ready,
             'required_schema_revision': ','.join(expected) or None,
             'required_schema_revisions': list(expected), 'database_schema_revisions': list(actual),
-            'shell_ready': shell_ready, 'offline_payload_versions': [1, 2],
+            'shell_ready': shell_ready, 'shell_missing_routes': list(missing_routes), 'offline_payload_versions': [1, 2],
             'commit': os.getenv('RENDER_GIT_COMMIT', ''),
             'assets': {name: hashes.get('/'+path, 'MISSING') for name, path in assets.items()},
             'shell_assets': hashes}
@@ -1254,6 +1258,13 @@ def offline_status_script():
 def offline_status_script():
     return FileResponse(FRONTEND / "offline-status.js", media_type="application/javascript",
                         headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/finalized-bills.js", include_in_schema=False)
+def finalized_bills_script():
+    # This is a required PWA shell asset, not an authenticated bill endpoint.
+    return FileResponse(FRONTEND / "finalized-bills.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/owner-offline.js", include_in_schema=False)

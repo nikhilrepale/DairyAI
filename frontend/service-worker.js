@@ -1,5 +1,5 @@
-const CACHE_NAME = "dairyai-shell-v496-safe-update";
-const RELEASE = "496";
+const CACHE_NAME = "dairyai-shell-v497-safe-update";
+const RELEASE = "497";
 const SHELL_ASSETS = [
   "/device-session.js", "/install-flow.js", "/ecosystem/milk-decimal.js", "/ecosystem/activation-v459.css",
   "/ecosystem/branding.css",
@@ -316,7 +316,14 @@ function participatesInUpdate(client){
   try{
     const url=new URL(client.url);
     if(url.origin!==self.location.origin)return true;
-    return !['/api/version','/api/health','/healthz','/docs','/redoc','/openapi.json'].includes(url.pathname);
+    // These network-only screens never load the role update manager or use
+    // its durable entry registers. They cannot vote and must not veto an
+    // otherwise safe activation. They are not navigated/reloaded by the update.
+    const networkOnly=['/api/version','/api/health','/healthz','/docs','/redoc','/openapi.json',
+      '/platform-admin','/platform-admin/','/platform-admin/index.html',
+      '/owner/activate','/collector/activate','/farmer/activate',
+      '/onboarding/staff.html','/onboarding/join.html'];
+    return !networkOnly.includes(url.pathname);
   }catch{return true;}
 }
 async function coordinateUpdate(legacySource=null){

@@ -41,6 +41,35 @@ ROLE_FILES = {
 
 
 @lru_cache(maxsize=4)
+def required_shell_paths(root: Path) -> tuple[str, ...]:
+    """The worker owns the required-file contract; read it from one place."""
+    worker = (root / 'service-worker.js').read_text(encoding='utf-8')
+    required = re.search(r'const REQUIRED_SHELL_ASSETS = \[(.*?)\];', worker, re.S)
+    return tuple(dict.fromkeys(re.findall(r'"(/[^"]+)"', required.group(1)))) if required else ()
+
+
+@lru_cache(maxsize=4)
+def missing_required_shell_routes(app, root: Path) -> tuple[str, ...]:
+    """A packaged file is not necessarily reachable through FastAPI's router.
+
+    Inspect the fully constructed routing table once per process. The HTTP
+    regression test additionally checks the response status and content digest.
+    """
+    from starlette.routing import Match
+    try:
+        paths = required_shell_paths(root)
+    except (OSError, UnicodeError):
+        return ('/service-worker.js',)
+    missing = []
+    for path in paths:
+        scope = {'type': 'http', 'method': 'GET', 'path': path, 'root_path': '',
+                 'headers': [], 'query_string': b'', 'scheme': 'https'}
+        if not any(route.matches(scope)[0] == Match.FULL for route in app.router.routes):
+            missing.append(path)
+    return tuple(missing)
+
+
+@lru_cache(maxsize=4)
 def build_assets(root: Path, release: str):
     """Static deployment files are immutable for this process; hash them once."""
     hashes = {}
@@ -68,8 +97,7 @@ def build_assets(root: Path, release: str):
         shell_ready = shell_ready and ('const RELEASE = "' + release + '"') in worker
         # Share the worker's required asset contract instead of duplicating
         # its growing list in Python. Missing files cannot signal readiness.
-        required = re.search(r'const REQUIRED_SHELL_ASSETS = \[(.*?)\];', worker, re.S)
-        urls = re.findall(r'"(/[^"]+)"', required.group(1)) if required else []
+        urls = required_shell_paths(root)
         shell_ready = shell_ready and bool(urls) and all(url in hashes for url in urls)
     except (OSError, UnicodeError):
         shell_ready = False
