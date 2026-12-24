@@ -123,6 +123,8 @@ class MilkReconciliation:
                 'session': row.shift, 'rate': str(rate), 'amount': str(amount),
                 'scan_row_id': None, 'v3_collection_id': row.id,
                 'chart_id': valuation.rate_chart_id, 'source': 'V3',
+                'bakshis_mode': valuation.bakshis_mode,
+                'bakshis_rate': str(valuation.bakshis_rate) if valuation.bakshis_rate is not None else None,
                 **({'bakshis_withheld':str(valuation.bakshis_withheld)} if valuation.bakshis_withheld else {}),
             })
             self.included_count += 1

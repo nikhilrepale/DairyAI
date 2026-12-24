@@ -57,10 +57,12 @@ class TrialSettlementService(SettlementService):
                      milk_type=line['milk_type'],collection_date=date.fromisoformat(line['date']))
             from .rate_charts import RateChartError
             try:
-                rate,amount,_=quote(self.db,milk,chart_rate,dec(line['litres']),rules=(dairy,farmer))
+                rate,amount,meta=quote(self.db,milk,chart_rate,dec(line['litres']),rules=(dairy,farmer))
             except RateChartError as exc:
                 raise SettlementIssue('TRIAL_RATE_UNKNOWN',customer,self._center_name(customer.center_id),str(exc)) from exc
             line['rate'],line['amount']=str(rate),str(amount)
+            line['bakshis_mode']=meta['bakshis_mode']
+            line['bakshis_rate']=str(meta['bakshis_rate'])
             # The new scenario is not a withholding. The original valuation is untouched.
             line.pop('bakshis_withheld',None)
         return milk_lines

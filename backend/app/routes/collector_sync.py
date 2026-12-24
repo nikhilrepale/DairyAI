@@ -11,7 +11,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import and_, insert
 from sqlalchemy.exc import IntegrityError
@@ -478,3 +478,41 @@ def quantity_warning(ctx: Collector, farmer_id: int, milk_type: Literal['cow', '
         raise HTTPException(422, 'Quantity must be between 0 and 200 litres')
     baselines = three_day_baselines(db, ctx.dairy.id, collection_date, [farmer_id], shift=shift)
     return warning_for(baselines.get((farmer_id, milk_type, shift)), quantity_litres)
+
+
+# Collector sales entry is center- and submitter-scoped; no approval route exists.
+from .experience import (MilkSaleIn, MilkSaleCreate, MilkSaleUpdate, milk_sales,
+    milk_sale_buyers, milk_sale_preview, create_milk_sale, update_milk_sale, cancel_milk_sale)
+
+
+@router.get('/milk-sales')
+def collector_milk_sales(day: date, ctx: Collector, db: Session = Depends(get_db),
+                         start: date | None = None, end: date | None = None):
+    return milk_sales(day, ctx, db, start, end)
+
+
+@router.get('/milk-sales/buyers')
+def collector_sale_buyers(ctx: Collector, db: Session = Depends(get_db)):
+    return milk_sale_buyers(ctx, db)
+
+
+@router.post('/milk-sales/preview')
+def collector_sale_preview(body: MilkSaleIn, ctx: Collector, db: Session = Depends(get_db),
+                           sale_id: int | None = Query(None, gt=0)):
+    assigned_center(db, ctx)
+    return milk_sale_preview(body, ctx, sale_id, db)
+
+
+@router.post('/milk-sales', status_code=201)
+def collector_sale_create(body: MilkSaleCreate, ctx: Collector, db: Session = Depends(get_db)):
+    return create_milk_sale(body, ctx, db)
+
+
+@router.put('/milk-sales/{sale_id}')
+def collector_sale_update(sale_id: int, body: MilkSaleUpdate, ctx: Collector, db: Session = Depends(get_db)):
+    return update_milk_sale(sale_id, body, ctx, db)
+
+
+@router.delete('/milk-sales/{sale_id}')
+def collector_sale_cancel(sale_id: int, ctx: Collector, expected_version: int = Query(..., ge=1), db: Session = Depends(get_db)):
+    return cancel_milk_sale(sale_id, ctx, expected_version, db)

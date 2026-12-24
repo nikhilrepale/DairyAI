@@ -2078,3 +2078,22 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 .v480-pending .btn{white-space:normal;min-height:40px}
 #v480BillingPending:empty{display:none}
 #v480BillingPending .btn{width:100%;white-space:normal;margin:6px 0}
+
+/* v482: preserve the existing green design and make register exits explicit. */
+#shell .v482-milk-landing{max-width:1060px;margin-top:4px;color:#425a4e}
+#shell .v482-register-back{grid-column:1/-1;display:flex;justify-content:flex-start}
+#shell .v482-register-back .btn{min-height:36px;padding:5px 12px}
+#shell .v482-review-head{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+#shell .v482-review-head label{display:flex;flex-direction:column;flex:1;min-width:110px;font-size:13px;font-weight:600}
+#shell .v482-sale-review{max-width:1060px}
+#shell .v482-review-card{display:grid;gap:6px;border:1px solid #cbded3;border-radius:10px;padding:12px;margin:8px 0;background:white}
+#shell .v482-review-card small,#shell .v482-status{display:block;color:#52675b}
+#shell .v482-review-values{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+#shell .v482-bakshis-choice{display:grid;gap:7px;border:1px solid #d2e2d6;border-radius:8px;padding:10px}
+#shell .v482-bakshis-choice label{display:flex;align-items:center;gap:8px;font-size:14px}
+#shell .v482-bakshis-choice input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:#17694c}
+#shell .v482-bakshis-choice small{display:block;color:#52675b}
+.v482-bill-bakshis{font-size:13px;color:#205a43;margin:6px 0;padding:6px;background:#e7f3eb;border-radius:5px}
+#shell .v482-directory-filter{display:block;margin:2px 0 6px}
+#shell .v482-directory-filter select{max-width:100%;width:100%;min-height:34px;font-size:13px}
+#shell .v482-directory-bakshis{color:#17694c;font-size:11px;line-height:1.25;white-space:normal}

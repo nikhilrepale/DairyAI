@@ -70,6 +70,32 @@ def deduction_parts(b):
     return carry, residual, b.get('opening_carry_forward') is None and bool(residual)
 
 
+def bakshis_notes(b):
+    '''Payment method from frozen milk valuations, never live customer settings.
+
+    The daily premium is informational and already part of milk earnings.
+    v473+ Diwali milk is eligible for a discretionary annual award, not a
+    withholding or a guaranteed debt at the daily premium rate.
+    '''
+    from decimal import ROUND_HALF_UP
+    immediate = [r for r in b.get('milk_lines',[]) if r.get('bakshis_mode')=='IMMEDIATE']
+    deferred = [r for r in b.get('milk_lines',[]) if r.get('bakshis_mode')=='DEFERRED' and not dec(r.get('bakshis_withheld'))]
+    notes=[]
+    if immediate:
+        litres=sum((dec(r['litres']) for r in immediate),ZERO)
+        note='बक्षीस: नियमित दूध दरात समाविष्ट ('+short_number(litres)+' लि.)'
+        if all(r.get('bakshis_rate') is not None for r in immediate):
+            amount=sum(((dec(r['litres'])*dec(r['bakshis_rate'])).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) for r in immediate),ZERO)
+            note+=' · ₹'+format(amount,'.2f')+' (वेगळी जमा नाही)'
+        notes.append(note)
+    if deferred:
+        litres=sum((dec(r['litres']) for r in deferred),ZERO)
+        notes.append('बक्षीस: दिवाळीला वाटप · '+short_number(litres)+' लि. पात्र दूध · या दूध दरात समाविष्ट नाही')
+    if dec(b.get('bakshis_withheld')):
+        notes.append('जुने राखीव बक्षीस: कपातीच्या तपशिलात दाखवले आहे')
+    return notes
+
+
 def bill_breakdown(b):
     """Keep recorded totals authoritative; expose unexplained itemization gaps.
     Historical snapshots are not rewritten or recomputed as new settlements.
@@ -139,6 +165,7 @@ def bill_breakdown(b):
         'credit_detail_difference': str(credit_total-computed_credit),
         'deduction_detail_difference': str(debit_total-computed_debit),
         'feed_register': feed_register(b),
+        'bakshis_notes': bakshis_notes(b),
         'payable': str(payable), 'net_difference': str(payable-(credit_total-debit_total)),
     }
 

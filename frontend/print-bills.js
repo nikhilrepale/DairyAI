@@ -29,6 +29,7 @@
   return `<article class="bill" role="article">
     <header><div><h1>${esc(dairy)}</h1><p>दुधाचा १० दिवसांचा हिशोब / Milk settlement statement</p></div><div class="term">${esc(start)} — ${esc(end)}</div></header>
     <section class="who"><strong>${esc(b.code)} · ${esc(b.name)}</strong><span>${esc(start)} ते ${esc(end)}</span></section>
+    ${(b.bill_breakdown?.bakshis_notes||[]).map(note=>`<p>${esc(note)}</p>`).join('')}
     <table class="shifts"><thead><tr><th>तारीख</th><th>सकाळ</th><th>संध्याकाळ</th></tr></thead><tbody>${detail||'<tr><td colspan="3">दूध नोंदी नाहीत</td></tr>'}</tbody></table>
     <section class="summary">
      <div class="sumrow"><span>एकूण लिटर / Litres</span><b>${litres(b.litres)} L</b></div>

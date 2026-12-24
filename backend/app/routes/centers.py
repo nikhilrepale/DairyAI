@@ -571,7 +571,10 @@ def owner_farmer_register(
     offset: int = Query(default=0, ge=0, le=100000),
     limit: int = Query(default=250, ge=1, le=250),
     compact: Annotated[bool, Query()] = False,
+    bakshis_mode: Annotated[Literal["IMMEDIATE","DEFERRED","NONE"] | None, Query()] = None,
 ):
+    from ..models import FarmerBakshisRule
+    from sqlalchemy.orm import aliased
     did = ctx.dairy.id
     query = (db.query(Customer, FarmerMasterProfile, CenterFarmer, DairyCenter)
         .outerjoin(FarmerMasterProfile, and_(FarmerMasterProfile.farmer_id == Customer.id,
@@ -593,12 +596,24 @@ def owner_farmer_register(
                                  Customer.name.ilike(safe + '%', escape='\\'),
                                  Customer.village.ilike(safe + '%', escape='\\'),
                                  DairyCenter.name.ilike(safe + '%', escape='\\')))
+    # Classify by the latest saved preference (including a scheduled change),
+    # not by the Anamat rate. One tenant-scoped join, before pagination.
+    preference = aliased(FarmerBakshisRule)
+    latest_id = db.query(FarmerBakshisRule.id).filter(
+        FarmerBakshisRule.dairy_id == did, FarmerBakshisRule.farmer_id == Customer.id
+        ).order_by(FarmerBakshisRule.effective_from.desc(), FarmerBakshisRule.id.desc()
+        ).limit(1).correlate(Customer).scalar_subquery()
+    if compact or bakshis_mode is not None:
+        query = query.outerjoin(preference, preference.id == latest_id)
+    if bakshis_mode is not None:
+        query = query.filter(func.coalesce(preference.mode, 'NONE') == bakshis_mode)
     total = query.with_entities(func.count(Customer.id)).scalar() or 0
     if compact:
         rows = query.with_entities(Customer.id, Customer.code, Customer.name, Customer.phone,
             Customer.whatsapp_phone, Customer.village, Customer.payout_method,
             CenterFarmer.center_id, DairyCenter.name.label('center_name'),
-            FarmerMasterProfile.bachat_per_litre, FarmerMasterProfile.term_interest_rate).order_by(
+            FarmerMasterProfile.bachat_per_litre, FarmerMasterProfile.term_interest_rate,
+            preference.mode.label('bakshis_mode'), preference.effective_from.label('bakshis_effective_from')).order_by(
                 Customer.code, Customer.id).offset(offset).limit(limit).all()
         differences = _register_differences(db, did, [r.id for r in rows])
         result = []
@@ -608,6 +623,8 @@ def owner_farmer_register(
             item['bachat_per_litre'] = str(row.bachat_per_litre or 0)
             item['term_interest_rate'] = str(row.term_interest_rate) if row.term_interest_rate is not None else None
             item['difference_per_litre'] = str(differences[row.id][0]) if row.id in differences else '0'
+            item['bakshis_mode'] = row.bakshis_mode or 'NONE'
+            item['bakshis_effective_from'] = str(row.bakshis_effective_from) if row.bakshis_effective_from else None
             result.append(item)
         return {'rows': result, 'total': total,
                 'offset': offset, 'limit': limit,

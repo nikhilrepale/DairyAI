@@ -34,9 +34,10 @@ test('owner storage failure and account switch are fail-closed',async()=>{
 });
 function collectorFixture(store,rows=[]){
  const state={scope:'scope',token:'token',date:'2026-12-23',shift:'morning',view:'milk',rows,cacheAvailable:true,writes:new Map(),busy:new Map()};
- const ctx=vm.createContext({window:{},state,store,$:()=>({hidden:true}),rowIdentity:(r,d,s)=>['scope',d,s,r.id].join('|')});
+ const collectorSale={};
+ const ctx=vm.createContext({window:{},state,store,collectorSale,$:()=>({hidden:true}),rowIdentity:(r,d,s)=>['scope',d,s,r.id].join('|')});
  vm.runInContext(extract(collector,'window.DairyAIUpdateGuard=','if(\'serviceWorker\' in navigator)'),ctx);
- return {ctx,state,guard:ctx.window.DairyAIUpdateGuard};
+ return {ctx,state,collectorSale,guard:ctx.window.DairyAIUpdateGuard};
 }
 test('collector accepts durable milk/feed queue and exact persisted drafts; rejects changed values or in-flight writes',async()=>{
  const row={id:4,dirty:true,draft:'8.5',draftFat:'3.5',draftSnf:'8.2',milk_category:'COW'};
@@ -46,6 +47,8 @@ test('collector accepts durable milk/feed queue and exact persisted drafts; reje
  row.draft='9';assert.equal((await f.guard()).blocked,true);
  row.draft='8.5';f.state.writes.set(4,Promise.resolve());assert.equal((await f.guard()).blocked,true);
  f.state.writes.clear();assert.equal((await f.guard()).blocked,false);
+ f.collectorSale.request={id:'unacknowledged-sale'};assert.equal((await f.guard()).blocked,true);
+ delete f.collectorSale.request;assert.equal((await f.guard()).blocked,false);
  f.state.cacheAvailable=false;assert.equal((await f.guard()).blocked,true);
 });
 test('collector tracks only active draft writes, serializes same farmer and clears on completion',async()=>{

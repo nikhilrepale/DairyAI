@@ -1,0 +1,167 @@
+"""Real Chromium interaction test with mocked server (no real diary data)."""
+import os
+from pathlib import Path
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+
+ROOT=Path(__file__).resolve().parents[1]
+
+
+def main():
+    rows=[]
+    calls=[]
+    farmer=dict(id=1,code='1',name='Synthetic farmer',center_id=1,center_name='Centre',
+                milk_category='COW1',payout_method='CASH',bachat_per_litre='2',bakshis_rate='1.5',
+                bakshis_mode='DEFERRED',version=1,phone='',cow_ids=[])
+    def route(r):
+        path=urlsplit(r.request.url).path
+        method=r.request.method
+        if not path.startswith('/api/'):
+            f=ROOT/({'/owner/':'index.html','/collector/':'ecosystem/collector.html'}.get(path,path.lstrip('/')))
+            return r.fulfill(path=str(f)) if f.is_file() else r.fulfill(status=404,body='Missing')
+        data={}
+        if path=='/api/auth/me':
+            data=dict(role='OWNER',user=dict(id=1,name='Owner'),dairy=dict(id=1,name='Synthetic dairy'))
+        elif path=='/api/v3/me':
+            data=dict(role='COLLECTOR',user_id=2,dairy_id=1)
+        elif path=='/api/customers':
+            data=[farmer]
+        elif path.endswith('/centers'):
+            data={'centers':[dict(id=1,name='Centre')]}
+        elif path.endswith('/owner-summary'):
+            approved=[x for x in rows if x['approval_status']=='APPROVED']
+            data=dict(incoming_litres='10',incoming_amount='400',incoming_fat='3.75',incoming_snf='8.75',
+                outgoing_litres='10' if approved else '0',outgoing_amount='450' if approved else '0',
+                outgoing_fat='3.5' if approved else None,outgoing_snf='8.5' if approved else None,
+                milk_approval_complete=bool(approved),milk_margin='50' if approved else None,
+                pending_sales_count=len(rows)-len(approved),pending_prices=0,pending_review_count=0,
+                low_stock_count=0,feed_sales_amount=0,feed_sales_quantities=[],advance_outstanding=0,month_billed_interest=0)
+        elif path.endswith('/offline/bootstrap'):
+            data=dict(dairy_id=1,user_id=2,center=dict(id=1,name='Centre'),farmers=[farmer],next_cursor=None)
+        elif path.endswith('/collector/register'):
+            data=dict(rows=[dict(**farmer,status='EMPTY',editable=True)],next_cursor=None)
+        elif path.endswith('/shift/progress'):
+            data=dict(farmers=[dict(farmer_id=1,code='1',name='Synthetic farmer',entries=[],feed_sales=[])],locked=False)
+        elif path.endswith('/baselines') or path.endswith('/quantity-baselines'):
+            data={'rows':[]}
+        elif path.endswith('/milk-sales/buyers'):
+            data={'buyers':['Buyer']}
+        elif path.endswith('/milk-sales/preview'):
+            data=dict(chart_id=1,rate_per_litre='45',amount='450')
+        elif path.endswith('/milk-sales') and method=='POST':
+            body=r.request.post_data_json
+            calls.append(body)
+            data={**body,'id':1,'version':1,'rate_per_litre':'45','amount':'450','chart_id':1,'approval_status':'PENDING','center_id':1}
+            rows.append(data)
+        elif path.endswith('/milk-sales'):
+            data={'rows':rows}
+        elif path.endswith('/milk-sales/1/review'):
+            assert r.request.post_data_json=={'expected_version':1,'decision':'APPROVED','note':''}
+            rows[0].update(approval_status='APPROVED',version=2)
+            data=rows[0]
+        elif path.endswith('/farmer-register'):
+            data={'rows':[farmer],'total':1,'next_offset':None}
+        elif path.endswith('/farmer-profiles/1'):
+            data=farmer
+        elif path.endswith('/difference'):
+            data={'rules':[]}
+        elif path.endswith('/register-recent'):
+            data={'count':0,'litres':'0','priced_count':0,'priced_amount':'0','rows':[]}
+        elif path.endswith('/pending-days'):
+            data={'days':[]}
+        elif path.endswith('/pending-entries'):
+            data={'rows':[],'total_pending':0}
+        elif path.endswith('/centers-summary'):
+            data={'centers':[]}
+        elif path.endswith('/term-ledger/locked'):
+            data={'periods':[]}
+        elif path.endswith('/term-ledger/milk'):
+            data={'rows':[],'next_offset':None}
+        elif path.endswith('/version'):
+            data={'release':'482','pwa_release':'482'}
+        elif path.endswith('/banks/directory'):
+            data={'branches':[]}
+        elif path=='/api/feed/products':
+            data=[]
+        r.fulfill(json=data)
+
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or None,args=['--no-sandbox'])
+        errors=[]
+        def open(role):
+            ctx=browser.new_context(viewport={'width':360,'height':800},service_workers='block')
+            page=ctx.new_page()
+            page.on('pageerror',lambda e:errors.append(str(e)))
+            page.on('dialog',lambda d:d.accept())
+            page.route('http://localhost:8765/**',route)
+            page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');sessionStorage.setItem('dairyai-collector-token','fixture');localStorage.setItem('dairyai_language','en');localStorage.setItem('dairyai-install-choice-v463-owner','later');localStorage.setItem('dairyai-install-choice-v463-collector','later');")
+            page.goto('http://localhost:8765/'+role+'/')
+            return page
+        col=open('collector')
+        col.locator('#farmerSearch').wait_for()
+        col.locator('[data-collector-view=sales]').click()
+        col.locator('#csBuyer').fill('Buyer')
+        col.locator('#csLitres').fill('10')
+        col.locator('#csFat').fill('3.5')
+        col.locator('#csSnf').fill('8.5')
+        col.locator('#csSave').click()
+        col.locator('.v482-collector-sale-row').wait_for()
+        assert rows[0]['approval_status']=='PENDING' and len(calls)==1
+        assert calls[0]['fat']=='3.5' and calls[0]['snf']=='8.5'
+        assert col.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+        col.locator('#collectorSaleBack').click()
+        assert col.locator('#milkPanel').is_visible()
+
+        owner=open('owner')
+        owner.locator('.v451-home-grid').wait_for()
+        assert owner.locator('.v464-margin strong').inner_text()=='—'
+        assert 'FAT 3.75' in owner.locator('.dai-metric-incoming').inner_text()
+        owner.locator('#view [data-page=milk]').click()
+        owner.locator('.v482-milk-landing').wait_for()
+        assert owner.locator('.milk-work-tabs [role=tab]').count()==3
+        assert owner.locator('#quickMilkForm').count()==0
+        owner.locator('[data-action=milkEntryOpen]').click()
+        owner.locator('#quickMilkForm').wait_for()
+        owner.locator('#ownerPageBack').click()
+        owner.locator('.v482-milk-landing').wait_for()
+        owner.locator('[data-action=openTermLedger]').click()
+        owner.locator('#v471HistoryLanding').wait_for()
+        owner.locator('#ownerPageBack').click()
+        owner.locator('.v482-milk-landing').wait_for()
+        owner.locator('#ownerPageBack').click()
+        owner.locator('.v451-home-grid').wait_for()
+        owner.locator('#view [data-page=milkSales]').click()
+        owner.locator('#milkSaleForm').wait_for()
+        assert owner.locator('.milk-work-tabs [role=tab]').count()==3
+        owner.locator('[data-action=milkSaleCheck]').click()
+        owner.locator('[data-sale-review=APPROVED]').click()
+        owner.locator('.v482-review-card').wait_for(state='detached')
+        assert rows[0]['approval_status']=='APPROVED'
+        owner.locator('#ownerPageBack').click()
+        owner.locator('#milkSaleForm').wait_for()
+        owner.locator('#ownerPageBack').click()
+        owner.locator('.v451-home-grid').wait_for()
+        owner.wait_for_function("document.querySelector('.v464-margin strong')?.textContent.includes('50.00')")
+        assert 'FAT 3.5' in owner.locator('.dai-metric-outgoing').inner_text()
+        assert owner.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+        # Real profile UI: exclusive checkbox choices and retained NONE option.
+        owner.locator('#mobileNav [data-action=mobileMenu]').click()
+        owner.locator('#view [data-page=customers]').click()
+        owner.locator('#farmerRegisterBody tr').first.wait_for()
+        owner.locator('#farmerRegisterBody [data-action=customerDetail]').first.click()
+        owner.locator('#dialog [data-profile-tab="2"]').click()
+        daily=owner.locator('[data-bakshis-choice=feBakshis][value=IMMEDIATE]')
+        annual=owner.locator('[data-bakshis-choice=feBakshis][value=DEFERRED]')
+        assert annual.is_checked() and not daily.is_checked()
+        daily.check();assert not annual.is_checked()
+        assert owner.locator('#feBakshis').input_value()=='IMMEDIATE'
+        annual.check();assert not daily.is_checked()
+        assert owner.locator('#feBakshis').input_value()=='DEFERRED'
+        annual.uncheck();assert owner.locator('#feBakshis').input_value()=='NONE'
+        assert not errors,errors
+        browser.close()
+    print('v482 owner/collector browser flow passed')
+
+
+if __name__=='__main__':
+    main()

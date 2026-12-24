@@ -113,7 +113,7 @@ def test_business_report_uses_operating_data_not_recovery(fx):
     db,ctx,f=fx
     rules(db,ctx,f);valued(db,ctx,f)
     immediate=farmer(db,ctx,'4','IMMEDIATE');valued(db,ctx,immediate)
-    db.add_all([MilkDispatch(dairy_id=ctx.dairy.id,dispatch_date=START,litres=D('20'),amount=D('1000')),
+    db.add_all([MilkDispatch(dairy_id=ctx.dairy.id,dispatch_date=START,litres=D('20'),amount=D('1000'),approval_status='LEGACY'),
                OperatingExpense(dairy_id=ctx.dairy.id,expense_date=START,category='transport',amount=D('20'))])
     db.commit()
     save_credit_register('REBATE',CreditBatch(start=START,end=END,rows=[
@@ -138,19 +138,22 @@ def test_previous_reserve_is_not_annual_eligible_or_new_expense(fx):
     val=db.query(V3MilkValuation).one()
     val.bakshis_mode='DEFERRED';val.bakshis_rate=D('1.5');val.bakshis_added_to_chart=True
     val.bakshis_withheld=D(15);val.amount=D(435);val.rate_per_litre=D('43.5')
-    db.add(MilkDispatch(dairy_id=ctx.dairy.id,dispatch_date=START,litres=D(10),amount=D(500)))
+    db.add(MilkDispatch(dairy_id=ctx.dairy.id,dispatch_date=START,litres=D(10),amount=D(500),approval_status='LEGACY'))
     db.commit()
     assert credit_register('REBATE',START,END,ctx,db)['rows']==[]
     assert D(credit_register('BAKSHIS',START,END,ctx,db)['rows'][0]['available'])==15
     finalize_billing(DateRange(start=START,end=END),ctx,db)
     start,end=date(2026,12,1),date(2026,12,10)
-    db.add(MilkDispatch(dairy_id=ctx.dairy.id,dispatch_date=start,litres=D(10),amount=D(500)))
+    db.add(MilkDispatch(dairy_id=ctx.dairy.id,dispatch_date=start,litres=D(10),amount=D(500),approval_status='LEGACY'))
+    v3(db,ctx,f,day=start)
+    from app.models import V3MilkCollection
+    current_cost=db.query(V3MilkValuation).join(V3MilkCollection).filter(V3MilkCollection.collection_date==start).one().amount
     db.commit()
     save_credit_register('BAKSHIS',CreditBatch(start=start,end=end,rows=[
         CreditRow(farmer_id=f.id,value=D(15))],full_balance=True),ctx,db)
     report=SettlementService(db,ctx.dairy.id).business_report(start,end)
     assert D(report['annual_bonus'])==0 and D(report['scheduled_bonus'])==0
-    assert D(report['estimated_surplus'])==500
+    assert D(report['estimated_surplus'])==D(500)-current_cost
     finalize_billing(DateRange(start=start,end=end),ctx,db)
-    assert D(SettlementService(db,ctx.dairy.id).business_report(start,end)['estimated_surplus'])==500
+    assert D(SettlementService(db,ctx.dairy.id).business_report(start,end)['estimated_surplus'])==D(500)-current_cost
     assert db.query(LedgerEntry).filter_by(entry_type='bakshis_release').one().amount==15

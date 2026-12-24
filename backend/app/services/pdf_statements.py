@@ -226,6 +226,8 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
         story.append(_label('चाचणी हिशोब; मूळ नोंदी व संदेश बदललेले नाहीत.',body))
         if dec(b.get('trial_milk_price_change')):
             story.append(_label('मूळ दूध रक्कम '+_money(dec(b['trial_original_milk_amount']))+' / चाचणी दर फरक '+_money(dec(b['trial_milk_price_change'])),body))
+    for note in bill_breakdown(b)['bakshis_notes']:
+        story.append(_label(note,body))
     days = calendar_days(entry['start'],entry['end'],b.get('milk_lines'))
     multiline = str(entry['start'])[:7] != str(entry['end'])[:7]
     day_label = lambda day: display_date(day)[:5] if multiline else day[-2:]

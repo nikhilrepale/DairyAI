@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
 const source=app.slice(app.indexOf('const ownerDashboardNumber='),app.indexOf('function renderOwnerHome'));
-const payload={incoming_litres:68,incoming_amount:2670,outgoing_litres:0,outgoing_amount:0,
+const payload={milk_approval_complete:true,pending_sales_count:0,incoming_fat:'3.75',incoming_snf:'8.75',outgoing_fat:null,outgoing_snf:null,incoming_litres:68,incoming_amount:2670,outgoing_litres:0,outgoing_amount:0,
  advance_outstanding:10000,month_billed_interest:125,feed_sales_amount:2820,milk_margin:-2670,
  feed_sales_quantities:[{unit:'BAG',quantity:'2'},{unit:'KG',quantity:'5.5'}],
  pending_review_count:3,low_stock_count:1};
@@ -36,7 +36,7 @@ test('four clickable cards, mixed quantities, and action-only alerts',async()=>{
 test('zero sales is real zero and zero alerts leave no empty panel',async()=>{
  const h=harness({data:{...payload,feed_sales_amount:0,feed_sales_quantities:[],low_stock_count:0,pending_review_count:0}});
  await h.c.homePage();
- assert.match(h.html(),/₹0\.00/);assert.match(h.html(),/Today’s sales/);assert.doesNotMatch(h.html(),/No sales today|dai-metric-note/);
+ assert.match(h.html(),/₹0\.00/);assert.match(h.html(),/Today’s sales/);assert.doesNotMatch(h.html(),/No sales today/);assert.match(h.html(),/FAT 3.75 · SNF 8.75/);
  assert.doesNotMatch(h.html(),/v451-home-alerts|data-action="openCheck"|data-action="homeFeedStock"/);
 });
 test('fresh pre-v451 cache refreshes online but offline missing fields stay unknown',async()=>{
@@ -75,5 +75,5 @@ test('unknown balances do not become zero and whole rupees are not abbreviated',
 
 test('daily margin is signed, and pending values are not fabricated',async()=>{
  const h=harness();await h.c.homePage();assert.match(h.html(),/Today’s milk margin/);assert.match(h.html(),/v464-margin-negative/);assert.match(h.html(),/2,670\.00/);
- const p=harness({data:{...payload,milk_margin:null,pending_prices:1}});await p.c.homePage();assert.match(p.html(),/margin not yet available/);assert.match(p.html(),/Today’s milk margin<\/span><strong>—/);
+ const p=harness({data:{...payload,milk_margin:null,milk_approval_complete:false,pending_prices:1}});await p.c.homePage();assert.match(p.html(),/Margin available after purchase and sales review/);assert.match(p.html(),/Today’s milk margin<\/span><strong>—/);
 });

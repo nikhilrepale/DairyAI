@@ -845,6 +845,26 @@ class MilkSaleUpdate(MilkSaleIn):
     expected_chart_id: int = Field(gt=0)
 
 
+class MilkSaleReview(BaseModel):
+    expected_version: int = Field(ge=1)
+    decision: Literal['APPROVED', 'RETURNED']
+    note: str = Field(default='', max_length=255)
+
+
+def _sale_scope(db, context):
+    query = db.query(MilkDispatch).filter_by(dairy_id=context.dairy.id)
+    if context.membership.role == 'COLLECTOR':
+        from .centers import assigned_center
+        center = assigned_center(db, context)
+        query = query.filter_by(center_id=center, submitted_by=context.user.id)
+    return query
+
+
+def _sale_edit_permission(context, item):
+    if context.membership.role == 'COLLECTOR' and item.approval_status not in ('PENDING', 'RETURNED'):
+        raise HTTPException(409, 'Approved milk sale can only be changed by dairy management')
+
+
 def _sale_payload(item):
     return {'id': item.id, 'dispatch_date': item.dispatch_date.isoformat(),
             'shift': item.shift, 'milk_type': item.milk_type, 'buyer': item.buyer,
@@ -852,7 +872,11 @@ def _sale_payload(item):
             'fat': str(item.fat) if item.fat is not None else None,
             'snf': str(item.snf) if item.snf is not None else None,
             'rate_per_litre': str(item.rate_per_litre) if item.rate_per_litre is not None else None,
-            'chart_id': item.rate_chart_id, 'version': item.version}
+            'chart_id': item.rate_chart_id, 'version': item.version,
+            'approval_status': item.approval_status, 'submitted_by': item.submitted_by,
+            'center_id': item.center_id, 'approved_by': item.approved_by,
+            'approved_at': item.approved_at.isoformat() if item.approved_at else None,
+            'review_note': item.review_note}
 
 
 def _sale_values(body):
@@ -869,8 +893,12 @@ def _sale_fingerprint(body):
 def _assert_today_sale(item, proposed_date=None):
     from ..services.platform_remittance import india_today
     day=india_today()
+    if item.approval_status in ('PENDING','RETURNED'):
+        if proposed_date is not None and proposed_date != item.dispatch_date:
+            raise HTTPException(409, 'Review corrections must retain the original sale date')
+        return
     if item.dispatch_date != day or (proposed_date is not None and proposed_date != day):
-        raise HTTPException(409, 'Only today’s milk sales can be edited or cancelled')
+        raise HTTPException(409, 'Only today’s approved milk sales can be edited or cancelled')
 
 
 def _sale_price(db, context, body, existing=None):
@@ -907,7 +935,7 @@ def milk_sales(day: date, context: OwnerManagerDep, db: Session = Depends(get_db
                start: date | None = None, end: date | None = None):
     first,last=start or day,end or day
     if first>last or (last-first).days>34:raise HTTPException(422,'Choose a range of at most 35 days')
-    rows = db.query(MilkDispatch).filter(MilkDispatch.dairy_id==context.dairy.id,
+    rows = _sale_scope(db, context).filter(
         MilkDispatch.voided_at.is_(None),MilkDispatch.dispatch_date.between(first,last)).order_by(
         MilkDispatch.dispatch_date,MilkDispatch.shift, MilkDispatch.id).all()
     return {'rows': [_sale_payload(item) for item in rows]}
@@ -917,8 +945,8 @@ def milk_sales(day: date, context: OwnerManagerDep, db: Session = Depends(get_db
 def milk_sale_buyers(context: OwnerManagerDep, db: Session = Depends(get_db)):
     """Recent distinct buyers for the current dairy, independent of the entry day."""
     name = func.trim(MilkDispatch.buyer)
-    rows = (db.query(name)
-            .filter(MilkDispatch.dairy_id == context.dairy.id,
+    rows = (_sale_scope(db, context).with_entities(name)
+            .filter(
                     MilkDispatch.voided_at.is_(None), name != '')
             .group_by(name)
             .order_by(func.max(MilkDispatch.dispatch_date).desc(),
@@ -932,9 +960,10 @@ def milk_sale_preview(body: MilkSaleIn, context: OwnerManagerDep,
                       sale_id: int | None = Query(None, gt=0), db: Session = Depends(get_db)):
     existing = None
     if sale_id is not None:
-        existing = db.query(MilkDispatch).filter_by(id=sale_id, dairy_id=context.dairy.id,voided_at=None).first()
+        existing = _sale_scope(db, context).filter_by(id=sale_id,voided_at=None).first()
         if existing is None:
             raise HTTPException(404, 'Milk sale not found')
+        _sale_edit_permission(context, existing)
     chart, rate, amount = _sale_price(db, context, body, existing)
     return {'chart_id': chart, 'rate_per_litre': str(rate), 'amount': str(amount)}
 
@@ -943,7 +972,13 @@ def milk_sale_preview(body: MilkSaleIn, context: OwnerManagerDep,
 def create_milk_sale(body: MilkSaleCreate, context: OwnerManagerDep, db: Session = Depends(get_db)):
     from ..models import Dairy
     db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
+    center_id = None
+    if context.membership.role == 'COLLECTOR':
+        from .centers import assigned_center
+        center_id = assigned_center(db, context)
     existing = db.query(MilkDispatch).filter_by(dairy_id=context.dairy.id, request_id=body.request_id).first()
+    if existing and context.membership.role == 'COLLECTOR' and (existing.submitted_by != context.user.id or existing.center_id != center_id):
+        raise HTTPException(409, 'Request already used')
     fingerprint = _sale_fingerprint(body)
     if existing:
         if existing.voided_at is not None:raise HTTPException(409,'This milk sale was cancelled')
@@ -955,7 +990,8 @@ def create_milk_sale(body: MilkSaleCreate, context: OwnerManagerDep, db: Session
         raise HTTPException(409, 'Selling rate changed; review the updated price')
     item = MilkDispatch(dairy_id=context.dairy.id, **_sale_values(body), rate_chart_id=chart,
                         rate_per_litre=rate, amount=amount, request_id=body.request_id,
-                        request_fingerprint=fingerprint)
+                        request_fingerprint=fingerprint, approval_status='PENDING',
+                        submitted_by=context.user.id, center_id=center_id)
     db.add(item)
     db.flush()
     record_audit(db, context.dairy.id, context.user.id, 'milk_sale_created',
@@ -969,9 +1005,10 @@ def update_milk_sale(sale_id: int, body: MilkSaleUpdate, context: OwnerManagerDe
                      db: Session = Depends(get_db)):
     from ..models import Dairy
     db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
-    item = db.query(MilkDispatch).filter_by(id=sale_id, dairy_id=context.dairy.id,voided_at=None).with_for_update().first()
+    item = _sale_scope(db, context).filter_by(id=sale_id,voided_at=None).with_for_update().first()
     if item is None:
         raise HTTPException(404, 'Milk sale not found')
+    _sale_edit_permission(context, item)
     if item.version != body.expected_version:
         raise HTTPException(409, 'Milk sale changed; reopen the entry')
     chart, rate, amount = _sale_price(db, context, body, item)
@@ -981,6 +1018,7 @@ def update_milk_sale(sale_id: int, body: MilkSaleUpdate, context: OwnerManagerDe
     for key, value in _sale_values(body).items():
         setattr(item, key, value)
     item.rate_chart_id, item.rate_per_litre, item.amount = chart, rate, amount
+    item.approval_status, item.approved_by, item.approved_at, item.review_note = 'PENDING', None, None, None
     item.version += 1
     record_audit(db, context.dairy.id, context.user.id, 'milk_sale_corrected',
                  'milk_dispatch', item.id, {'before': before, 'after': _sale_payload(item)})
@@ -994,9 +1032,10 @@ def cancel_milk_sale(sale_id:int, context:OwnerManagerDep, expected_version:int=
     from ..models import Dairy
     from datetime import datetime,timezone
     db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
-    item=db.query(MilkDispatch).filter_by(id=sale_id,dairy_id=context.dairy.id).with_for_update().first()
+    item=_sale_scope(db, context).filter_by(id=sale_id).with_for_update().first()
     if not item:raise HTTPException(404,'Milk sale not found')
     if item.voided_at is not None:return {'deleted':True}
+    _sale_edit_permission(context, item)
     _assert_today_sale(item)
     if item.version!=expected_version:raise HTTPException(409,'Milk sale changed; refresh')
     record_audit(db,context.dairy.id,context.user.id,'milk_sale_cancelled','milk_dispatch',item.id,_sale_payload(item))
@@ -1004,9 +1043,33 @@ def cancel_milk_sale(sale_id:int, context:OwnerManagerDep, expected_version:int=
     return {'deleted':True}
 
 
+@router.post('/milk-sales/{sale_id}/review')
+def review_milk_sale(sale_id: int, body: MilkSaleReview, context: OwnerDep, db: Session = Depends(get_db)):
+    # Explicit role check also protects internal/direct callers.
+    if context.membership.role != 'OWNER':
+        raise HTTPException(403, 'Only the owner can review milk sales')
+    from ..models import Dairy
+    db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
+    item = _sale_scope(db, context).filter_by(id=sale_id, voided_at=None).with_for_update().first()
+    if item is None:
+        raise HTTPException(404, 'Milk sale not found')
+    if item.version != body.expected_version or item.approval_status not in ('PENDING','RETURNED'):
+        raise HTTPException(409, 'Milk sale changed or already reviewed; refresh')
+    before = _sale_payload(item)
+    item.approval_status = body.decision
+    item.approved_by = context.user.id if body.decision == 'APPROVED' else None
+    item.approved_at = datetime.now(timezone.utc) if body.decision == 'APPROVED' else None
+    item.review_note = body.note.strip() or None
+    item.version += 1
+    record_audit(db, context.dairy.id, context.user.id, 'milk_sale_reviewed',
+                 'milk_dispatch', item.id, {'before': before, 'after': _sale_payload(item)})
+    db.commit()
+    return _sale_payload(item)
+
+
 @router.post('/dispatch',status_code=201)
 def dispatch(body:DispatchIn,context:OwnerManagerDep,db:Session=Depends(get_db)):
-    item=MilkDispatch(dairy_id=context.dairy.id,**body.model_dump());db.add(item);db.commit()
+    item=MilkDispatch(dairy_id=context.dairy.id,submitted_by=context.user.id,approval_status='PENDING',**body.model_dump());db.add(item);db.commit()
     return {'id':item.id}
 
 @router.post('/expenses',status_code=201)

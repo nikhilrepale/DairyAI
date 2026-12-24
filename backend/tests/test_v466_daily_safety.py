@@ -74,7 +74,7 @@ def test_today_sale_only_server_guard(setup,monkeypatch):
     day=date(2026,12,23);monkeypatch.setattr('app.services.platform_remittance.india_today',lambda:day)
     with make() as db:
         for d in (day,day-timedelta(days=1)):
-            db.add(MilkDispatch(dairy_id=did,dispatch_date=d,buyer='Buyer',litres=10,amount=400))
+            db.add(MilkDispatch(dairy_id=did,dispatch_date=d,buyer='Buyer',litres=10,amount=400,approval_status='APPROVED'))
         db.commit();today,old=[r.id for r in db.query(MilkDispatch).order_by(MilkDispatch.id)]
     assert c.delete(f'/api/v2/milk-sales/{old}?expected_version=1',headers=auth).status_code==409
     body={'dispatch_date':str(day),'shift':'morning','milk_type':'cow','buyer':'Buyer','litres':'10','fat':'3.5','snf':'8.5','expected_version':1,'expected_chart_id':1}

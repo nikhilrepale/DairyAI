@@ -3,54 +3,118 @@ from datetime import date
 from sqlalchemy import and_, func, or_, cast, String
 from ..models import (Advance, BillingPeriod, CustomerBill, MilkDispatch, FeedProduct, FeedSale,
                       FeedSaleItem, ScanRow,
-                      ScanBatch, V3MilkCollection, V3MilkValuation)
+                      ScanBatch, V3MilkCollection, V3MilkValuation, V3MilkQualityTest)
 from .settlements import ZERO, dec, cash
 
 
 def milk_days(db, dairy_id: int, start: date, end: date):
-    """The same purchase/dispatch source for home and business reports, batched by range."""
+    """Approved milk only; a day is complete when both sides of every shift are reviewed.
+
+    Historical dispatches marked LEGACY remain visible without pretending that
+    an owner clicked approval. New entries never enter these totals until approved.
+    """
     from collections import defaultdict
-    days = defaultdict(lambda: dict(incoming_litres=ZERO, incoming_amount=ZERO, pending_prices=0,
-        outgoing_litres=ZERO, outgoing_amount=ZERO, dispatch_count=0, lines=[]))
-    legacy = (db.query(ScanRow.id, ScanRow.collection_date, ScanRow.customer_id, ScanRow.session,
-                       ScanRow.milk_type, ScanRow.quantity, ScanRow.calculated_amount)
-              .join(ScanBatch, and_(ScanBatch.id == ScanRow.batch_id, ScanBatch.dairy_id == dairy_id))
-              .filter(ScanRow.dairy_id == dairy_id, ScanRow.approved.is_(True),
-                      ScanBatch.kind.in_(['milk', 'MILK_REGISTER']),
-                      ScanRow.collection_date.between(start,end), ScanRow.customer_id.isnot(None)).all())
+    def blank():
+        return dict(incoming_litres=ZERO, incoming_amount=ZERO, pending_prices=0,
+            pending_purchase=0, pending_sales=0, outgoing_litres=ZERO, outgoing_amount=ZERO,
+            dispatch_count=0, purchase_count=0, lines=[], purchase_shifts=set(), sale_shifts=set(),
+            incoming_fat_sum=ZERO, incoming_snf_sum=ZERO, incoming_fat_litres=ZERO, incoming_snf_litres=ZERO,
+            outgoing_fat_sum=ZERO, outgoing_snf_sum=ZERO, outgoing_fat_litres=ZERO, outgoing_snf_litres=ZERO)
+    days = defaultdict(blank)
+
     def key(day, fid, shift, kind):
         return day, fid, str(shift or '').strip().lower(), str(kind or '').strip().lower()
-    existing = {key(day,fid,shift,kind) for _,day,fid,shift,kind,_,_ in legacy}
-    ambiguous = {(day,fid) for _,day,fid,shift,kind,_,_ in legacy if not shift or not kind}
-    def add(day, fid, rid, qty, amount):
+
+    def quality(item, side, qty, fat, snf):
+        for metric, reading in (('fat',fat),('snf',snf)):
+            if reading is not None and dec(reading)>0:
+                item[f'{side}_{metric}_sum'] += qty * dec(reading)
+                item[f'{side}_{metric}_litres'] += qty
+
+    def add(day, fid, rid, shift, qty, amount, fat, snf):
         item = days[day]
-        item['incoming_litres'] += dec(qty)
         if amount is None:
             item['pending_prices'] += 1
-        else:
-            item['incoming_amount'] += dec(amount)
-            item['lines'].append((fid, dict(date=day.isoformat(), scan_row_id=rid,
-                                            litres=dec(qty), amount=dec(amount))))
-    for rid,day,fid,_,_,qty,amount in legacy:
-        add(day,fid,rid,qty,amount)
-    rows = (db.query(V3MilkCollection.id,V3MilkCollection.collection_date,V3MilkCollection.farmer_id,
-                     V3MilkCollection.shift,V3MilkCollection.milk_type,V3MilkCollection.quantity_litres,
-                     V3MilkCollection.state,V3MilkValuation.amount)
+            item['pending_purchase'] += 1
+            return
+        qty = dec(qty)
+        item['incoming_litres'] += qty
+        item['incoming_amount'] += dec(amount)
+        item['purchase_count'] += 1
+        item['purchase_shifts'].add(shift)
+        quality(item,'incoming',qty,fat,snf)
+        item['lines'].append((fid, dict(date=day.isoformat(), scan_row_id=rid,
+                                      litres=qty, amount=dec(amount))))
+
+    legacy = (db.query(ScanRow.id, ScanRow.collection_date, ScanRow.customer_id, ScanRow.session,
+                       ScanRow.milk_type, ScanRow.quantity, ScanRow.calculated_amount, ScanRow.fat,
+                       ScanRow.snf, ScanRow.approved)
+              .join(ScanBatch, and_(ScanBatch.id == ScanRow.batch_id, ScanBatch.dairy_id == dairy_id))
+              .filter(ScanRow.dairy_id == dairy_id, ScanRow.approval_status!='deleted',
+                      ScanBatch.kind.in_(['milk', 'MILK_REGISTER']),
+                      ScanRow.collection_date.between(start,end)).all())
+    existing = {key(day,fid,shift,kind) for _,day,fid,shift,kind,*tail in legacy if tail[-1] and fid is not None}
+    ambiguous = {(day,fid) for _,day,fid,shift,kind,*tail in legacy if tail[-1] and fid is not None and (not shift or not kind)}
+    for rid,day,fid,shift,kind,qty,amount,fat,snf,approved in legacy:
+        if not approved or fid is None:
+            days[day]['pending_purchase'] += 1
+            continue
+        add(day,fid,rid,shift,qty,amount,fat,snf)
+    rows = (db.query(V3MilkCollection, V3MilkValuation, V3MilkQualityTest)
             .outerjoin(V3MilkValuation, and_(V3MilkValuation.collection_id == V3MilkCollection.id,
                                              V3MilkValuation.dairy_id == dairy_id))
+            .outerjoin(V3MilkQualityTest, and_(V3MilkQualityTest.collection_id == V3MilkCollection.id,
+                                               V3MilkQualityTest.dairy_id == dairy_id))
             .filter(V3MilkCollection.dairy_id == dairy_id,
                     V3MilkCollection.collection_date.between(start,end),
                     V3MilkCollection.state.in_(['RECEIVED', 'PRICED'])).all())
-    for rid,day,fid,shift,kind,qty,state,amount in rows:
+    for row,valuation,test in rows:
+        day,fid,shift,kind=row.collection_date,row.farmer_id,row.shift,row.milk_type
+        item=days[day]
         if (day,fid) in ambiguous or key(day,fid,shift,kind) in existing:
+            # Do not count a duplicate twice or publish a margin while ambiguous.
+            item['pending_purchase'] += 1
             continue
-        add(day,fid,rid,qty,amount if state=='PRICED' else None)
-    for day, litres, amount, count in db.query(MilkDispatch.dispatch_date,
-            func.sum(MilkDispatch.litres),func.sum(MilkDispatch.amount),func.count(MilkDispatch.id)).filter(
-            MilkDispatch.dairy_id==dairy_id,MilkDispatch.voided_at.is_(None),
-            MilkDispatch.dispatch_date.between(start,end)).group_by(MilkDispatch.dispatch_date):
-        days[day].update(outgoing_litres=dec(litres),outgoing_amount=cash(amount),dispatch_count=count)
+        if row.state!='PRICED' or row.delivery_state!='SENT' or row.pending_review or valuation is None or test is None:
+            item['pending_purchase'] += 1
+            if row.state!='PRICED' or valuation is None or test is None:
+                item['pending_prices'] += 1
+            continue
+        add(day,fid,row.id,shift,row.quantity_litres,valuation.amount,test.fat,test.snf)
+    sales = db.query(MilkDispatch).filter(
+        MilkDispatch.dairy_id==dairy_id, MilkDispatch.voided_at.is_(None),
+        MilkDispatch.dispatch_date.between(start,end)).all()
+    for sale in sales:
+        item=days[sale.dispatch_date]
+        if sale.approval_status not in ('APPROVED','LEGACY'):
+            item['pending_sales']+=1
+            continue
+        qty=dec(sale.litres)
+        item['outgoing_litres']+=qty
+        item['outgoing_amount']+=dec(sale.amount)
+        item['dispatch_count']+=1
+        item['sale_shifts'].add(sale.shift)
+        quality(item,'outgoing',qty,sale.fat,sale.snf)
     return days
+
+
+def margin_ready(item):
+    """No provisional amount and no unmatched known shift may create a margin."""
+    if item['pending_purchase'] or item['pending_sales'] or item['pending_prices']:
+        return False
+    if not item['purchase_count'] or not item['dispatch_count']:
+        return False
+    purchase, sale = item['purchase_shifts'], item['sale_shifts']
+    # Unshifted legacy dispatches can only be compared at day granularity.
+    return None in purchase or None in sale or purchase == sale
+
+
+def average_quality(item, side, metric):
+    litres=item[f'{side}_{metric}_litres']
+    # Do not invent measurements for legacy rows with missing readings.
+    if not litres or litres!=item[f'{side}_litres']:
+        return None
+    return str(cash(item[f'{side}_{metric}_sum']/litres))
 
 
 def daily_owner_summary(db, dairy_id: int, day: date) -> dict:
@@ -92,7 +156,14 @@ def daily_owner_summary(db, dairy_id: int, day: date) -> dict:
             'outgoing_litres': str(dec(outgoing_litres)), 'outgoing_amount': str(cash(outgoing_amount)),
             # Operational spread only, not inventory-adjusted profit. Pending
             # purchase prices must not inflate today's margin.
-            'milk_margin': None if pending else str(cash(dec(outgoing_amount) - incoming_amount)),
+            'milk_margin': str(cash(dec(outgoing_amount) - incoming_amount)) if margin_ready(item) else None,
+            'milk_approval_complete': margin_ready(item),
+            'pending_purchase_count': item['pending_purchase'],
+            'pending_sales_count': item['pending_sales'],
+            'incoming_fat': average_quality(item,'incoming','fat'),
+            'incoming_snf': average_quality(item,'incoming','snf'),
+            'outgoing_fat': average_quality(item,'outgoing','fat'),
+            'outgoing_snf': average_quality(item,'outgoing','snf'),
             'advance_outstanding': str(cash(outstanding)), 'month_billed_interest': str(cash(interest)),
             'feed_sales_amount': str(cash(feed_amount)),
             'feed_sales_quantities': [{'unit': unit, 'quantity': str(dec(qty))}

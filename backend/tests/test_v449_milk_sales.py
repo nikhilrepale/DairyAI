@@ -68,11 +68,12 @@ def test_sale_and_purchase_isolation_retry_edit_summary(setup, monkeypatch):
     totals=c.get('/api/v2/owner-summary',headers=auth,params={'day':day})
     assert totals.status_code==200,totals.text
     data=totals.json()
-    assert Decimal(data['incoming_litres'])==Decimal('32.5')
+    assert Decimal(data['incoming_litres'])==Decimal('20')
     assert data['pending_prices']==1
     assert Decimal(data['incoming_amount'])==800
-    assert Decimal(data['outgoing_litres'])==120
-    assert Decimal(data['outgoing_amount'])==5460
+    assert Decimal(data['outgoing_litres'])==0
+    assert Decimal(data['outgoing_amount'])==0
+    assert data['pending_sales_count']==2 and data['milk_margin'] is None
     assert Decimal(data['advance_outstanding'])==8000
     assert Decimal(data['month_billed_interest'])==125
     assert len(c.get('/api/v2/milk-sales',headers=auth,params={'day':day}).json()['rows'])==2

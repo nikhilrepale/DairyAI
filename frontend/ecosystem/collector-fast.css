@@ -347,3 +347,20 @@
  .collectorApp.v471-typing .qualityEditor input.litres{height:46px;min-height:46px}
  .collectorApp.v471-typing .qualityEditor :is(.saveFarmer,.outline){min-height:44px;padding-block:6px}
 }
+
+/* v482: online milk dispatch/collection submissions awaiting owner review. */
+.collectorApp.sales-view .keypadArea{display:none!important}
+.v482-collector-sale{display:grid;gap:10px;background:#fff;border:1px solid #d4e3da;border-radius:12px;padding:12px}
+.v482-collector-sale label{display:grid;gap:4px;font-size:13px;font-weight:600;min-width:0}
+.v482-collector-sale :is(input,select){width:100%;min-width:0;min-height:42px;border:1px solid #cbded3;border-radius:7px;padding:7px;font-size:16px;background:#fff}
+.v482-collector-sale button[type=submit]{min-height:45px;background:#17694c;color:white;font-weight:700;border:0;border-radius:8px}
+.v482-sale-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.v482-quality-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.v482-sale-message{font-size:13px;color:#275841;margin:0}
+.v482-sale-message.error{color:#9c322a}
+.v482-collector-sale-row{display:grid;gap:5px;margin:8px 0;padding:10px;border:1px solid #cbded3;border-radius:9px;background:white}
+.v482-collector-sale-row small{color:#52675b}
+.v482-sale-actions{display:flex;gap:8px}
+.collectorApp [data-collector-view="sales"]{min-width:0}
+.collectorApp .collectorTabs{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:480px){.collectorApp .collectorTabs{grid-template-columns:repeat(3,minmax(0,1fr))}.collectorApp .collectorTabs button{min-height:38px;font-size:12px}}

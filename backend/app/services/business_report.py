@@ -5,7 +5,7 @@ from sqlalchemy import func
 from ..models import (AnnualMilkRebate, MilkBonusAward, OperatingExpense, FeedSale, FeedSaleItem,
                       SettlementCreditDraft, PlatformSubscriptionInvoice, BillingPeriod)
 from .settlements import ZERO, cash, dec, term_for
-from .owner_milk_sales import milk_days
+from .owner_milk_sales import milk_days, margin_ready
 from .finance_v39 import TermAdjustments, InvalidFinancialRule
 
 
@@ -69,6 +69,7 @@ def operating_report(db,did,start,end):
         term_start,term_end=term_for(term_end+timedelta(days=1))
     totals=defaultdict(lambda: ZERO)
     rows=[]
+    incomplete_days=0
     day=start
     while day<=end:
         item=days[day]; c=costs[day]
@@ -78,7 +79,11 @@ def operating_report(db,did,start,end):
         spread=cash(revenue-raw)
         net=cash(revenue-milk_cost+feed_margin-c['expenses'])
         pending=item['pending_prices']; count=item['dispatch_count']
-        valid=not pending and not any(i['date']==day.isoformat() for i in issues)
+        active=bool(item['purchase_count'] or count or item['pending_purchase'] or item['pending_sales'])
+        ready=margin_ready(item)
+        if active and not ready:
+            incomplete_days+=1
+        valid=(ready or not active) and not any(i['date']==day.isoformat() for i in issues)
         for k,value in dict(litres=item['incoming_litres'],milk_purchase=raw,milk_revenue=revenue,
                 milk_cost=milk_cost,milk_margin=spread,feed_revenue=c['feed_revenue'],feed_cost=c['feed_cost'],
                 feed_margin=feed_margin,expenses=c['expenses'],annual_bonus=c['bonus'],
@@ -86,21 +91,24 @@ def operating_report(db,did,start,end):
                 estimated_surplus=net,pending_prices=pending,milk_dispatch_count=count).items():
             totals[k]+=value
         rows.append(dict(date=day.isoformat(),milk_purchase=str(raw),milk_revenue=str(revenue),
-            milk_margin=str(spread) if not pending else None, annual_bonus=str(c['bonus']),
+            milk_margin=str(spread) if ready else None, annual_bonus=str(c['bonus']),
             scheduled_bonus=str(c['scheduled_bonus']),feed_margin=str(feed_margin),
             expenses=str(c['expenses']),difference=str(c['difference']),
             estimated_surplus=str(net) if valid and (count or not item['incoming_litres']) else None,
-            pending_prices=pending, milk_dispatch_count=count))
+            pending_prices=pending, pending_purchase_count=item['pending_purchase'],
+            pending_sales_count=item['pending_sales'], milk_approval_complete=ready, milk_dispatch_count=count))
         day+=timedelta(days=1)
-    complete=bool(totals['milk_dispatch_count']) and not totals['pending_prices'] and not issues
+    complete=bool(totals['milk_dispatch_count']) and not incomplete_days and not totals['pending_prices'] and not issues
     result={k:str(val) for k,val in totals.items()}
     result.update(start=start.isoformat(),end=end.isoformat(),daily=rows,complete=complete,
         milk_dispatch_count=int(totals['milk_dispatch_count']),pending_prices=int(totals['pending_prices']),
-        milk_margin=None if totals['pending_prices'] else result['milk_margin'],
+        milk_margin=result['milk_margin'] if complete else None,
+        incomplete_milk_days=incomplete_days,
         estimated_surplus=result['estimated_surplus'] if complete else None,
-        milk_cost=None if totals['pending_prices'] or issues else result['milk_cost'],
+        milk_cost=None if incomplete_days or totals['pending_prices'] or issues else result['milk_cost'],
         settlement_issues=issues,
-        note='Review pending rates or bonus adjustments.' if totals['pending_prices'] or issues else
+        note='Approve milk purchase and sale for matching shifts.' if incomplete_days else
+            'Review pending rates or bonus adjustments.' if totals['pending_prices'] or issues else
             'Estimated operating surplus, not audited profit. Enter all sales and expenses.' if complete else
             'Add milk dispatch/sales to calculate margin.')
     return result

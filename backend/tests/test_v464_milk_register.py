@@ -40,7 +40,7 @@ def test_margin_positive_negative_void_and_pending(setup, monkeypatch):
                            approved=True, collection_date=day, session='morning',
                            milk_type='cow', quantity=10, calculated_amount=400)
         sale = MilkDispatch(dairy_id=did, dispatch_date=day, buyer='Buyer',
-                            litres=10, amount=580)
+                            litres=10, amount=580, approval_status='APPROVED')
         db.add_all([purchase, sale])
         db.commit()
         purchase_id, sale_id = purchase.id, sale.id
@@ -54,7 +54,7 @@ def test_margin_positive_negative_void_and_pending(setup, monkeypatch):
     monkeypatch.setattr('app.services.platform_remittance.india_today',lambda:day)
     deletion = client.delete(f'/api/v2/milk-sales/{sale_id}?expected_version=1', headers=auth)
     assert deletion.status_code == 200, deletion.text
-    assert Decimal(summary()['milk_margin']) == Decimal('-400.00')
+    assert summary()['milk_margin'] is None
     with make() as db:
         db.get(ScanRow, purchase_id).calculated_amount = None
         db.commit()

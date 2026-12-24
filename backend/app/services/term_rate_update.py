@@ -50,11 +50,22 @@ def replace_term_chart(service, values, expected_active_id):
     if purpose == 'SALE':
         sales = db.query(MilkDispatch).filter(
             MilkDispatch.dairy_id == dairy_id, MilkDispatch.milk_type == kind,
-            MilkDispatch.dispatch_date.between(start,end), MilkDispatch.voided_at.is_(None)).all()
+            MilkDispatch.dispatch_date.between(start,end), MilkDispatch.voided_at.is_(None)).with_for_update().all()
         for sale in sales:
-            sale.rate_per_litre, sale.amount = service.calculate(chart, sale.litres, sale.fat, sale.snf)
-            sale.rate_chart_id = chart.id
+            before = {'chart_id':sale.rate_chart_id, 'rate':str(sale.rate_per_litre),
+                      'amount':str(sale.amount), 'approval_status':sale.approval_status,
+                      'approved_by':sale.approved_by}
+            rate, amount = service.calculate(chart, sale.litres, sale.fat, sale.snf)
+            changed = rate != sale.rate_per_litre or amount != sale.amount
+            sale.rate_per_litre, sale.amount, sale.rate_chart_id = rate, amount, chart.id
             sale.version += 1
+            if changed and sale.approval_status in ('APPROVED', 'LEGACY'):
+                sale.approval_status, sale.approved_by, sale.approved_at = 'PENDING', None, None
+                sale.review_note = None
+            if changed:
+                record_audit(db,dairy_id,service.user_id,'milk_sale_rate_corrected','milk_dispatch',sale.id,
+                    {'version':sale.version,'before':before,'after':{'chart_id':chart.id,'rate':str(rate),
+                    'amount':str(amount),'approval_status':sale.approval_status}})
         return chart
     for entry, quality, valuation in db.query(V3MilkCollection, V3MilkQualityTest, V3MilkValuation).join(
         V3MilkQualityTest, V3MilkQualityTest.collection_id == V3MilkCollection.id).join(

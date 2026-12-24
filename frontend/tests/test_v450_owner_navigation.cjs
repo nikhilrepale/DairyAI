@@ -19,7 +19,7 @@ function context(extra={}){
 }
 test('actual owner home resolver uses the four-card summary and no late override',async()=>{
  const calls=[];
- const c=context({dairyNavIcon:name=>'<svg><use href="/icons/ui.svg#'+name+'"/></svg>',api:async p=>{calls.push(p);return {incoming_litres:'63.5',incoming_amount:2540,outgoing_litres:30,outgoing_amount:1305,advance_outstanding:10000,month_billed_interest:125};},milkSaleQuantity:x=>String(x),roleDailyHomePage:()=>{calls.push('collector');}});
+ const c=context({dairyNavIcon:name=>'<svg><use href="/icons/ui.svg#'+name+'"/></svg>',api:async p=>{calls.push(p);return {milk_approval_complete:true,incoming_litres:'63.5',incoming_amount:2540,outgoing_litres:30,outgoing_amount:1305,advance_outstanding:10000,month_billed_interest:125};},milkSaleQuantity:x=>String(x),roleDailyHomePage:()=>{calls.push('collector');}});
  vm.runInContext(extract('const ownerDashboardNumber=','function renderOwnerHome'),c);
  await c.homePage();
  const html=c.$('#view').innerHTML;
@@ -35,8 +35,8 @@ test('purchase/sale tabs share layout and history keeps separate typed columns',
  vm.runInContext(extract('function milkTabs(active)','function milkCenterSummaryMarkup'),c);
  assert.equal((c.milkTabs('milk').match(/role="tab"/g)||[]).length,3);
  const sale=c.saleRegisterTabs(true);
- assert.equal((sale.match(/role="tab"/g)||[]).length,2);
- assert.doesNotMatch(sale,/Checking/);
+ assert.equal((sale.match(/role="tab"/g)||[]).length,3);
+ assert.match(sale,/Checking/);
  const rows=[{id:2,dispatch_date:'2026-12-21',buyer:'Morning <Buyer>',shift:'morning',milk_type:'cow',fat:3.5,snf:8.5,litres:12.5,amount:537.5,rate_per_litre:43}];
  const html=c.saleRecordTable(rows);
  assert.match(html,/<th>Date<\/th><th>Shift<\/th><th>Buyer<\/th><th>Type<\/th><th>Litres<\/th><th>FAT<\/th><th>SNF<\/th><th>Rate ₹\/L<\/th><th>Amount ₹<\/th>/);
