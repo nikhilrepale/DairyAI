@@ -460,7 +460,7 @@ def _feed_row(sale, item, farmer, product, editable):
             'product':product.product_name,'unit':product.unit,
             'quantity':str(item.quantity),'price':str(item.selling_price),
             'line_total':str(item.line_total),'sale_total':str(sale.total_amount),
-            'editable':editable, 'product_id':product.id,
+            'editable':editable, 'product_id':product.id, 'notice_state':sale.notice_state,
             'voided':sale.voided_at is not None, 'void_reason':sale.void_reason or '', 'sale_item_count':len(sale.items)}
 
 
@@ -492,6 +492,7 @@ def feed_ledger(ctx: OwnerManagerDep, start: date, end: date,
         needle = f"%{q.strip().lower()}%"
         query = query.filter(or_(func.lower(Customer.name).like(needle),
                                  func.lower(Customer.code).like(needle)))
+    pending_count = query.filter(FeedSale.notice_state=='PENDING', FeedSale.voided_at.is_(None)).with_entities(FeedSale.id).distinct().count()
     order = FeedSale.sale_date.asc() if sort == 'asc' else FeedSale.sale_date.desc()
     rows = query.order_by(order, FeedSale.id.desc(), FeedSaleItem.id).offset(offset).limit(limit+1).all()
     locked = [(a,b) for a,b in db.query(BillingPeriod.start_date,BillingPeriod.end_date).filter(
@@ -504,7 +505,7 @@ def feed_ledger(ctx: OwnerManagerDep, start: date, end: date,
     return {'rows': [{**_feed_row(s,i,f,p,s.voided_at is None and not any(a<=s.sale_date<=b for a,b in locked)),
                      'cancellation_requested':str(s.id) in requests and s.voided_at is None}
                      for s,i,f,p in rows[:limit]],
-            'next_offset':offset+limit if len(rows)>limit else None}
+            'next_offset':offset+limit if len(rows)>limit else None, 'pending_count':pending_count}
 
 
 class FeedCorrection(BaseModel):
@@ -573,8 +574,9 @@ def correct_feed(sale_id: int, item_id: int, body: FeedCorrection,
                f'{product.product_name}: {prior["quantity"]} {product.unit} (₹{prior["line_total"]}) '
                f'→ {item.quantity} {product.unit} (₹{item.line_total}). '
                f'या विक्रीवरील एकूण देय ₹{sale.total_amount}; कारण: {body.reason.strip()}')
-    notify_feed(db, ctx, farmer.id, sale.id, 'FEED_EDITED',
-                'पशुखाद्य नोंद सुधारली', message)
+    if sale.notice_state == 'SENT':
+        notify_feed(db, ctx, farmer.id, sale.id, 'FEED_EDITED',
+                    'पशुखाद्य नोंद सुधारली', message)
     record_audit(db,ctx.dairy.id,ctx.user.id,'term_feed_corrected','feed_sale_item',item.id,
                  {'sale_id':sale.id,'before':prior,
                   'after':{'quantity':str(item.quantity),'price':str(item.selling_price),
@@ -582,7 +584,7 @@ def correct_feed(sale_id: int, item_id: int, body: FeedCorrection,
                   'reason':body.reason.strip(),'farmer_id':farmer.id,
                   'stock_delta':str(-delta),'ledger_delta':str(-price_delta)})
     db.commit()
-    return {'changed':True,'farmer_notified':True,
+    return {'changed':True,'farmer_notified':sale.notice_state=='SENT',
             'row':_feed_row(sale,item,farmer,product,True)}
 
 # V3.31 - one verified correction operation for farmer, product and quantity.
@@ -758,29 +760,30 @@ def revise_feed_sale(sale_id: int, item_id: int, body: FeedReassignIn,
         FeedProduct.id.in_([x.product_id for x in all_items])).all()}
     details = _feed_summary(sale, all_items, all_products)
     reason = body.reason.strip()
-    if old_farmer.id != new_farmer.id:
-        _feed_notice(db, ctx, old_farmer.id, sale.id,
-            f'पशुखाद्य विक्री #{sale.id} दुरुस्ती | दिनांक {sale.sale_date}. '
-            f'चुकीने तुमच्या नावावर असलेली विक्री काढली. आधीची देय रक्कम ₹{old_total} '
-            f'तुमच्या खात्यात परत जमा झाली; या विक्रीवरील आता देय ₹0. '
-            f'पूर्वी: {old_info["product"]} {old_info["quantity"]} {old_product.unit}. कारण: {reason}')
-        _feed_notice(db, ctx, new_farmer.id, sale.id,
-            f'पशुखाद्य विक्री #{sale.id} तुमच्या नावावर नोंदली | दिनांक {sale.sale_date}. '
-            f'पशुखाद्य: {details}. या विक्रीवरील एकूण देय ₹{next_total}. कारण: {reason}')
-    else:
-        _feed_notice(db, ctx, new_farmer.id, sale.id,
-            f'पशुखाद्य विक्री #{sale.id} दुरुस्त | दिनांक {sale.sale_date}. '
-            f'आधी: {old_info["product"]} {old_info["quantity"]} {old_product.unit} × ₹{old_info["price"]} '
-            f'= ₹{old_info["line_total"]}; आधीचे एकूण देय ₹{old_total}. '
-            f'आता: {details}. या विक्रीवरील एकूण देय ₹{next_total}. कारण: {reason}')
+    if sale.notice_state == 'SENT':
+        if old_farmer.id != new_farmer.id:
+            _feed_notice(db, ctx, old_farmer.id, sale.id,
+                f'पशुखाद्य विक्री #{sale.id} दुरुस्ती | दिनांक {sale.sale_date}. '
+                f'चुकीने तुमच्या नावावर असलेली विक्री काढली. आधीची देय रक्कम ₹{old_total} '
+                f'तुमच्या खात्यात परत जमा झाली; या विक्रीवरील आता देय ₹0. '
+                f'पूर्वी: {old_info["product"]} {old_info["quantity"]} {old_product.unit}. कारण: {reason}')
+            _feed_notice(db, ctx, new_farmer.id, sale.id,
+                f'पशुखाद्य विक्री #{sale.id} तुमच्या नावावर नोंदली | दिनांक {sale.sale_date}. '
+                f'पशुखाद्य: {details}. या विक्रीवरील एकूण देय ₹{next_total}. कारण: {reason}')
+        else:
+            _feed_notice(db, ctx, new_farmer.id, sale.id,
+                f'पशुखाद्य विक्री #{sale.id} दुरुस्त | दिनांक {sale.sale_date}. '
+                f'आधी: {old_info["product"]} {old_info["quantity"]} {old_product.unit} × ₹{old_info["price"]} '
+                f'= ₹{old_info["line_total"]}; आधीचे एकूण देय ₹{old_total}. '
+                f'आता: {details}. या विक्रीवरील एकूण देय ₹{next_total}. कारण: {reason}')
     record_audit(db, ctx.dairy.id, ctx.user.id, 'term_feed_reassigned_or_revised',
                  'feed_sale', sale.id, {'item_id': item.id, 'before': old_info,
                  'after': {'farmer_id': new_farmer.id, 'product_id': new_product.id,
                            'quantity': str(item.quantity), 'price': str(item.selling_price),
                            'line_total': str(item.line_total), 'sale_total': str(next_total)},
-                 'reason': reason, 'notified_farmers': sorted({old_farmer.id, new_farmer.id})})
+                 'reason': reason, 'notified_farmers': sorted({old_farmer.id, new_farmer.id}) if sale.notice_state=='SENT' else []})
     db.commit()
-    return {'changed': True, 'farmer_notified': True,
+    return {'changed': True, 'farmer_notified': sale.notice_state=='SENT',
             'affected_farmer_ids': sorted({old_farmer.id, new_farmer.id}),
             'row': _feed_row(sale, item, new_farmer, new_product, True)}
 
@@ -822,10 +825,11 @@ def void_feed_sale(sale_id: int, body: FeedVoidIn, ctx: OwnerDep,
     sale.voided_at = datetime.now(timezone.utc)
     sale.voided_by = ctx.user.id
     sale.void_reason = body.reason.strip()
-    _feed_notice(db, ctx, farmer.id, sale.id,
-        f'पशुखाद्य विक्री #{sale.id} पूर्णपणे रद्द झाली | दिनांक {sale.sale_date}. '
-        f'रद्द झालेले पशुखाद्य: {details}. ₹{sale.total_amount} ची पूर्वीची देय रक्कम '
-        f'तुमच्या खात्यात परत जमा केली; या विक्रीवरील आता देय ₹0. कारण: {sale.void_reason}', kind='FEED_VOIDED')
+    if sale.notice_state == 'SENT':
+        _feed_notice(db, ctx, farmer.id, sale.id,
+            f'पशुखाद्य विक्री #{sale.id} पूर्णपणे रद्द झाली | दिनांक {sale.sale_date}. '
+            f'रद्द झालेले पशुखाद्य: {details}. ₹{sale.total_amount} ची पूर्वीची देय रक्कम '
+            f'तुमच्या खात्यात परत जमा केली; या विक्रीवरील आता देय ₹0. कारण: {sale.void_reason}', kind='FEED_VOIDED')
     record_audit(db, ctx.dairy.id, ctx.user.id, 'term_feed_sale_voided',
                  'feed_sale', sale.id, {'date': str(sale.sale_date),
                  'farmer_id': farmer.id, 'total': str(sale.total_amount),
@@ -834,4 +838,4 @@ def void_feed_sale(sale_id: int, body: FeedVoidIn, ctx: OwnerDep,
                  'reason': sale.void_reason, 'stock_restored': True})
     db.commit()
     return {'changed': True, 'voided': True, 'sale_id': sale.id,
-            'farmer_notified': True, 'amount_reversed': str(sale.total_amount)}
+            'farmer_notified': sale.notice_state=='SENT', 'amount_reversed': str(sale.total_amount)}

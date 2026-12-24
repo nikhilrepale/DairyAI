@@ -97,5 +97,13 @@ def test_feed_partial_commit_replay_preserves_stock_ledger_outbox(env,monkeypatc
         assert db.query(FeedSale).count()==2
         assert str(db.get(FeedProduct,pid).stock_quantity)=='6.000'
         assert db.query(LedgerEntry).filter_by(entry_type='feed_debit').count()==2
+        assert db.query(V3Notification).filter_by(kind='FEED_SALE').count()==0
+        assert db.query(V3OutboxEvent).count()==0
+    selection={'start':sales[0]['sale_date'],'end':sales[0]['sale_date']}
+    sent=client.post('/api/v3/register/feed/send',headers=tokens['OWNER'],json=selection)
+    assert sent.status_code==200,sent.text
+    assert sent.json()['sent']==2
+    assert client.post('/api/v3/register/feed/send',headers=tokens['OWNER'],json=selection).json()['sent']==0
+    with session() as db:
         assert db.query(V3Notification).filter_by(kind='FEED_SALE').count()==2
         assert db.query(V3OutboxEvent).count()==2

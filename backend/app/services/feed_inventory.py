@@ -215,6 +215,7 @@ class FeedInventoryService:
                     total_amount=_money(total),
                     idempotency_key=values["idempotency_key"],
                     payload_hash=payload_hash,
+                    notice_state="PENDING",
                     created_by=self.user_id,
                 )
                 self.db.add(sale)
@@ -509,6 +510,7 @@ class FeedInventoryService:
             "sale_date": sale.sale_date.isoformat(),
             "total_amount": str(sale.total_amount),
             "voided": sale.voided_at is not None,
+            "notice_state": sale.notice_state,
             "voided_at": sale.voided_at.isoformat() if sale.voided_at else None,
             "void_reason": sale.void_reason,
             "items": [

@@ -32,6 +32,14 @@ def test_collector_feed_purchase_updates_farmer_and_retries_without_duplicates(e
     assert repeated.json()['sale_id'] == first.json()['sale_id']
 
     with SessionLocal() as db:
+        assert db.query(V3Notification).filter_by(farmer_id=farmer,kind='FEED_SALE').count() == 0
+    selection={'start':payload['sale_date'],'end':payload['sale_date'],'sale_id':first.json()['sale_id']}
+    assert env.post('/api/v3/register/feed/send',headers=actors['COLLECTOR'],json=selection).status_code == 403
+    sent=env.post('/api/v3/register/feed/send',headers=owner,json=selection)
+    assert sent.status_code == 200 and sent.json()['sent'] == 1
+    assert env.post('/api/v3/register/feed/send',headers=owner,json=selection).json()['sent'] == 0
+
+    with SessionLocal() as db:
         assert db.query(FeedSale).count() == 1
         assert str(db.get(FeedProduct,pid).stock_quantity) == '8.000'
         assert db.query(LedgerEntry).filter_by(customer_id=farmer,entry_type='feed_debit').count() == 1

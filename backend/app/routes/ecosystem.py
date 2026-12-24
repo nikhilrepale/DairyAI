@@ -432,7 +432,9 @@ def list_collections(
             BillingPeriod.dairy_id == context.dairy.id, BillingPeriod.status == 'FINALIZED',
             BillingPeriod.start_date <= end, BillingPeriod.end_date >= start).all()
         for item, (record, _, _) in zip(result, rows):
+            item['created_at'] = record.created_at.isoformat() if record.created_at else None
             item['editable'] = (record.state == 'RECEIVED' and record.collector_id == context.user.id
+                                and record.delivery_state!='SENT' and not record.pending_review and record.settled_bill_id is None
                                 and not any(a <= record.collection_date <= b for a, b in locked_periods))
     if context.membership.role == 'FARMER' and result:
         corrected = {r[0] for r in db.query(V3Notification.collection_id).filter(

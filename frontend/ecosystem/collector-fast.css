@@ -364,3 +364,17 @@
 .collectorApp [data-collector-view="sales"]{min-width:0}
 .collectorApp .collectorTabs{grid-template-columns:repeat(5,minmax(0,1fr))}
 @media(max-width:480px){.collectorApp .collectorTabs{grid-template-columns:repeat(3,minmax(0,1fr))}.collectorApp .collectorTabs button{min-height:38px;font-size:12px}}
+
+/* v487 collector register parity. Keep controls accessible while typing. */
+.collectorApp #recent .v486-row-wrap{gap:3px;min-height:42px}
+.collectorApp #recent .v486-row-wrap .v486-delete{min-width:38px!important;min-height:38px!important;margin-right:2px}
+.collectorApp .v487-empty-recent{display:block;padding:5px;color:#65796b;font-size:12px}
+.collectorApp .v487-owner-message-note{display:block;font-size:12px;color:#64786a;text-align:right;margin:7px 0}
+.collectorApp .v487-feed-editor{padding:7px;border-radius:9px}
+.collectorApp .v487-feed-record{min-height:42px;background:#f1f7f1;border-radius:5px}
+.collectorApp .v487-open-register{width:100%;margin:5px 0;min-height:40px}
+.collectorApp .v482-sale-actions [data-cs-delete]{display:inline-flex;align-items:center;justify-content:center;min-width:38px;color:#a62e2e}
+.collectorApp #v487CollectorFeedMore{width:100%}
+.collectorApp .v487-farmer-recent{margin:5px 0;padding:4px;border:1px solid #dbe7df;border-radius:7px;background:#f4f8f4}
+.collectorApp .v487-farmer-recent .v471-single-row{grid-template-columns:minmax(0,1.9fr) repeat(3,minmax(0,.7fr));padding:3px;gap:3px}
+.collectorApp .v487-farmer-recent .v471-single-row>span:nth-child(5),.collectorApp .v487-farmer-recent .v471-single-row>b{display:none}

@@ -408,6 +408,8 @@ class FeedSale(Base):
     payload_hash = Column(String(64), nullable=False)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # Legacy receipts default to SENT so an upgrade cannot re-send old notices.
+    notice_state = Column(String(12), nullable=False, default="SENT", server_default="SENT")
     # A void preserves the original receipt and audit trail. All live reads exclude it.
     voided_at = Column(DateTime(timezone=True), nullable=True)
     voided_by = Column(Integer, ForeignKey("users.id", name="fk_feed_sales_voided_by"), nullable=True)

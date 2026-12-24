@@ -1,0 +1,40 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const path=require('node:path');
+const app=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8');
+const collector=fs.readFileSync(path.join(__dirname,'../ecosystem/collector-fast.js'),'utf8');
+const shared=fs.readFileSync(path.join(__dirname,'../ecosystem/register-v486.js'),'utf8');
+const extract=(source,start,end)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));
+test('recent register adopts acknowledged ID/version; removed entries do not linger',()=>{
+ const f={id:1,code:'1',name:'A'},key='f|day',day='2026-12-24';
+ const termUI={mode:'day',day,shift:'morning',scope:'dairy',recentSaved:[{scope:'dairy',key,litres:'5',local:true,request_id:'rq'}]};
+ let rows=[{key,f,day,ack:{id:22,version:1,state:'CHECK',request_id:'rq'},locked:false}];
+ const ctx=vm.createContext({termUI,termRowList:()=>rows});
+ vm.runInContext(extract(app,'function termRecentRows(row)','function termRegisterHistory(row)'),ctx);
+ const row=ctx.termRecentRows()[0];assert.equal(row.id,22);assert.equal(row.version,1);assert.equal(row.local,false);assert.equal(row.litres,'5');assert.equal(row.editable,true);
+ rows=[];assert.equal(ctx.termRecentRows().length,0);
+ rows=[{key,f,day,queue:{id:'rq',body:{litres:'5'},sync_attempted:true},locked:false}];
+ assert.equal(ctx.termRecentRows()[0].canDelete,false);
+ rows[0].queue.sync_attempted=false;assert.equal(ctx.termRecentRows()[0].canDelete,true);
+});
+test('collector recent two sort by individual milk time, not feed group activity',()=>{
+ const mk=(id,at)=>({id,created_at:at,version:1,state:'sent',editable:true});
+ const groups=[{milk:new Map([['cow',mk(1,'2026-12-24T01:00:00Z')]])},{milk:new Map([['cow',mk(2,'2026-12-24T03:00:00Z')],['buffalo',mk(3,'2026-12-24T02:00:00Z')]])}];
+ const host={hidden:true,innerHTML:''};
+ const ctx=vm.createContext({$:()=>host,buildTodayGroups:()=>groups,singleRow:(g,e)=>'<entry>'+e.id+'</entry>'});
+ vm.runInContext(extract(collector,'function renderRecent()','function renderToday()'),ctx);ctx.renderRecent();
+ assert.equal(host.hidden,false);assert.match(host.innerHTML,/<entry>3<\/entry><entry>2<\/entry>/);assert.doesNotMatch(host.innerHTML,/<entry>1<\/entry>/);
+});
+test('collector and owner use shared feed register with fixed daily date, no daily date field',()=>{
+ const ctx=vm.createContext({window:{},URLSearchParams,Date,Math,Map,setTimeout,clearTimeout});
+ vm.runInContext(shared,ctx);
+ const host={isConnected:true,innerHTML:'',querySelectorAll:()=>[]};
+ const opt={scope:'test',mode:'date',start:'2026-12-24',end:'2026-12-24',single:true,people:[{id:1,code:'1',name:'A'}],products:[{id:2,name:'Kandi',price:123,unit:'BAG'}]};
+ ctx.window.DairyAIRegister486.feedRegister(host,opt);
+ assert.match(host.innerHTML,/data-field="roll"/);assert.match(host.innerHTML,/जतन व पुढे/);assert.doesNotMatch(host.innerHTML,/type="date"/);assert.doesNotMatch(host.innerHTML,/data-add/);
+ const multi={isConnected:true,innerHTML:'',querySelectorAll:()=>[]};
+ ctx.window.DairyAIRegister486.feedRegister(multi,{...opt,single:false,mode:'farmer',farmer:1,start:'2026-12-21'});
+ assert.match(multi.innerHTML,/type="date" min="2026-12-21" max="2026-12-24"/);assert.match(multi.innerHTML,/सर्व नोंदी जतन करा/);assert.match(multi.innerHTML,/data-add/);
+});

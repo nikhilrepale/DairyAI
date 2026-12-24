@@ -134,16 +134,6 @@ def create_feed_sale(
             body.model_dump(), payload_fingerprint(payload),
             allow_price_override=context.membership.role == "OWNER",
         )
-        if created:
-            from ..services.feed_notifications import notify_feed
-            from ..models import FeedSaleItem
-            from sqlalchemy.orm import joinedload
-            lines = db.query(FeedSaleItem).options(joinedload(FeedSaleItem.product)).filter_by(
-                dairy_id=context.dairy.id, sale_id=sale.id).all()
-            summary = ', '.join(f'{item.product.product_name} {item.quantity} {item.product.unit}' for item in lines)
-            notify_feed(db, context, sale.customer_id, sale.id, 'FEED_SALE',
-                        'पशुखाद्य विक्री नोंदली',
-                        f'{sale.sale_date} | पशुखाद्य: {summary} | कपात ₹{sale.total_amount}')
         _commit(db)
         return {
             "created": created,
@@ -180,14 +170,6 @@ def create_bulk_feed_sales(body: FeedBulkSalesIn,context:OwnerManagerDep,
             payload=sale_body.model_dump(mode='json')
             sale,created=service.sell(sale_body.model_dump(),payload_fingerprint(payload),
                                       allow_price_override=context.membership.role=='OWNER')
-            if created:
-                from ..services.feed_notifications import notify_feed
-                from ..models import FeedSaleItem
-                lines=db.query(FeedSaleItem).filter_by(dairy_id=context.dairy.id,sale_id=sale.id).all()
-                summary=', '.join(f'#{line.product_id} {line.quantity}' for line in lines)
-                notify_feed(db,context,sale.customer_id,sale.id,'FEED_SALE',
-                            'पशुखाद्य विक्री नोंदली',
-                            f'{sale.sale_date} | पशुखाद्य: {summary} | कपात ₹{sale.total_amount}')
             made.append({'id':sale.id,'customer_id':sale.customer_id,'created':created})
         _commit(db)
     except FeedInventoryError as exc:

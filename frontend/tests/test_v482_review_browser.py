@@ -106,7 +106,7 @@ def main():
                 policy['active_rule']={'per_litre':'1.5000','chart_basis':'BASE','effective_from':'2026-12-21'}
                 data['applied']=True
         elif path.endswith('/version'):
-            data={'release':'486','pwa_release':'486'}
+            data={'release':'487','pwa_release':'487'}
         elif path.endswith('/banks/directory'):
             data={'branches':[]}
         elif path=='/api/feed/products':

@@ -1041,9 +1041,10 @@ def collector_register(ctx: EcosystemDep,
                      'collector_fat':str(c.collector_fat) if c and c.collector_fat is not None else None,
                      'collector_snf':str(c.collector_snf) if c and c.collector_snf is not None else None,
                      'version':c.version if c else None,
+                     'created_at':c.created_at.isoformat() if c and c.created_at else None,
                      'status':c.state if c else 'EMPTY',
                      'milk_type':c.milk_type if c else ('buffalo' if p and p.milk_category=='BUFFALO' else 'cow'),
-                     'editable':not locked and (not c or (c.state=='RECEIVED' and c.collector_id==ctx.user.id)),
+                     'editable':not locked and (not c or (c.state=='RECEIVED' and c.collector_id==ctx.user.id and c.delivery_state!='SENT' and not c.pending_review and c.settled_bill_id is None)),
                      'fat':str(quality[c.id].fat) if c and c.id in quality else (str(c.collector_fat) if c and c.collector_fat is not None else None),
                      'snf':str(quality[c.id].snf) if c and c.id in quality else (str(c.collector_snf) if c and c.collector_snf is not None else None),
                      'rate':str(valuation[c.id].rate_per_litre) if c and c.id in valuation else None,
@@ -1071,17 +1072,6 @@ def collector_feed_sale(body:FeedSaleIn,
     try:
         sale, created=FeedInventoryService(db,ctx.dairy.id,ctx.user.id).sell(
             values,payload_fingerprint(body.model_dump(mode='json')),allow_price_override=False)
-        if created:
-            from ..services.feed_notifications import notify_feed
-            from ..models import FeedSaleItem, FeedProduct
-            lines = db.query(FeedSaleItem, FeedProduct).join(
-                FeedProduct, FeedProduct.id == FeedSaleItem.product_id).filter(
-                FeedSaleItem.sale_id == sale.id, FeedSaleItem.dairy_id == ctx.dairy.id,
-                FeedProduct.dairy_id == ctx.dairy.id).all()
-            summary = ', '.join(f'{p.product_name} {item.quantity} {p.unit}' for item, p in lines)
-            notify_feed(db, ctx, sale.customer_id, sale.id, 'FEED_SALE',
-                        'पशुखाद्य विक्री नोंदली',
-                        f'{sale.sale_date} | पशुखाद्य: {summary} | कपात ₹{sale.total_amount}')
         db.commit()
     except FeedInventoryError as exc:
         db.rollback();raise HTTPException(exc.status_code,str(exc)) from exc
@@ -1102,7 +1092,6 @@ def collector_feed_sales_batch(body: CollectorFeedBatchIn, ctx: EcosystemDep,
         raise HTTPException(403, 'Collector role required')
     assigned_center(db, ctx)
     from ..services.feed_inventory import FeedInventoryService, FeedInventoryError, payload_fingerprint
-    from ..models import FeedSaleItem, FeedProduct
     results = []
     keys = [sale.idempotency_key for sale in body.sales]
     if len(keys) != len(set(keys)):
@@ -1114,16 +1103,6 @@ def collector_feed_sales_batch(body: CollectorFeedBatchIn, ctx: EcosystemDep,
             sale, created = FeedInventoryService(db, ctx.dairy.id, ctx.user.id).sell(
                 sale_body.model_dump(), payload_fingerprint(sale_body.model_dump(mode='json')),
                 allow_price_override=False)
-            if created:
-                lines = db.query(FeedSaleItem, FeedProduct).join(
-                    FeedProduct, FeedProduct.id == FeedSaleItem.product_id).filter(
-                    FeedSaleItem.sale_id == sale.id, FeedSaleItem.dairy_id == ctx.dairy.id,
-                    FeedProduct.dairy_id == ctx.dairy.id).all()
-                summary = ', '.join(f'{product.product_name} {line.quantity} {product.unit}' for line, product in lines)
-                from ..services.feed_notifications import notify_feed
-                notify_feed(db, ctx, sale.customer_id, sale.id, 'FEED_SALE',
-                            'पशुखाद्य विक्री नोंदली',
-                            f'{sale.sale_date} | पशुखाद्य: {summary} | कपात ₹{sale.total_amount}')
             db.commit()
             result.update(state='confirmed', created=created, sale_id=sale.id,
                           total_amount=str(sale.total_amount))

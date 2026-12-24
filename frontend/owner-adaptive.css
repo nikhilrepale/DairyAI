@@ -2192,3 +2192,16 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell #v485BonusNewDate[hidden]{display:none!important}
 #shell .v485-bakshis-submit{width:100%;margin:10px 0 5px;min-height:44px}
 @media(max-width:350px){#shell .v485-bakshis-edit{grid-template-columns:minmax(0,1fr)}}
+
+/* v487: reserve one action column; keep measurements readable while typing. */
+#shell :is(#quickRegister,#termRegisterHistory) .dai-register-grid.v487-recent-actions .dai-register-row{padding-inline-end:42px;min-height:42px}
+#shell .dai-register-grid.v487-recent-actions .dai-register-row>.v486-delete{position:absolute;right:2px;top:50%;transform:translateY(-50%);margin:0}
+#shell .v487-feed-row-actions{display:flex;justify-content:flex-end;gap:4px;margin-top:3px;align-items:center;flex-wrap:wrap}
+#shell .v487-feed-row-actions .v487-icon,#shell .v487-feed-row-actions .v486-delete{min-width:35px!important;min-height:35px!important}
+#shell .review-register .review-toolbar [data-action=workflowSendEligible]{display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:normal}
+#shell .review-register .review-toolbar [data-action=workflowSendEligible] svg{flex:none}
+#shell .review-register .workflow-table [data-cell=confirm] svg{flex:none}
+#shell .dai-feed-tools{flex-wrap:wrap}
+#shell .dai-feed-tools #v487FeedSendAll{margin-inline-start:auto}
+#shell .dai-feed-tools #v487FeedSendAll:empty{display:none}
+#shell #v487FeedSendAll button{display:flex;gap:6px;align-items:center;font-size:12px}

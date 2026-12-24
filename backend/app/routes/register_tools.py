@@ -424,3 +424,111 @@ def register_locked(ctx:Staff,start:date,end:date,db:Session=Depends(get_db)):
         BillingPeriod.dairy_id==ctx.dairy.id,BillingPeriod.status=='FINALIZED',
         BillingPeriod.end_date>=start,BillingPeriod.start_date<=end).all()
     return {'periods':[{'start':str(a),'end':str(b)} for a,b in periods]}
+
+
+# v487: feed receipts are saved independently of farmer messages.
+class FeedNoticeSelection(BaseModel):
+    start: date
+    end: date
+    farmer_id: int | None = Field(default=None, gt=0)
+    sale_id: int | None = Field(default=None, gt=0)
+
+
+def _feed_period(db, ctx, start, end, farmer_id=None):
+    if start > end or (end-start).days > 34 or end > india_today():
+        raise HTTPException(422, 'Choose a past or current range of 1–35 days')
+    center = _scope(db, ctx)
+    query = db.query(FeedSale).filter(FeedSale.dairy_id==ctx.dairy.id,
+                                      FeedSale.sale_date.between(start,end))
+    if center is not None:
+        query = query.filter(FeedSale.customer_id.in_(
+            db.query(CenterFarmer.farmer_id).filter_by(
+                dairy_id=ctx.dairy.id,center_id=center)))
+    if farmer_id is not None:
+        _farmer(db,ctx,farmer_id,center)
+        query = query.filter(FeedSale.customer_id==farmer_id)
+    return query
+
+
+@router.post('/feed/send')
+def send_feed_receipts(body:FeedNoticeSelection,
+                       ctx:Annotated[TenantContext,Depends(require_v3_roles('OWNER'))],
+                       db:Session=Depends(get_db)):
+    if ctx.membership.role!='OWNER':raise HTTPException(403,'Owner role required')
+    from ..services.feed_notifications import notify_feed
+    query=_feed_period(db,ctx,body.start,body.end,body.farmer_id)
+    if body.sale_id is not None:
+        query=query.filter(FeedSale.id==body.sale_id)
+    # Lock receipt rows in a stable order. Same transaction changes the state
+    # and creates the durable outbox; subsequent retries cannot send again.
+    rows=query.filter(FeedSale.notice_state=='PENDING',FeedSale.voided_at.is_(None)).order_by(
+        FeedSale.id).with_for_update().all()
+    sent=0
+    for sale in rows:
+        claimed=db.query(FeedSale).filter_by(id=sale.id,dairy_id=ctx.dairy.id,notice_state='PENDING',voided_at=None).update(
+            {FeedSale.notice_state:'SENT'},synchronize_session=False)
+        if not claimed:continue
+        sent+=1
+        summary=', '.join(f'{item.product.product_name} {item.quantity} {item.product.unit}'
+                           for item in sale.items)
+        notify_feed(db,ctx,sale.customer_id,sale.id,'FEED_SALE','पशुखाद्य विक्री नोंदली',
+                    f'{sale.sale_date} | पशुखाद्य: {summary} | कपात ₹{sale.total_amount}')
+        record_audit(db,ctx.dairy.id,ctx.user.id,'feed_receipt_sent','feed_sale',sale.id,
+                     {'sale_date':str(sale.sale_date)})
+    db.commit()
+    return {'sent':sent}
+
+
+@router.get('/feed/collector-history')
+def collector_feed_history(ctx:Staff,start:date,end:date,farmer_id:int|None=None,
+                           limit:int=Query(80,ge=1,le=100),
+                           offset:int=Query(0,ge=0,le=10000),include_voided:bool=False,
+                           db:Session=Depends(get_db)):
+    from sqlalchemy.orm import selectinload
+    from ..models import FeedSaleItem
+    if ctx.membership.role!='COLLECTOR':
+        raise HTTPException(403,'Collector role required')
+    query=_feed_period(db,ctx,start,end,farmer_id)
+    if not include_voided:query=query.filter(FeedSale.voided_at.is_(None))
+    rows=query.options(selectinload(FeedSale.customer),selectinload(FeedSale.items).selectinload(
+        FeedSaleItem.product)).order_by(FeedSale.sale_date.desc(),FeedSale.id.desc()).offset(offset).limit(limit+1).all()
+    locked=db.query(BillingPeriod.start_date,BillingPeriod.end_date).filter(
+        BillingPeriod.dairy_id==ctx.dairy.id,BillingPeriod.status=='FINALIZED',
+        BillingPeriod.end_date>=start,BillingPeriod.start_date<=end).all()
+    def payload(sale):
+        own=sale.created_by==ctx.user.id and sale.voided_at is None and not any(
+            a<=sale.sale_date<=b for a,b in locked)
+        return {'id':sale.id,'farmer_id':sale.customer_id,'code':sale.customer.code,
+                'name':sale.customer.name,'date':str(sale.sale_date),
+                'request_id':sale.idempotency_key,'created_at':sale.created_at.isoformat(),
+                'total_amount':str(sale.total_amount),'notice_state':sale.notice_state,
+                'voided':sale.voided_at is not None,
+                'can_delete':own and sale.notice_state=='PENDING',
+                'can_request_cancel':own and sale.notice_state=='SENT',
+                'items':[{'product_name':i.product.product_name,'quantity':str(i.quantity),
+                          'unit':i.product.unit,'price':str(i.selling_price)} for i in sale.items]}
+    return {'rows':[payload(s) for s in rows[:limit]],
+            'next_offset':offset+limit if len(rows)>limit else None}
+
+
+class DeleteFeedReceipt(BaseModel):
+    expected_farmer_id:int=Field(gt=0)
+    expected_sale_total:Decimal=Field(ge=0,max_digits=12,decimal_places=2)
+
+
+@router.post('/feed/{sale_id}/delete-pending')
+def delete_pending_feed(sale_id:int,body:DeleteFeedReceipt,ctx:Staff,db:Session=Depends(get_db)):
+    from .term_ledger import FeedVoidIn, void_feed_sale
+    if ctx.membership.role not in ('OWNER','COLLECTOR'):
+        raise HTTPException(403,'Owner or assigned collector required')
+    center=_scope(db,ctx)
+    sale=db.query(FeedSale).filter_by(id=sale_id,dairy_id=ctx.dairy.id).with_for_update().first()
+    if sale is None:raise HTTPException(404,'Sale not found')
+    _farmer(db,ctx,sale.customer_id,center)
+    if ctx.membership.role=='COLLECTOR' and sale.created_by!=ctx.user.id:
+        raise HTTPException(403,'Only your own sales can be deleted')
+    if sale.notice_state!='PENDING':
+        raise HTTPException(409,'Receipt already sent; use the correction workflow')
+    # Reuse the audited void with expected total, term locking, stock return,
+    # journal reconciliation and no notification for an unsent receipt.
+    return void_feed_sale(sale_id,FeedVoidIn(**body.model_dump(),reason='Wrong register entry'),ctx,db)

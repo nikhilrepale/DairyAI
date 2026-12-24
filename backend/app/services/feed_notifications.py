@@ -1,7 +1,7 @@
 """Farmer-scoped feed messages and durable Firebase outbox.
 
-Must be called inside the feed-sale transaction, *before* its commit.
-No notification is emitted for a repeated idempotent sale request.
+Must be called inside the explicit owner receipt-send or correction transaction,
+before commit. New sales do not emit a notification until sent.
 """
 from ..models import V3Notification, V3OutboxEvent
 

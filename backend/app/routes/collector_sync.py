@@ -414,8 +414,9 @@ def shift_progress(ctx: Collector, collection_date: date, shift: Literal['mornin
             'id': sale.id, 'sale_date': sale.sale_date.isoformat(),
             'created_at': sale.created_at.isoformat() if sale.created_at else None,
             'total_amount': str(sale.total_amount),
-            'voided': sale.voided_at is not None,
-            'can_request_cancel': not term_locked and sale.voided_at is None and sale.created_by==ctx.user.id,
+            'voided': sale.voided_at is not None, 'notice_state': sale.notice_state,
+            'can_delete': not term_locked and sale.voided_at is None and sale.created_by==ctx.user.id and sale.notice_state=='PENDING',
+            'can_request_cancel': not term_locked and sale.voided_at is None and sale.created_by==ctx.user.id and sale.notice_state=='SENT',
             'items': [{'product_name': line.product.product_name if line.product else 'पशुखाद्य',
                        'quantity': str(line.quantity),
                        'unit': line.product.unit if line.product else ''}
@@ -438,7 +439,7 @@ def shift_progress(ctx: Collector, collection_date: date, shift: Literal['mornin
                                     'volume_baseline': str(baselines[(r.farmer_id,r.milk_type,shift)]) if (r.farmer_id,r.milk_type,shift) in baselines else None,
                                     'created_at': r.created_at.isoformat() if r.created_at else None,
                                     'editable': not term_locked and r.state == 'RECEIVED'
-                                    and r.collector_id == ctx.user.id,
+                                    and r.collector_id == ctx.user.id and r.delivery_state!='SENT' and not r.pending_review and r.settled_bill_id is None,
                                     'fat': str(quality[r.id].fat) if r.id in quality else (str(r.collector_fat) if r.collector_fat is not None else None),
                                     'snf': str(quality[r.id].snf) if r.id in quality else (str(r.collector_snf) if r.collector_snf is not None else None),
                                     'collector_fat': str(r.collector_fat) if r.collector_fat is not None else None,
