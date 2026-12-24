@@ -10,6 +10,7 @@ from ..models import (Customer, ScanBatch, ScanRow, FeedSale, LedgerEntry,
     Dairy, DairyFinancialPolicy, Advance, AnamatEntry, CustomerBill, BillingPeriod,
     FeedSaleItem, MilkDispatch, OperatingExpense, DairyCenter, FarmerMasterProfile, FarmerAnamatRule)
 from .amount_words import marathi_rupees
+from .business_rules import custom_presentation
 from .recovery import allocate, priority_order, previous_lots
 from fastapi import HTTPException
 
@@ -46,6 +47,7 @@ class SettlementService:
         self._anamat_rules = None
         self._segment_cache = {}
         self._dairy_name = None
+        self._rule_books = {}
 
     def recovery_priority(self):
         if self._recovery_priority is None:
@@ -87,7 +89,7 @@ class SettlementService:
     def _anamat_override(self, farmer_id):
         return None
 
-    def _anamat_for_lines(self, profile, milk_lines, farmer_id=None):
+    def _anamat_for_lines(self, profile, milk_lines, farmer_id=None, configured=None):
         """One shared calculation; round each milk line exactly as the bill does."""
         anamat = ZERO
         anamat_rate_details = []
@@ -99,7 +101,7 @@ class SettlementService:
                 self._anamat_rules[rule.farmer_id].append(rule)
         agreements = self._anamat_rules[farmer_id]
         override = self._anamat_override(farmer_id)
-        for row in milk_lines:
+        for idx, row in enumerate(milk_lines):
             row_day = date.fromisoformat(row['date'])
             row_policy = self.policy(row_day)
             farmer_rate = dec(profile.bachat_per_litre) if profile else ZERO
@@ -119,10 +121,16 @@ class SettlementService:
                 rate = row_policy.anamat_buffalo_rate
             else:
                 rate = row_policy.anamat_rate
-            line_amount = cash(dec(row['litres']) * dec(rate))
+            custom=(configured or {}).get(idx)
+            basis=dec(row['litres'])
+            if custom is not None and override is None:
+                rate=dec(custom['rate'])
+                if custom['basis']=='BILLABLE': basis=dec(row.get('billable_litres',basis))
+            line_amount = cash(basis * dec(rate))
             anamat += line_amount
             anamat_rate_details.append({'date':row['date'],'rate':str(dec(rate)),
-                                        'litres':str(dec(row['litres'])),'amount':str(line_amount)})
+                                        'litres':str(basis),'amount':str(line_amount),
+                                        **({'rule_key':custom['rule_key'],'revision':custom['revision']} if custom is not None and override is None else {})})
         anamat = cash(anamat)
         return anamat, anamat_rate_details
 
@@ -157,6 +165,22 @@ class SettlementService:
         milk_lines.extend(dict(line) for line in reconciliation.lines_by_farmer.get(customer.id, []))
         milk_lines = self._prepare_milk_lines(customer,milk_lines)
         milk_lines.sort(key=lambda r: (r['date'], str(r['session']), str(r['milk_type'])))
+        previous = self._batch["previous"].get(customer.id) if self._batch is not None else self.db.query(CustomerBill).join(BillingPeriod).filter(
+            CustomerBill.dairy_id==self.dairy_id,CustomerBill.customer_id==customer.id,
+            BillingPeriod.status=='FINALIZED',BillingPeriod.end_date < start
+        ).order_by(BillingPeriod.end_date.desc(), CustomerBill.id.desc()).first()
+        prior = previous.snapshot if previous else None
+        key=(start,end)
+        if key not in self._rule_books:
+            from .business_rules import RuleBook
+            self._rule_books[key]=RuleBook(self.db,self.dairy_id,start,end)
+        book=self._rule_books[key]
+        try:
+            custom=book.evaluate(customer,milk_lines,previous_lots(prior))
+        except ValueError as exc:
+            raise SettlementIssue('RULE_REVIEW',customer,self._center_name(customer.center_id),str(exc)) from exc
+        if book.versions:
+            milk_lines=custom.lines
         litres = sum((dec(r['litres']) for r in milk_lines), Decimal(0))
         milk = sum((cash(r['amount']) for r in milk_lines), ZERO)
         bakshis_held = sum((cash(r.get('bakshis_withheld',0)) for r in milk_lines), ZERO)
@@ -176,10 +200,11 @@ class SettlementService:
         policy = self.policy(end)
         profile = self._batch["profiles"].get(customer.id) if self._batch is not None else self.db.query(FarmerMasterProfile).filter_by(
             dairy_id=self.dairy_id, farmer_id=customer.id).first()
-        anamat, anamat_rate_details = self._anamat_for_lines(profile, milk_lines, customer.id)
+        anamat, anamat_rate_details = self._anamat_for_lines(profile, milk_lines, customer.id, custom.anamat)
         for line, detail in zip(milk_lines,anamat_rate_details):
             line['anamat_due']=detail['amount']
-        anamat_rate = cash(anamat / litres) if litres > ZERO else ZERO
+        anamat_basis=sum((dec(r['litres']) for r in anamat_rate_details),ZERO)
+        anamat_rate = cash(anamat / anamat_basis) if anamat_basis > ZERO else ZERO
 
         from .billing_segments import segment_info, prior_segment_litres, is_early_segment
         key=(start,end)
@@ -214,11 +239,6 @@ class SettlementService:
             planned.append({'advance_id':adv.id,'installment':str(installment),
                             'interest':str(interest),'opening_principal':str(cash(adv.outstanding))})
         # Recover only the unpaid lots from the latest finalized snapshot.
-        previous = self._batch["previous"].get(customer.id) if self._batch is not None else self.db.query(CustomerBill).join(BillingPeriod).filter(
-            CustomerBill.dairy_id==self.dairy_id,CustomerBill.customer_id==customer.id,
-            BillingPeriod.status=='FINALIZED',BillingPeriod.end_date < start
-        ).order_by(BillingPeriod.end_date.desc(), CustomerBill.id.desc()).first()
-        prior = previous.snapshot if previous else None
         opening_carry = sum((cash(lot['amount']) for lot in previous_lots(prior)), ZERO)
         management_deduction = cash(policy.management_deduction) if policy and term_litres > ZERO and not early else ZERO
         # The same configuration is prefetched once per requested term, not once per farmer.
@@ -249,6 +269,9 @@ class SettlementService:
                 'Deferred bonus balance changed; review distribution', requested=str(bakshis_release), available=str(available_bakshis))
         scheduled_rebate += bakshis_release
         ghasara_litres, ghasara_amount, ghasara_rules = self._term_adjustments[key].ghasara(customer.id,milk_lines)
+        if ghasara_litres and any(v.get('kind')=='QUANTITY' and dec(v.get('quantity')) for v in custom.deductions.values()):
+            raise SettlementIssue('RULE_REVIEW',customer,self._center_name(customer.center_id),
+                'Both legacy litre deduction and a configured quantity rule apply. Disable one before settlement.')
         additional=self._term_adjustments[key].for_farmer(
             customer.id, milk_lines, milk+distribution+scheduled_rebate, litres,
             difference_override=self._difference_override(customer.id),
@@ -259,12 +282,15 @@ class SettlementService:
         rebate_amount = dec(additional['annual_rebate'])
         positive_difference = cash(max(ZERO, difference_amount))
         difference_deduction = cash(max(ZERO, -difference_amount))
-        total_earnings = cash(milk + positive_difference + rebate_amount + distribution)
+        custom_credits=sum((cash(v['amount']) for v in custom.credits.values()),ZERO)
+        total_earnings = cash(milk + positive_difference + rebate_amount + distribution + custom_credits)
         current = {'feed': feed, 'anamat': anamat, 'management': management_deduction,
                    'ghasara': ghasara_amount, 'rate_difference': difference_deduction,
                    'platform_fee': additional['platform_fee_due']}
+        current.update({k:v['amount'] for k,v in custom.deductions.items()})
         try:
-            recovery = allocate(total_earnings-bakshis_held, current, prior, planned, self.recovery_priority(), end)
+            recovery = allocate(total_earnings-bakshis_held, current, prior, planned, self.recovery_priority(), end,
+                                dynamic=custom.deductions)
         except ValueError as exc:
             raise SettlementIssue('RECOVERY_REVIEW', customer, self._center_name(customer.center_id), str(exc)) from exc
         repayments = recovery['repayments']
@@ -278,6 +304,7 @@ class SettlementService:
         anamat_collected = recovered('anamat')
         application_charges = recovered('platform_fee')
         other_deductions = recovered('rate_difference') + recovered('legacy') + recovered('other')
+        custom_recovered=sum((cash(v['recovered']) for k,v in categories.items() if k.startswith('rule:')),ZERO)
         total_deductions = cash(recovery['total_recovered']) + bakshis_held
         payout = cash(recovery['payout'])
         additional.update(platform_fee_due=str(cash(categories['platform_fee']['old_due'])+cash(categories['platform_fee']['new_due'])),
@@ -288,7 +315,7 @@ class SettlementService:
             AnamatEntry.dairy_id == self.dairy_id, AnamatEntry.customer_id == customer.id, AnamatEntry.entry_date <= end).scalar()
         if distribution:
             # Do not let a distribution finance its own savings deposit.
-            without_distribution = allocate(total_earnings-distribution-bakshis_held, current, prior, planned, self.recovery_priority(), end)
+            without_distribution = allocate(total_earnings-distribution-bakshis_held, current, prior, planned, self.recovery_priority(), end, dynamic=custom.deductions)
             funded = max(ZERO, cash(accumulated) + cash(without_distribution['categories']['anamat']['recovered']))
             if distribution > funded:
                 raise SettlementIssue('ANAMAT_SHORTFALL', customer, self._center_name(customer.center_id),
@@ -309,7 +336,14 @@ class SettlementService:
             'dairy_name':self._dairy_name,
             'payout_method': customer.payout_method,
             'phone':customer.phone,'start':iso(start),'end':iso(end),
-            'litres':str(litres),'eligible_milk_litres':str(litres),'milk_amount':str(cash(milk)), 'milk_lines':milk_lines,
+            'litres':str(litres),'eligible_milk_litres':str(litres),
+            **({'billable_litres':str(custom.billable_litres), 'custom_rule_credits':list(custom.credits.values()),
+                'custom_rule_deferred':list(custom.deferred.values()),'custom_rate_delta':str(custom.rate_delta),
+                'custom_rule_applications':custom.applications, 'custom_rule_recovered':str(custom_recovered),
+                'custom_rule_credit_total':str(custom_credits),
+                'custom_rule_outstanding':str(sum((dec(v['outstanding']) for k,v in categories.items() if k.startswith('rule:')),ZERO)),
+                'presentation':custom_presentation(book.presentation,custom)} if book.versions or book.presentation or custom_recovered else {}),
+            'milk_amount':str(cash(milk)), 'milk_lines':milk_lines,
             'anamat_rate':str(anamat_rate),'anamat_amount':str(anamat_collected),'anamat_due_current':str(anamat),'anamat_rate_details':anamat_rate_details,
             'management_deduction':str(recovered('management')),
             'ghasara_litres':str(ghasara_litres),'ghasara_amount':str(recovered('ghasara')),'ghasara_due_current':str(ghasara_amount),'ghasara_rules':ghasara_rules,
@@ -332,7 +366,7 @@ class SettlementService:
             'rate_difference_recovered':str(recovered('rate_difference')),
             'opening_carry_forward':str(opening_carry),
             **additional,
-            'has_activity':bool(milk_lines or feed_lines or advances or opening_carry or dec(additional['annual_rebate']) or distribution or (not early and earlier_litres.get(customer.id,ZERO) and (management_deduction or dec(additional['platform_fee_due'])))),
+            'has_activity':bool(milk_lines or feed_lines or advances or opening_carry or dec(additional['annual_rebate']) or distribution or custom_credits or custom_recovered or any(k.startswith('rule:') and dec(v['outstanding']) for k,v in categories.items()) or (not early and earlier_litres.get(customer.id,ZERO) and (management_deduction or dec(additional['platform_fee_due'])))),
             'policy_version':policy.version if policy else None,
             'needs_attention':(len(milk_lines)==0 and bool(feed_lines))
         }

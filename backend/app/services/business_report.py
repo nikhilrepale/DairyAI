@@ -3,7 +3,7 @@ from datetime import timedelta
 from collections import defaultdict
 from sqlalchemy import func
 from ..models import (AnnualMilkRebate, MilkBonusAward, OperatingExpense, FeedSale, FeedSaleItem,
-                      SettlementCreditDraft, PlatformSubscriptionInvoice, BillingPeriod, FarmerMasterProfile, CustomerBill)
+                      SettlementCreditDraft, PlatformSubscriptionInvoice, BillingPeriod, FarmerMasterProfile, CustomerBill, DairyRuleVersion)
 from .settlements import ZERO, cash, dec, term_for, SettlementService
 from .owner_milk_sales import milk_days, margin_ready
 from .finance_v39 import TermAdjustments, InvalidFinancialRule
@@ -22,6 +22,24 @@ def operating_report(db,did,start,end):
             CustomerBill.dairy_id==did,BillingPeriod.dairy_id==did,BillingPeriod.status=='FINALIZED',
             BillingPeriod.end_date.between(start,end)):
         costs[period.end_date]['anamat_collected']+=dec(bill.anamat_amount)
+        snap=bill.snapshot or {}
+        # New earnings, deferred liabilities and real physical shrinkage change
+        # milk cost; debt recovery/reserve release do not earn income a second time.
+        applied=dec(snap.get('custom_rate_delta'))
+        applied+=sum((dec(x['amount']) for x in snap.get('custom_rule_deferred',[])),ZERO)
+        applied+=sum((dec(x['amount']) for x in snap.get('custom_rule_credits',[]) if x.get('kind')=='CREDIT'),ZERO)
+        applied-=sum((dec(x['recovered']) for x in snap.get('recovery',{}).get('categories',{}).values()
+                      if x.get('rule_meta',{}).get('kind')=='QUANTITY'),ZERO)
+        costs[period.end_date]['custom_rule_adjustment']+=applied
+    finalized=db.query(BillingPeriod).filter(BillingPeriod.dairy_id==did,BillingPeriod.status=='FINALIZED',
+                  BillingPeriod.start_date<=end,BillingPeriod.end_date>=start).all()
+    rule_versions=db.query(DairyRuleVersion).filter(DairyRuleVersion.dairy_id==did,
+                  DairyRuleVersion.status=='ACTIVE',DairyRuleVersion.effective_from<=end).order_by(
+                  DairyRuleVersion.effective_from,DairyRuleVersion.revision).all()
+    def rules_enabled(day):
+        current={r.rule_key:r.definition for r in rule_versions if r.effective_from<=day}
+        return any(r.get('enabled',True) for r in current.values())
+    pending_rules=0
 
     for day, item in days.items():
         grouped=defaultdict(list)
@@ -93,17 +111,19 @@ def operating_report(db,did,start,end):
         item=days[day]; c=costs[day]
         raw=cash(item['incoming_amount']); revenue=cash(item['outgoing_amount'])
         feed_margin=cash(c['feed_revenue']-c['feed_cost'])
-        milk_cost=cash(raw+c['difference']+c['bonus']+c['scheduled_bonus']-c['deferred_settled']-c['scheduled_deferred_settled'])
+        milk_cost=cash(raw+c['difference']+c['bonus']+c['scheduled_bonus']-c['deferred_settled']-c['scheduled_deferred_settled']+c['custom_rule_adjustment'])
         spread=cash(revenue-raw)
         net=cash(revenue-milk_cost+feed_margin-c['expenses'])
         pending=item['pending_prices']; count=item['dispatch_count']
         active=bool(item['purchase_count'] or count or item['pending_purchase'] or item['pending_sales'])
         ready=margin_ready(item)
+        pending_rule=bool(item['purchase_count'] and rules_enabled(day) and not any(p.start_date<=day<=p.end_date for p in finalized))
+        if pending_rule: pending_rules+=1
         if active and not ready:
             incomplete_days+=1
         valid=(ready or not active) and not any(i['date']==day.isoformat() for i in issues)
         for k,value in dict(litres=item['incoming_litres'],milk_purchase=raw,milk_revenue=revenue,
-                milk_cost=milk_cost,milk_margin=spread,feed_revenue=c['feed_revenue'],feed_cost=c['feed_cost'],
+                milk_cost=milk_cost,custom_rule_adjustment=c['custom_rule_adjustment'],milk_margin=spread,feed_revenue=c['feed_revenue'],feed_cost=c['feed_cost'],
                 feed_margin=feed_margin,expenses=c['expenses'],annual_bonus=c['bonus'],
                 scheduled_bonus=c['scheduled_bonus'],difference=c['difference'],
                 immediate_bakshis=c['immediate_bakshis'],deferred_bakshis=c['deferred_bakshis'],
@@ -118,7 +138,8 @@ def operating_report(db,did,start,end):
             immediate_bakshis=str(c['immediate_bakshis']),deferred_bakshis=str(c['deferred_bakshis']),
             deferred_settled=str(c['deferred_settled']),anamat_due=str(c['anamat_due']),
             expenses=str(c['expenses']),difference=str(c['difference']),
-            estimated_surplus=str(net) if valid and (count or not item['incoming_litres']) else None,
+            estimated_surplus=str(net) if valid and not pending_rule and (count or not item['incoming_litres']) else None,
+            custom_rule_adjustment=str(c['custom_rule_adjustment']),custom_rules_pending=pending_rule,
             pending_prices=pending, pending_purchase_count=item['pending_purchase'],
             pending_sales_count=item['pending_sales'], milk_approval_complete=ready, milk_dispatch_count=count))
         day+=timedelta(days=1)
@@ -128,10 +149,12 @@ def operating_report(db,did,start,end):
         milk_dispatch_count=int(totals['milk_dispatch_count']),pending_prices=int(totals['pending_prices']),
         milk_margin=result['milk_margin'] if complete else None,
         incomplete_milk_days=incomplete_days,
-        estimated_surplus=result['estimated_surplus'] if complete else None,
-        milk_cost=None if incomplete_days or totals['pending_prices'] or issues else result['milk_cost'],
+        estimated_surplus=result['estimated_surplus'] if complete and not pending_rules else None,
+        custom_rules_pending_days=pending_rules,
+        milk_cost=None if incomplete_days or totals['pending_prices'] or issues or pending_rules else result['milk_cost'],
         settlement_issues=issues,
         note='Approve milk purchase and sale for matching shifts.' if incomplete_days else
+            'Configured rule cost is available after settlement; approved collection margin is provisional.' if pending_rules else
             'Review pending rates or bonus adjustments.' if totals['pending_prices'] or issues else
             'Estimated operating surplus, not audited profit. Enter all sales and expenses.' if complete else
             'Add milk dispatch/sales to calculate margin.')

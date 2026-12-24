@@ -1,7 +1,7 @@
 """A one-off close splits a calendar term; it never changes its cadence."""
 from datetime import timedelta
 from fastapi import HTTPException
-from ..models import BillingPeriod, CustomerBill, SettlementCreditDraft, AnnualMilkRebate, MilkBonusAward, AuditLog
+from ..models import BillingPeriod, CustomerBill, SettlementCreditDraft, AnnualMilkRebate, MilkBonusAward, AuditLog, DairyRuleRelease
 
 def calendar_bounds(day):
     from .settlements import term_for
@@ -75,6 +75,8 @@ def defer_scheduled_credits(db,did,start,end):
     if end>=normal_end:return
     # These full-term credits belong to the remainder, not the early payout.
     next_start=end+timedelta(days=1)
+    for row in db.query(DairyRuleRelease).filter_by(dairy_id=did,term_start=start,term_end=normal_end,posted_bill_id=None):
+        row.term_start=next_start
     for model,ss,ee in ((SettlementCreditDraft,'start_date','end_date'),
                         (AnnualMilkRebate,'payout_start','payout_end'),
                         (MilkBonusAward,'payout_start','payout_end')):

@@ -135,6 +135,9 @@ from .routes.finance_v39 import router as finance_v39_router
 from .routes.platform_v39 import router as platform_v39_router
 app.include_router(finance_v39_router)
 app.include_router(platform_v39_router)
+from .routes.business_rules import router as business_rules_router, platform_router as platform_rules_router
+app.include_router(business_rules_router)
+app.include_router(platform_rules_router)
 from .routes.referrals import router as referrals_router
 app.include_router(referrals_router)
 from .routes.staff_activation import (admin_router as staff_activation_admin,

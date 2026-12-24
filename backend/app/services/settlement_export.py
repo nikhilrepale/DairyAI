@@ -62,6 +62,10 @@ def build_settlement_xlsx(bills: list[dict], start: str, end: str, *, trial=Fals
         raise ValueError('No finalized farmer bills available to export')
     headers=('TRIAL - NOT FOR PAYMENT',)+HEADERS+('Original Milk Amount','Trial Milk Price Change') if trial else HEADERS
     fields=('trial_marker',)+FIELDS+('trial_original_milk_amount','trial_milk_price_change') if trial else FIELDS
+    custom=any('billable_litres' in b for b in bills)
+    if custom:
+        headers+=('Billable Litres','Configured Credits','Configured Deductions','Configured Outstanding','Rule Rate Adjustment','Deferred Rule Reserve')
+        fields+=('billable_litres','custom_rule_credit_total','custom_rule_recovered','custom_rule_outstanding','custom_rate_delta','rule_reserve')
     rows=['<row r="1" ht="26" customHeight="1">'+''.join(
         _cell(index,1,title,header=True) for index,title in enumerate(headers,1))+'</row>']
     for row_index,bill in enumerate(bills,2):
@@ -85,13 +89,18 @@ def build_settlement_xlsx(bills: list[dict], start: str, end: str, *, trial=Fals
                 values.append(bill.get('recovery',{}).get('categories',{}).get('legacy',{}).get('recovered'))
             elif field=='feed_purchase_amount':
                 values.append(bill.get(field, bill.get('feed_amount')))
+            elif field=='rule_reserve':
+                values.append(sum((Decimal(str(r['amount'])) for r in bill.get('custom_rule_deferred',[])),Decimal('0')))
+            elif field=='billable_litres':
+                values.append(bill.get(field,bill.get('litres')))
             elif field=='outstanding_total':
                 values.append(bill.get(field))
             else: values.append(bill.get(field) or '0')
         rows.append(f'<row r="{row_index}">'+''.join(
-            _cell(i,row_index,val,numeric=(i>=(7 if trial else 6)),litres=fields[i-1] in ('litres','ghasara_litres')) for i,val in enumerate(values,1))+'</row>')
+            _cell(i,row_index,val,numeric=(i>=(7 if trial else 6)),litres=fields[i-1] in ('litres','ghasara_litres','billable_litres')) for i,val in enumerate(values,1))+'</row>')
     widths=[15,32,22,16,16,12,18,18,16,18,17,16,18,17,18,20,18,18,18,18,18,18,18,18,16,20]+[22]*(len(HEADERS)-26)
     if trial:widths=[34]+widths+[22,22]
+    if custom:widths+=[22]*6
     cols=''.join(f'<col min="{i}" max="{i}" width="{w}" customWidth="1"/>'
                  for i,w in enumerate(widths,1))
     worksheet=('<?xml version="1.0" encoding="UTF-8"?>'

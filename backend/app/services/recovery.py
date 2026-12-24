@@ -49,7 +49,7 @@ def previous_lots(snapshot):
     return []
 
 
-def allocate(earnings, current, previous, advances, priority, end):
+def allocate(earnings, current, previous, advances, priority, end, *, dynamic=None):
     """Return precise per-category recoveries, closing lots and real loan repayments.
 
     current: {category: due}; advances: planned instalments/current interest per loan.
@@ -58,6 +58,15 @@ def allocate(earnings, current, previous, advances, priority, end):
     """
     order = priority_order(priority)
     old = previous_lots(previous)
+    dynamic = dict(dynamic or {})
+    # Carry lots survive a disabled/relabelled rule. Keep their frozen identity.
+    for lot in old:
+        cat = lot['category']
+        if cat.startswith('rule:') and cat not in dynamic:
+            dynamic[cat] = dict(lot.get('rule_meta') or {'label':'इतर कपात','kind':'DEDUCTION','rule_key':cat[5:]})
+    custom_order=lambda k:(dynamic[k].get('recovery_order',100),k)
+    before = sorted((k for k,v in dynamic.items() if v.get('kind')=='QUANTITY'),key=custom_order)
+    order = before + order + sorted((k for k in dynamic if k not in before),key=custom_order)
     loan_by_id = {adv['advance_id']: dict(adv) for adv in advances}
     overdue = defaultdict(lambda: ZERO)
     for lot in old:
@@ -73,7 +82,7 @@ def allocate(earnings, current, previous, advances, priority, end):
         if cash(amount) < ZERO:
             raise ValueError('Negative deduction needs a correction before settlement')
         if cash(amount):
-            lots.append({'category': cat, 'origin': str(end), 'amount': str(cash(amount)), 'previous': False})
+            lots.append({'category': cat, 'origin': str(end), 'amount': str(cash(amount)), 'previous': False, **({'rule_meta':dynamic[cat]} if cat in dynamic else {})})
     for adv in advances:
         aid = adv['advance_id']
         due = min(cash(adv['installment']), cash(adv['opening_principal']) - overdue[aid])
@@ -100,6 +109,10 @@ def allocate(earnings, current, previous, advances, priority, end):
         prefix = 'old' if lot['previous'] else 'new'
         totals[category][prefix+'_due'] += amount
         totals[category][prefix+'_recovered'] += recovered
+        conf=dynamic.get(category,{})
+        if not lot['previous'] and conf.get('shortfall')=='WAIVE':
+            totals[category]['waived'] += remaining
+            remaining=ZERO
         totals[category][prefix+'_remaining'] += remaining
         if category == 'advance_principal':
             principal[lot['advance_id']] += recovered
@@ -124,6 +137,12 @@ def allocate(earnings, current, previous, advances, priority, end):
         row['recovered'] = str(values['old_recovered'] + values['new_recovered'])
         row['outstanding'] = str(loan_outstanding if cat=='advance_principal' else
                                  values['old_remaining'] + values['new_remaining'])
+        if cat in dynamic:
+            conf=dynamic[cat]
+            row['rule_meta']=conf
+            row['waived']=str(values['waived'])
+            if conf.get('kind')=='RECOVERY':
+                row['outstanding']=str(max(ZERO,cash(conf.get('debt'))-cash(row['recovered'])))
         categories[cat] = row
     pending = sum((cash(x['amount']) for x in closing), ZERO)
     outstanding = sum((cash(row['outstanding']) for row in categories.values()), ZERO)

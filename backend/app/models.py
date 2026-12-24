@@ -1291,3 +1291,111 @@ class RegisterMilkUndo(Base):
     actor_id = Column(Integer, ForeignKey('users.id'), nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
     snapshot = Column(JSON, nullable=False)
+
+
+# v488: business policy is data. Existing milk/ledger/bill records are not migrated
+# or reinterpreted. Immutable published versions are referenced in bill snapshots.
+class DairyRuleVersion(Base):
+    __tablename__ = 'dairy_rule_versions'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    rule_key = Column(String(36), nullable=False)
+    revision = Column(Integer, nullable=False)
+    effective_from = Column(Date, nullable=False)
+    status = Column(String(12), nullable=False, default='DRAFT')
+    definition = Column(JSON, nullable=False)
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    approved_by = Column(Integer, ForeignKey('users.id'), nullable=True)
+    __table_args__ = (
+        UniqueConstraint('dairy_id', 'rule_key', 'revision', name='uq_dairy_rule_revision'),
+        Index('ix_dairy_rule_effective', 'dairy_id', 'status', 'effective_from'),
+        CheckConstraint("status IN ('DRAFT','ACTIVE','DISCARDED')", name='ck_dairy_rule_status'),
+    )
+
+
+class DairyRuleGroup(Base):
+    __tablename__ = 'dairy_rule_groups'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False, index=True)
+    name = Column(String(100), nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id','name', name='uq_dairy_rule_group'),)
+
+
+class DairyRuleAssignment(Base):
+    __tablename__ = 'dairy_rule_assignments'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    group_id = Column(Integer, ForeignKey('dairy_rule_groups.id'), nullable=True)
+    effective_from = Column(Date, nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id','farmer_id','effective_from',name='uq_dairy_rule_assignment'),
+                      Index('ix_dairy_rule_assignment_lookup','dairy_id','farmer_id','effective_from'))
+
+
+class DairyRuleOverride(Base):
+    __tablename__ = 'dairy_rule_overrides'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    rule_key = Column(String(36), nullable=False)
+    effective_from = Column(Date, nullable=False)
+    settings = Column(JSON, nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id','farmer_id','rule_key','effective_from',name='uq_dairy_rule_override'),
+                      Index('ix_dairy_rule_override_lookup','dairy_id','farmer_id','effective_from'))
+
+
+class DairyRuleAccountEvent(Base):
+    __tablename__ = 'dairy_rule_account_events'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    rule_key = Column(String(36), nullable=False)
+    bill_id = Column(Integer, ForeignKey('customer_bills.id'), nullable=True)
+    event_date = Column(Date, nullable=False)
+    kind = Column(String(24), nullable=False)
+    amount = Column(Numeric(14,2), nullable=False)
+    reference = Column(String(90), nullable=False)
+    __table_args__ = (
+        UniqueConstraint('dairy_id','reference',name='uq_dairy_rule_account_ref'),
+        Index('ix_dairy_rule_account_lookup','dairy_id','farmer_id','rule_key','event_date'),
+        CheckConstraint('amount > 0',name='ck_dairy_rule_account_amount'),
+    )
+
+
+class DairyRuleRelease(Base):
+    __tablename__ = 'dairy_rule_releases'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    rule_key = Column(String(36), nullable=False)
+    term_start = Column(Date, nullable=False)
+    term_end = Column(Date, nullable=False)
+    amount = Column(Numeric(14,2), nullable=False)
+    posted_bill_id = Column(Integer, ForeignKey('customer_bills.id'), nullable=True)
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id','farmer_id','rule_key','term_start','term_end',name='uq_dairy_rule_release'),
+                      CheckConstraint('amount >= 0 AND term_end >= term_start',name='ck_dairy_rule_release'))
+
+
+class DairyRuleAccess(Base):
+    __tablename__ = 'dairy_rule_access'
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), primary_key=True)
+    support_until = Column(Date, nullable=True)
+
+
+class DairyRulePresentation(Base):
+    __tablename__ = 'dairy_rule_presentations'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    effective_from = Column(Date, nullable=False)
+    settings = Column(JSON, nullable=False)
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    __table_args__ = (Index('ix_dairy_rule_presentation_date','dairy_id','effective_from'),)
+
+
+def _immutable_rule_account(_mapper, _connection, target):
+    raise ValueError(f'Rule account events are immutable (event {target.id})')
+
+event.listen(DairyRuleAccountEvent, 'before_update', _immutable_rule_account)
+event.listen(DairyRuleAccountEvent, 'before_delete', _immutable_rule_account)

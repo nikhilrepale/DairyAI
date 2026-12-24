@@ -277,7 +277,10 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
         *[('LINEAFTER',(i,1),(i,-1),.35,colors.HexColor('#c2d3c6')) for i in (0,1,2,3,4,6,7,8,9)],
         ('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
         ('TOPPADDING',(0,0),(-1,-1),.6 if compact else 2 if dense else 4),('BOTTOMPADDING',(0,0),(-1,-1),.6 if compact else 2 if dense else 4)]))
-    total_milk = _label(f"एकूण दूध: {val(b.get('litres'))} लि.",heading)
+    total_milk_text = f"एकूण दूध: {val(b.get('litres'))} लि."
+    if b.get("billable_litres") is not None and dec(b["billable_litres"])!=dec(b.get("litres")):
+        total_milk_text += f" · देय दूध: {val(b['billable_litres'])} लि."
+    total_milk = _label(total_milk_text,heading)
     breakdown=bill_breakdown(b)
     green_text = ParagraphStyle('CreditLabel', parent=heading, textColor=_GREEN)
     red_text = ParagraphStyle('DebitLabel', parent=heading, textColor=colors.HexColor('#8e372e'))

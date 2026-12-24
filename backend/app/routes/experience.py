@@ -726,6 +726,8 @@ def finalize_billing(body:FinalizeBillingIn,context:OwnerDep,db:Session=Depends(
               reference=f'bill-{bill.id}-anamat',created_by=context.user.id))
             queue_post(item['customer_id'],'anamat_withheld',-dec(item['anamat_amount']),
                 'Anamat savings credit',f'bill-{bill.id}-anamat',body.end)
+        from ..services.rule_posting import post_rule_results
+        post_rule_results(db,context.dairy.id,bill,item,body.end,queue_post)
         from ..services.settlement_credits import post_credits
         post_credits(db,context.dairy.id,body.start,body.end,item,bill.id,context.user.id)
         if dec(item.get('anamat_distribution',0)):

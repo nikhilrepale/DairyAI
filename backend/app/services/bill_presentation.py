@@ -44,7 +44,7 @@ def farmer_bill(snapshot):
         for key in ('milk_amount','total_earnings','total_deductions'):
             if b.get(key) is not None:b[key]=str(dec(b[key])-held)
     for k in ('bakshis_withheld','bakshis_deferred_current','bakshis_available','bakshis_balance',
-              'bakshis_cards','bakshis_notes','bill_breakdown','farmer_receipt'):
+              'bakshis_cards','bakshis_notes','bill_breakdown','farmer_receipt','custom_rule_deferred','custom_rule_applications','custom_rate_delta'):
         b.pop(k,None)
     # Rebuild from displayed figures, leaving final payable unchanged.
     b['bill_breakdown']=bill_breakdown(b)
@@ -184,39 +184,55 @@ def bill_breakdown(b):
               ('दर फरक कपात', max(ZERO, -diff)),
               ('व्यवस्थापन / इंधन खर्च', b.get('management_deduction')),
               ('जुनी कपात (तपशील उपलब्ध नाही)' if unknown else 'इतर कपात', other)]
+    credits.extend((r['label'],r['amount']) for r in sorted(b.get('custom_rule_credits',[]),key=lambda r:r.get('order',100)))
+    presentation=b.get('presentation') or {}
+    settings=presentation.get('standard',{})
     finance_deductions = []
     if modern:
         from .recovery import LABELS
         for category in recovery['priority']:
             item = recovery['categories'][category]
-            label = 'उचल व्याज' if category == 'advance_interest' else LABELS[category]
+            custom=item.get('rule_meta') if category.startswith('rule:') else None
+            label = custom['label'] if custom else ('उचल व्याज' if category == 'advance_interest' else LABELS[category])
+            display=settings.get(category,{})
+            if display.get('label'): label=display['label']
+            if custom and custom.get('kind')=='RECOVERY':
+                due=dec(item['new_due'])+dec(item['old_due'])
+                if due or dec(item['outstanding']) or custom.get('show_zero'):
+                    finance_deductions.append({'label':label,'due':str(due),'recovered':item['recovered'],
+                        'outstanding':item['outstanding'],'category':category,'show_zero':custom.get('show_zero',False),
+                        'display_order':custom.get('order',100)})
+                continue
             if category == 'advance_principal':
                 due = dec(item['old_due'])+dec(item['new_due'])
-                if due or dec(item['outstanding']):
+                if due or dec(item['outstanding']) or display.get('show_zero'):
                     finance_deductions.append({'label':label,'due':str(due),
                         'previous_due':item['old_due'], 'recovered':item['recovered'],
-                        'outstanding':item['outstanding'], 'category':category})
+                        'outstanding':item['outstanding'], 'category':category,'show_zero':display.get('show_zero',False),'display_order':display.get('order',100)})
                 continue
             for origin in ('old','new'):
                 due = dec(item[origin+'_due'])
-                if not due:
+                if not due and not (origin=='new' and (custom or display).get('show_zero')):
                     continue
                 row_label = ('मागील '+label+' बाकी') if origin=='old' and category!='legacy' else label
-                if category=='anamat' and origin=='new': label='अनामत कपात'
-                if category=='anamat' and origin=='new':
+                if category=='anamat' and origin=='new' and display.get('display','DETAIL')=='DETAIL':
                     rates={dec(r['rate']) for r in b.get('anamat_rate_details',[])}
                     if len(rates)==1:
                         row_label += ' ('+short_number(next(iter(rates)))+' ₹/लि.)'
-                if category=='ghasara' and origin=='new':
+                if category=='ghasara' and origin=='new' and display.get('display','DETAIL')=='DETAIL':
                     row_label += ' ('+short_number(b.get('ghasara_litres'))+' लि.)'
                 finance_deductions.append({'label':row_label, 'due':str(due),
                     'recovered':item[origin+'_recovered'],'outstanding':item[origin+'_remaining'],
-                    'category':category})
+                    'category':category,'show_zero':(custom or display).get('show_zero',False),
+                    'display_order':(custom or display).get('order',100)})
+        if presentation or any(r['category'].startswith('rule:') for r in finance_deductions):
+            finance_deductions.sort(key=lambda r:r.get('display_order',settings.get(r['category'],{}).get('order',100)))
         debits = [(r['label'],r['recovered']) for r in finance_deductions]
         unknown = False
     if dec(b.get('bakshis_withheld')):
         debits.append(('दिवाळी बक्षीस राखीव',b['bakshis_withheld']))
-    credits = [(label, dec(value)) for label, value in credits if dec(value)]
+    zero_credits={r['label'] for r in b.get('custom_rule_credits',[]) if r.get('show_zero')}
+    credits = [(label, dec(value)) for label, value in credits if dec(value) or label in zero_credits]
     debits = [(label, dec(value)) for label, value in debits if dec(value)]
     computed_credit = sum((value for _, value in credits), ZERO)
     computed_debit = sum((value for _, value in debits), ZERO)

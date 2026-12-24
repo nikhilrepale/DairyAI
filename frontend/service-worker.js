@@ -1,11 +1,13 @@
-const CACHE_NAME = "dairyai-shell-v487-safe-update";
-const RELEASE = "487";
+const CACHE_NAME = "dairyai-shell-v488-safe-update";
+const RELEASE = "488";
 const SHELL_ASSETS = [
   "/device-session.js", "/install-flow.js", "/ecosystem/milk-decimal.js", "/ecosystem/activation-v459.css",
   "/ecosystem/branding.css",
   "/ecosystem/input-controls.css",
   "/ecosystem/bill-layout.css",
   "/ecosystem/bill-layout.js",
+  "/ecosystem/business-rules.js",
+  "/ecosystem/business-rules.css",
   "/ecosystem/pwa-dialog.css",
   "/ecosystem/pwa-dialog.js",
   "/icons/brand.svg",
@@ -77,6 +79,8 @@ const REQUIRED_SHELL_ASSETS = [
   "/ecosystem/input-controls.css",
   "/ecosystem/bill-layout.css",
   "/ecosystem/bill-layout.js",
+  "/ecosystem/business-rules.js",
+  "/ecosystem/business-rules.css",
   "/ecosystem/pwa-dialog.css",
   "/ecosystem/pwa-dialog.js",
   "/icons/brand.svg",
