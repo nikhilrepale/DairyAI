@@ -210,6 +210,9 @@ def farmer_term_statement(context: EcosystemDep,start:date,end:date,
             customer_id=farmer_id).first()
         return {'available':True,'status':'FINALIZED','bill':_bill_snapshot_with_words(bill.snapshot) if bill else None,
                 'advance_rates':interest_rates}
+    if db.query(BillingPeriod.id).filter(BillingPeriod.dairy_id==context.dairy.id,
+        BillingPeriod.status=='FINALIZED',BillingPeriod.start_date<=end,BillingPeriod.end_date>=start).first():
+        return {'available':False,'status':'SPLIT_TERM','note':'View the separately finalized settlement bills.'}
     if db.query(V3MilkCollection.id).filter(V3MilkCollection.dairy_id==context.dairy.id,
         V3MilkCollection.farmer_id==farmer_id,
         V3MilkCollection.collection_date.between(start,end)).first():
@@ -218,7 +221,7 @@ def farmer_term_statement(context: EcosystemDep,start:date,end:date,
             'advance_rates':interest_rates}
     data=SettlementService(db,context.dairy.id).customer_preview(
         _customer(db,context.dairy.id,farmer_id),start,end)
-    return {'available':True,'status':'DRAFT','bill':data,'advance_rates':interest_rates,
+    return {'available':True,'status':'DRAFT','bill':_bill_snapshot_with_words(data),'advance_rates':interest_rates,
         'note':'Estimate only; not a finalized bank payable'}
 
 

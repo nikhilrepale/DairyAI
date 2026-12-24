@@ -2166,3 +2166,6 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #dialog .farmer-profile .v469-rates-grid .v469-effective-row{margin:0;display:grid;align-content:start;gap:3px;min-width:0}
 #dialog .farmer-profile .v469-rates-grid .v469-effective-row small{white-space:normal;font-size:10px;padding:0}
 @media(max-width:359px){#dialog .v483-bonus-options{grid-template-columns:1fr}#shell .v483-home .dai-metric-heading{font-size:12px}#shell .v483-home .dai-metric-icon{width:27px;height:27px}}
+
+#dialog .v483-bonus-option:last-child{grid-column:1/-1;min-height:44px}
+#v479BillingControls label:has(#v484EarlyEnd){display:grid;gap:4px;min-width:150px;font-size:12px;color:#315846}

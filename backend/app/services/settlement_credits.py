@@ -4,13 +4,25 @@ from decimal import Decimal
 from fastapi import HTTPException
 from sqlalchemy import func
 from ..models import (SettlementCreditDraft, AnamatEntry, MilkBonusAward,
-    MilkBonusAllocation, MilkBonusV3Allocation)
+    MilkBonusAllocation, MilkBonusV3Allocation, V3MilkValuation)
 from .settlements import cash, dec, ZERO
 
 
 def eligible(db, did, fid, end):
     from ..routes.bonus_messages import _eligibility
     return _eligibility(db,did,fid,date(1900,1,1),end)
+
+
+def deferred_liability(db,did,legacy,v3):
+    """Only modern withheld milk belongs to the rate-based Diwali distribution."""
+    amount=sum((dec(r.bakshis_withheld) for r in legacy), ZERO)
+    ids=[r.id for r in v3]
+    for offset in range(0,len(ids),400):
+        amount+=dec(db.query(func.sum(V3MilkValuation.bakshis_withheld)).filter(
+            V3MilkValuation.dairy_id==did,
+            V3MilkValuation.collection_id.in_(ids[offset:offset+400]),
+            V3MilkValuation.bakshis_rate_adjustment.isnot(None)).scalar())
+    return cash(amount)
 
 
 def balance(db,did,fid,end):
@@ -57,7 +69,8 @@ def post_credits(db,did,start,end,item,bill_id,user_id):
             raise HTTPException(409,'Eligible milk changed; review rebate')
         award=MilkBonusAward(dairy_id=did,customer_id=fid,kind='YEAR_END',description='Settlement rebate',
             period_start=min(r.collection_date for r in legacy+v3),period_end=end,payout_start=start,payout_end=end,
-            per_litre=rate_row.value,litres_snapshot=litres,amount_snapshot=amount,status='APPROVED',
+            per_litre=rate_row.value,litres_snapshot=litres,amount_snapshot=amount,
+            deferred_amount_snapshot=deferred_liability(db,did,legacy,v3),status='APPROVED',
             created_by=rate_row.created_by,approved_by=user_id,approved_at=datetime.now(timezone.utc))
         db.add(award);db.flush()
         for r in legacy:

@@ -2,7 +2,7 @@
 (()=>{
  'use strict';
  if(!('serviceWorker' in navigator)||!window.isSecureContext)return;
- const RELEASE='483'; // Keep in sync with /api/version and the shell cache.
+ const RELEASE='484'; // Keep in sync with /api/version and the shell cache.
  const sw=navigator.serviceWorker;
  let registration=null,checking=false,lastCheck=0,reloadPending=false,reloading=false,reloadChecking=false,attempting=false;
  let lease=null,timer=null,hadController=!!sw.controller;
@@ -77,7 +77,7 @@
  });
  function status(message){
    const toast=document.createElement('div');toast.setAttribute('role','status');
-   toast.style.cssText='position:fixed;z-index:2147483647;top:12px;right:12px;max-width:340px;padding:11px 14px;border-radius:10px;background:#114d35;color:#fff;font:14px system-ui,sans-serif';
+   toast.style.cssText='position:fixed;z-index:2147484647;top:12px;right:12px;max-width:340px;padding:11px 14px;border-radius:10px;background:#114d35;color:#fff;font:14px system-ui,sans-serif';
    toast.textContent=message;document.body.append(toast);setTimeout(()=>toast.remove(),4000);
  }
  function clearRetry(){

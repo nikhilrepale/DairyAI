@@ -187,7 +187,8 @@ def _retry_pdf(builder):
 def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
     from .bill_presentation import bill_breakdown, calendar_days, display_date, dec, period_label, short_number, recovery_row_label
     from reportlab.lib.styles import ParagraphStyle
-    b = entry['snapshot']
+    from .bill_presentation import farmer_bill
+    b = farmer_bill(entry['snapshot'])
     side_by_side = compact and side_by_side
     milk_width = width*.67 if side_by_side else width
     summary_width = width-milk_width-5 if side_by_side else width
@@ -216,16 +217,13 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
             ('TOPPADDING',(0,0),(-1,-1),0.65 if compact else 2 if dense else 4),('BOTTOMPADDING',(0,0),(-1,-1),0.65 if compact else 2 if dense else 4),
             ('LINEBELOW',(0,-1),(-1,-1),.35,colors.grey), *(extra or [])])
     identity = b.get('name','')
-    if compact:
-        identity += f" / रोल {b.get('code','')}" + (f" / केंद्र: {b['center_name']}" if b.get('center_name') else '')
+    identity += f" / रोल {b.get('code','')}" + (f" / केंद्र: {b['center_name']}" if b.get('center_name') else '')
     story = [line_table([[_label(identity,heading), _label(dairy,body)],
                          [_label(period_label(entry['start'],entry['end']),body), _label('दूध बिल',body)]],
                         [width*.64,width*.36])]
     if b.get('trial'):
         story.append(_label('नमुना बिल / TRIAL - NOT FOR PAYMENT',heading))
         story.append(_label('चाचणी हिशोब; मूळ नोंदी व संदेश बदललेले नाहीत.',body))
-        if dec(b.get('trial_milk_price_change')):
-            story.append(_label('मूळ दूध रक्कम '+_money(dec(b['trial_original_milk_amount']))+' / चाचणी दर फरक '+_money(dec(b['trial_milk_price_change'])),body))
     for note in bill_breakdown(b)['bakshis_notes']:
         story.append(_label(note,body))
     days = calendar_days(entry['start'],entry['end'],b.get('milk_lines'))
@@ -236,9 +234,10 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
         def display(field):
             value=item.get(field)
             if field=='rate' and value not in (None,''):
-                whole,_,fraction=short_number(value).partition('.')
-                return whole+'.'+fraction.ljust(2,'0')
-            return val(value,3 if field in ('litres','fat','snf') else 2)
+                return _number(value)
+            if field in ('fat','snf') and value not in (None,''):
+                return _number(value,1)
+            return val(value,3 if field=='litres' else 2)
         return [_label(display(field), cell)
                 for field in ('litres','fat','snf','rate','amount')] if item else [_label('—',cell)]*5
     # Milk type is retained whenever multiple entries/shift or buffalo milk.
@@ -293,6 +292,8 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
     for row in breakdown['finance_deductions']:
         data.append([_label(recovery_row_label(row),body),_label(('−' if dec(row['recovered'])>0 else '+' if dec(row['recovered'])<0 else '')+_number(abs(dec(row['recovered']))),red_cell),
                      _label(_number(row['outstanding']),due_cell)])
+    if breakdown['milk_summary_visible']:
+        data.append([_label('निव्वळ दूध रक्कम',body),_label(_number(breakdown['milk_net']),cell),''])
     data.append([_label('एकूण कपात',body),_label(_number(breakdown['total_deductions']),red_cell),''])
     if dec(breakdown['total_outstanding']):
         data.append([_label('येणे बाकी',red_text),'',_label(_number(breakdown['total_outstanding']),due_cell)])

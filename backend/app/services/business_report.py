@@ -3,8 +3,8 @@ from datetime import timedelta
 from collections import defaultdict
 from sqlalchemy import func
 from ..models import (AnnualMilkRebate, MilkBonusAward, OperatingExpense, FeedSale, FeedSaleItem,
-                      SettlementCreditDraft, PlatformSubscriptionInvoice, BillingPeriod)
-from .settlements import ZERO, cash, dec, term_for
+                      SettlementCreditDraft, PlatformSubscriptionInvoice, BillingPeriod, FarmerMasterProfile, CustomerBill)
+from .settlements import ZERO, cash, dec, term_for, SettlementService
 from .owner_milk_sales import milk_days, margin_ready
 from .finance_v39 import TermAdjustments, InvalidFinancialRule
 
@@ -14,19 +14,34 @@ def operating_report(db,did,start,end):
     adjustments=TermAdjustments(db,did,start,end)
     costs=defaultdict(lambda: defaultdict(lambda: ZERO))
     issues=[]
+    service=SettlementService(db,did)
+    profiles={r.farmer_id:r for r in db.query(FarmerMasterProfile).filter_by(dairy_id=did)}
+    # For settled dates use actual recovered Anamat from frozen bills rather than current rules.
+    # For unsettled dates the nominal amount is an estimate, not earned revenue.
+    for bill,period in db.query(CustomerBill,BillingPeriod).join(BillingPeriod).filter(
+            CustomerBill.dairy_id==did,BillingPeriod.dairy_id==did,BillingPeriod.status=='FINALIZED',
+            BillingPeriod.end_date.between(start,end)):
+        costs[period.end_date]['anamat_collected']+=dec(bill.anamat_amount)
+
     for day, item in days.items():
         grouped=defaultdict(list)
+        costs[day]['immediate_bakshis']=sum((line['immediate_bakshis'] for _,line in item['lines']),ZERO)
+        costs[day]['deferred_bakshis']=sum((line['deferred_bakshis'] for _,line in item['lines']),ZERO)
         for fid,line in item['lines']:
             grouped[fid].append(line)
         for fid,lines in grouped.items():
             try:
                 costs[day]['difference']+=adjustments.difference(fid,lines)[0]
+                costs[day]['anamat_due']+=service._anamat_for_lines(profiles.get(fid),lines,fid)[0]
             except InvalidFinancialRule:
                 issues.append({'date':day.isoformat(),'customer_id':fid,'message':'Review rate difference'})
     for model in (AnnualMilkRebate,MilkBonusAward):
         for day,amount in db.query(model.payout_end,func.sum(model.amount_snapshot)).filter(
                 model.dairy_id==did,model.status=='APPROVED',model.payout_end.between(start,end)).group_by(model.payout_end):
             costs[day]['bonus']+=cash(amount)
+    for day,held in db.query(MilkBonusAward.payout_end,func.sum(MilkBonusAward.deferred_amount_snapshot)).filter(
+            MilkBonusAward.dairy_id==did,MilkBonusAward.status=='APPROVED',MilkBonusAward.payout_end.between(start,end)).group_by(MilkBonusAward.payout_end):
+        costs[day]['deferred_settled']+=cash(held)
     # Draft rebates are estimates; never count legacy reserve releases a second time.
     from ..routes.bonus_messages import eligible_totals
     snapshots={}
@@ -48,6 +63,9 @@ def operating_report(db,did,start,end):
             issues.append({'date':row.end_date.isoformat(),'customer_id':row.customer_id,'message':'Review annual bonus'})
             continue
         costs[row.end_date]['scheduled_bonus']+=cash(qty*dec(row.value))
+        from .settlement_credits import eligible,deferred_liability
+        legacy,v3,_,_=eligible(db,did,row.customer_id,row.end_date)
+        costs[row.end_date]['scheduled_deferred_settled']+=deferred_liability(db,did,legacy,v3)
     for day,amount in db.query(OperatingExpense.expense_date,func.sum(OperatingExpense.amount)).filter(
             OperatingExpense.dairy_id==did,OperatingExpense.expense_date.between(start,end)).group_by(OperatingExpense.expense_date):
         costs[day]['expenses']+=cash(amount)
@@ -75,7 +93,7 @@ def operating_report(db,did,start,end):
         item=days[day]; c=costs[day]
         raw=cash(item['incoming_amount']); revenue=cash(item['outgoing_amount'])
         feed_margin=cash(c['feed_revenue']-c['feed_cost'])
-        milk_cost=cash(raw+c['difference']+c['bonus']+c['scheduled_bonus'])
+        milk_cost=cash(raw+c['difference']+c['bonus']+c['scheduled_bonus']-c['deferred_settled']-c['scheduled_deferred_settled'])
         spread=cash(revenue-raw)
         net=cash(revenue-milk_cost+feed_margin-c['expenses'])
         pending=item['pending_prices']; count=item['dispatch_count']
@@ -88,11 +106,17 @@ def operating_report(db,did,start,end):
                 milk_cost=milk_cost,milk_margin=spread,feed_revenue=c['feed_revenue'],feed_cost=c['feed_cost'],
                 feed_margin=feed_margin,expenses=c['expenses'],annual_bonus=c['bonus'],
                 scheduled_bonus=c['scheduled_bonus'],difference=c['difference'],
+                immediate_bakshis=c['immediate_bakshis'],deferred_bakshis=c['deferred_bakshis'],
+                deferred_settled=c['deferred_settled'],scheduled_deferred_settled=c['scheduled_deferred_settled'],
+                bonus_payout_variance=c['bonus']-c['deferred_settled'],
+                anamat_due=c['anamat_due'],anamat_collected=c['anamat_collected'],
                 estimated_surplus=net,pending_prices=pending,milk_dispatch_count=count).items():
             totals[k]+=value
         rows.append(dict(date=day.isoformat(),milk_purchase=str(raw),milk_revenue=str(revenue),
             milk_margin=str(spread) if ready else None, annual_bonus=str(c['bonus']),
             scheduled_bonus=str(c['scheduled_bonus']),feed_margin=str(feed_margin),
+            immediate_bakshis=str(c['immediate_bakshis']),deferred_bakshis=str(c['deferred_bakshis']),
+            deferred_settled=str(c['deferred_settled']),anamat_due=str(c['anamat_due']),
             expenses=str(c['expenses']),difference=str(c['difference']),
             estimated_surplus=str(net) if valid and (count or not item['incoming_litres']) else None,
             pending_prices=pending, pending_purchase_count=item['pending_purchase'],

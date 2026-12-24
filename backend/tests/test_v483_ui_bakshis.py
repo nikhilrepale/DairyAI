@@ -54,11 +54,12 @@ def test_preference_saved_without_rate_and_changes_after_priced_dates(fx, monkey
     db.add(DairyBakshisRule(dairy_id=ctx.dairy.id, effective_from=next_day,
                            per_litre=D('1.50'), chart_basis='BASE'))
     _, second = valued(db, ctx, existing, day=next_day)
-    assert (second.rate_per_litre, second.amount, second.bakshis_mode) == (42, 420, 'DEFERRED')
+    assert (second.rate_per_litre, second.amount, second.bakshis_mode) == (D('43.50'), 435, 'DEFERRED')
     db.commit()
     bill = bills(db, ctx)[existing.id]
-    assert D(bill['milk_amount']) == 840
-    assert {c['kind'] for c in bakshis_cards(bill)} == {'PENDING', 'DEFERRED'}
+    assert D(bill['milk_amount']) == 855
+    assert D(bill['bakshis_withheld']) == 15
+    assert {c['kind'] for c in bakshis_cards(bill)} == {'PENDING', 'LEGACY'}
     assert first.bakshis_mode == 'IMMEDIATE' and first.bakshis_rate == 0
 
 
@@ -74,7 +75,7 @@ def test_v2_frozen_bill_formula_and_independent_anamat(fx, basis, chart_rate):
     db.add_all([policy, DairyFinancialPolicy(dairy_id=ctx.dairy.id, version=1,
         effective_from=START, anamat_enabled=True, anamat_rate=D('2'), created_by=ctx.user.id)])
     db.flush()
-    for customer, expected in ((immediate, D('43.50')), (deferred, D('42'))):
+    for customer, expected in ((immediate, D('43.50')), (deferred, D('43.50'))):
         result = manual_milk(ManualMilkIn(customer_id=customer.id, collection_date=START,
             session='morning', quantity=D('10'), fat=D('3.5'), snf=D('8.5')), ctx, db)
         assert D(result['rate']) == expected
@@ -86,10 +87,13 @@ def test_v2_frozen_bill_formula_and_independent_anamat(fx, basis, chart_rate):
     by_id = bills(db, ctx)
     daily, annual = by_id[immediate.id], by_id[deferred.id]
     assert D(daily['milk_amount']) == 435 and D(daily['payable']) == 415
-    assert D(annual['milk_amount']) == 420 and D(annual['payable']) == 400
+    assert D(annual['milk_amount']) == 435 and D(annual['payable']) == 400
     assert D(daily['anamat_amount']) == D(annual['anamat_amount']) == 20
     assert bakshis_cards(daily)[0]['formula'] == '₹42.00 + ₹1.50 = ₹43.50/लि.'
-    assert bakshis_cards(annual)[0]['formula'] == 'मूळ दूध दर ₹42.00/लि.'
+    assert D(annual['bakshis_withheld']) == 15
+    from app.services.bill_presentation import bill_breakdown
+    assert not bill_breakdown(daily)['bakshis_notes']
+    assert not bill_breakdown(annual)['bakshis_notes']
     # Old gross-price records did not snapshot a premium; don't infer one.
     r = db.query(ScanRow).filter_by(customer_id=immediate.id).one()
     r.bakshis_rate = None

@@ -175,9 +175,8 @@
     const feed=feedRegister(snapshot),payable=Number(b.payable||0);
     const feedDate=d=>!d?'—':String(d).slice(0,7)===String(start).slice(0,7)&&String(start).slice(0,7)===String(end).slice(0,7)?String(d).slice(-2):displayDate(d).slice(0,5);
     return `<section class="farmer-final-bill v446-receipt v447-receipt">
-      <div class="v446-receipt-heading v449-receipt-head">${showPeriod?`<div class="v449-bill-identity"><strong>${esc(snapshot.name||state.profile?.name||'')}</strong><span>${esc(periodLabel(start,end))}</span></div>`:'<div id="farmerBillHistory"></div>'}</div>
+      <div class="v446-receipt-heading v449-receipt-head">${showPeriod?`<div class="v449-bill-identity"><strong>${esc(snapshot.name||state.profile?.name||'')} · ${esc(snapshot.code||state.profile?.code||'')}</strong><span>${esc(snapshot.dairy_name||state.session?.dairy?.name||'')}</span><span>${esc(periodLabel(start,end))}</span></div>`:'<div id="farmerBillHistory"></div>'}</div>
       ${DairyAIBillLayout.payableSummary(b,snapshot)}
-      ${DairyAIBillLayout.bakshisSummary(b)}
       ${milkRegister(snapshot.milk_lines,start,end)}
       <div class="farmer-bill-amount-row milk-total"><span>एकूण दूध</span><b>${esc(compactMetric(snapshot.litres,true))} लि.</b></div>
       ${DairyAIBillLayout.financeTable(b,snapshot,false)}
@@ -763,7 +762,7 @@
       <div class="farmer-row-symbol" aria-hidden="true">${farmerIcon(r.shift==='morning'?'sun':'moon')}</div>
       <div class="farmer-row-text"><strong>${r.shift==='morning'?'सकाळ':'संध्याकाळ'} · ${esc(r.collection_date)}${r.corrected?' · दुरुस्ती':''}</strong>
       <small>${metricValue(r.litres)} लि. ${r.fat==null?'· फॅट / एस.एन.एफ. तपासणी बाकी':`· फॅट ${esc(metricValue(r.fat))} · एस.एन.एफ. ${esc(metricValue(r.snf))}`}</small></div>
-      <div class="farmer-row-money"><strong>${r.amount==null?'प्रलंबित':currency(r.amount)}</strong>${r.rate!=null?`<small>${currency(r.rate)}/लि.</small>`:''}${Number(r.bakshis_withheld)>0?`<small>बक्षीस जमा −${currency(r.bakshis_withheld)}</small>`:''}</div>
+      <div class="farmer-row-money"><strong>${r.amount==null?'प्रलंबित':currency(r.amount)}</strong>${r.rate!=null?`<small>${currency(r.rate)}/लि.</small>`:''}${Number(r.anamat_due)>0?`<small>अनामत कपात −${currency(r.anamat_due)}</small>`:''}${r.milk_net_estimate!=null&&Number(r.anamat_due)>0?`<small>निव्वळ दूध ${currency(r.milk_net_estimate)}</small>`:''}</div>
     </article>`).join('')||'<div class="farmer-empty">या कालावधीत दूध नोंदी नाहीत.</div>';
     const cachedMessage=state.offlineDataUsed?'<p class="farmer-notice" role="status">जतन केलेली माहिती · इंटरनेट मिळाल्यावर अद्ययावत होईल. <button type="button" class="farmer-inline-link" id="farmerRetryData">पुन्हा प्रयत्न करा</button></p>':'';
     const alertMessage=state.error?`<p class="farmer-notice error" role="alert">${esc(state.error)}</p>`:'';

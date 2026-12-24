@@ -63,8 +63,8 @@ class TrialSettlementService(SettlementService):
             line['rate'],line['amount']=str(rate),str(amount)
             line['bakshis_mode']=meta['bakshis_mode']
             line['bakshis_rate']=str(meta['bakshis_rate'])
-            # The new scenario is not a withholding. The original valuation is untouched.
-            line.pop('bakshis_withheld',None)
+            line['bakshis_withheld']=str(meta['bakshis_withheld'])
+            line['modern_deferred']=bool(meta['bakshis_withheld'])
         return milk_lines
 
     def customer_preview(self, customer, start, end):

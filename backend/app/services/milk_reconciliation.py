@@ -6,7 +6,7 @@ replay financial effects. This reader builds deterministic snapshot lines only.
 """
 from collections import defaultdict
 from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
-from sqlalchemy import and_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import selectinload
 from .rate_charts import RateChartService, RateChartError
 from ..models import (Customer, ScanBatch, ScanRow, V3MilkCollection,
@@ -55,12 +55,13 @@ class MilkReconciliation:
                               and_(V3MilkValuation.collection_id == V3MilkCollection.id,
                                    V3MilkValuation.dairy_id == dairy_id))
                    .filter(V3MilkCollection.dairy_id == dairy_id,
-                           V3MilkCollection.collection_date.between(start, end))
+                           V3MilkCollection.collection_date.between(start, end),
+                           V3MilkCollection.settled_bill_id.is_(None))
                    .order_by(V3MilkCollection.collection_date, V3MilkCollection.id).all())
         legacy_bonus=db.query(ScanRow).join(ScanBatch).filter(
             ScanRow.dairy_id==dairy_id, ScanBatch.dairy_id==dairy_id, ScanRow.approved.is_(True),
             ScanBatch.kind.in_(['milk','MILK_REGISTER']), ScanRow.collection_date.between(start,end),
-            ScanRow.bakshis_rate_adjustment!=0).all()
+            ScanRow.settled_bill_id.is_(None), or_(ScanRow.bakshis_rate_adjustment!=0, ScanRow.bakshis_withheld>0)).all()
         self.invalid_legacy_ids=set()
         chart_ids={v.rate_chart_id for _,_,_,v in records if v is not None}|{r.rate_chart_id for r in legacy_bonus}
         charts={c.id:c for c in db.query(MilkRateChart).options(selectinload(MilkRateChart.entries)).filter(
@@ -71,6 +72,8 @@ class MilkReconciliation:
             try:
                 rate = RateChartService._rate_for_chart(charts[r.rate_chart_id],r.fat,r.snf)+_decimal(r.bakshis_rate_adjustment)
                 good = rate == _decimal(r.rate_per_litre) and (rate*_decimal(r.quantity)).quantize(CENT,rounding=ROUND_HALF_UP)==_decimal(r.calculated_amount)
+                if r.bakshis_withheld:
+                    good = good and r.bakshis_mode=='DEFERRED' and _decimal(r.bakshis_withheld)==(_decimal(r.quantity)*_decimal(r.bakshis_rate)).quantize(CENT,rounding=ROUND_HALF_UP) and _decimal(r.bakshis_withheld)<=_decimal(r.calculated_amount)
             except (KeyError, RateChartError, InvalidOperation, TypeError, ValueError):
                 good=False
             if not good:
@@ -103,10 +106,12 @@ class MilkReconciliation:
                         issue = 'INVALID_VALUATION'
                     # Modern non-zero bonus metadata must match the original
                     # chart, not merely amount = stored rate × quantity.
-                    elif valuation.bakshis_rate_adjustment:
+                    elif valuation.bakshis_rate_adjustment or (valuation.bakshis_withheld and valuation.bakshis_rate_adjustment is not None):
                         base=RateChartService._rate_for_chart(charts[valuation.rate_chart_id],fat,snf)
                         if rate != base + _decimal(valuation.bakshis_rate_adjustment):
                             issue = 'RATE_MISMATCH'
+                    if not issue and valuation.bakshis_withheld and (valuation.bakshis_mode!='DEFERRED' or _decimal(valuation.bakshis_withheld)>(amount) or _decimal(valuation.bakshis_withheld)!=(qty*_decimal(valuation.bakshis_rate)).quantize(CENT,rounding=ROUND_HALF_UP)):
+                        issue = 'INVALID_VALUATION'
                 except (RateChartError, InvalidOperation, TypeError, ValueError):
                     issue = 'INVALID_VALUATION'
             if issue:
@@ -124,6 +129,8 @@ class MilkReconciliation:
                 'scan_row_id': None, 'v3_collection_id': row.id,
                 'chart_id': valuation.rate_chart_id, 'source': 'V3',
                 'bakshis_mode': valuation.bakshis_mode,
+                'bakshis_rate_adjustment': str(valuation.bakshis_rate_adjustment) if valuation.bakshis_rate_adjustment is not None else None,
+                'modern_deferred': bool(valuation.bakshis_withheld and valuation.bakshis_rate_adjustment is not None),
                 'bakshis_rate': str(valuation.bakshis_rate) if valuation.bakshis_rate is not None else None,
                 **({'bakshis_withheld':str(valuation.bakshis_withheld)} if valuation.bakshis_withheld else {}),
             })

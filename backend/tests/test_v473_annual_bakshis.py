@@ -47,10 +47,10 @@ def test_annual_and_immediate_full_bill_and_repeat_distribution(fx):
     row,annual=valued(db,ctx,f)
     _,daily=valued(db,ctx,immediate)
     _,optout=valued(db,ctx,none)
-    assert (annual.rate_per_litre,annual.amount,annual.bakshis_withheld)==(D('42'),D('420'),0)
+    assert (annual.rate_per_litre,annual.amount,annual.bakshis_withheld)==(D('43.50'),D('435'),D('15'))
     assert (daily.rate_per_litre,daily.amount,daily.bakshis_withheld)==(D('43.50'),D('435'),0)
     assert optout.rate_per_litre==42
-    assert quote(db,row,D('42'),D('12'),annual)[1]==504
+    assert quote(db,row,D('42'),D('12'),annual)[1]==522
     db.commit()
     bills={b['customer_id']:b for b in SettlementService(db,ctx.dairy.id).term_preview(START,END)['bills']}
     assert D(bills[f.id]['anamat_amount'])==20 and D(bills[f.id]['payable'])==400
@@ -101,7 +101,7 @@ def test_legacy_gross_and_v2_manual(fx):
     chart=db.query(MilkRateChart).one();chart.fixed_rate=D('43.5');chart.status='ACTIVE'
     immediate=farmer(db,ctx,'4','IMMEDIATE')
     db.flush()
-    for customer,expected in ((f,D('42')),(immediate,D('43.5'))):
+    for customer,expected in ((f,D('43.50')),(immediate,D('43.5'))):
         response=manual_milk(ManualMilkIn(customer_id=customer.id,collection_date=START,session='morning',
             quantity=D('10'),fat=D('3.5'),snf=D('8.5')),ctx,db)
         assert D(response['rate'])==expected
@@ -123,10 +123,10 @@ def test_business_report_uses_operating_data_not_recovery(fx):
         kind='ANAMAT',value=D('999'),created_by=ctx.user.id));db.commit()
     summary=daily_owner_summary(db,ctx.dairy.id,START)
     report=SettlementService(db,ctx.dairy.id).business_report(START,END)
-    assert D(summary['milk_margin'])==D(report['milk_margin'])==145
+    assert D(summary['milk_margin'])==D(report['milk_margin'])==130
     assert D(report['scheduled_bonus'])==D('12.50')
     assert D(report['estimated_surplus'])==D('112.50')
-    assert D(report['daily'][0]['milk_margin'])==145
+    assert D(report['daily'][0]['milk_margin'])==130
     assert D(report['daily'][-1]['scheduled_bonus'])==D('12.50')
     assert report['complete']
 

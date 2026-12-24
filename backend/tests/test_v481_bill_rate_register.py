@@ -101,7 +101,7 @@ def test_actual_bill_rate_replace_repair_and_split(fx,monkeypatch):
     p=bill_preview(ctx,START,END,db);assert not p['unreconciled_v3_count']
     rows={r['customer_id']:r for r in p['bills']}
     # 62L at 42, 30L at 40. Immediate premium on all 92L.
-    assert D(rows[a.id]['litres'])==92 and D(rows[a.id]['milk_amount'])==3804
+    assert D(rows[a.id]['litres'])==92 and D(rows[a.id]['milk_amount'])==3942 and D(rows[a.id]['bakshis_withheld'])==138
     assert D(rows[b.id]['milk_amount'])==3942 and D(rows[a.id]['anamat_amount'])==184
     assert D(rows[a.id]['advance_principal'])==0 and D(rows[a.id]['advance_interest'])==3
     assert D(rows[a.id]['payable'])==3617 and D(rows[b.id]['payable'])==3988 and D(rows[b.id]['difference_amount'])==46

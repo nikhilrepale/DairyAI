@@ -11,7 +11,8 @@ from .ledger import LedgerService
 from .rate_charts import RateChartError
 from .settlements import term_for, cash, dec
 from .bakshis import quote, dairy_rule
-from .milk_display import milk_message
+from .milk_display import farmer_milk_message
+from .bill_presentation import farmer_milk_line
 from .audit import record_audit
 
 
@@ -73,6 +74,9 @@ def replace_term_chart(service, values, expected_active_id):
         V3MilkCollection.dairy_id == dairy_id, V3MilkCollection.milk_type == kind,
         V3MilkCollection.collection_date.between(start, end), V3MilkCollection.state == 'PRICED').all():
         old_rate, old_amount = valuation.rate_per_litre, valuation.amount
+        common={'litres':str(entry.quantity_litres),'fat':str(quality.fat),'snf':str(quality.snf)}
+        before={**common,'rate':str(old_rate),'amount':str(old_amount),'bakshis_withheld':str(valuation.bakshis_withheld or 0),
+                'bakshis_rate':str(valuation.bakshis_rate) if valuation.bakshis_rate is not None else None}
         base, _ = service.calculate(chart, entry.quantity_litres, quality.fat, quality.snf)
         rate, amount, meta = quote(db, entry, base, entry.quantity_litres, valuation)
         valuation.rate_per_litre, valuation.amount = rate, amount
@@ -80,16 +84,18 @@ def replace_term_chart(service, values, expected_active_id):
             setattr(valuation, key, value)
         valuation.rate_chart_id = chart.id
         entry.version += 1
-        if entry.delivery_state == 'SENT' and (rate != old_rate or amount != old_amount):
-            message = 'सुधारित: '+milk_message(entry.collection_date, entry.shift, entry.quantity_litres, quality.fat, quality.snf, rate, amount)
+        after={**common,'rate':str(rate),'amount':str(amount),'bakshis_withheld':str(valuation.bakshis_withheld or 0),
+               'bakshis_rate':str(valuation.bakshis_rate) if valuation.bakshis_rate is not None else None}
+        shown_before,shown_after=farmer_milk_line(before),farmer_milk_line(after)
+        if entry.delivery_state == 'SENT' and any(dec(shown_before[k])!=dec(shown_after[k]) for k in ('rate','amount')):
+            message = 'सुधारित: '+farmer_milk_message(db,dairy_id,entry.farmer_id,entry.collection_date,entry.shift,entry.milk_type,entry.quantity_litres,quality.fat,quality.snf,rate,amount,valuation.bakshis_withheld,valuation.bakshis_rate)
             note = V3Notification(dairy_id=dairy_id, farmer_id=entry.farmer_id, collection_id=entry.id,
                     kind=f'MILK_CORRECTED_V{entry.version}', title='दूध दर दुरुस्ती', message=message)
             db.add(note); db.flush()
             db.add(V3OutboxEvent(dairy_id=dairy_id, notification_id=note.id, event_type=note.kind))
             common = {'litres':str(entry.quantity_litres),'fat':str(quality.fat),'snf':str(quality.snf)}
             record_audit(db,dairy_id,service.user_id,'milk_rate_corrected_for_bakshis','v3_milk_collection',entry.id,
-                {'version':entry.version,'reason':'दूध दर दुरुस्ती','before':{**common,'rate':str(old_rate),'amount':str(old_amount)},
-                 'after':{**common,'rate':str(rate),'amount':str(amount)}})
+                {'version':entry.version,'reason':'दूध दर दुरुस्ती','before':before,'after':after})
     # Legacy approved scan entries have their own ledger; post the delta, never double-credit.
     rows = db.query(ScanRow).join(ScanBatch).filter(
         ScanRow.dairy_id == dairy_id, ScanRow.approved.is_(True),
@@ -114,7 +120,7 @@ def replace_term_chart(service, values, expected_active_id):
                         'Milk term rate revised', f'milk-rate-{chart.id}-row-{row.id}', row.collection_date)
             if row.bakshis_rate_adjustment is not None:
                 note=V3Notification(dairy_id=dairy_id,farmer_id=row.customer_id,kind='MILK_RATE_CORRECTED',
-                    title='दूध दर दुरुस्ती',message='सुधारित: '+milk_message(row.collection_date,row.session,row.quantity,row.fat,row.snf,rate,amount))
+                    title='दूध दर दुरुस्ती',message='सुधारित: '+farmer_milk_message(db,dairy_id,row.customer_id,row.collection_date,row.session,row.milk_type,row.quantity,row.fat,row.snf,rate,amount,row.bakshis_withheld,row.bakshis_rate))
                 db.add(note);db.flush();db.add(V3OutboxEvent(dairy_id=dairy_id,notification_id=note.id,event_type=note.kind))
         row.rate_chart_id, row.rate_per_litre, row.calculated_amount, row.amount = chart.id, rate, amount, amount
     try:
@@ -134,8 +140,9 @@ def replace_term_chart(service, values, expected_active_id):
         detail='FAT 3.5 / SNF 8.5: दरपत्रकात उपलब्ध नाही.'
         if standard is not None:
             proxy=SimpleNamespace(dairy_id=dairy_id,farmer_id=fid,collection_date=day,milk_type=kind)
-            applicable,_,_=quote(db,proxy,standard,Decimal('1'),rules=(policy,rules.get(fid)))
-            detail=f'FAT 3.5 / SNF 8.5: ₹{applicable:.2f}/लि.'
+            applicable,total,meta=quote(db,proxy,standard,Decimal('1'),rules=(policy,rules.get(fid)))
+            shown=farmer_milk_line(dict(litres='1',rate=applicable,amount=total,**meta))
+            detail=f'FAT 3.5 / SNF 8.5: ₹{dec(shown["rate"]):.2f}/लि.'
         message=f'{day.strftime("%d/%m/%Y")} नवीन {"गाय" if kind=="cow" else "म्हैस"} दूध दर. {detail}'
         notices.append(V3Notification(dairy_id=dairy_id,farmer_id=fid,kind='RATE_CHANGED',
                         title='दूध दर बदलला',message=message))

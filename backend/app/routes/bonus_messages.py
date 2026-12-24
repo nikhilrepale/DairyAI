@@ -233,6 +233,8 @@ def approve_bonus(award_id:int,ctx:OwnerDep,db:Session=Depends(get_db)):
                                     collection_id=row.id,litres_snapshot=dec(row.quantity_litres)))
     award.litres_snapshot=litres
     award.amount_snapshot=cash(litres*dec(award.per_litre))
+    from ..services.settlement_credits import deferred_liability
+    award.deferred_amount_snapshot=deferred_liability(db,ctx.dairy.id,eligible,eligible_v3)
     award.approved_at=datetime.now(timezone.utc)
     award.approved_by=ctx.user.id
     award.status='APPROVED'

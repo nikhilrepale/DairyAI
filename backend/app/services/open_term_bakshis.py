@@ -11,7 +11,7 @@ from ..models import (Dairy, Customer, DairyBakshisRule, FarmerBakshisRule, V3Mi
 from .settlements import dec,cash,ZERO
 from .billing_segments import open_segment
 from .bakshis import dairy_rule,farmer_rule,quote
-from .milk_display import milk_message
+from .milk_display import farmer_milk_message
 from .audit import record_audit
 from .ledger import LedgerService
 from .rate_charts import RateChartService, RateChartError
@@ -26,8 +26,8 @@ def apply_saved_bakshis(db,ctx,as_of,expected_digest=None):
     if start>today or as_of<start or as_of>today+timedelta(days=1):
         raise HTTPException(422,'Choose today or tomorrow’s saved Bakshis settings in the open term')
     policy=dairy_rule(db,did,as_of)
-    if not policy or policy.per_litre<=0 or policy.chart_basis!='BASE':
-        raise HTTPException(409,'Save a positive Bakshis amount using the base rate chart before applying')
+    if not policy or policy.per_litre<=0:
+        raise HTTPException(409,'Save a positive Bakshis amount and the actual chart basis before applying')
     rules={}
     for r in db.query(FarmerBakshisRule).filter(FarmerBakshisRule.dairy_id==did,
             FarmerBakshisRule.effective_from<=as_of).order_by(FarmerBakshisRule.effective_from).all():
@@ -57,7 +57,7 @@ def apply_saved_bakshis(db,ctx,as_of,expected_digest=None):
         adjustment=val.bakshis_rate_adjustment
         if adjustment is None and val.bakshis_mode not in (None,'NONE'):
             raise HTTPException(409,'Legacy bonus valuation requires individual review')
-        if source=='V3' and (dec(val.bakshis_withheld)>0 or row.pending_review):
+        if source=='V3' and ((dec(val.bakshis_withheld)>0 and val.bakshis_rate_adjustment is None) or row.pending_review):
             raise HTTPException(409,'Resolve existing bonus withholding or staged correction first')
         # Read the original chart cell; subtracting the adjustment from a
         # corrupted stored rate would perpetuate the earlier repricing bug.
@@ -70,9 +70,9 @@ def apply_saved_bakshis(db,ctx,as_of,expected_digest=None):
             raise HTTPException(409,'Original milk rate chart cannot price this entry; review it first') from exc
         proxy=SimpleNamespace(dairy_id=did,farmer_id=fid,collection_date=day,milk_type='cow')
         rate,amount,meta=quote(db,proxy,base,qty,rules=(policy,rule))
-        if amount<cash(old_amount):
+        if amount-dec(meta['bakshis_withheld'])<cash(old_amount)-dec(val.bakshis_withheld):
             raise HTTPException(409,'This would reduce a previously priced milk amount; review the individual correction first')
-        if meta['bakshis_mode']==val.bakshis_mode and rate==old_rate and amount==cash(old_amount) and dec(adjustment)==dec(meta['bakshis_rate_adjustment']) and (val.bakshis_rate is not None and dec(val.bakshis_rate)==dec(meta['bakshis_rate'])):return
+        if meta['bakshis_mode']==val.bakshis_mode and rate==old_rate and amount==cash(old_amount) and dec(adjustment)==dec(meta['bakshis_rate_adjustment']) and dec(val.bakshis_withheld)==dec(meta['bakshis_withheld']) and (val.bakshis_rate is not None and dec(val.bakshis_rate)==dec(meta['bakshis_rate'])):return
         if db.query((MilkBonusAllocation if source=='V2' else MilkBonusV3Allocation).id).filter_by(
                 **({'scan_row_id':row.id} if source=='V2' else {'collection_id':row.id})).first():
             raise HTTPException(409,'Milk has an allocated annual bonus; review this farmer first')
@@ -80,21 +80,24 @@ def apply_saved_bakshis(db,ctx,as_of,expected_digest=None):
     changes=[]
     for c,q,v in v3:plan('V3',c,v,c.farmer_id,c.collection_date,c.quantity_litres,q.fat,q.snf,c.shift)
     for r in v2:plan('V2',r,r,r.customer_id,r.collection_date,r.quantity,r.fat,r.snf,r.session)
-    serial=[(s,r.id,r.version,str(old),str(old_amount),str(rate),str(amount),m['bakshis_mode']) for s,r,v,f,d,l,fa,sn,sh,rate,amount,m,old,old_amount in changes]
-    digest=hashlib.sha256(json.dumps([str(start),str(today),str(policy.per_litre),str(as_of),
+    serial=[(s,r.id,r.version,str(old),str(old_amount),str(rate),str(amount),str(m['bakshis_withheld']),m['bakshis_mode']) for s,r,v,f,d,l,fa,sn,sh,rate,amount,m,old,old_amount in changes]
+    digest=hashlib.sha256(json.dumps([str(start),str(today),str(policy.per_litre),policy.chart_basis,str(as_of),
           sorted((fid,r.mode,str(r.effective_from)) for fid,r in rules.items()),serial],default=str).encode()).hexdigest()
     farmers={f.id:f for f in db.query(Customer).filter_by(dairy_id=did).all()}
     summary={}
     for item in changes:
         fid=item[3];f=farmers[fid]
-        entry=summary.setdefault(fid,{'code':f.code,'name':f.name,'count':0,'increase':ZERO})
-        entry['count']+=1;entry['increase']+=item[10]-item[13]
+        entry=summary.setdefault(fid,{'code':f.code,'name':f.name,'count':0,'increase':ZERO,'gross_increase':ZERO,'held_increase':ZERO})
+        entry['count']+=1
+        entry['gross_increase']+=item[10]-item[13]
+        entry['held_increase']+=dec(item[11]['bakshis_withheld'])-dec(item[2].bakshis_withheld)
+        entry['increase']=entry['gross_increase']-entry['held_increase']
     result={'digest':digest,'start':str(start),'end':str(today),'rate':str(policy.per_litre),
             'rows':len(changes),'farmers':list(summary.values()),'increase':str(sum((x['increase'] for x in summary.values()),ZERO))}
     if expected_digest is None:return result
     if expected_digest!=digest:raise HTTPException(409,'Milk or settings changed; preview again')
     # Backdate only the agreed current open segment, never an already finalized period.
-    for model,filters,values in [(DairyBakshisRule,{'dairy_id':did},{'per_litre':policy.per_litre,'chart_basis':'BASE'})]+[
+    for model,filters,values in [(DairyBakshisRule,{'dairy_id':did},{'per_litre':policy.per_litre,'chart_basis':policy.chart_basis})]+[
         (FarmerBakshisRule,{'dairy_id':did,'farmer_id':fid},{'mode':r.mode}) for fid,r in rules.items()]:
         m=db.query(model).filter_by(**filters,effective_from=start).first()
         if m is None:m=model(**filters,effective_from=start,**values);db.add(m)
@@ -106,24 +109,33 @@ def apply_saved_bakshis(db,ctx,as_of,expected_digest=None):
     ledger=LedgerService(db,did)
     for source,row,val,fid,day,qty,fat,snf,shift,rate,amount,meta,old,old_amount in changes:
         ref=f'bonus-price-{source}-{row.id}-v{row.version}'
+        from .bill_presentation import farmer_milk_line
+        common={'litres':str(qty),'fat':str(fat),'snf':str(snf)}
+        before={**common,'rate':str(old),'amount':str(old_amount),'bakshis_withheld':str(val.bakshis_withheld or 0),
+                'bakshis_rate':str(val.bakshis_rate) if val.bakshis_rate is not None else None}
+        after={**common,'rate':str(rate),'amount':str(amount),'bakshis_withheld':str(meta['bakshis_withheld'] or 0),
+               'bakshis_rate':str(meta['bakshis_rate']) if meta['bakshis_rate'] is not None else None}
+        shown_before,shown_after=farmer_milk_line(before),farmer_milk_line(after)
+        visible_change=any(dec(shown_before[k])!=dec(shown_after[k]) for k in ('rate','amount'))
         val.rate_per_litre=rate
         if source=='V3':
             val.amount=amount
             for k,v in meta.items():setattr(val,k,v)
             row.version+=1
-            if row.delivery_state=='SENT' and amount!=old_amount:
+            if row.delivery_state=='SENT' and visible_change:
                 notify(db,ctx,row,f'MILK_CORRECTED_V{row.version}','दूध दर दुरुस्ती',
-                    'सुधारित: '+milk_message(day,shift,qty,fat,snf,rate,amount))
+                    'सुधारित: '+farmer_milk_message(db,did,fid,day,shift,'cow',qty,fat,snf,rate,amount,meta['bakshis_withheld'],meta['bakshis_rate']))
         else:
             row.calculated_amount=amount;row.amount=amount
-            row.bakshis_mode=meta['bakshis_mode'];row.bakshis_rate_adjustment=meta['bakshis_rate_adjustment'];row.bakshis_rate=meta['bakshis_rate']
+            row.bakshis_mode=meta['bakshis_mode'];row.bakshis_rate_adjustment=meta['bakshis_rate_adjustment'];row.bakshis_rate=meta['bakshis_rate'];row.bakshis_withheld=meta['bakshis_withheld']
             if amount!=old_amount:
                 ledger.post(fid,'milk_correction',amount-old_amount,'Milk rate correction',ref,day)
+            if visible_change:
                 note=V3Notification(dairy_id=did,farmer_id=fid,kind='MILK_RATE_CORRECTED',title='दूध दर दुरुस्ती',
-                    message='सुधारित: '+milk_message(day,shift,qty,fat,snf,rate,amount))
+                    message='सुधारित: '+farmer_milk_message(db,did,fid,day,shift,'cow',qty,fat,snf,rate,amount,meta['bakshis_withheld'],meta['bakshis_rate']))
                 db.add(note);db.flush();db.add(V3OutboxEvent(dairy_id=did,notification_id=note.id,event_type=note.kind))
         record_audit(db,did,ctx.user.id,'milk_rate_corrected_for_bakshis','v3_milk_collection' if source=='V3' else 'scan_row',row.id,
-            {'version':row.version,'reason':'दूध दर दुरुस्ती','before':{'litres':str(qty),'fat':str(fat),'snf':str(snf),'rate':str(old),'amount':str(old_amount)},'after':{'litres':str(qty),'fat':str(fat),'snf':str(snf),'rate':str(rate),'amount':str(amount)},'reference':ref})
+            {'version':row.version,'reason':'दूध दर दुरुस्ती','before':before,'after':after,'reference':ref})
     record_audit(db,did,ctx.user.id,'open_term_bakshis_applied','dairy',did,
         {'start':str(start),'end':str(today),'settings_date':str(as_of),'premium':str(policy.per_litre),'rows':len(changes)})
     db.commit()

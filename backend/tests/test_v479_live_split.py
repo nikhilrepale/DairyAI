@@ -56,7 +56,7 @@ def test_actual_split_correction_bills_and_payment(fx,monkeypatch):
     assert all('43.50' in n.message for n in db.query(V3Notification).all())
     from app.routes.ecosystem import _correction_audits,_notice_correction
     for note in db.query(V3Notification).all():
-        audits=_correction_audits(db,ctx.dairy.id,b.id,[note.collection_id])
+        audits=_correction_audits(db,ctx.dairy.id,note.farmer_id,[note.collection_id])
         correction=_notice_correction(audits[note.collection_id],note.kind)
         assert D(correction['before']['rate'])==42 and D(correction['after']['rate'])==D('43.50')
     again=apply_saved_bakshis(db,ctx,REST)

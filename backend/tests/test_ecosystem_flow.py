@@ -97,6 +97,10 @@ def test_two_shifts_individual_quality_and_inbox(env):
     approved=env.post(f'/api/v3/collections/{a.json()["id"]}/quality',headers=actors['TESTER'],json={'fat':'4.2','snf':'8.5'})
     assert approved.status_code==201,approved.text
     assert approved.json()['amount']=='340.00'
+    assert approved.json()['delivery_state']=='READY'
+    assert env.get('/api/v3/notifications',headers=actors['FARMER']).json()['notifications']==[]
+    sent=env.post('/api/v3/owner/workflow/send',headers=owner,json={'collection_date':'2026-11-08','shift':'morning'})
+    assert sent.status_code==200 and sent.json()['sent']==1
     after=env.get('/api/v3/day-summary?collection_date=2026-11-08',headers=owner).json()
     assert after['pending_quality']==1 and after['confirmed_amount']=='340.00'
     rows=env.get('/api/v3/collections?start=2026-11-08&end=2026-11-08',headers=actors['FARMER'])
@@ -104,7 +108,7 @@ def test_two_shifts_individual_quality_and_inbox(env):
     assert {x['status'] for x in rows.json()['rows']}=={'PRICED'}
     notes=env.get('/api/v3/notifications',headers=actors['FARMER'])
     assert [n['kind'] for n in notes.json()['notifications']]==[
-        'QUALITY_CONFIRMED'
+        'EARNINGS_SENT_V2'
     ]
     summary=env.get('/api/v3/farmer/summary?start=2026-11-08&end=2026-11-08',headers=actors['FARMER'])
     assert summary.json()['milk_earnings']=='340.00'

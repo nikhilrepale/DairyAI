@@ -290,6 +290,8 @@ class ScanRow(Base):
     calculated_amount = Column(Numeric(12, 2), nullable=True)
     bakshis_mode = Column(String(12), nullable=True)
     bakshis_rate = Column(Numeric(12,4), nullable=True)  # Frozen premium; NULL for unknown legacy rows.
+    bakshis_withheld = Column(Numeric(14,2), nullable=True)  # v484 gross-rate deferred amounts; NULL on historical V2 rows.
+    settled_bill_id = Column(Integer, ForeignKey("customer_bills.id"), nullable=True)
     bakshis_rate_adjustment = Column(Numeric(12,4), nullable=True)
     calculation_status = Column(String(24), nullable=False, default="NEEDS_REVIEW")
     calculation_method = Column(String(32), nullable=True)
@@ -665,6 +667,7 @@ class V3MilkCollection(Base):
     collector_snf = Column(Numeric(6, 3), nullable=True)
     client_request_id = Column(String(64), nullable=False)
     client_payload_sha256 = Column(String(64), nullable=True)  # immutable original CREATE payload
+    settled_bill_id = Column(Integer, ForeignKey('customer_bills.id'), nullable=True)
     state = Column(String(20), nullable=False, default='RECEIVED')
     # Proposed owner edits do not replace confirmed farmer-visible values until review.
     pending_review = Column(JSON(none_as_null=True), nullable=True)
@@ -1020,6 +1023,7 @@ class MilkBonusAward(Base):
     per_litre = Column(Numeric(10,4), nullable=False)
     litres_snapshot = Column(Numeric(14,3), nullable=True)
     amount_snapshot = Column(Numeric(14,2), nullable=True)
+    deferred_amount_snapshot = Column(Numeric(14,2), nullable=True)  # liability settled by the award; never the payout itself
     status = Column(String(12), nullable=False, default='DRAFT')
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
     approved_by = Column(Integer, ForeignKey('users.id'), nullable=True)

@@ -26,15 +26,18 @@ def farmer_rule(db, did, fid, day):
 
 
 def quote(db, row, chart_rate, litres, valuation=None, *, rules=None):
-    """New milk: immediate premium or annual discretionary bonus, never a withholding.
+    """New milk: gross premium for both opted-in modes, deferred mode withholds it.
     NULL adjustment denotes an existing pre-v473 valuation; preserve its terms.
     """
     adjustment = None
+    defer = False
     if valuation is not None:
         mode = valuation.bakshis_mode
         bonus = dec(valuation.bakshis_rate)
         add = bool(valuation.bakshis_added_to_chart)
         adjustment = valuation.bakshis_rate_adjustment
+        # Historical V3 reduced-rate rows have no withholding. Keep that basis.
+        defer = mode == 'DEFERRED' and (adjustment is None or dec(getattr(valuation, 'bakshis_withheld', None)) > ZERO)
     else:
         dairy = rules[0] if rules is not None else dairy_rule(db, row.dairy_id, row.collection_date)
         cow = row.milk_type == 'cow'
@@ -43,16 +46,17 @@ def quote(db, row, chart_rate, litres, valuation=None, *, rules=None):
         # Freeze an explicitly chosen preference even while the rate is unset.
         # That milk earns the chart rate only, and IMMEDIATE is never made
         # eligible for an annual award by a missing policy.
-        mode = farmer.mode if farmer else ('NONE' if enabled else None)
+        mode = farmer.mode if farmer else ('NONE' if cow else None)
         bonus = dec(dairy.per_litre) if enabled and mode in ('IMMEDIATE', 'DEFERRED') else ZERO
         adjustment = ZERO
-        if enabled and mode == 'IMMEDIATE' and dairy.chart_basis == 'BASE':
+        if enabled and mode in ('IMMEDIATE', 'DEFERRED') and dairy.chart_basis == 'BASE':
             adjustment = bonus
-        elif enabled and mode == 'DEFERRED' and dairy.chart_basis == 'GROSS':
-            adjustment = -bonus
+        elif enabled and mode == 'NONE' and dairy.chart_basis == 'GROSS':
+            adjustment = -dec(dairy.per_litre)
+        defer = enabled and mode == 'DEFERRED'
         add = adjustment > ZERO
     rate = dec(chart_rate) + (dec(adjustment) if adjustment is not None else bonus if add else ZERO)
-    held = cash(dec(litres) * bonus) if adjustment is None and mode == 'DEFERRED' else ZERO
+    held = cash(dec(litres) * bonus) if defer else ZERO
     amount = cash(rate * dec(litres))
     if rate < ZERO or held > amount:
         from ..services.rate_charts import RateChartError

@@ -527,11 +527,13 @@ class MilkRateCalculationService:
         if result["calculation_status"] == "CALCULATED" and row.customer_id:
             from types import SimpleNamespace
             from .bakshis import quote, dairy_rule, farmer_rule
-            from .settlements import cash
+            from .settlements import cash, dec
             if row.approved:
                 adjustment = row.bakshis_rate_adjustment or Decimal("0")
                 rate = Decimal(result["rate_per_litre"]) + adjustment
                 amount = cash(rate * Decimal(str(row.quantity)))
+                if row.bakshis_withheld:
+                    row.bakshis_withheld = cash(Decimal(str(row.quantity)) * row.bakshis_rate)
             else:
                 proxy = SimpleNamespace(dairy_id=row.dairy_id, farmer_id=row.customer_id,
                     collection_date=row.collection_date, milk_type=row.milk_type)
@@ -551,9 +553,10 @@ class MilkRateCalculationService:
                 else:
                     row.bakshis_mode = meta["bakshis_mode"]
                     row.bakshis_rate = meta["bakshis_rate"]
+                    row.bakshis_withheld = meta["bakshis_withheld"]
                     row.bakshis_rate_adjustment = meta["bakshis_rate_adjustment"]
             if rate is not None:
-                if rate < 0:
+                if rate < 0 or dec(row.bakshis_withheld)>amount:
                     result = self._result("NEEDS_REVIEW", ["Bonus rule is incompatible with the milk rate"])
                 else:
                     result["rate_per_litre"] = str(rate)

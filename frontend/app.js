@@ -3736,8 +3736,8 @@ function selectFarmerSection(index){
 function bakshisChoices(id,mode,rate,effectiveDate=null,preferenceDate=null){
  const configured=Number(rate)>0;
  return `<div class="v483-bakshis-choice" role="group" aria-labelledby="${id}Label"><div class="v483-bonus-head"><b id="${id}Label">${t('बक्षीस वाटप','Bonus payment')}</b><span class="v483-bonus-rate ${configured?'':'unset'}">${configured?money(rate)+' / '+t('लि.','L'):t('दर सेट नाही','Rate not set')}</span></div><input type="hidden" id="${id}" value="${clean(mode||'NONE')}">
-  <div class="v483-bonus-options">${[['IMMEDIATE',t('नियमित बिल','Regular bill'),t('दूध दरात समाविष्ट','Included in milk rate')],['DEFERRED',t('दिवाळीला','At Diwali'),t('आत्ता बक्षीस नाही','No bonus now')]].map(([m,label,detail])=>`<label class="v483-bonus-option ${mode===m?'is-selected':''}"><input type="checkbox" data-bakshis-choice="${id}" value="${m}" ${mode===m?'checked':''}><span><b>${label}</b><small>${detail}</small></span></label>`).join('')}</div>
-  <small>${t('एकच पर्याय निवडा. दोन्ही रिकामे = बक्षीस लागू नाही.','Choose one. Neither = not applicable.')}</small>
+  <div class="v483-bonus-options">${[['IMMEDIATE',t('नियमित बिल','Regular bill'),t('दूध दरात समाविष्ट','Included in milk rate')],['DEFERRED',t('दिवाळीला','At Diwali'),t('दिवाळीला स्वतंत्र वाटप','Separate Diwali payout')],['NONE',t('लागू नाही','Not applicable'),t('मूळ दूध दर','Base milk rate')]].map(([m,label,detail])=>`<label class="v483-bonus-option ${(mode||'NONE')===m?'is-selected':''}"><input type="checkbox" data-bakshis-choice="${id}" value="${m}" ${(mode||'NONE')===m?'checked':''}><span><b>${label}</b><small>${detail}</small></span></label>`).join('')}</div>
+  <small>${t('एकच पर्याय निवडा.','Choose one option.')}</small>
   ${configured&&effectiveDate&&effectiveDate>today()?`<small>${t('दर लागू तारीख','Rate effective from')}: ${clean(effectiveDate)}</small>`:''}
   ${preferenceDate?`<small>${t('नियम लागू तारीख','Preference from')}: ${clean(preferenceDate)}</small>`:''}
   ${!configured?`<div class="v483-bonus-setup"><small>${t('पर्याय जतन होईल. दर ठरवल्यावर लागू होईल.','Save the preference now; the premium applies once configured.')}</small><button type="button" class="v483-bonus-link" data-action="openBakshisSettings">${t('दर सेट करा','Set rate')} ${dairyNavIcon('chevron-right')}</button></div>`:''}</div>`;
@@ -3745,7 +3745,7 @@ function bakshisChoices(id,mode,rate,effectiveDate=null,preferenceDate=null){
 function bindBakshisChoice(id){
  const input=$('#'+id);if(!input)return;
  const choices=$$('[data-bakshis-choice="'+id+'"]');
- choices.forEach(box=>box.onchange=()=>{if(box.checked)choices.forEach(other=>{if(other!==box)other.checked=false;});input.value=choices.find(b=>b.checked)?.value||'NONE';choices.forEach(b=>b.closest('label')?.classList.toggle('is-selected',b.checked));});
+ choices.forEach(box=>box.onchange=()=>{if(box.checked)choices.forEach(other=>{if(other!==box)other.checked=false;});if(!choices.some(b=>b.checked))choices.find(b=>b.value==='NONE').checked=true;input.value=choices.find(b=>b.checked)?.value||'NONE';choices.forEach(b=>b.closest('label')?.classList.toggle('is-selected',b.checked));});
 }
 async function openBakshisSettings(){
  if($('#dialog [data-farmer-profile]')?.dataset.dirty==='true'){
@@ -4361,7 +4361,7 @@ async function settlementCreditsPage(kind){
  <div class="credit-heading"><small>${t('या बिलात जमा','Credit to this bill')}: ${clean(settlementLabel({start,end}))}</small></div>
  ${rebate?`<label class="credit-rate-common">${t('सर्वांसाठी दर ₹/लि.','Rate for all ₹/L')} <input id="creditCommon" type="number" min="0" max="100" step="0.0001" value="0" inputmode="decimal"></label><small class="small-muted">${t('० = या वेळी बक्षीस नाही · फक्त बाकी पात्र दूध','0 = skip this distribution · only unpaid eligible milk')}</small>`:''}
  <input type="search" class="search" id="creditSearch" placeholder="${t('रोल / नाव शोधा','Roll / name')}" aria-label="${t('रोल / नाव शोधा','Roll / name')}">
- ${rows.length?`<table class="credit-table ${rebate?'rebate-table':'anamat-table'}"><thead><tr><th>${t('रोल / शेतकरी','Roll / farmer')}</th><th>${rebate?t('पात्र दूध (लि.)','Eligible L'):t('जमा अनामत','Anamat held')}</th>${rebate?`<th>${t('दर ₹/लि.','₹/L')}</th><th>${t('बक्षीस ₹','Rebate ₹')}</th>`:`<th><label class="credit-select-all"><input type="checkbox" id="creditAll"> ${t('सर्व','All')}</label></th>`}</tr></thead><tbody>${rows.map(f=>`<tr data-credit-id="${f.id}"><td><b>${clean(f.code)}</b> · ${clean(f.name)}${rebate&&f.center_name?`<small class="v473-credit-center">${clean(f.center_name)}</small>`:""}</td><td>${rebate?num(f.available):money(f.available)}</td>${rebate?`<td><input aria-label="${clean(f.name)} ${t('दर','Rate')}" type="number" min="0" max="100" step="0.0001" inputmode="decimal" value="${clean(Number(f.available)>0?f.value??'0':'0')}" ${Number(f.available)<=0?'disabled':''}></td><td data-credit-result></td>`:`<td><input type="checkbox" aria-label="${clean(f.name)}" ${Number(f.value)>0?'checked':''} ${Number(f.available)<=0?'disabled':''}></td>`}</tr>`).join('')}</tbody></table>`:empty(t('वितरणासाठी रक्कम उपलब्ध नाही','No eligible balance'))}
+ ${rows.length?`<table class="credit-table ${rebate?'rebate-table':'anamat-table'}"><thead><tr><th>${t('रोल / शेतकरी','Roll / farmer')}</th><th>${rebate?t('पात्र दूध (लि.)','Eligible L'):t('जमा अनामत','Anamat held')}</th>${rebate?`<th>${t('दर ₹/लि.','₹/L')}</th><th>${t('बक्षीस ₹','Rebate ₹')}</th>`:`<th><label class="credit-select-all"><input type="checkbox" id="creditAll"> ${t('सर्व','All')}</label></th>`}</tr></thead><tbody>${rows.map(f=>`<tr data-credit-id="${f.id}"><td><b>${clean(f.code)}</b> · ${clean(f.name)}${rebate&&f.center_name?`<small class="v473-credit-center">${clean(f.center_name)}</small>`:""}</td><td>${rebate?num(f.available):money(f.available)}${rebate&&Number(f.deferred_amount)>0?`<small class="v473-credit-center">${t('राखीव','Held')} ${money(f.deferred_amount)}</small>`:''}</td>${rebate?`<td><input aria-label="${clean(f.name)} ${t('दर','Rate')}" type="number" min="0" max="100" step="0.0001" inputmode="decimal" value="${clean(Number(f.available)>0?f.value??'0':'0')}" ${Number(f.available)<=0?'disabled':''}></td><td data-credit-result></td>`:`<td><input type="checkbox" aria-label="${clean(f.name)}" ${Number(f.value)>0?'checked':''} ${Number(f.available)<=0?'disabled':''}></td>`}</tr>`).join('')}</tbody></table>`:empty(t('वितरणासाठी रक्कम उपलब्ध नाही','No eligible balance'))}
  <div class="credit-footer"><div>${t('एकूण जमा','Total credit')} <b id="creditTotal"></b></div><button type="button" class="btn primary" id="creditSave" disabled>${rebate?t('बिलात बक्षीस जमा करा','Credit rebate to bill'):t('पूर्ण अनामत बिलात जमा करा','Credit full anamat to bill')}</button></div></section>`;
  const controls=()=>$$('[data-credit-id]'),save=$('#creditSave'),all=$('#creditAll'),existing=rows.some(f=>f.value!==null&&f.value!==undefined&&Number(f.value)>0);let busy=false;
  function update(){
@@ -4508,7 +4508,8 @@ function renderV479BillingControls(preview,open,selection){
  const {start,end,finalized,isEarly}=selection;
  if(!finalized&&start===open.start&&open.start<=dairyDay()){
   const actions=document.createElement('div');actions.className='actions';
-  if(!isEarly&&dairyDay()<open.end)actions.append(v479Button(t('आजपर्यंतचे खरे बिल','Actual bill through today'),async()=>{state.start=open.start;state.end=dairyDay();await go('billing')},true));
+  if(open.start<open.end&&open.start<=dairyDay()){const date=document.createElement('input');date.type='date';date.min=open.start;date.max=[dairyDay(),billingNextDate(open.end,-1)].sort()[0];date.value=isEarly?end:date.max;date.setAttribute('aria-label',t('अंतिम बिलाची शेवटची तारीख','Early settlement end date'));date.id='v484EarlyEnd';
+   const label=document.createElement('label');label.textContent=t('या तारखेपर्यंतचे खरे बिल','Actual bill through date');label.append(date);actions.append(label,v479Button(t('बिल तपासा','Preview actual bill'),async()=>{if(!date.value||!date.checkValidity())throw Error(t('तारीख तपासा','Check the settlement date'));state.start=open.start;state.end=date.value;await go('billing')},true));}
   actions.append(v479Button(t('चालू टर्म बक्षीस दर','Apply saved Bakshis rates'),applyOpenBakshis),
    v479Button(t('Excel मधून खाती','Import bank accounts'),bulkBankAccounts));host.append(actions);
  }
@@ -4547,13 +4548,13 @@ async function bulkBankAccounts(){
 async function applyOpenBakshis(){
  showModal(t('चालू टर्म दूध दर दुरुस्ती','Correct open-term milk rates'),'<div class="stack" id="openBakshisHost"><p></p><label></label><input id="openBakshisDate" type="date"><div id="openBakshisActions"></div><div id="openBakshisRows"></div></div>');
  const host=$('#openBakshisHost'),date=$('#openBakshisDate'),rows=$('#openBakshisRows');
- host.querySelector('p').textContent=t('जतन केलेले बक्षीस नियम वापरून चालू टर्मचे दर तपासा. आधी पाठवलेले दर वाढल्यास दुरुस्तीचा संदेश जाईल.','Review saved Bakshis settings for the open term. Previously sent rates that increase will receive a correction message.');
+ host.querySelector('p').textContent=t('जतन केलेले बक्षीस नियम वापरून चालू टर्मचे दर तपासा. आधी पाठवलेले दर वाढल्यास दुरुस्तीचा संदेश जाईल.','Review saved Bakshis settings for the open term. Previously sent entries with changed prices or deductions receive a correction message.');
  host.querySelector('label').textContent=t('जतन केलेल्या नियमांची तारीख','Saved settings date');date.value=billingNextDate(dairyDay());date.min=dairyDay();date.max=billingNextDate(dairyDay());
  date.onchange=()=>rows.replaceChildren();
  $('#openBakshisActions').append(v479Button(t('दर तपासा','Preview corrections'),async()=>{
   const settings_date=date.value,r=await post('/api/v2/billing/apply-saved-bakshis',{settings_date});if(!host.isConnected||date.value!==settings_date)return;
   rows.replaceChildren();const p=document.createElement('p');p.textContent=r.start+' – '+r.end+' · '+r.rows+' '+t('नोंदी','entries')+' · +'+money(r.increase);rows.append(p);
-  for(const f of r.farmers)v479Line(rows,f.code+' · '+f.name,f.count+' '+t('नोंदी','entries'),document.createTextNode('+'+money(f.increase)));
+  for(const f of r.farmers)v479Line(rows,f.code+' · '+f.name,f.count+' '+t('नोंदी','entries')+' · '+t('दूध रक्कम फरक','Gross change')+' '+money(f.gross_increase??f.increase)+' · '+t('दिवाळी बक्षीस राखीव फरक','Deferred change')+' '+money(f.held_increase??0),document.createTextNode('+'+money(f.increase)));
   rows.append(v479Button(t('दर लागू करा व दुरुस्ती पाठवा','Apply rates and send corrections'),async()=>{
    if(!confirm(t('शेतकऱ्यांशी ठरलेले दर चालू टर्मला लागू करायचे?','Apply the agreed farmer rates to this open term and notify affected farmers?')))return;
    await post('/api/v2/billing/apply-saved-bakshis',{settings_date,expected_digest:r.digest});closeModal();toast(t('दर लागू झाले','Rates applied'));await go('billing');
@@ -4686,16 +4687,16 @@ function renderSettlementRegister(root,rows){
  root.querySelector('#settlementCopy').onclick=async()=>{const safe=v=>{const x=String(v??'').replace(/[\t\r\n]/g,' ');return /^[=+@-]/.test(x)?"'"+x:x;};const text=[columns.map(label).join('\t'),...matches.map(b=>columns.map((c,i)=>i<3?safe(val(b,c[0])):numeric(b,c[0])??'').join('\t'))].join('\n');try{await navigator.clipboard.writeText(text);toast(t('हिशोब कॉपी झाला','Settlement copied'));}catch(e){alertError(e);}};render();
 }
 
-async function billDetail(id){const bill=state.billing?.bills.find(b=>b.customer_id===Number(id));if(!bill)return;state.billToShare=bill;
+async function billDetail(id){const internal=state.billing?.bills.find(b=>b.customer_id===Number(id));if(!internal)return;const bill=internal.farmer_receipt||internal;state.billToShare=bill;
  if(state.billing?.status==='FINALIZED'){return openReceiptPDF(bill.customer_id,state.billing.period_id);}
  const detail=bill.bill_breakdown;
  if(!detail)throw Error(t('बिलाचा तपशील मिळाला नाही. इंटरनेट जोडून पुन्हा उघडा.','Bill details unavailable. Reopen while online.'));
  const b=detail, layout=DairyAIBillLayout;
  const feed=b.feed_register||[];
  const payable=Number(b.payable);
- showModal(t('दूध बिल','Milk bill'),`<div class="receipt v458-owner-receipt"><div class="receipt-head"><strong>${clean(bill.name)} · ${clean(bill.code)}</strong><p>${clean(bill.start)} — ${clean(bill.end)}</p></div>
+ showModal(t('दूध बिल','Milk bill'),`<div class="receipt v458-owner-receipt"><div class="receipt-head"><strong>${clean(bill.name)} · ${clean(bill.code)}</strong><small>${clean(bill.dairy_name||state.session.dairy.name)}</small><p>${clean(bill.start)} — ${clean(bill.end)}</p></div>
  ${layout.payableSummary(b,bill)}
- ${layout.bakshisSummary(b)}
+
  ${layout.milkTable(bill.milk_lines,bill.start,bill.end)}
  <div class="moneyline"><span>एकूण दूध</span><b>${layout.compact(bill.litres,true)} लि.</b></div>
  ${layout.financeTable(b,bill,false)}
@@ -4767,7 +4768,7 @@ async function reportsPage(){
  $('#view').innerHTML=`<div class="filterbar auto-range"><div class="field"><label for="reportFrom">${t('पासून','From')}</label><input id="reportFrom" type="date" value="${clean(start)}"></div><div class="field"><label for="reportTo">${t('पर्यंत','To')}</label><input id="reportTo" type="date" value="${clean(end)}"></div><button class="btn outline" id="reportTerm">${t('सध्याचा हिशोब','Current term')}</button><p class="date-range-error" id="reportError" hidden></p></div>
  <div class="stats">${stat(t('दूध खरेदी','Milk purchase'),amount(d.milk_purchase??d.milk_cost),'','◉')}${stat(t('दूध विक्री','Milk sales'),amount(d.milk_revenue),'','↗')}${stat(t('पशुखाद्य नफा','Feed margin'),money(d.feed_margin),'','▣')}${stat(t('खर्च','Expenses'),money(d.expenses),'','₹')}</div>
  ${panel(t('व्यवसायाचा अंदाजे नफा','Estimated operating surplus'),`<div class="statvalue ${Number(d.estimated_surplus)<0?'v473-negative':''}">${amount(d.estimated_surplus)}</div>
- <div class="v473-report-breakdown"><span>${t('दूध नफा','Milk margin')} <b>${amount(d.milk_margin)}</b></span><span>${t('बक्षीस','Annual bonus')} <b>${money(d.annual_bonus||0)}</b></span><span>${t('बिलासाठी बक्षीस','Planned bonus')} <b>${money(d.scheduled_bonus||0)}</b></span><span>${t('दर फरक','Rate difference')} <b>${money(d.difference||0)}</b></span></div>
+ <div class="v473-report-breakdown"><span>${t('दूध नफा','Milk margin')} <b>${amount(d.milk_margin)}</b></span><span>${t('बक्षीस','Annual bonus')} <b>${money(d.annual_bonus||0)}</b></span><span>${t('बिलासाठी बक्षीस','Planned bonus')} <b>${money(d.scheduled_bonus||0)}</b></span><span>${t('दर फरक','Rate difference')} <b>${money(d.difference||0)}</b></span><span>${t('नियमित बक्षीस','Regular bonus')} <b>${money(d.immediate_bakshis||0)}</b></span><span>${t('राखीव बक्षीस','Deferred bonus')} <b>${money(d.deferred_bakshis||0)}</b></span><span>${t('निकाली राखीव','Deferred settled')} <b>${money(d.deferred_settled||0)}</b></span><span>${t('वाटप फरक / अतिरिक्त बक्षीस','Payout variance / extra bonus')} <b>${money(d.bonus_payout_variance||0)}</b></span><span>${t('अनामत देय','Anamat due')} <b>${money(d.anamat_due||0)}</b></span><span>${t('अनामत जमा','Anamat collected')} <b>${money(d.anamat_collected||0)}</b></span></div>
  <p class="small-muted">${d.complete?t('अंदाजित नफा · सर्व विक्री व खर्च नोंदवा.','Estimated surplus · record all sales and expenses.'):t('खरेदी व विक्री तपासणी, बाकी दर किंवा बक्षीस तपासा.','Review purchase and sales approvals, pending rates or bonuses.')}</p><div class="notice warn">${t('अनामत आणि उचल नफा नाहीत. जुने बक्षीस वाटप पुन्हा खर्चात मोजलेले नाही.','Anamat and advance balances are not profit. Previously withheld bonus releases are not a new expense.')}</div>`)}
  ${panel(t('दिवसनिहाय हिशोब','Daily breakdown'),`<div class="v473-daily-list">${(d.daily||[]).slice().reverse().map(r=>`<article><header><b>${clean(r.date.split('-').reverse().join('/'))}</b><strong class="${Number(r.estimated_surplus)<0?'v473-negative':''}">${t('निव्वळ','Net')}: ${amount(r.estimated_surplus)}</strong></header><div class="v473-day-metrics"><span>${t('खरेदी','Purchase')}<b>${amount(r.milk_purchase)}</b></span><span>${t('विक्री','Sales')}<b>${amount(r.milk_revenue)}</b></span><span>${t('दूध नफा','Milk margin')}<b>${amount(r.milk_margin)}</b></span><span>${t('बक्षीस','Bonus')}<b>${money(Number(r.annual_bonus)+Number(r.scheduled_bonus))}</b></span></div>${r.pending_prices?`<small>${t('दर बाकी','Pending prices')}</small>`:''}</article>`).join('')}</div>`)}
  ${panel(t('खर्च','Expenses'),`<div class="actions">${btn('＋ '+t('खर्च भरा','Add expense'),'newExpense')}</div>`)}`;

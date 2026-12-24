@@ -22,6 +22,7 @@ def test_center_queue_pending_filter_and_term_corrections(env):
 
     priced = env.post('/api/v3/collections/'+str(first.json()['id'])+'/quality',headers=actors['TESTER'],json={'fat':'4.2','snf':'8.5'})
     assert priced.status_code == 201,priced.text
+    assert env.post('/api/v3/owner/workflow/send',headers=owner,json={'collection_date':'2026-11-12','shift':'morning'}).status_code==200
     term = env.get('/api/v3/owner/term-ledger/milk?start=2026-11-11&end=2026-11-20&q=101',headers=owner)
     assert term.status_code == 200,term.text
     assert len(term.json()['rows']) == 1

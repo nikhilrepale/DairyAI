@@ -45,6 +45,7 @@ class SettlementService:
         self._ignore_distribution = False
         self._anamat_rules = None
         self._segment_cache = {}
+        self._dairy_name = None
 
     def recovery_priority(self):
         if self._recovery_priority is None:
@@ -138,7 +139,7 @@ class SettlementService:
         # Only approved entries contribute. Use frozen per-row amounts and rates.
         milk_rows = self._batch["milk_rows"].get(customer.id, []) if self._batch is not None else self.db.query(ScanRow).join(ScanBatch).filter(
             ScanRow.dairy_id == self.dairy_id, ScanRow.customer_id == customer.id,
-            ScanRow.approved.is_(True), ScanBatch.kind.in_(['milk','MILK_REGISTER']),
+            ScanRow.approved.is_(True), ScanRow.settled_bill_id.is_(None), ScanBatch.kind.in_(['milk','MILK_REGISTER']),
             ScanRow.collection_date.between(start, end)).order_by(ScanRow.collection_date, ScanRow.id).all()
         reconciliation=self.reconciliation(start,end)
         milk_lines = [{
@@ -148,6 +149,8 @@ class SettlementService:
             'scan_row_id': r.id, 'v3_collection_id': None,
             'chart_id': r.rate_chart_id, 'source': 'V2',
             'bakshis_mode': r.bakshis_mode,
+            'bakshis_withheld':str(dec(r.bakshis_withheld)),
+            'modern_deferred':bool(r.bakshis_withheld),
             # Legacy scans have a signed adjustment, not the full rule rate.
             'bakshis_rate': str(r.bakshis_rate) if r.bakshis_rate is not None else (str(r.bakshis_rate_adjustment) if r.bakshis_mode=='IMMEDIATE' and r.bakshis_rate_adjustment and r.bakshis_rate_adjustment>0 else None),
         } for r in milk_rows if r.id not in reconciliation.invalid_legacy_ids]
@@ -157,6 +160,7 @@ class SettlementService:
         litres = sum((dec(r['litres']) for r in milk_lines), Decimal(0))
         milk = sum((cash(r['amount']) for r in milk_lines), ZERO)
         bakshis_held = sum((cash(r.get('bakshis_withheld',0)) for r in milk_lines), ZERO)
+        deferred_held = sum((cash(r.get('bakshis_withheld',0)) for r in milk_lines if r.get('modern_deferred')), ZERO)
         feed_sales = self._batch["feed_sales"].get(customer.id, []) if self._batch is not None else self.db.query(FeedSale).options(selectinload(FeedSale.items).joinedload(FeedSaleItem.product)).filter(
             FeedSale.dairy_id == self.dairy_id, FeedSale.customer_id == customer.id,
             FeedSale.sale_date.between(start,end), FeedSale.voided_at.is_(None)).all()
@@ -173,6 +177,8 @@ class SettlementService:
         profile = self._batch["profiles"].get(customer.id) if self._batch is not None else self.db.query(FarmerMasterProfile).filter_by(
             dairy_id=self.dairy_id, farmer_id=customer.id).first()
         anamat, anamat_rate_details = self._anamat_for_lines(profile, milk_lines, customer.id)
+        for line, detail in zip(milk_lines,anamat_rate_details):
+            line['anamat_due']=detail['amount']
         anamat_rate = cash(anamat / litres) if litres > ZERO else ZERO
 
         from .billing_segments import segment_info, prior_segment_litres, is_early_segment
@@ -236,7 +242,7 @@ class SettlementService:
             from .settlement_credits import drafts
             credit_rows = [r for r in drafts(self.db,self.dairy_id,start,end) if r.customer_id==customer.id]
         prior_reserve = (self._batch["bakshis_balances"] if self._batch is not None else reserve_balances(self.db,self.dairy_id,start)).get(customer.id,ZERO)
-        available_bakshis = max(ZERO,cash(prior_reserve + bakshis_held))
+        available_bakshis = max(ZERO,cash(prior_reserve + bakshis_held - deferred_held))
         bakshis_release = next((cash(r.value) for r in credit_rows if r.kind=='BAKSHIS'), ZERO)
         if bakshis_release > available_bakshis:
             raise SettlementIssue('BAKSHIS_SHORTFALL',customer,self._center_name(customer.center_id),
@@ -295,9 +301,12 @@ class SettlementService:
         else:
             difference_rate = ZERO
 
+        if self._dairy_name is None:
+            self._dairy_name = self.db.query(Dairy.name).filter_by(id=self.dairy_id).scalar()
         return {
             'customer_id':customer.id, 'code':customer.code,'name':customer.name,
             'center_id':customer.center_id, 'center_name':self._center_name(customer.center_id),
+            'dairy_name':self._dairy_name,
             'payout_method': customer.payout_method,
             'phone':customer.phone,'start':iso(start),'end':iso(end),
             'litres':str(litres),'eligible_milk_litres':str(litres),'milk_amount':str(cash(milk)), 'milk_lines':milk_lines,
@@ -307,7 +316,7 @@ class SettlementService:
             'difference_rate':str(difference_rate),
             'difference_amount':str(difference_amount),'rebate_amount':str(rebate_amount),
             'anamat_distribution':str(distribution),'scheduled_rebate':str(scheduled_rebate-bakshis_release),
-            'bakshis_withheld':str(bakshis_held),'bakshis_release':str(bakshis_release),'bakshis_available':str(available_bakshis),'bakshis_balance':str(available_bakshis-bakshis_release),'other_earnings':str(ZERO),'feed_amount':str(recovered('feed')),'feed_purchase_amount':str(cash(feed)),'feed_lines':feed_lines,
+            'bakshis_withheld':str(bakshis_held),'bakshis_deferred_current':str(deferred_held),'bakshis_release':str(bakshis_release),'bakshis_available':str(available_bakshis),'bakshis_balance':str(available_bakshis-bakshis_release),'other_earnings':str(ZERO),'feed_amount':str(recovered('feed')),'feed_purchase_amount':str(cash(feed)),'feed_lines':feed_lines,
             'feed_deduction':str(recovered('feed')),
             'advance_principal':str(cash(principal_total)),'advance_installment':str(cash(principal_total)),
             'advance_interest':str(cash(interest_total)),
@@ -337,7 +346,7 @@ class SettlementService:
             data[name] = grouped
         group("milk_rows", self.db.query(ScanRow).join(ScanBatch).filter(
             ScanRow.dairy_id == self.dairy_id,
-            ScanRow.approved.is_(True), ScanBatch.kind.in_(['milk','MILK_REGISTER']),
+            ScanRow.approved.is_(True), ScanRow.settled_bill_id.is_(None), ScanBatch.kind.in_(['milk','MILK_REGISTER']),
             ScanRow.collection_date.between(start, end)).order_by(ScanRow.collection_date, ScanRow.id).all(), "customer_id")
         group("feed_sales", self.db.query(FeedSale).options(selectinload(FeedSale.items).joinedload(FeedSaleItem.product)).filter(
             FeedSale.dairy_id == self.dairy_id,

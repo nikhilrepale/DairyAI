@@ -17,7 +17,7 @@ HEADERS = (
     'Total Earnings','Total Deductions','Final Payable','Amount to Pay','Unpaid Deductions','Remaining Advance','Opening Overdue','Ghasara Litres','Ghasara Deduction',
     'Feed Purchases','Feed Outstanding','Interest Outstanding','Anamat Outstanding','Ghasara Outstanding',
     'App Fee Outstanding','Management Outstanding','Rate Difference Outstanding','Other Outstanding','Legacy Outstanding',
-    'Total Outstanding','Rate Difference Recovered','Legacy Recovered'
+    'Total Outstanding','Rate Difference Recovered','Legacy Recovered','Deferred Bakshis Deduction','Legacy Bakshis Release'
 )
 FIELDS = (
     'code','name','center_name',None,None,'litres','milk_amount','anamat_amount','anamat_rate',
@@ -25,7 +25,7 @@ FIELDS = (
     'application_charges','management_deduction','other_deductions','total_earnings','total_deductions','payable','payout',
     'carry_forward','advance_outstanding_after','opening_carry_forward','ghasara_litres','ghasara_amount',
     'feed_purchase_amount','due:feed','due:advance_interest','due:anamat','due:ghasara','due:platform_fee',
-    'due:management','due:rate_difference','due:other','due:legacy','outstanding_total','rate_difference_recovered','legacy_recovered'
+    'due:management','due:rate_difference','due:other','due:legacy','outstanding_total','rate_difference_recovered','legacy_recovered','bakshis_withheld','bakshis_release'
 )
 
 

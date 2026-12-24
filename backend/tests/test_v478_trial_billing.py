@@ -60,12 +60,12 @@ def test_three_days_pdf_excel_and_no_posting(fx,trial_day,tmp_path):
     out=trial_bill(req,ctx,db)
     assert out['can_export'],out
     a,b=out['bills']
-    assert D(a['milk_amount'])==1260 and D(a['anamat_amount'])==60 and D(a['difference_amount'])==15
+    assert D(a['milk_amount'])==1305 and D(a['anamat_amount'])==60 and D(a['difference_amount'])==15
     assert D(a['difference_rate'])==D('0.50') and D(a['payable'])==1215
     assert D(b['milk_amount'])==1305 and D(b['anamat_amount'])==0 and D(b['payable'])==1305
     assert D(b['trial_original_milk_amount'])==1260 and D(b['trial_milk_price_change'])==45
     assert all(D(r['rate'])==D('43.50') for r in b['milk_lines'])
-    assert D(a['bakshis_withheld'])==0
+    assert D(a['bakshis_withheld'])==45
     export=req.model_copy(update={'expected_digest':out['digest']})
     pdf=trial_bill(export,ctx,db,format='pdf')
     xlsx=trial_bill(export,ctx,db,format='xlsx')

@@ -31,7 +31,7 @@ def milk_days(db, dairy_id: int, start: date, end: date):
                 item[f'{side}_{metric}_sum'] += qty * dec(reading)
                 item[f'{side}_{metric}_litres'] += qty
 
-    def add(day, fid, rid, shift, qty, amount, fat, snf):
+    def add(day, fid, rid, shift, qty, amount, fat, snf, kind, mode, premium, held):
         item = days[day]
         if amount is None:
             item['pending_prices'] += 1
@@ -44,22 +44,24 @@ def milk_days(db, dairy_id: int, start: date, end: date):
         item['purchase_shifts'].add(shift)
         quality(item,'incoming',qty,fat,snf)
         item['lines'].append((fid, dict(date=day.isoformat(), scan_row_id=rid,
-                                      litres=qty, amount=dec(amount))))
+                                      litres=qty, amount=dec(amount), milk_type=kind,
+                                      immediate_bakshis=cash(qty*dec(premium)) if mode=='IMMEDIATE' else ZERO,
+                                      deferred_bakshis=cash(held))))
 
     legacy = (db.query(ScanRow.id, ScanRow.collection_date, ScanRow.customer_id, ScanRow.session,
                        ScanRow.milk_type, ScanRow.quantity, ScanRow.calculated_amount, ScanRow.fat,
-                       ScanRow.snf, ScanRow.approved)
+                       ScanRow.snf, ScanRow.bakshis_mode, ScanRow.bakshis_rate, ScanRow.bakshis_withheld, ScanRow.approved)
               .join(ScanBatch, and_(ScanBatch.id == ScanRow.batch_id, ScanBatch.dairy_id == dairy_id))
               .filter(ScanRow.dairy_id == dairy_id, ScanRow.approval_status!='deleted',
                       ScanBatch.kind.in_(['milk', 'MILK_REGISTER']),
                       ScanRow.collection_date.between(start,end)).all())
     existing = {key(day,fid,shift,kind) for _,day,fid,shift,kind,*tail in legacy if tail[-1] and fid is not None}
     ambiguous = {(day,fid) for _,day,fid,shift,kind,*tail in legacy if tail[-1] and fid is not None and (not shift or not kind)}
-    for rid,day,fid,shift,kind,qty,amount,fat,snf,approved in legacy:
+    for rid,day,fid,shift,kind,qty,amount,fat,snf,mode,premium,held,approved in legacy:
         if not approved or fid is None:
             days[day]['pending_purchase'] += 1
             continue
-        add(day,fid,rid,shift,qty,amount,fat,snf)
+        add(day,fid,rid,shift,qty,amount,fat,snf,kind,mode,premium,held)
     rows = (db.query(V3MilkCollection, V3MilkValuation, V3MilkQualityTest)
             .outerjoin(V3MilkValuation, and_(V3MilkValuation.collection_id == V3MilkCollection.id,
                                              V3MilkValuation.dairy_id == dairy_id))
@@ -80,7 +82,7 @@ def milk_days(db, dairy_id: int, start: date, end: date):
             if row.state!='PRICED' or valuation is None or test is None:
                 item['pending_prices'] += 1
             continue
-        add(day,fid,row.id,shift,row.quantity_litres,valuation.amount,test.fat,test.snf)
+        add(day,fid,row.id,shift,row.quantity_litres,valuation.amount,test.fat,test.snf,kind,valuation.bakshis_mode,valuation.bakshis_rate,valuation.bakshis_withheld)
     sales = db.query(MilkDispatch).filter(
         MilkDispatch.dairy_id==dairy_id, MilkDispatch.voided_at.is_(None),
         MilkDispatch.dispatch_date.between(start,end)).all()

@@ -33,8 +33,9 @@ def _snapshot_with_payable_words(snapshot):
     data = dict(snapshot or {})
     amount = data.get('final_payable', data.get('payable', 0))
     data.setdefault('payable_in_words', marathi_rupees(amount))
-    from ..services.bill_presentation import bill_breakdown
+    from ..services.bill_presentation import bill_breakdown, farmer_bill
     data['bill_breakdown'] = bill_breakdown(data)
+    data['farmer_receipt'] = farmer_bill(data)
     return data
 
 class DateRange(BaseModel):
@@ -639,7 +640,21 @@ def finalize_billing(body:FinalizeBillingIn,context:OwnerDep,db:Session=Depends(
         bills.append(bill)
     db.add_all(bills)
     db.flush()
+    from ..models import V3MilkCollection
     for item, bill in zip(preview['bills'], bills):
+        # Link each newly settled entry to exactly one actual bill, under the
+        # same dairy lock and transaction as the frozen financial postings.
+        for model, id_key, farmer_key in ((ScanRow,'scan_row_id','customer_id'),
+                                         (V3MilkCollection,'v3_collection_id','farmer_id')):
+            ids=[line[id_key] for line in item['milk_lines'] if line.get(id_key) is not None]
+            for offset in range(0,len(ids),400):
+                chunk=ids[offset:offset+400]
+                linked=db.query(model).filter(model.dairy_id==context.dairy.id,
+                    getattr(model,farmer_key)==item['customer_id'],model.id.in_(chunk),
+                    model.settled_bill_id.is_(None),model.collection_date.between(body.start,body.end)).update(
+                    {model.settled_bill_id:bill.id},synchronize_session=False)
+                if linked!=len(chunk):
+                    raise HTTPException(409,'Milk already settled or changed; refresh the bill')
         # Dairy policy: finalized CASH bills are assumed settled automatically.
         # This audit record does not mean the software physically handed over cash.
         # Do not post another LedgerEntry: deductions and net payable are already
@@ -672,8 +687,12 @@ def finalize_billing(body:FinalizeBillingIn,context:OwnerDep,db:Session=Depends(
             queue_post(item['customer_id'],'milk_difference_adjustment',
                 actual_difference,f'Per-litre adjustment for bill #{bill.id}',
                 f'bill-{bill.id}-difference',body.end)
-        if dec(item.get('bakshis_withheld')):
-            queue_post(item['customer_id'],'bakshis_withheld',-dec(item['bakshis_withheld']),
+        modern_deferred=dec(item.get('bakshis_deferred_current'))
+        if modern_deferred:
+            queue_post(item['customer_id'],'bakshis_deferred',-modern_deferred,
+                'Diwali bonus held in milk settlement',f'bill-{bill.id}-diwali-held',body.end)
+        if dec(item.get('bakshis_withheld'))-modern_deferred:
+            queue_post(item['customer_id'],'bakshis_withheld',-(dec(item['bakshis_withheld'])-modern_deferred),
                 'Deferred bonus held in milk settlement',f'bill-{bill.id}-bakshis-held',body.end)
         if dec(item.get('bakshis_release')):
             queue_post(item['customer_id'],'bakshis_release',dec(item['bakshis_release']),
@@ -1094,6 +1113,16 @@ class ManualMilkIn(BaseModel):
 @router.post('/milk/manual',status_code=201)
 def manual_milk(body:ManualMilkIn,context:OwnerManagerDep,db:Session=Depends(get_db)):
     from ..services.rate_charts import MilkRateCalculationService
+    from ..services.sync_receipts import lock_dairy_for_collection
+    from ..models import V3MilkCollection
+    lock_dairy_for_collection(db,context.dairy.id)
+    if db.query(BillingPeriod.id).filter(BillingPeriod.dairy_id==context.dairy.id,
+            BillingPeriod.status=='FINALIZED', BillingPeriod.start_date<=body.collection_date,
+            BillingPeriod.end_date>=body.collection_date).first():
+        raise HTTPException(409,'Milk date belongs to a finalized bill')
+    if db.query(V3MilkCollection.id).filter_by(dairy_id=context.dairy.id,farmer_id=body.customer_id,
+            collection_date=body.collection_date,shift=body.session,milk_type=body.milk_type).first():
+        raise HTTPException(409,'Milk already exists in the review register')
     customer=db.query(Customer).filter_by(dairy_id=context.dairy.id,id=body.customer_id,active=True).first()
     if customer is None:raise HTTPException(404,'Farmer not found')
     duplicate=db.query(ScanRow).join(ScanBatch).filter(
@@ -1121,6 +1150,13 @@ def manual_milk(body:ManualMilkIn,context:OwnerManagerDep,db:Session=Depends(get
     LedgerService(db,context.dairy.id).post(customer.id,'milk_credit',row.amount,
         f'Milk {body.quantity}L · FAT {body.fat} · SNF {body.snf}',
         f'milk-batch-{batch.id}-row-{row.id}',body.collection_date)
+    from ..services.milk_display import farmer_milk_message
+    note=V3Notification(dairy_id=context.dairy.id,farmer_id=customer.id,kind='MILK_CONFIRMED',
+        title='दूध नोंद',message=farmer_milk_message(db,context.dairy.id,customer.id,
+        body.collection_date,body.session,body.milk_type,body.quantity,body.fat,body.snf,
+        row.rate_per_litre,row.amount,row.bakshis_withheld,row.bakshis_rate))
+    db.add(note);db.flush()
+    db.add(V3OutboxEvent(dairy_id=context.dairy.id,notification_id=note.id,event_type=note.kind))
     record_audit(db,context.dairy.id,context.user.id,'manual_milk_approved','scan_row',row.id,
         {'rate':str(row.rate_per_litre),'amount':str(row.amount)})
     db.commit()
@@ -1137,6 +1173,8 @@ def correct_approved_milk(row_id:int, body:CorrectApprovedMilkIn,
     """Audit an unbilled correction; append ledger adjustments, never rewrite ledger history."""
     from ..services.rate_charts import MilkRateCalculationService
     from sqlalchemy.orm.exc import StaleDataError
+    from ..services.sync_receipts import lock_dairy_for_collection
+    lock_dairy_for_collection(db,context.dairy.id)
     row=db.query(ScanRow).join(ScanBatch).filter(
         ScanRow.id==row_id, ScanRow.dairy_id==context.dairy.id,
         ScanRow.approved.is_(True), ScanBatch.kind.in_(['milk','MILK_REGISTER'])
@@ -1275,7 +1313,7 @@ def credit_register(kind:Literal['ANAMAT','REBATE','BAKSHIS'],start:date,end:dat
         from ..services.bakshis import reserve_balances
         amounts=reserve_balances(db,did,start)
         for fid,lines in SettlementService(db,did).reconciliation(start,end).lines_by_farmer.items():
-            amounts[fid]=cash(amounts.get(fid,ZERO)+sum((dec(line.get('bakshis_withheld')) for line in lines),ZERO))
+            amounts[fid]=cash(amounts.get(fid,ZERO)+sum((dec(line.get('bakshis_withheld')) for line in lines if not line.get('modern_deferred')),ZERO))
     if kind=='REBATE':
         amounts=eligible_totals(db,did,date(1900,1,1),end)
     rows=[]
@@ -1289,6 +1327,9 @@ def credit_register(kind:Literal['ANAMAT','REBATE','BAKSHIS'],start:date,end:dat
             row={'id':f.id,'code':f.code,'name':f.name,'available':str(available),'value':saved.get(f.id)}
             if kind=='REBATE':
                 row['center_name']=centers.get(f.center_id,'')
+                from ..services.settlement_credits import eligible, deferred_liability
+                legacy,v3,_,_=eligible(db,did,f.id,end)
+                row['deferred_amount']=str(deferred_liability(db,did,legacy,v3))
             rows.append(row)
     return {'rows':rows,'start':str(start),'end':str(end)}
 

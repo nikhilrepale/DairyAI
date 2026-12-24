@@ -66,7 +66,7 @@ test('V447 preserves recorded precision, extra milk types and general broadcasts
   const html=vm.runInContext('milkRegister([{date:"2026-12-01",session:"morning",milk_type:"cow",litres:"23.500",fat:"3.500",snf:"8.500",rate:"41.1250",amount:"966.44"},{date:"2026-12-01",session:"morning",milk_type:"buffalo",litres:"1.125",fat:"5.500",snf:"8.700",rate:"51",amount:"57.38"}],"2026-12-01","2026-12-10")',c);
   assert.match(html,/23\.5/);
   assert.doesNotMatch(html,/23\.500/);
-  assert.match(html,/41\.125/);
+  assert.match(html,/41\.13/);
   assert.match(html,/1\.125/);
   assert.match(html,/rowspan="2"/);
   assert.match(html,/म्हैस/);

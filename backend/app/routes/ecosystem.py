@@ -338,10 +338,11 @@ def approve_quality(collection_id: int, body: QualityIn, context: QualityRole, d
         )
         db.add(valuation)
         collection.state = 'PRICED'
-        collection.delivery_state = 'SENT'  # legacy immediate-notification API
+        collection.delivery_state = 'READY' if context.membership.role=='TESTER' else 'SENT'
         collection.version += 1
-        notify(db, context, collection, 'QUALITY_CONFIRMED', 'दुधाची गुणवत्ता तपासली',
-               __import__('app.services.milk_display',fromlist=['milk_message']).milk_message(collection.collection_date,collection.shift,collection.quantity_litres,body.fat,body.snf,rate,amount))
+        if collection.delivery_state=='SENT':
+            notify(db, context, collection, 'QUALITY_CONFIRMED', 'दुधाची गुणवत्ता तपासली',
+               __import__('app.services.milk_display',fromlist=['farmer_milk_message']).farmer_milk_message(db,context.dairy.id,collection.farmer_id,collection.collection_date,collection.shift,collection.milk_type,collection.quantity_litres,body.fat,body.snf,rate,amount,valuation.bakshis_withheld,valuation.bakshis_rate))
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -361,7 +362,7 @@ def day_summary(
     totals = db.query(
         func.count(V3MilkCollection.id),
         func.coalesce(func.sum(V3MilkCollection.quantity_litres), 0),
-        func.coalesce(func.sum(V3MilkValuation.amount), 0),
+        func.coalesce(func.sum(case((V3MilkCollection.delivery_state == 'SENT',V3MilkValuation.amount),else_=0)), 0),
         func.coalesce(func.sum(case((V3MilkCollection.state == 'RECEIVED', 1), else_=0)), 0),
     ).select_from(V3MilkCollection).outerjoin(
         V3MilkValuation, V3MilkValuation.collection_id == V3MilkCollection.id
@@ -438,8 +439,36 @@ def list_collections(
             V3Notification.dairy_id == context.dairy.id, V3Notification.farmer_id == f_id,
             V3Notification.collection_id.in_([r['id'] for r in result]),
             V3Notification.kind.like('MILK_CORRECTED%')).distinct().all()}
-        for row in result:
+        from ..services.settlements import SettlementService, cash, dec
+        from ..models import FarmerMasterProfile
+        service=SettlementService(db,context.dairy.id)
+        profile=db.query(FarmerMasterProfile).filter_by(dairy_id=context.dairy.id,farmer_id=f_id).first()
+        links={c.settled_bill_id for c,_,_ in rows if c.settled_bill_id}
+        frozen={b.id:b.snapshot for b in db.query(CustomerBill).filter(
+            CustomerBill.dairy_id==context.dairy.id,CustomerBill.customer_id==f_id,CustomerBill.id.in_(links)).all()} if links else {}
+        # Keep historical receipts unchanged; an older bill without line-level
+        # allocation data must not be reinterpreted with a current Anamat rule.
+        closed=db.query(BillingPeriod.start_date,BillingPeriod.end_date).filter(
+            BillingPeriod.dairy_id==context.dairy.id,BillingPeriod.status=='FINALIZED',
+            BillingPeriod.end_date>=start,BillingPeriod.start_date<=end).all()
+        for row,(record,_,valuation) in zip(result,rows):
             row['corrected'] = row['id'] in corrected
+            if not valuation:continue
+            if record.settled_bill_id:
+                line=next((x for x in frozen.get(record.settled_bill_id,{}).get('milk_lines',[])
+                           if x.get('v3_collection_id')==record.id),{})
+                anamat=line.get('anamat_due')
+            elif any(a<=record.collection_date<=b for a,b in closed):
+                anamat=None
+            else:
+                anamat=service._anamat_for_lines(profile,[{'date':str(record.collection_date),
+                    'litres':row['litres'],'milk_type':record.milk_type}],f_id)[0]
+            if anamat is not None:
+                row['anamat_due']=str(cash(anamat))
+                row['milk_net_estimate']=str(cash(valuation.amount-dec(valuation.bakshis_withheld)-dec(anamat)))
+            from ..services.bill_presentation import farmer_milk_line
+            projected=farmer_milk_line(dict(row,bakshis_rate=valuation.bakshis_rate))
+            row.clear();row.update(projected)
     return {'rows': result,
             'count': len(rows), 'next_cursor': rows[-1][0].id if more else None}
 
@@ -677,6 +706,8 @@ def _notice_correction(audits, kind):
             reason = d.get('reason') or reason
     if first is None or last is None:
         return None
+    from ..services.bill_presentation import farmer_milk_line
+    first,last=farmer_milk_line(first),farmer_milk_line(last)
     keys = ('litres','fat','snf','rate','amount')
     return {'version': revision, 'before': {k:first.get(k) for k in keys},
             'after': {k:last.get(k) for k in keys}, 'reason':reason}
@@ -743,7 +774,10 @@ def notification_entry(notification_id: int, context: EcosystemDep,
     correction = _notice_correction(
         _correction_audits(db, context.dairy.id, farmer_id, [row.id]).get(row.id, []),
         note.kind) if _notice_revision(note.kind) is not None else None
-    return {'notification_id': note.id, 'collection': collection_json(row, quality, valuation),
+    from ..services.bill_presentation import farmer_milk_line
+    shown=collection_json(row, quality, valuation)
+    if valuation: shown=farmer_milk_line(dict(shown,bakshis_rate=valuation.bakshis_rate))
+    return {'notification_id': note.id, 'collection': shown,
             'correction': correction,
             'quantity_warning': warning_for(baseline, row.quantity_litres),
             'edited': row.version > 1}
@@ -763,6 +797,7 @@ def farmer_bills(context: EcosystemDep, start: date = Query(...),
 
 
 def _farmer_bills_for_range(dairy_id, farmer_id, start, end, db):
+    from ..services.settlements import dec
     """Return only finalized snapshots wholly contained in an authorized range."""
     records = (db.query(CustomerBill, BillingPeriod)
                .join(BillingPeriod, BillingPeriod.id == CustomerBill.period_id)
@@ -775,7 +810,7 @@ def _farmer_bills_for_range(dairy_id, farmer_id, start, end, db):
                .order_by(BillingPeriod.start_date.desc(), CustomerBill.id.desc()).all())
     return [{'id': b.id, 'period_id': p.id,
                        'start': p.start_date.isoformat(), 'end': p.end_date.isoformat(),
-                       'milk_amount': str(b.milk_amount),
+                       'milk_amount': str(b.milk_amount-dec(b.snapshot.get('bakshis_withheld'))),
                        'feed_amount': str(b.feed_amount),
                        'advance_principal': str(b.advance_principal),
                        'advance_interest': str(b.advance_interest),
@@ -788,12 +823,12 @@ def _bill_snapshot_with_words(snapshot):
     data = dict(snapshot or {})
     amount = data.get('final_payable', data.get('payable', 0))
     data.setdefault('payable_in_words', marathi_rupees(amount))
-    from ..services.bill_presentation import bill_breakdown
-    data['bill_breakdown'] = bill_breakdown(data)
-    return data
+    from ..services.bill_presentation import farmer_bill
+    return farmer_bill(data)
 
 
 def _latest_farmer_bill_before(dairy_id, farmer_id, before, db):
+    from ..services.settlements import dec
     record = (db.query(CustomerBill, BillingPeriod)
               .join(BillingPeriod, BillingPeriod.id == CustomerBill.period_id)
               .filter(CustomerBill.dairy_id == dairy_id,
@@ -807,7 +842,7 @@ def _latest_farmer_bill_before(dairy_id, farmer_id, before, db):
     bill, period = record
     return {'id': bill.id, 'period_id': period.id,
             'start': period.start_date.isoformat(), 'end': period.end_date.isoformat(),
-            'milk_amount': str(bill.milk_amount), 'payable': str(bill.payable),
+            'milk_amount': str(bill.milk_amount-dec(bill.snapshot.get('bakshis_withheld'))), 'payable': str(bill.payable),
             'snapshot': _bill_snapshot_with_words(bill.snapshot)}
 
 
@@ -872,7 +907,7 @@ def farmer_summary(context: EcosystemDep, start: date, end: date, db: Session = 
     farmer_id = farmer_scope(context, db)
     aggregates = db.query(
         func.coalesce(func.sum(V3MilkCollection.quantity_litres), 0),
-        func.coalesce(func.sum(V3MilkValuation.amount), 0),
+        func.coalesce(func.sum(V3MilkValuation.amount-func.coalesce(V3MilkValuation.bakshis_withheld,0)), 0),
         func.count(V3MilkCollection.id),
     ).select_from(V3MilkCollection).outerjoin(
         V3MilkValuation, V3MilkValuation.collection_id == V3MilkCollection.id

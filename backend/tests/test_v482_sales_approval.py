@@ -94,8 +94,7 @@ def test_frozen_bakshis_bill_notes_are_not_new_credits():
                      {'litres':'30','bakshis_mode':'DEFERRED','bakshis_rate':'1.50'}],
        'milk_amount':'1695','anamat_amount':'60','total_earnings':'1695','total_deductions':'60','payable':'1635'}
     r=bill_breakdown(b)
-    assert '₹15.00' in r['bakshis_notes'][0] and 'वेगळी जमा नाही' in r['bakshis_notes'][0]
-    assert '30 लि.' in r['bakshis_notes'][1] and 'दिवाळीला' in r['bakshis_notes'][1]
+    assert not r['bakshis_notes'] and not r['bakshis_cards']
     assert r['credit_detail_difference']=='0' and r['deduction_detail_difference']=='0'
     assert r['payable']=='1635'
     assert not bill_breakdown({'milk_lines':[{'litres':'10'}]})['bakshis_notes']

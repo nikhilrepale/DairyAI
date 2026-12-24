@@ -13,6 +13,44 @@ def display_date(value):
     return date.fromisoformat(str(value)).strftime('%d-%m-%Y')
 
 
+def farmer_milk_line(line):
+    """Read-only farmer representation of a frozen gross valuation.
+
+    Diwali money is not regular-bill milk earnings. Subtract the stored
+    withholding from the stored amount exactly once, never a live rate.
+    """
+    result=dict(line)
+    held=dec(result.pop('bakshis_withheld',0))
+    premium=result.pop('bakshis_rate',None)
+    if held:
+        qty=dec(result.get('litres'))
+        if qty<=ZERO:
+            raise ValueError('Invalid frozen milk quantity')
+        result['amount']=str(dec(result.get('amount'))-held)
+        # Old snapshots may lack the full premium. Derive only from their
+        # frozen cash amount and quantity, never current configuration.
+        result['rate']=str(dec(result.get('rate'))-(dec(premium) if premium is not None else held/qty))
+    for key in ('bakshis_mode','bakshis_rate_adjustment','modern_deferred','chart_id'):
+        result.pop(key,None)
+    return result
+
+
+def farmer_bill(snapshot):
+    """Project a farmer receipt; never alter its original payable or ledger."""
+    b=dict(snapshot or {})
+    held=dec(b.get('bakshis_withheld'))
+    b['milk_lines']=[farmer_milk_line(r) for r in b.get('milk_lines',[])]
+    if held:
+        for key in ('milk_amount','total_earnings','total_deductions'):
+            if b.get(key) is not None:b[key]=str(dec(b[key])-held)
+    for k in ('bakshis_withheld','bakshis_deferred_current','bakshis_available','bakshis_balance',
+              'bakshis_cards','bakshis_notes','bill_breakdown','farmer_receipt'):
+        b.pop(k,None)
+    # Rebuild from displayed figures, leaving final payable unchanged.
+    b['bill_breakdown']=bill_breakdown(b)
+    return b
+
+
 def calendar_days(start, end, lines):
     first, last = date.fromisoformat(str(start)), date.fromisoformat(str(end))
     if last < first or (last - first).days > 366:
@@ -135,11 +173,11 @@ def bill_breakdown(b):
     carry, other, unknown = deduction_parts(b)
     recovery = b.get('recovery') or {}
     modern = recovery.get('version') == 458
-    credits = [('दूध जमा', b.get('milk_amount')), ('दर फरक जमा', max(ZERO, diff)),
+    credits = [('दूध रक्कम', b.get('milk_amount')), ('दर फरक जमा', max(ZERO, diff)),
                ('वार्षिक परतावा', year_end), ('बक्षीस', special),
                ('अनामत वितरण', b.get('anamat_distribution')), ('इतर जमा', b.get('other_earnings'))]
     debits = [('लिटर घट ('+short_number(b.get('ghasara_litres'))+' लि.)', b.get('ghasara_amount')),
-              ('अनामत', b.get('anamat_amount')), ('उचल हप्ता', b.get('advance_principal')),
+              ('अनामत कपात', b.get('anamat_amount')), ('उचल हप्ता', b.get('advance_principal')),
               ('उचल व्याज', b.get('advance_interest')),
               ('ॲप शुल्क', b.get('platform_fee_collected', b.get('application_charges'))),
               ('पशुखाद्य', b.get('feed_amount')), ('मागील बाकी', carry),
@@ -164,6 +202,7 @@ def bill_breakdown(b):
                 if not due:
                     continue
                 row_label = ('मागील '+label+' बाकी') if origin=='old' and category!='legacy' else label
+                if category=='anamat' and origin=='new': label='अनामत कपात'
                 if category=='anamat' and origin=='new':
                     rates={dec(r['rate']) for r in b.get('anamat_rate_details',[])}
                     if len(rates)==1:
@@ -176,7 +215,7 @@ def bill_breakdown(b):
         debits = [(r['label'],r['recovered']) for r in finance_deductions]
         unknown = False
     if dec(b.get('bakshis_withheld')):
-        debits.append(('बक्षीस जमा (वर्षाअखेरीस)',b['bakshis_withheld']))
+        debits.append(('दिवाळी बक्षीस राखीव',b['bakshis_withheld']))
     credits = [(label, dec(value)) for label, value in credits if dec(value)]
     debits = [(label, dec(value)) for label, value in debits if dec(value)]
     computed_credit = sum((value for _, value in credits), ZERO)
@@ -184,6 +223,7 @@ def bill_breakdown(b):
     credit_total = dec(b['total_earnings']) if b.get('total_earnings') is not None else computed_credit
     debit_total = dec(b['total_deductions']) if b.get('total_deductions') is not None else computed_debit
     payable = dec(b.get('final_payable', b.get('payable')))
+    milk_anamat = dec(recovery['categories']['anamat']['new_recovered']) if modern else dec(b.get('anamat_amount'))
     breakdown = {
         'version': 458 if modern else 448, 'legacy_unknown_deduction': unknown,
         'credits': [[label, str(value)] for label, value in credits],
@@ -192,8 +232,11 @@ def bill_breakdown(b):
         'credit_detail_difference': str(credit_total-computed_credit),
         'deduction_detail_difference': str(debit_total-computed_debit),
         'feed_register': feed_register(b),
-        'bakshis_notes': bakshis_notes(b),
-        'bakshis_cards': bakshis_cards(b),
+        'bakshis_notes': [],
+        'bakshis_cards': [],
+        'milk_summary_visible':bool(dec(b.get('bakshis_withheld'))),
+        'milk_net': str(dec(b.get('milk_amount'))-milk_anamat-dec(b.get('bakshis_withheld'))),
+        'milk_deductions': str(milk_anamat+dec(b.get('bakshis_withheld'))),
         'payable': str(payable), 'net_difference': str(payable-(credit_total-debit_total)),
     }
 
@@ -220,7 +263,7 @@ def bill_breakdown(b):
             finance_deductions.append({'label':'बिलाची बाकी (जुना तपशील)','due':'0','recovered':'0','outstanding':str(legacy_due)})
     if modern and dec(b.get('bakshis_withheld')):
         withheld = str(dec(b['bakshis_withheld']))
-        finance_deductions.append({'label':'बक्षीस जमा (वर्षाअखेरीस)', 'due':withheld, 'recovered':withheld,'outstanding':'0','category':'bakshis_withheld'})
+        finance_deductions.append({'label':'दिवाळी बक्षीस राखीव', 'due':withheld, 'recovered':withheld,'outstanding':'0','category':'bakshis_withheld'})
     breakdown['finance_deductions'] = finance_deductions
     breakdown['total_outstanding'] = str(outstanding)
     breakdown['receipt_rows'] = receipt_summary(breakdown)
@@ -248,7 +291,7 @@ def receipt_summary(b):
         for label, value in items:
             if kind == 'deduction' and not label.endswith('कपात'):
                 label += ' कपात'
-            elif kind == 'credit' and not label.endswith('जमा'):
+            elif kind == 'credit' and not label.endswith(('जमा','रक्कम')):
                 label += ' जमा'
             rows.append({'label':label,'value':value,'kind':kind})
         if len(items) != 1 or dec(b[gap]):

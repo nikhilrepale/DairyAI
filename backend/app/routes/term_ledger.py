@@ -26,6 +26,7 @@ from ..models import (
 )
 from ..security import OwnerManagerDep, OwnerDep
 from ..services.audit import record_audit
+from ..services.bill_presentation import farmer_milk_line
 from ..services.rate_charts import RateChartError, RateChartService
 from .ecosystem import notify
 from ..services.feed_notifications import notify_feed
@@ -245,8 +246,9 @@ def cancel_milk(db,ctx,row,farmer,quality,valuation,reason,commit=True):
     db.query(V3Notification).filter_by(dairy_id=ctx.dairy.id,collection_id=row.id).update(
         {'collection_id':None},synchronize_session=False)
     if row.delivery_state=='SENT':
+        shown=farmer_milk_line(dict(before,bakshis_withheld=valuation.bakshis_withheld if valuation else 0,bakshis_rate=valuation.bakshis_rate if valuation else None))
         note=V3Notification(dairy_id=ctx.dairy.id,farmer_id=row.farmer_id,kind='MILK_CANCELLED',
-            title='दूध नोंद रद्द केली',message=f'{row.collection_date} · {row.shift} · {row.quantity_litres} L · ₹{valuation.amount if valuation else 0} रद्द')
+            title='दूध नोंद रद्द केली',message=f'{row.collection_date} · {row.shift} · {row.quantity_litres} L · ₹{shown['amount'] if valuation else 0} रद्द')
         db.add(note);db.flush()
         db.add(V3OutboxEvent(dairy_id=ctx.dairy.id,notification_id=note.id,event_type='MILK_CANCELLED'))
     if valuation:db.delete(valuation);db.flush()
@@ -333,7 +335,9 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
            'snf': str(quality.snf if quality else row.collector_snf) if
                   (quality or row.collector_snf is not None) else None,
            'amount': str(valuation.amount) if valuation else None,
-           'rate': str(valuation.rate_per_litre) if valuation else None}
+           'rate': str(valuation.rate_per_litre) if valuation else None,
+           'bakshis_withheld':str(valuation.bakshis_withheld or 0) if valuation else '0',
+           'bakshis_rate':str(valuation.bakshis_rate) if valuation and valuation.bakshis_rate is not None else None}
     quantity_changed = row.quantity_litres != body.litres
     changed = quantity_changed or (
         quality.fat if quality else row.collector_fat) != body.fat or (
@@ -375,11 +379,16 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
     # correction API retains its immediate-notification behavior by default.
     should_notify = before_delivery == 'SENT' or not body.preserve_pending
     row.delivery_state = 'SENT' if should_notify else 'READY'
+    after={'litres':str(row.quantity_litres),'fat':str(body.fat),'snf':str(body.snf),
+           'amount':str(valuation.amount),'rate':str(valuation.rate_per_litre),
+           'bakshis_withheld':str(valuation.bakshis_withheld or 0),
+           'bakshis_rate':str(valuation.bakshis_rate) if valuation.bakshis_rate is not None else None}
     if should_notify:
+        shown_before,shown_after=farmer_milk_line(old),farmer_milk_line(after)
         from ..services.milk_display import quality as quality_display
-        price_text = f'₹{valuation.rate_per_litre:.2f}/लि.' if valuation else '—'
-        previous_amount = f'₹{old["amount"]}' if old['amount'] is not None else 'तपासणी प्रलंबित'
-        revised_amount = f'₹{valuation.amount}' if valuation else 'तपासणी प्रलंबित'
+        price_text = f'₹{Decimal(shown_after["rate"]):.2f}/लि.' if valuation else '—'
+        previous_amount = f'₹{shown_before["amount"]}' if shown_before['amount'] is not None else 'तपासणी प्रलंबित'
+        revised_amount = f'₹{shown_after["amount"]}' if valuation else 'तपासणी प्रलंबित'
         notify(db, ctx, row, f'MILK_CORRECTED_V{row.version}', 'दूध नोंद दुरुस्त झाली',
                (f'दिनांक {row.collection_date} · {row.shift} · {row.milk_type}. '
                 f'लिटर {old["litres"]} → {row.quantity_litres} L; '
@@ -389,11 +398,7 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
                 f'कारण: {body.reason.strip()}')[:300])
     record_audit(db, ctx.dairy.id, ctx.user.id, 'term_milk_corrected',
                  'v3_milk_collection', row.id,
-                 {'before': old, 'after': {'litres':str(row.quantity_litres),
-                  'fat':str(body.fat) if body.fat is not None else None,
-                  'snf':str(body.snf) if body.snf is not None else None,
-                  'amount':str(valuation.amount) if valuation else None,
-                  'rate':str(valuation.rate_per_litre) if valuation else None},
+                 {'before': old, 'after': after,
                   'reason':body.reason.strip(), 'farmer_notified':should_notify,
                   'version':row.version, 'review':body.review, 'previous_delivery_state':before_delivery})
     db.commit()
