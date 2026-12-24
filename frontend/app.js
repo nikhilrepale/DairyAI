@@ -5224,6 +5224,63 @@ function salaryExcel(){const run=staffUI.run;return salaryFile(`/api/v2/payroll/
 function salarySlip(el){return salaryFile(`/api/v2/payroll/runs/${staffUI.run.id}/slips/${el.dataset.id}`,
  `Salary_Slip_${el.dataset.id}.html`,true)}
 
+// Keep the displayed active rule independent of the earliest permitted new date.
+function renderBakshisPolicyForm(policy){
+ const ruleDate=day=>clean(day.split('-').reverse().join('/'));
+ const rateLabel=value=>'₹'+Number(value).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:4})+'/'+t('लि.','L');
+ const basisLabel=basis=>basis==='GROSS'?t('जुने पूर्ण दरपत्रक','Full rate chart'):t('मूळ दूध दर','Base rate chart');
+ const active=policy.active_rule,openTerm=policy.open_term;
+ let previous=active;
+ const scheduled=(policy.scheduled_rules||[]).filter(rule=>{
+   const changed=!previous||Number(previous.per_litre)!==Number(rule.per_litre)||previous.chart_basis!==rule.chart_basis;
+   previous=rule;return changed;
+ });
+ const eligible=!!openTerm?.available;
+ const status=(title,rule,cls)=>`<div class="v485-bakshis-status ${cls}"><div><small>${title}</small><strong>${rule?rateLabel(rule.per_litre):t('लागू नाही','Not active')}</strong>${rule?`<small>${basisLabel(rule.chart_basis)}</small>`:''}</div>${rule?`<div><small>${cls==='current'?t('सध्या लागू असलेली तारीख','Effective from'):t('नियोजित तारीख','Scheduled date')}</small><b>${ruleDate(rule.effective_from)}</b></div>`:''}</div>`;
+ // Suggest the next planned change in this term, not an unrelated later term.
+ const editorRule=scheduled.find(r=>openTerm?.available&&r.effective_from<=openTerm.end)||active||scheduled[0]||policy;
+ const minDate=policy.next_allowed_from||dairyDay();
+ const defaultDate=[editorRule.effective_from,minDate].sort().pop();
+ return `<h3 class="v485-bakshis-title">${t('बक्षीस दर','Bakshis rate')}</h3>
+  ${status(t('सध्या लागू असलेला दर','Currently effective rate'),active,'current')}
+  ${scheduled.map(r=>status(t('नियोजित दर','Scheduled rate'),r,'scheduled')).join('')}
+  <div class="formgrid v485-bakshis-edit">
+   ${input('v472BonusRate',t('अतिरिक्त दर ₹/लि. (० = बंद)','Premium ₹/L (0 = off)'),editorRule.per_litre,'number','min="0" max="100" step="0.0001" autocomplete="off"')}
+   ${select('v472BonusBasis',t('दरपत्रक','Rate chart'),[['BASE',t('मूळ दूध दर','Base rate chart')],['GROSS',t('जुने पूर्ण दरपत्रक','Full rate chart')]],editorRule.chart_basis)}
+  </div>
+  <fieldset class="v485-bakshis-from">
+   <legend>${t('दर कधीपासून लागू करायचा?','Apply rate from')}</legend>
+   ${eligible?`<label><input type="radio" name="v485BakshisStart" value="TERM" checked><span><b>${t('चालू टर्मच्या सुरुवातीपासून','Start of current open term')}</b><small>${ruleDate(openTerm.start)} – ${ruleDate(openTerm.end)}</small></span></label>`:''}
+   <label><input type="radio" name="v485BakshisStart" value="FUTURE" ${eligible?'':'checked'}><span><b>${t('नवीन तारखेपासून','From a new date')}</b></span></label>
+  </fieldset>
+  <div id="v485BonusNewDate" ${eligible?'hidden':''}>${input('v472BonusFrom',t('नवीन दर लागू तारीख','New rate effective date'),defaultDate,'date',`min="${clean(minDate)}"`)}</div>
+  <button class="btn primary v485-bakshis-submit" type="button" id="v472BonusSave">${eligible?t('दर तपासा','Preview rates'):t('नियम जतन करा','Save rule')}</button>`;
+}
+async function previewDirectBakshis(payload,scope){
+ const path='/api/v2/bakshis-policy/apply-open-term';
+ const r=await post(path,payload);
+ if(scope!==ownerOfflineScope()||state.page!=='rebates')return;
+ showModal(t('चालू टर्म दर तपासणी','Review current-term rates'),'<div id="v485BonusPreview" class="stack"></div>');
+ const rows=$('#v485BonusPreview');
+ v479Line(rows,r.start+' – '+r.term_end,t('या टर्मपासून लागू होणारा दर','Effective from this term')+' · ₹'+r.rate+'/'+t('लि.','L'));
+ v479Line(rows,r.rows+' '+t('दूध नोंदी','milk entries'),t('शेतकरी दूध रकमेतील एकूण फरक','Total change in payable milk amount'),document.createTextNode(money(r.increase)));
+ const note=document.createElement('p');note.className='small-muted';
+ note.textContent=t('आज किंवा उद्यापासून लागू होणारे जतन केलेले शेतकरी पर्याय या टर्मला लागू होतील. अंतिम बिल बदलणार नाही.','Saved farmer options effective today or tomorrow will apply to this term. Finalized bills are unchanged.');
+ rows.append(note);
+ if(r.scheduled_dates_changed?.length){
+  const scheduled=document.createElement('p');scheduled.className='small-muted';
+  scheduled.textContent=t('या टर्ममधील नियोजित दरही बदलतील: ','Scheduled rates within this term will also change: ')+r.scheduled_dates_changed.join(', ');
+  rows.append(scheduled);
+ }
+ for(const f of r.farmers)v479Line(rows,f.code+' · '+f.name,f.count+' '+t('नोंदी','entries')+' · '+t('दिवाळी बक्षीस राखीव फरक','Diwali reserve change')+' '+money(f.held_increase),document.createTextNode(money(f.increase)));
+ const apply=v479Button(t('जतन करा व दर लागू करा','Save and apply rates'),async()=>{
+  if(scope!==ownerOfflineScope()||state.page!=='rebates')throw Error(t('पुन्हा दर तपासा','Preview rates again'));
+  if(!confirm(t('चालू टर्मच्या सुरुवातीपासून हे दर लागू करायचे? बदललेल्या पूर्वीच्या नोंदींसाठी दुरुस्ती संदेश जाईल.','Apply from the start of this open term? Changed previously sent milk entries will receive correction messages.')))return;
+  await post(path,{...payload,expected_digest:r.digest});closeModal();toast(t('दर लागू झाले','Rates applied'));await go('rebates');
+ },true);
+ apply.id='v485BonusApply';rows.append(apply);
+}
+
 async function rebatesPage(){
  await settlementCreditsPage('REBATE');
  if(state.page!=='rebates'||state.session?.role!=='OWNER')return;
@@ -5231,14 +5288,30 @@ async function rebatesPage(){
  const [policy,reserve]=await Promise.all([api('/api/v2/bakshis-policy').catch(()=>null),api('/api/v2/settlement-credits/BAKSHIS?'+qs({start,end})).catch(()=>null)]);
  if(!policy||state.page!=='rebates'||scope!==ownerOfflineScope()||start!==state.start||end!==state.end)return;
  const host=document.createElement('section');host.className='panel v472-bakshis-panel';
- host.innerHTML=`<details><summary>${t('लगेच देण्याचा अतिरिक्त दर','Immediate bonus settings')}</summary><div class="formgrid">
- ${input('v472BonusRate',t('अतिरिक्त दर ₹/लि. (० = बंद)','Immediate premium ₹/L (0 = off)'),policy.per_litre,'number','min="0" max="100" step="0.0001"')}
- ${select('v472BonusBasis',t('दरपत्रक','Rate chart'),[['BASE',t('मूळ दूध दर','Base chart (premium added for immediate farmers)')],['GROSS',t('जुने पूर्ण दरपत्रक','Legacy full chart (premium already included)')]],policy.chart_basis)}
- ${input('v472BonusFrom',t('लागू तारीख','Effective date'),[policy.effective_from,policy.next_allowed_from||dairyDay()].sort().pop(),'date',`min="${policy.next_allowed_from||dairyDay()}"`)}
- </div><button class="btn primary" id="v472BonusSave">${t('नियम जतन करा','Save rule')}</button></details>
+ host.innerHTML=renderBakshisPolicyForm(policy)+`
  <button class="btn outline" id="v472BonusRelease" ${reserve&&!reserve.rows.length?'hidden':''}>${t('जुने जमा बक्षीस · पूर्ण रक्कम','Previous withheld bonus · full balance')} →</button><div id="v472BonusRegister"></div>`;
  $('#view').prepend(host);
- $('#v472BonusSave').onclick=()=>run(async()=>{await put('/api/v2/bakshis-policy',{per_litre:value('v472BonusRate'),chart_basis:value('v472BonusBasis'),effective_from:value('v472BonusFrom')});toast(t('बक्षीस नियम जतन झाला','Bonus rule saved'));await rebatesPage()});
+ const fromMode=()=>host.querySelector('input[name="v485BakshisStart"]:checked')?.value;
+ const save=host.querySelector('#v472BonusSave'),newDate=host.querySelector('#v485BonusNewDate');
+ const refreshMode=()=>{const term=fromMode()==='TERM';newDate.hidden=term;save.textContent=term?t('दर तपासा','Preview rates'):t('नियम जतन करा','Save rule');};
+ host.querySelectorAll('input[name="v485BakshisStart"]').forEach(el=>el.addEventListener('change',refreshMode));
+ refreshMode();
+ save.onclick=()=>run(async()=>{
+  const rate=host.querySelector('#v472BonusRate'),basis=host.querySelector('#v472BonusBasis');
+  if(!rate.value.trim()||!rate.reportValidity())throw Error(t('योग्य बक्षीस दर भरा','Enter a valid Bakshis rate'));
+  const payload={per_litre:rate.value,chart_basis:basis.value};
+  save.disabled=true;
+  try{
+   if(fromMode()==='TERM'){
+    if(Number(payload.per_litre)<=0)throw Error(t('चालू टर्मसाठी शून्यापेक्षा जास्त दर भरा','Enter a positive rate for the current term'));
+    await previewDirectBakshis(payload,scope);
+   }else{
+    const date=host.querySelector('#v472BonusFrom');
+    if(!date.value||!date.reportValidity())throw Error(t('योग्य नवीन तारीख निवडा','Choose a valid new effective date'));
+    await put('/api/v2/bakshis-policy',{...payload,effective_from:date.value});toast(t('बक्षीस नियम जतन झाला','Bonus rule saved'));await rebatesPage();
+   }
+  }finally{if(save.isConnected)save.disabled=false;}
+ });
  $('#v472BonusRelease').onclick=()=>run(async()=>{
    const start=state.start,end=state.end;
    const data=await api('/api/v2/settlement-credits/BAKSHIS?'+qs({start,end}));

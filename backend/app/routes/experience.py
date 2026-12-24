@@ -1250,17 +1250,46 @@ def get_bakshis_policy(context:OwnerDep,db:Session=Depends(get_db)):
     from datetime import timedelta
     from ..models import DairyBakshisRule,V3MilkCollection,V3MilkValuation
     from ..services.bakshis import today
+    from ..services.billing_segments import open_segment
     did=context.dairy.id
-    row=db.query(DairyBakshisRule).filter_by(dairy_id=did).order_by(DairyBakshisRule.effective_from.desc()).first()
+    day=today()
+    rules=db.query(DairyBakshisRule).filter_by(dairy_id=did).order_by(DairyBakshisRule.effective_from.desc()).all()
+    row=rules[0] if rules else None
+    # Consecutive identical rows are one continuously effective rate. This
+    # matters after an open-term correction reconciles in-term saved rules.
+    active=None
+    for r in (r for r in rules if r.effective_from<=day):
+        if active and (r.per_litre!=active.per_litre or r.chart_basis!=active.chart_basis):
+            break
+        active=r
+    scheduled=[r for r in reversed(rules) if r.effective_from>day]
+    def rule_json(r):
+        return {'per_litre':str(r.per_litre),'chart_basis':r.chart_basis,
+                'effective_from':str(r.effective_from)} if r else None
     last_v3=db.query(func.max(V3MilkCollection.collection_date)).join(V3MilkValuation).filter(V3MilkCollection.dairy_id==did).scalar()
     last_v2=db.query(func.max(ScanRow.collection_date)).join(ScanBatch).filter(ScanRow.dairy_id==did,
             ScanBatch.dairy_id==did,ScanBatch.kind.in_(['milk','MILK_REGISTER']),ScanRow.approved.is_(True)).scalar()
     last_final=db.query(func.max(BillingPeriod.end_date)).filter_by(dairy_id=did,status='FINALIZED').scalar()
-    next_allowed=max([today()]+[x+timedelta(days=1) for x in (last_v3,last_v2,last_final) if x])
-    return {'per_litre':str(row.per_litre) if row else '0',
-            'chart_basis':row.chart_basis if row else 'BASE',
-            'effective_from':str(row.effective_from) if row else str(today()),
-            'next_allowed_from':str(next_allowed)}
+    next_allowed=max([day]+[x+timedelta(days=1) for x in (last_v3,last_v2,last_final) if x])
+    start,end=open_segment(db,did,day)
+    return {**(rule_json(row) or {'per_litre':'0','chart_basis':'BASE','effective_from':str(day)}),
+            'next_allowed_from':str(next_allowed),'active_rule':rule_json(active),
+            'scheduled_rules':[rule_json(r) for r in scheduled],
+            'open_term':{'start':str(start),'end':str(end),
+                         'available':start<=day<=end and (last_final is None or last_final<start)}}
+
+
+class OpenTermPolicyIn(BaseModel):
+    per_litre: Decimal = Field(gt=0,le=100,max_digits=10,decimal_places=4)
+    chart_basis: Literal['BASE','GROSS'] = 'BASE'
+    expected_digest: str | None = Field(default=None,pattern=r'^[a-f0-9]{64}$')
+
+
+@router.post('/bakshis-policy/apply-open-term')
+def apply_open_term_policy(body:OpenTermPolicyIn,context:OwnerDep,db:Session=Depends(get_db)):
+    """Preview or confirm new dairy settings without first scheduling a future rule."""
+    from ..services.open_term_bakshis import apply_saved_bakshis
+    return apply_saved_bakshis(db,context,None,body.expected_digest,proposed_policy=body)
 
 
 @router.put('/bakshis-policy')
