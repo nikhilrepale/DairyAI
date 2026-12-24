@@ -160,7 +160,7 @@
   }
   function workbookCanCommit(preview,reviewed,busy,completed){
     const c=preview?.counts||{};
-    return !busy&&!completed&&!!preview&&!preview.already_imported&&!c.blocked&&!c.unmapped&&c.ready>0&&reviewed;
+    return !busy&&!completed&&!!preview&&!preview.already_imported&&!c.blocked&&!c.unmapped&&((c.ready||0)+(c.bank_update||0))>0&&reviewed;
   }
   function bindWorkbookImport(){
     const form=$('setupWorkbook'),host=$('workbookReview'),status=$('workbookStatus');
@@ -213,14 +213,14 @@
           <td>${esc(r.center||'—')} / ${esc(r.roll)}<small>ओळ ${r.line}</small></td>
           <td><input data-import-line="${r.line}" data-original="${esc(r.name)}" value="${esc(r.name)}" maxlength="120" aria-label="शेतकरी नाव ओळ ${r.line}"></td>
           <td>${centreSelect('data-import-row-center',r.line,defaultName||'वर केंद्र निवडा')}</td>
-          <td class="${isIssue?'import-row-error':''}"><span data-import-row-status>${esc(({ready:'तयार',existing:'आधीच आहे',blocked:'तपासा',unmapped:'केंद्र निवडा',skip_blank:'रिकामे वगळले'})[r.status]||r.status)}</span>
+          <td class="${isIssue?'import-row-error':''}"><span data-import-row-status>${esc(({ready:'तयार',bank_update:'बँक खाते जोडायचे',existing:'आधीच आहे',blocked:'तपासा',unmapped:'केंद्र निवडा',skip_blank:'रिकामे वगळले'})[r.status]||r.status)}</span>
           ${r.errors?.length?'<small>'+esc(r.errors.map(e=>translations[e]||e).join(' · '))+'</small>':''}
           ${r.warnings?.length?'<small>'+esc(r.warnings.filter(w=>w!=='Legacy Marathi; verify spelling').join(' · '))+'</small>':''}</td></tr>`;
       }).join('');
       host.innerHTML=`<p><b>${result.rows.length} नोंदी</b> · ${result.centers.length} Excel केंद्रे</p>
         <div class="import-center-table"><table><thead><tr><th>Excel केंद्र</th><th>नोंदी</th><th>डेअरी केंद्र</th></tr></thead><tbody>${cells}</tbody></table></div>
         ${conf.rows?'<p class="import-conflict-alert">⚠ '+Number(conf.groups)+' रोल क्रमांक जुळतात · '+Number(conf.rows)+' शेतकरी<br><small>केंद्र बदला; मूळ रोल बदलला जाणार नाही.</small></p>':''}
-        <p class="hint">${c.ready||0} तयार · ${c.existing||0} आधी आहेत · ${c.blocked||0} तपासा · ${c.unmapped||0} केंद्र बाकी · ${c.skip_blank||0} वगळले</p>
+        <p class="hint">${c.ready||0} तयार · ${c.bank_update||0} बँक खाते बाकी · ${c.existing||0} आधी आहेत · ${c.blocked||0} तपासा · ${c.unmapped||0} केंद्र बाकी · ${c.skip_blank||0} वगळले</p>
         <div class="import-tabs" role="group" aria-label="नोंदी फिल्टर">
           <button type="button" class="secondary" data-import-tab="issues">तपासा (${issues.length})</button>
           <button type="button" class="secondary" data-import-tab="conflicts">रोल (${conflicts.length})</button>
@@ -282,7 +282,7 @@
         if(current!==dairy||!form.isConnected)return;
         if(commit){
           completed=true;preview=null;field('confirm_review').checked=false;
-          const message=result.already_imported?'ही Excel फाइल आधीच आयात केली आहे. नवीन नोंदी नाहीत.':`${result.imported} शेतकरी जोडले · ${result.existing||0} आधीच आहेत · ${result.skipped_blank||0} रिकामे वगळले`;
+          const message=result.already_imported?'ही Excel फाइल आधीच आयात केली आहे. नवीन नोंदी नाहीत.':`${result.imported} शेतकरी जोडले · ${result.existing||0} आधीच आहेत · ${result.bank_updated||0} बँक खाती जोडली · ${result.skipped_blank||0} रिकामे वगळले`;
           host.replaceChildren();setStatus(message);notice(message);
           // A successful commit is not a failure if the subsequent directory refresh fails.
           try{
@@ -300,7 +300,7 @@
         }
         preview=result;showPreview(result);
         const c=result.counts||{};
-        setStatus(result.already_imported?'फाइल आधीच आयात केली आहे.':c.blocked||c.unmapped?'दाखवलेल्या नोंदी तपासा आणि पुन्हा तपासा.':c.ready?'पडताळणी पूर्ण · पुष्टी करून आयात करा':'नवीन शेतकरी नाहीत.',!!(c.blocked||c.unmapped));
+        setStatus(result.already_imported?'फाइल आधीच आयात केली आहे.':c.blocked||c.unmapped?'दाखवलेल्या नोंदी तपासा आणि पुन्हा तपासा.':(c.ready||c.bank_update)?'पडताळणी पूर्ण · पुष्टी करून आयात करा':'नवीन शेतकरी नाहीत.',!!(c.blocked||c.unmapped));
       }catch(err){
         // Keep edits visible; revalidation is always possible after errors.
         if(current===dairy&&form.isConnected){preview=null;field('confirm_review').checked=false;setStatus(err.message,true);}
@@ -347,7 +347,7 @@
        <label>Excel / CSV <input name="file" type="file" accept=".xls,.xlsx,.csv" required></label>
        <label>दुधाचा प्रकार <select name="milk_category" required><option value="" selected disabled>--</option><option value="COW1">गाय</option><option value="COW2">गाय २</option><option value="BUFFALO">म्हैस</option></select></label>
        <label><input type="checkbox" name="skip_blank"> नाव नसलेल्या रिकाम्या ओळी वगळा</label>
-       <label><input type="checkbox" name="include_bank"> पडताळलेले बँक तपशील आयात करा</label>
+       <label><input type="checkbox" name="include_bank"> पडताळलेले बँक तपशील आयात करा (विद्यमान शेतकऱ्यांची रिकामी खातीही)</label>
        <label><input type="checkbox" name="include_identity"> संमती घेतलेले आधार / PAN तपशील आयात करा</label>
        <button id="workbookPreview" type="submit" class="secondary">पूर्वावलोकन करा</button>
        <div id="workbookReview"></div>

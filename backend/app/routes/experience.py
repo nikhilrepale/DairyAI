@@ -802,7 +802,8 @@ def download_finalized_bills_pdf(period_id:int,
                                  context:OwnerManagerDep,
                                  customer_id:int|None=Query(default=None,gt=0),
                                  db:Session=Depends(get_db),
-                                 layout:Literal["compact","detail"]="compact"):
+                                 layout:Literal["compact","detail"]="compact",
+                                 customer_ids:str|None=None):
     """One downloadable PDF containing every active farmer's finalized term bill.
 
     Optional customer_id is used for an owner-requested individual copy. No bank
@@ -813,9 +814,18 @@ def download_finalized_bills_pdf(period_id:int,
         id=period_id,dairy_id=context.dairy.id,status='FINALIZED').first()
     if period is None:raise HTTPException(404,'Finalized billing period not found')
     query=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=period.id)
+    requested=None
+    if customer_ids is not None:
+        if customer_id is not None:raise HTTPException(422,'Select individual or multiple farmer bills')
+        if len(customer_ids)>24000:raise HTTPException(422,'Invalid farmer selection')
+        try:requested={int(x) for x in customer_ids.split(',')}
+        except ValueError:raise HTTPException(422,'Invalid farmer selection')
+        if not requested or min(requested)<=0 or len(requested)>2500:raise HTTPException(422,'Invalid farmer selection')
+        query=query.filter(CustomerBill.customer_id.in_(requested))
     if customer_id is not None:
         query=query.filter_by(customer_id=customer_id)
     rows=query.limit(2501).all()
+    if requested is not None and {b.customer_id for b in rows}!=requested:raise HTTPException(404,'Selected bill not found')
     if len(rows)>2500:raise HTTPException(413,'Report exceeds 2500 farmers; select an individual bill')
     if customer_id is not None:
         if not rows:raise HTTPException(404,'Farmer has no finalized bill in this term')
@@ -836,6 +846,19 @@ def download_finalized_bills_pdf(period_id:int,
     return Response(payload,media_type='application/pdf',headers={
         'Content-Disposition':f'attachment; filename="DairyAI_Bills_{period_start}_{period_end}{suffix}.pdf"',
         'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
+
+@router.get('/billing/draft/settlement.xlsx')
+def draft_settlement_excel(context:OwnerManagerDep,start:date,end:date,db:Session=Depends(get_db)):
+    from ..services.settlement_export import build_settlement_xlsx
+    data=bill_preview(context,start,end,db)
+    if data.get('status')=='FINALIZED' or data.get('totals_partial') or data.get('settlement_issues'):
+        raise HTTPException(409,'Draft register is not available; review the term')
+    bills=data['bills']
+    if len(bills)>2500:raise HTTPException(413,'Report exceeds 2500 farmers')
+    db.rollback()
+    return Response(build_settlement_xlsx(bills,str(start),str(end),trial=True),
+        media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        headers={'Content-Disposition':f'attachment; filename="DairyAI_DRAFT_{start}_{end}.xlsx"','Cache-Control':'no-store'})
 
 @router.get('/billing/{period_id}/settlement.xlsx')
 def download_settlement_excel(period_id:int, context:OwnerManagerDep, db:Session=Depends(get_db)):
@@ -1373,6 +1396,9 @@ def save_credit_register(kind:Literal['ANAMAT','REBATE','BAKSHIS'],body:CreditBa
     from ..models import Dairy,SettlementCreditDraft
     did=context.dairy.id
     db.query(Dairy).filter_by(id=did).with_for_update().first()
+    if db.query(SettlementCreditDraft.id).filter_by(dairy_id=did,start_date=body.start,end_date=body.end).filter(
+            SettlementCreditDraft.source_start.isnot(None)).first():
+        raise HTTPException(409,'Use the new combined Anamat and Bakshis distribution register')
     data=credit_register(kind,body.start,body.end,context,db)
     allowed={r['id']:dec(r['available']) for r in data['rows']}
     if db.query(SettlementCreditDraft).filter(SettlementCreditDraft.dairy_id==did,SettlementCreditDraft.kind==kind,SettlementCreditDraft.start_date!=body.start,SettlementCreditDraft.value>0).first():
@@ -1397,6 +1423,56 @@ def save_credit_register(kind:Literal['ANAMAT','REBATE','BAKSHIS'],body:CreditBa
     db.commit()
     return {'saved':True}
 
+
+class CombinedCreditRow(BaseModel):
+    farmer_id: int = Field(gt=0)
+    anamat: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
+    bakshis: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
+
+class CombinedCreditBatch(DateRange):
+    source_start: date
+    source_end: date
+    rows: list[CombinedCreditRow] = Field(max_length=2500)
+
+@router.get('/combined-distribution')
+def combined_distribution(start:date,end:date,source_start:date,source_end:date,
+                          context:OwnerDep,db:Session=Depends(get_db)):
+    from ..services.combined_distribution import read_register
+    return read_register(db,context.dairy.id,start,end,source_start,source_end)
+
+@router.post('/combined-distribution')
+def save_combined_distribution(body:CombinedCreditBatch,context:OwnerDep,db:Session=Depends(get_db)):
+    from ..models import Dairy,SettlementCreditDraft
+    from ..services.combined_distribution import read_register,KINDS
+    did=context.dairy.id
+    db.query(Dairy.id).filter_by(id=did).with_for_update().one()
+    data=read_register(db,did,body.start,body.end,body.source_start,body.source_end)
+    allowed={r['id']:r for r in data['rows']}
+    if len({r.farmer_id for r in body.rows})!=len(body.rows):raise HTTPException(422,'Duplicate farmer')
+    if db.query(SettlementCreditDraft.id).filter(SettlementCreditDraft.dairy_id==did,
+        SettlementCreditDraft.kind.in_(KINDS),
+        SettlementCreditDraft.start_date!=body.start,SettlementCreditDraft.value>0).first():
+        raise HTTPException(409,'Finish or clear the previous distribution first')
+    for r in body.rows:
+        a=allowed.get(r.farmer_id)
+        if not a or cash(a['anamat'])!=r.anamat or cash(a['bakshis'])!=r.bakshis:
+            raise HTTPException(409,'Eligible balance changed; review again')
+        if dec(a['exact_bonus']) and db.query(SettlementCreditDraft.id).filter_by(
+            dairy_id=did,customer_id=r.farmer_id,kind='REBATE').filter(SettlementCreditDraft.value>0).first():
+            raise HTTPException(409,'Existing rebate must be completed or cleared first')
+    db.query(SettlementCreditDraft).filter_by(dairy_id=did,start_date=body.start,end_date=body.end).filter(
+        SettlementCreditDraft.kind.in_(KINDS)).delete(synchronize_session=False)
+    for r in body.rows:
+        a=allowed[r.farmer_id]
+        for kind,amount in [('ANAMAT',r.anamat),('BAKSHIS',dec(a['legacy_bonus'])),('BAKSHIS_EX',dec(a['exact_bonus']))]:
+            if amount:db.add(SettlementCreditDraft(dairy_id=did,customer_id=r.farmer_id,
+                start_date=body.start,end_date=body.end,kind=kind,value=amount,created_by=context.user.id,
+                source_start=body.source_start,source_end=body.source_end))
+    record_audit(db,did,context.user.id,'combined_distribution_saved','dairy',did,
+        {'start':str(body.start),'end':str(body.end),'source_start':str(body.source_start),'source_end':str(body.source_end),
+         'rows':[r.model_dump(mode='json') for r in body.rows]})
+    db.commit()
+    return {'saved':True}
 
 class AnamatReviewIn(DateRange):
     customer_id: int = Field(gt=0)

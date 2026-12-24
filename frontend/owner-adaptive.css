@@ -2205,3 +2205,23 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell .dai-feed-tools #v487FeedSendAll{margin-inline-start:auto}
 #shell .dai-feed-tools #v487FeedSendAll:empty{display:none}
 #shell #v487FeedSendAll button{display:flex;gap:6px;align-items:center;font-size:12px}
+
+/* v495 single-purpose, responsive billing and payroll document navigation */
+.v495-payment-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%;margin:8px 0 12px}
+.v495-payment-card{display:flex;flex-direction:column;min-width:0;gap:8px;padding:10px;border:1px solid #d5e4da;border-radius:14px;background:#f7faf7}
+.v495-card-open{display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;border:0;background:none;padding:2px;color:#174c38;cursor:pointer;font:inherit;min-height:88px}
+.v495-card-open strong{font-size:1rem;line-height:1.25}.v495-card-open small{color:#567266}
+.v495-doc-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:#dcefe5;color:#176242;font-weight:800;font-size:23px}
+.v495-doc-icon.pdf{font-size:11px;background:#f6e7db;color:#994c24}
+.v495-payment-card .btn{width:100%;min-height:40px;white-space:normal}
+.v495-title{font-size:1.15rem;margin:8px 0}
+.v495-back{align-self:flex-start}.v495-list-tools{display:flex;align-items:center;gap:8px;margin:8px 0}.v495-list-tools input[type=search]{flex:1;min-width:0}
+.v495-list-tools label,.v495-select-all{display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:.86rem}
+.v495-record{width:100%;display:flex;align-items:center;gap:9px;border:0;border-bottom:1px solid #e0e9e2;background:white;color:#183d2b;padding:12px 8px;text-align:left;min-height:52px;font:inherit}
+.v495-record>span:first-child,.v495-record-text,.v495-record>span:nth-child(2){flex:1;min-width:0}.v495-record b,.v495-record small{display:block;overflow-wrap:anywhere}.v495-record small{font-size:.78rem;color:#697d71;margin-top:3px}.v495-record strong{white-space:nowrap}
+.v495-record-text{background:none;border:0;text-align:left;color:inherit;padding:0;font:inherit}
+.v495-record input[type=checkbox],.v495-distribution input[type=checkbox],.v495-select-all input,.v495-list-tools input[type=checkbox]{width:20px;height:20px;flex:0 0 auto;accent-color:#176649}
+.v495-distribution-table{width:100%;font-size:.85rem}.v495-distribution-table small{display:block;color:#667c70}.v495-distribution-table td{padding:10px 5px}
+.v495-distribution input[type=date]{min-width:0}.v495-distribution>button{margin:8px 0}
+.v495-profile-rules .field small,.v490-profile-rules .field small{display:block}
+@media(max-width:720px){.v495-record{gap:6px;padding:9px 5px}.v495-record .btn{min-height:38px;padding:6px 9px}.v495-record strong{font-size:.86rem}.v495-payment-card{padding:9px}.v495-card-open{min-height:78px}.v495-payment-card .btn{font-size:.82rem}.v495-distribution-table td:first-child{min-width:94px}.v495-distribution-table td:not(:first-child){white-space:nowrap}.unified-workspace-nav .workspace-tabbar{grid-template-columns:repeat(3,minmax(0,1fr))}}

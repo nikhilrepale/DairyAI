@@ -6,5 +6,12 @@ assert.match(read('backend/app/observability.py'),new RegExp('RELEASE = "'+relea
 assert.match(read('backend/app/main.py'),/'pwa_release': RELEASE/);
 assert.match(read('frontend/service-worker.js'),new RegExp('dairyai-shell-v'+release+'(?:-|")'));
 assert.match(read('frontend/service-worker.js'),new RegExp('const RELEASE = "'+release+'";'));
+const pages=['index.html','ecosystem/collector.html','ecosystem/farmer.html','ecosystem/entries.html','ecosystem/farmers.html','ecosystem/owner.html','onboarding/join.html','onboarding/staff.html','platform-admin/index.html'];
+for(const page of pages){
+  const versions=[...read('frontend/'+page).matchAll(/[?&]v=(\d+)(?=["'&#])/g)].map(m=>m[1]);
+  assert.ok(versions.length,page+' missing versioned assets');
+  assert.ok(versions.every(v=>v===release),page+' contains mismatched asset release');
+}
+for(const page of pages.slice(0,3))assert.ok(read('frontend/'+page).includes('/pwa-update.js?v='+release),page+' missing PWA release marker');
 function asset(name){return new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\?v='+release+'(?=["&-])')}
 module.exports={release,asset};

@@ -21,7 +21,7 @@ def next_anamat_term(db, dairy_id):
     return first
 
 
-def schedule_anamat(db, ctx, farmer_id, profile, new_rate, *, current_term=False, force=False):
+def schedule_anamat(db, ctx, farmer_id, profile, new_rate, *, current_term=False, force=False, explicit_open_day=None):
     """Called under the dairy/profile lock; never change an earlier agreement."""
     did = ctx.dairy.id
     old_rate = Decimal(str(profile.bachat_per_litre or 0))
@@ -40,7 +40,7 @@ def schedule_anamat(db, ctx, farmer_id, profile, new_rate, *, current_term=False
         from .settlements import term_for
         if ctx.membership.role!='OWNER':
             raise HTTPException(403,'Owner permission required for current-term change')
-        effective=term_for(today())[0]
+        effective=explicit_open_day or term_for(today())[0]
         if db.query(BillingPeriod.id).filter_by(dairy_id=did,status='FINALIZED').filter(
                 BillingPeriod.end_date>=effective).first():
             raise HTTPException(409,'Cannot change Anamat for a finalized term')
@@ -53,7 +53,7 @@ def schedule_anamat(db, ctx, farmer_id, profile, new_rate, *, current_term=False
     # agreement, record all superseded dates/rates in the audit.
     replaced=[]
     for pending in rules:
-        if pending.effective_from >= effective:
+        if pending.effective_from >= effective and (explicit_open_day is None or pending.effective_from <= term_for(effective)[1]):
             replaced.append({'effective_from':str(pending.effective_from),'rate':str(pending.per_litre)})
             db.delete(pending)
     db.flush()

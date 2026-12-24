@@ -83,7 +83,7 @@ function ownerPolicyView(d){
   return items.map(([label,value,note])=>'<div class="br-owner-row"><div><b>'+esc(label)+'</b>'+(note?'<small>'+esc(note)+'</small>':'')+'</div><strong>'+esc(value)+'</strong></div>').join('')||'<p class="br-note">कपात नियम सक्रिय नाहीत.</p>';
  };
  const current=render(k.current,d.today,k.legacy_bonus,k.interest_current),next=render(k.next_definition,k.next_start,k.legacy_bonus_next,k.interest_next);
- return '<section class="br-card br-owner-policy"><h3>डेअरीची कपात</h3><p class="br-note">नियम प्रशासक ठरवतो. अनामत, फरक व लिटर घट शेतकरी → कपात येथे बदला.</p>'+(next!==current?'<p class="br-note"><b>पुढील बिलापासून · '+esc(k.next_start)+'</b></p>'+next+'<details class="br-owner-next"><summary>चालू बिलाचे नियम</summary>'+current+'</details>':current)+'</section>';
+ return '<section class="br-card br-owner-policy"><h3>डेअरीची कपात</h3><p class="br-note">नियम प्रशासक ठरवतो. अनामत, फरक, वार्षिक व्याज, हप्ता व लिटर घट शेतकरी → कपात येथे बदला.</p>'+(next!==current?'<p class="br-note"><b>पुढील बिलापासून · '+esc(k.next_start)+'</b></p>'+next+'<details class="br-owner-next"><summary>चालू बिलाचे नियम</summary>'+current+'</details>':current)+'</section>';
 }
 async function mount(host,{api,base='/api/v2/rules',admin=false,initialTab='rules',legacyPolicy=null,onPolicyChanged=null}){
  host.classList.add('br-workspace');host.innerHTML='<p>माहिती येत आहे…</p>';
@@ -282,7 +282,7 @@ async function farmer(host,{api,farmerId,embedded=false,data=null}){
  const base='/api/v2/rules',url=base+'/farmers/'+farmerId;
  try{
  const d=data||await api(farmerId?url:base+'/profile-options');if(!host.isConnected)return;
- const day=d.kapat?.next_start||d.open_start,reference=day,current=latest(d.rules,reference),rs=current.filter(r=>r.definition.enabled&&r.definition.allow_override&&!(r.definition.kind==='RATE'&&d.kapat?.next_definition?.enabled.includes('bonus')));
+ const day=d.open_start,reference=day,current=latest(d.rules,reference),rs=current.filter(r=>r.definition.enabled&&r.definition.allow_override&&!(r.definition.kind==='RATE'&&d.kapat?.current?.enabled.includes('bonus')));
  const a=(d.assignments||[]).filter(r=>r.effective_from<=reference).at(-1);
  const overrides=d.overrides||[];
  host.innerHTML=rs.length?`<div class="br-profile-head"><b>शेतकरी प्रकार</b></div><form data-br-profile-rules>${rs.map(r=>{
@@ -290,7 +290,7 @@ async function farmer(host,{api,farmerId,embedded=false,data=null}){
   const choice=typeChoice(sp,o),legacyCustom=choice==='OVERRIDE'&&!choices.OVERRIDE;
   if(legacyCustom)choices.OVERRIDE='पूर्वीचा वेगळा दर';
   const selected=choice in choices?choice:Object.keys(choices)[0];
-  const effective=[day,r.effective_from,o.effective_from||day].sort().at(-1);
+  const effective=[day,r.effective_from].sort().at(-1);
   const future=overrides.filter(o=>o.rule_key===r.rule_key&&o.effective_from>asOf).at(-1);
   return `<div class="br-profile-rule" data-br-profile-rule="${esc(r.rule_key)}" data-br-initial="${esc(selected)}"><div class="br-profile-row">${select('choice',esc(sp.name),choices,selected)}</div>
   <div class="br-grid" data-br-individual ${selected==='OVERRIDE'?'':'hidden'}>${num('amount',ruleAmountLabel(sp),o.amount??'')}${sp.kind==='QUANTITY'?num('base_litres','प्रति (लि.)',o.base_litres??''):''}${sp.kind==='RATE'?select('payout','वाटप',{'':'मूळ पर्याय',...payouts},o.payout||''):''}</div>

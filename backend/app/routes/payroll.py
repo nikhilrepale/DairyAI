@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import (Customer, DairyWorker, SalaryLine, SalaryRun,
-                      BillingPeriod, DairyMembership, User, Dairy, DairyCenter, CenterCollector)
+                      BillingPeriod, DairyMembership, User, Dairy, DairyCenter, CenterCollector, AuditLog)
 from ..security import OwnerDep, OwnerManagerDep, hash_password, validate_regular_password
 from ..services.audit import record_audit
 from ..services.master_codes import worker_code, find_or_create_named_center
@@ -361,9 +361,12 @@ def create_run(body:MonthIn,ctx:OwnerDep,db:Session=Depends(get_db)):
 def get_run(run_id:int,ctx:OwnerManagerDep,db:Session=Depends(get_db)):
     run=_run(db,ctx,run_id)
     lines=db.query(SalaryLine).filter_by(run_id=run.id,dairy_id=ctx.dairy.id).order_by(SalaryLine.worker_code_snapshot).all()
+    debit=decrypt_details(run.debit_snapshot_encrypted if run.status=='FINALIZED' else ctx.dairy.bank_details_encrypted)
     return {'id':run.id,'year':run.year,'month':run.month,'status':run.status,
+       'debit_account_masked':_bank_mask(debit)['masked_account'],
        **salary_month_status(run),
        'payment_date':str(run.payment_date) if run.payment_date else None,
+       'exported_before':db.query(AuditLog.id).filter_by(dairy_id=ctx.dairy.id,action='salary_bank_exported',entity_type='salary_run',entity_id=str(run.id)).first() is not None,
        'total':str(money(sum((line.net_salary for line in lines),Decimal('0')))),
        'lines':[_line(x, _bank(db,ctx,_worker(db,ctx,x.worker_id))
             if run.status=='DRAFT' else None) for x in lines]}
@@ -434,6 +437,9 @@ def finalize_run(run_id:int,body:FinalizeIn,ctx:OwnerDep,db:Session=Depends(get_
 
 @router.get('/runs/{run_id}/bank.xlsx')
 def bank_xlsx(run_id:int,ctx:OwnerDep,db:Session=Depends(get_db)):
+    return build_salary_bank(db,ctx,run_id,commit=True)
+
+def build_salary_bank(db,ctx,run_id,*,commit=False):
     run=_run(db,ctx,run_id)
     if run.status!='FINALIZED':raise HTTPException(409,'Finalize payroll before bank export')
     try:debit=decrypt_details(run.debit_snapshot_encrypted)
@@ -453,9 +459,35 @@ def bank_xlsx(run_id:int,ctx:OwnerDep,db:Session=Depends(get_db)):
     payment_date,year,month=run.payment_date,run.year,run.month
     db.rollback()
     payload=build_payment_xlsx(rows,payment_date)
+    record_audit(db,ctx.dairy.id,ctx.user.id,'salary_bank_exported','salary_run',run_id,{'rows':len(rows)})
+    if commit:db.commit()
     return Response(content=payload,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         headers={'Content-Disposition':f'attachment; filename="DairyAI_Salaries_{year}_{month:02d}.xlsx"',
                  'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+
+
+@router.get('/runs/{run_id}/slips.pdf')
+def payroll_slips_pdf(run_id:int,ctx:OwnerDep,line_ids:str|None=None,db:Session=Depends(get_db)):
+    from ..services.pdf_statements import build_payroll_pdf
+    run=_run(db,ctx,run_id)
+    if run.status!='FINALIZED':raise HTTPException(409,'Finalize payroll first')
+    q=db.query(SalaryLine).filter_by(run_id=run.id,dairy_id=ctx.dairy.id)
+    ids=None
+    if line_ids is not None:
+        if len(line_ids)>24000:raise HTTPException(422,'Invalid salary slips')
+        try:ids={int(x) for x in line_ids.split(',')}
+        except ValueError:raise HTTPException(422,'Invalid salary slips')
+        if not ids or min(ids)<=0 or len(ids)>2500:raise HTTPException(422,'Invalid salary slips')
+        q=q.filter(SalaryLine.id.in_(ids))
+    lines=q.order_by(SalaryLine.worker_code_snapshot).limit(2501).all()
+    if ids is not None and {l.id for l in lines}!=ids:raise HTTPException(404,'Salary slip not found')
+    if not lines or len(lines)>2500:raise HTTPException(422,'Select up to 2500 salary slips')
+    data=[dict(name=l.worker_name_snapshot,employee_code=l.worker_code_snapshot,role=l.role_snapshot,
+        base=str(l.base_salary),allowance=str(l.allowance),deduction=str(l.deduction),net=str(l.net_salary)) for l in lines]
+    dairy,month,paydate=ctx.dairy.name,f'{run.year}-{run.month:02d}',str(run.payment_date)
+    db.rollback()
+    return Response(build_payroll_pdf(dairy,month,paydate,data),media_type='application/pdf',
+        headers={'Content-Disposition':f'attachment; filename="DairyAI_Payslips_{month}.pdf"','Cache-Control':'no-store'})
 
 
 @router.get('/runs/{run_id}/slips/{line_id}',response_class=HTMLResponse)

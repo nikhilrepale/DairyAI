@@ -1,4 +1,5 @@
 'use strict';
+const {asset}=require('./release_contract.js');
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const layout=require('../ecosystem/bill-layout.js');
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
@@ -16,7 +17,7 @@ test('both milk shifts and the finance table are shared; all columns receive a d
  assert.match(layout.milkTable([{date:'2026-11-01',session:'morning',litres:5,fat:3.5,snf:8.5,rate:40,amount:200}],'2026-11-01','2026-11-10'),/v458-milk-register/);
  const css=read('ecosystem/bill-layout.css');
  assert.match(css,/border-left:1px solid #cdded1/);
- for(const file of ['index.html','ecosystem/farmer.html'])assert.match(read(file),/bill-layout\.js\?v=493/);
+ for(const file of ['index.html','ecosystem/farmer.html'])assert.match(read(file),asset('bill-layout.js'));
  assert.match(read('service-worker.js'),/\/ecosystem\/bill-layout\.js/);
  assert.match(read('ecosystem/app.js'),/DairyAIBillLayout.financeTable\(b,snapshot,false\)/);
  assert.match(read('app.js'),/layout.financeTable\(b,bill,false\)/);

@@ -61,6 +61,22 @@ from .services.admission import install_admission
 install_admission(app)
 install_api_monitoring(app)
 install_database_metrics(engine)
+# Fail the production startup before bootstrapping user data if a release
+# was only partially stamped. The prior service worker also independently
+# refuses incomplete/mismatched deployments, keeping its offline shell.
+@app.on_event('startup')
+async def check_production_release():
+    if (os.getenv('RENDER', '').lower() not in ('true', '1') and
+            os.getenv('DAIRYAI_ENV', '').lower() != 'production'):
+        return
+    from .services.release_contract import assert_release_contract
+    from .services.deployment import build_assets
+    root = Path(__file__).resolve().parents[2]
+    assert_release_contract(root, RELEASE)
+    if not build_assets(root / 'frontend', RELEASE)[1]:
+        raise RuntimeError(f'DairyAI release {RELEASE}: required frontend shell is incomplete')
+
+
 # The optional initial-admin bootstrap runs after Render's Alembic migration.
 # It is inert once DAIRYAI_BOOTSTRAP_ADMIN_PASSWORD has been removed.
 app.add_event_handler("startup", bootstrap_platform_admin)

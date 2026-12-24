@@ -1201,6 +1201,8 @@ class SettlementCreditDraft(Base):
     kind = Column(String(12), nullable=False)
     value = Column(Numeric(14,4), nullable=False)
     eligible_litres_snapshot = Column(Numeric(14,4), nullable=True)
+    source_start = Column(Date, nullable=True)
+    source_end = Column(Date, nullable=True)
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
     __table_args__ = (UniqueConstraint('dairy_id','customer_id','start_date','end_date','kind',name='uq_settlement_credit_draft'),)
 
@@ -1422,3 +1424,13 @@ class DairyKapatFarmerCarry(Base):
     effective_from = Column(Date, primary_key=True)
     cow_rate = Column(Numeric(12,4), nullable=False)
     buffalo_rate = Column(Numeric(12,4), nullable=False)
+
+class FarmerTermKapat(Base):
+    """Versioned owner overrides; None preserves the original loan agreement."""
+    __tablename__ = 'farmer_term_kapat'
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), primary_key=True)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), primary_key=True)
+    effective_from = Column(Date, primary_key=True)
+    annual_interest_rate = Column(Numeric(8,4), nullable=True)
+    use_dairy_interest = Column(Boolean, nullable=False, default=False)
+    installment_total = Column(Numeric(12,2), nullable=True)

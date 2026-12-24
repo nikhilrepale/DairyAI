@@ -1,7 +1,7 @@
 """Read-only owner workspace projection; no accounting mutations."""
 from collections import defaultdict
 from ..models import (DairyRuleAccess, DairyRuleVersion, DairyRuleAssignment,
-    DairyRuleOverride, FarmerLitreGhasara, Advance)
+    DairyRuleOverride, FarmerLitreGhasara, Advance, FarmerTermKapat)
 from .business_rules import RuleSpec, resolve_rule, latest, number
 
 BASIC = {
@@ -60,6 +60,7 @@ def directory(db,did,day,items):
     if 'quantity' in keys:
         for r in db.query(FarmerLitreGhasara).filter(FarmerLitreGhasara.dairy_id==did,FarmerLitreGhasara.customer_id.in_(ids),FarmerLitreGhasara.effective_from<=day).order_by(FarmerLitreGhasara.effective_from):
             ghat[r.customer_id].append(r)
+    terms={r.farmer_id:r for r in db.query(FarmerTermKapat).filter(FarmerTermKapat.dairy_id==did,FarmerTermKapat.farmer_id.in_(ids),FarmerTermKapat.effective_from<=day).order_by(FarmerTermKapat.effective_from)}
     advances=dict(db.query(Advance.customer_id,func.sum(Advance.installment)).filter(Advance.dairy_id==did,Advance.customer_id.in_(ids),Advance.outstanding>0).group_by(Advance.customer_id)) if 'advance' in keys else {}
     agreements=defaultdict(list);profiles={}
     carries=defaultdict(list)
@@ -86,6 +87,15 @@ def directory(db,did,day,items):
             values['bonus']={'IMMEDIATE':'नियमित बिल','DEFERRED':'दिवाळी','NONE':'लागू नाही'}[spec.bonus_choice(a,item['bakshis_mode'])]
             for key in BASIC:
                 if not spec.has(key):values[key]='—'
+        override=terms.get(fid)
+        if override:
+            if not spec or spec.has('interest'):
+                if override.annual_interest_rate is not None:
+                    values['interest']=number(override.annual_interest_rate)+'%/वर्ष'
+                elif override.use_dairy_interest:
+                    values['interest']=number(interest['rate'])+'%/'+('वर्ष' if interest['basis']=='ANNUAL' else 'बिल')
+            if (not spec or spec.has('advance')) and override.installment_total is not None:
+                values['advance']='₹'+number(override.installment_total)
         for r,sp in policies:
             scope=(not sp.farmer_ids or fid in sp.farmer_ids) and (not sp.center_ids or item['center_id'] in sp.center_ids) and (not sp.group_ids or gid in sp.group_ids)
             o=latest(overrides[(fid,r.rule_key)],day)

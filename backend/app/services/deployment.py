@@ -56,9 +56,12 @@ def build_assets(root: Path, release: str):
     # A release number in Python is not evidence that all three UI shells
     # were deployed. Fail closed on a mismatched role shell / update manager.
     try:
-        marker = '/pwa-update.js?v=' + release
-        shell_ready = all(marker in (root / ROLE_FILES[url]).read_text(encoding='utf-8')
-                          for url in ('/owner/', '/collector/', '/farmer/'))
+        marker = '/pwa-update.js?v=' + release + '"'
+        role_pages = [(root / ROLE_FILES[url]).read_text(encoding='utf-8')
+                      for url in ('/owner/', '/collector/', '/farmer/')]
+        shell_ready = all(marker in page and all(v == release for v in
+                          re.findall(r"""[?&]v=(\d+)(?=["'&#])""", page))
+                          for page in role_pages)
         shell_ready = shell_ready and ("const RELEASE='" + release + "'") in (
             root / 'pwa-update.js').read_text(encoding='utf-8')
         worker = (root / 'service-worker.js').read_text(encoding='utf-8')

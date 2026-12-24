@@ -26,6 +26,7 @@ from ..models import (Customer, User, DairyMembership, DairyCenter, CenterCollec
 from ..security import EcosystemDep, TenantContext, hash_password, require_v3_roles, validate_regular_password
 from ..services.audit import record_audit
 from ..services.business_rules import Override
+from ..services.farmer_term_kapat import TermChanges
 from ..services.master_codes import center_code, find_or_create_named_center
 from ..services.bank_branches import remember_branch
 from ..services.banking import BankConfigurationError, encrypt_details, decrypt_details, masked_details, validate_details
@@ -429,6 +430,8 @@ class GhasaraUpdate(BaseModel):
 
 
 class OwnerFarmerCreate(FarmerProfileUpdate):
+    current_term_kapat: bool = False
+    term_changes: TermChanges | None = None
     rule_changes: list[Override] = Field(default_factory=list,max_length=100)
     bakshis_mode: Literal['NONE','IMMEDIATE','DEFERRED'] | None = None
     code: str = Field(default='',max_length=30)
@@ -482,10 +485,17 @@ def _write_rule_changes(db,ctx,farmer_id,changes):
 @router.post('/owner/farmers',status_code=201)
 def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get_db)):
     """One transaction for farmer, center, verified identity metadata and optional encrypted bank data."""
-    if body.ghasara is not None or body.difference is not None or body.auto_financial_effective or body.bakshis_mode is not None or body.rule_changes:
+    if body.current_term_kapat or body.term_changes is not None or body.ghasara is not None or body.difference is not None or body.auto_financial_effective or body.bakshis_mode is not None or body.rule_changes:
         db.query(Dairy.id).filter_by(id=ctx.dairy.id).with_for_update().one()
     from ..services.kapat import at, start_for
-    policy=at(db,ctx.dairy.id,start_for(db,ctx.dairy.id))
+    current_day=None
+    from ..services.farmer_term_kapat import open_day, save_term_changes, replace_dated
+    if body.current_term_kapat or body.term_changes is not None:
+        if ctx.membership.role!='OWNER' or not body.current_term_kapat:
+            raise HTTPException(403,'Owner current-term agreement required')
+        from .business_rules import open_start
+        current_day=open_start(db,ctx.dairy.id)
+    policy=at(db,ctx.dairy.id,current_day or start_for(db,ctx.dairy.id))
     if body.bakshis_mode is not None and policy and policy.has('bonus') and policy.bonus_mode!='MANUAL':
         raise HTTPException(409,'Bonus is calculated automatically from the approved dairy policy')
     _validate_rule_changes(db,ctx,body.rule_changes)
@@ -536,23 +546,29 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
                 record_audit(db,ctx.dairy.id,ctx.user.id,'farmer_bakshis_mode_saved','customer',farmer.id,
                     {'mode':body.bakshis_mode,'effective_from':str(effective)})
         if body.ghasara is not None:
-            save_ghasara(db,ctx,farmer.id,body.ghasara)
+            if current_day:
+                g=body.ghasara;deduction=g.deduction_litres if g.enabled else Decimal(0)
+                if deduction>=g.base_litres or (g.enabled and deduction<=0):raise HTTPException(422,'Invalid litre deduction')
+                replace_dated(db,ctx,farmer.id,FarmerLitreGhasara,current_day,{'base_litres':g.base_litres,'deduction_litres':deduction},'farmer_ghasara_updated')
+            else:save_ghasara(db,ctx,farmer.id,body.ghasara)
         if body.difference is not None:
-            save_profile_difference(db,ctx,farmer.id,body.difference)
+            if current_day:replace_dated(db,ctx,farmer.id,FarmerMilkDifference,current_day,{'per_litre':body.difference.per_litre,'note':'Current term farmer agreement'},'milk_difference_set')
+            else:save_profile_difference(db,ctx,farmer.id,body.difference)
+        if body.term_changes is not None:save_term_changes(db,ctx,farmer.id,body.term_changes,current_day)
         if body.center_id:
             db.add(CenterFarmer(dairy_id=ctx.dairy.id,center_id=body.center_id,farmer_id=farmer.id))
         db.add(FarmerMasterProfile(dairy_id=ctx.dairy.id,farmer_id=farmer.id,
             govt_farmer_id=body.government_farmer_id.strip(),milk_category=body.milk_category,
             bachat_per_litre=body.bachat_per_litre,annual_interest_rate=body.annual_interest_rate,
             term_interest_rate=body.term_interest_rate,
-            financial_effective_from=(next_profile_financial_date(db,ctx.dairy.id) if body.auto_financial_effective and body.financial_effective_from is None else body.financial_effective_from),verified=body.verified,
+            financial_effective_from=(current_day or (next_profile_financial_date(db,ctx.dairy.id) if body.auto_financial_effective and body.financial_effective_from is None else body.financial_effective_from)),verified=body.verified,
             pan_encrypted=pan_encrypted,aadhaar_encrypted=aadhaar_encrypted,
             aadhaar_last4=body.aadhaar_number[-4:] if aadhaar_encrypted else body.aadhaar_last4))
         from ..services.kapat import at, start_for
         managed_create=at(db,ctx.dairy.id,start_for(db,ctx.dairy.id))
-        if body.bachat_per_litre > 0 or managed_create is not None:
+        if current_day or body.bachat_per_litre > 0 or managed_create is not None:
             db.add(FarmerAnamatRule(dairy_id=ctx.dairy.id,farmer_id=farmer.id,
-                effective_from=max(next_profile_financial_date(db,ctx.dairy.id),body.financial_effective_from or date.min),
+                effective_from=current_day or max(next_profile_financial_date(db,ctx.dairy.id),body.financial_effective_from or date.min),
                 per_litre=body.bachat_per_litre))
         for cow_id in body.cow_ids:
             db.add(FarmerCowId(dairy_id=ctx.dairy.id,farmer_id=farmer.id,cow_id=cow_id))
@@ -768,6 +784,8 @@ def save_ghasara(db, ctx, farmer_id, body):
 
 
 class OwnerFarmerCompleteEdit(FarmerProfileUpdate):
+    current_term_kapat: bool = False
+    term_changes: TermChanges | None = None
     rule_changes: list[Override] = Field(default_factory=list,max_length=100)
     bakshis_mode: Literal['NONE','IMMEDIATE','DEFERRED'] | None = None
     """One atomic save for farmer details and optional encrypted banking details."""
@@ -824,15 +842,32 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
         except BankConfigurationError as exc:
             raise HTTPException(503, str(exc)) from exc
     from ..services.kapat import at, start_for
-    policy=at(db,did,start_for(db,did))
+    from ..services.farmer_term_kapat import open_day, save_term_changes, replace_dated, refresh_auto_bonus
+    current_day=None
+    if body.current_term_kapat or body.term_changes is not None:
+        if ctx.membership.role!='OWNER' or not body.current_term_kapat:
+            raise HTTPException(403,'Owner current-term agreement required')
+        current_day=open_day(db,did)
+    policy=at(db,did,current_day or start_for(db,did))
     if body.bakshis_mode is not None and policy and policy.has('bonus') and policy.bonus_mode!='MANUAL':
         raise HTTPException(409,'Bonus is calculated automatically from the approved dairy policy')
     _validate_rule_changes(db,ctx,body.rule_changes)
     _write_rule_changes(db,ctx,farmer_id,body.rule_changes)
     if body.ghasara is not None:
-        save_ghasara(db,ctx,farmer_id,body.ghasara)
+        if current_day:
+            g=body.ghasara
+            deduction=g.deduction_litres if g.enabled else Decimal(0)
+            if deduction>=g.base_litres or (g.enabled and deduction<=0):
+                raise HTTPException(422,'Invalid litre deduction')
+            replace_dated(db,ctx,farmer_id,FarmerLitreGhasara,current_day,
+                {'base_litres':g.base_litres,'deduction_litres':deduction},'farmer_ghasara_updated')
+        else:save_ghasara(db,ctx,farmer_id,body.ghasara)
     if body.difference is not None:
-        save_profile_difference(db,ctx,farmer_id,body.difference)
+        if current_day:
+            replace_dated(db,ctx,farmer_id,FarmerMilkDifference,current_day,
+                {'per_litre':body.difference.per_litre,'note':'Current term farmer agreement'},'milk_difference_set')
+        else:save_profile_difference(db,ctx,farmer_id,body.difference)
+    if body.term_changes is not None:save_term_changes(db,ctx,farmer_id,body.term_changes,current_day)
     old = {'center_id': farmer_center(db, did, farmer_id),
            'name': farmer.name, 'milk_category': profile.milk_category if profile else 'COW1',
            'version': version}
@@ -882,15 +917,19 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
     from ..services.anamat_rules import schedule_anamat
     from ..services.kapat import at, start_for
     managed=at(db,did,start_for(db,did))
+    anamat_changed=(body.anamat_override_changed or Decimal(str(profile.bachat_per_litre or 0))!=body.bachat_per_litre)
     schedule_anamat(db,ctx,farmer_id,profile,body.bachat_per_litre,
-        current_term=body.anamat_apply_current_term and managed is None,
-        force=body.anamat_override_changed and managed is not None)
+        current_term=(bool(current_day) and anamat_changed) or (body.anamat_apply_current_term and managed is None),
+        force=body.anamat_override_changed,
+        explicit_open_day=current_day if anamat_changed else None)
     profile.bachat_per_litre = body.bachat_per_litre
     if 'annual_interest_rate' in body.model_fields_set:
         profile.annual_interest_rate = body.annual_interest_rate
     if 'term_interest_rate' in body.model_fields_set:
         profile.term_interest_rate = body.term_interest_rate
-    if body.auto_financial_effective and body.financial_effective_from is None:
+    if current_day and body.auto_financial_effective:
+        profile.financial_effective_from=current_day
+    elif body.auto_financial_effective and body.financial_effective_from is None:
         profile.financial_effective_from = next_profile_financial_date(db,did)
     elif 'financial_effective_from' in body.model_fields_set:
         profile.financial_effective_from = body.financial_effective_from
@@ -918,6 +957,8 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
                   'aadhaar_changed': aadhaar_encrypted is not None,
                   'bank_changed': bank_encrypted is not None,
                   'payout_method': farmer.payout_method})
+    if current_day and anamat_changed:
+        refresh_auto_bonus(db,ctx,farmer_id,current_day)
     try:
         db.commit()
     except IntegrityError as exc:

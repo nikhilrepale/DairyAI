@@ -434,3 +434,27 @@ def build_advance_request_pdf(dairy, farmer_name, farmer_code, amount, requested
         _label('कार्यालयीन वापरासाठी: _________________________', s['body']),
     ]
     return _pdf(story)
+
+
+@_retry_pdf
+def build_payroll_pdf(dairy, month, payment_date, lines, *, shaping=True):
+    """Printable salary slips from immutable payroll lines; not payment proof."""
+    from xml.sax.saxutils import escape
+    style=_styles(shaping)
+    def para(text,kind='body'):
+        return Paragraph(escape(str(text)),style[kind])
+    story=[]
+    for i,line in enumerate(lines):
+        if i:story.append(PageBreak())
+        story.extend([para(dairy,'title'),para('कर्मचारी पगार पावती / Salary slip','heading'),
+            para(f'{month}  |  देय तारीख / Payment date: {payment_date}'),
+            Spacer(1,12),para(f"{line['name']} · {line['employee_code']}",'heading'),
+            para(line['role']),Spacer(1,12)])
+        rows=[[para('तपशील / Component','heading'),para('रक्कम / INR','heading')]]
+        for label,key in [('मूळ पगार / Base salary','base'),('भत्ता / Allowance','allowance'),
+                          ('कपात / Deduction','deduction'),('निव्वळ देय / Net payable','net')]:
+            rows.append([para(label,'heading' if key=='net' else 'body'),para(_money(line[key]),'right')])
+        story.extend([_table(rows,[330,160],header=True),Spacer(1,16),
+            para('अंतिम पगाराचा हिशोब. ही पावती बँक पेमेंट झाल्याचा पुरावा नाही.','small'),
+            para('Finalized payroll amount. This slip does not confirm bank payment.','small')])
+    return _pdf(story)

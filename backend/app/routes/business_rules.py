@@ -352,19 +352,29 @@ def farmer_config(farmer_id:int,context:OwnerDep,db:Session=Depends(get_db)):
     data.pop('farmers')
     from ..models import FarmerAnamatRule, FarmerMasterProfile
     from ..services.kapat import managed_anamat, carry_for
-    day=date.fromisoformat(data['kapat']['next_start'])
-    spec=kapat_at(db,did,day)
-    if spec is not None:
-        agreements=db.query(FarmerAnamatRule).filter_by(dairy_id=did,farmer_id=farmer_id).order_by(FarmerAnamatRule.effective_from).all()
-        profile=db.query(FarmerMasterProfile).filter_by(dairy_id=did,farmer_id=farmer_id).first()
-        data['farmer_anamat_rate']=str(managed_anamat(spec,day,agreements,profile,carry=carry_for(db,did,farmer_id,day)))
-        data['farmer_anamat_inherited']=not any(r.effective_from<=day for r in agreements) and not (not agreements and profile and profile.bachat_per_litre>0)
+    day=date.fromisoformat(data['open_start'])
+    from ..services.farmer_term_kapat import profile_options as term_options
+    from ..models import FarmerMilkDifference, FarmerLitreGhasara
+    from ..services.anamat_rules import current_anamat_rate
+    data['term_kapat']=term_options(db,did,farmer_id,day)
+    difference=db.query(FarmerMilkDifference).filter_by(dairy_id=did,customer_id=farmer_id).filter(FarmerMilkDifference.effective_from<=day).order_by(FarmerMilkDifference.effective_from.desc()).first()
+    ghasara=db.query(FarmerLitreGhasara).filter_by(dairy_id=did,customer_id=farmer_id).filter(FarmerLitreGhasara.effective_from<=day).order_by(FarmerLitreGhasara.effective_from.desc()).first()
+    data['term_kapat']['difference']=str(difference.per_litre) if difference else '0'
+    data['term_kapat']['ghasara']={'base_litres':str(ghasara.base_litres) if ghasara else '100','deduction_litres':str(ghasara.deduction_litres) if ghasara else '0','enabled':bool(ghasara and ghasara.deduction_litres>0)}
+    agreements=db.query(FarmerAnamatRule).filter_by(dairy_id=did,farmer_id=farmer_id).order_by(FarmerAnamatRule.effective_from).all()
+    profile=db.query(FarmerMasterProfile).filter_by(dairy_id=did,farmer_id=farmer_id).first()
+    for when,key in [(day,'farmer_current_anamat'),(date.fromisoformat(data['kapat']['next_start']),'farmer_anamat')]:
+        spec=kapat_at(db,did,when)
+        if spec is not None:
+            data[key+'_rate']=str(managed_anamat(spec,when,agreements,profile,carry=carry_for(db,did,farmer_id,when)))
+            data[key+'_inherited']=not any(r.effective_from<=when for r in agreements) and not (not agreements and profile and profile.bachat_per_litre>0)
+        elif when==day:
+            data[key+'_rate']=str(current_anamat_rate(db,did,farmer_id,profile))
     data['assignments']=[dict(group_id=r.group_id,effective_from=str(r.effective_from)) for r in db.query(DairyRuleAssignment).filter_by(dairy_id=did,farmer_id=farmer_id).order_by(DairyRuleAssignment.effective_from)]
     data['overrides']=[dict(rule_key=r.rule_key,effective_from=str(r.effective_from),**r.settings) for r in db.query(DairyRuleOverride).filter_by(dairy_id=did,farmer_id=farmer_id).order_by(DairyRuleOverride.effective_from)]
     return data
 def checked_override(db,did,body):
     check_date(db,did,body.effective_from)
-    if db.query(DairyKapatVersion.id).filter_by(dairy_id=did).first() and body.effective_from<start_for(db,did):fail('Farmer deduction changes apply from the next bill')
     rule=db.query(DairyRuleVersion).filter_by(dairy_id=did,rule_key=body.rule_key,status='ACTIVE').filter(DairyRuleVersion.effective_from<=body.effective_from).order_by(DairyRuleVersion.effective_from.desc(),DairyRuleVersion.revision.desc()).first()
     if not rule:fail('No approved rule effective on this date')
     sp=RuleSpec.model_validate(rule.definition)

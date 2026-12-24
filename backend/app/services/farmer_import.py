@@ -26,7 +26,7 @@ ALIASES={
     'center':{'center','centre','centercode','centrecode','centerid','centreid'},
     'roll':{'code','roll','rollnumber','farmercode'},
     'name':{'naava','name','marathiname','farmername'},
-    'english':{'englishname','nameenglish'},
+    'english':{'englishname','nameenglish','accountholder','accountholdername','beneficiaryname'},
     'phone':{'phoneno','phone','mobile','mobileno'},
     'whatsapp':{'whatsappno','whatsapp','whatsappphone'},
     'aadhaar':{'adhar','aadhaar','aadhar','aadhaarnumber'},
@@ -140,7 +140,7 @@ def _already_imported(db,dairy_id,digest):
     return any((a.details or {}).get('digest')==digest for a in db.query(AuditLog).filter_by(
         dairy_id=dairy_id,action='platform_farmer_workbook_import').all())
 
-def inspect_import(db,dairy_id,rows,mapping,overrides,skip_blank,digest,row_centers=None):
+def inspect_import(db,dairy_id,rows,mapping,overrides,skip_blank,digest,row_centers=None,include_bank=False):
     targets,individual=_mapping(db,dairy_id,rows,mapping,row_centers or {})
     existing=db.query(Customer).filter_by(dairy_id=dairy_id,active=True).all()
     known={(c.center_id,canonical_roll(c.code)):c for c in existing}
@@ -200,15 +200,24 @@ def inspect_import(db,dairy_id,rows,mapping,overrides,skip_blank,digest,row_cent
         bank=None
         if row['account'] and row['ifsc']:
             try:
+                if row['unsafe_account']:raise BankConfigurationError('Unsafe numeric account; use a text cell')
                 if not row['bank_ok']:raise BankConfigurationError('Review bank name')
                 # English beneficiary name is required before activating a bank record.
                 bank=validate_details({'account_number':row['account'],'confirm_account_number':row['account'],
                     'ifsc':row['ifsc'],'bank_name':row['bank'],'beneficiary_name':row['english']})
             except BankConfigurationError:warnings.append('Bank details incomplete or invalid; omitted')
         elif row['account'] or row['ifsc']:warnings.append('Incomplete bank details; omitted')
-        row.update(status=status,errors=errors,issues=issues,warnings=warnings,bank_details=bank,target=center)
+        # Existing rows are matched by exact centre + canonical roll + verified
+        # name. Only a missing account may be filled, never redirect a saved bank.
+        existing_id=None
+        if status=='existing' and include_bank and bank:
+            existing_farmer=known.get(key)
+            if not existing_farmer.bank_details_encrypted:
+                status='bank_update';existing_id=existing_farmer.id
+            else:warnings.append('Existing bank account kept unchanged')
+        row.update(status=status,errors=errors,issues=issues,warnings=warnings,bank_details=bank,target=center,existing_id=existing_id)
         result.append(row)
-    return result,targets,_already_imported(db,dairy_id,digest)
+    return result,targets,_already_imported(db,dairy_id,digest) and not any(r['status']=='bank_update' for r in result)
 
 def public_preview(rows,targets,already,digest):
     counts=Counter(r['status'] for r in rows)
@@ -232,7 +241,7 @@ def run_import(db,ctx,payload,filename,mapping,overrides,skip_blank,
         db.query(Dairy.id).filter_by(id=dairy_id).with_for_update().one()
         for c in db.query(DairyCenter.id).filter_by(dairy_id=dairy_id,active=True).order_by(DairyCenter.id):
             lock_center(db,dairy_id,c.id)
-    checked,targets,already=inspect_import(db,dairy_id,rows,mapping,overrides,skip_blank,digest,row_centers)
+    checked,targets,already=inspect_import(db,dairy_id,rows,mapping,overrides,skip_blank,digest,row_centers,include_bank)
     if not commit:return public_preview(checked,targets,already,digest)
     if already:return {'imported':0,'existing':len(rows),'already_imported':True}
     if any(r['status'] in ('blocked','unmapped') for r in checked):raise HTTPException(409,'Resolve blocked or unmapped rows and preview again')
@@ -246,7 +255,15 @@ def run_import(db,ctx,payload,filename,mapping,overrides,skip_blank,
                 db.add(center);db.flush();new[target]=center.id
         # The existing unique active roll index + held centre locks enforce the
         # same manual roll allocation rules without 320 redundant queries.
-        bank_count=0
+        bank_count=0;bank_updated=0
+        for r in checked:
+            if r['status']!='bank_update':continue
+            farmer=db.query(Customer).filter_by(dairy_id=dairy_id,id=r['existing_id'],active=True).with_for_update().one()
+            if farmer.bank_details_encrypted:
+                raise HTTPException(409,'Farmer bank account changed; preview again')
+            farmer.bank_details_encrypted=encrypt_details(r['bank_details'])
+            remember_branch(db,dairy_id,r['bank_details']);bank_updated+=1
+            record_audit(db,dairy_id,ctx.user.id,'platform_farmer_bank_imported','customer',farmer.id,{'source':'verified workbook'})
         for r in ready:
             cid=new[r['target']] if isinstance(r['target'],str) else r['target']
             bank=r['bank_details'] if include_bank else None
@@ -264,10 +281,10 @@ def run_import(db,ctx,payload,filename,mapping,overrides,skip_blank,
             if bank:
                 remember_branch(db,dairy_id,bank);bank_count+=1
         record_audit(db,dairy_id,ctx.user.id,'platform_farmer_workbook_import','dairy',dairy_id,
-                     {'digest':digest,'imported':len(ready),'skipped':len(rows)-len(ready),'bank_count':bank_count,'include_identity':include_identity,'include_bank':include_bank})
+                     {'digest':digest,'imported':len(ready),'skipped':len(rows)-len(ready),'bank_count':bank_count,'bank_updated':bank_updated,'include_identity':include_identity,'include_bank':include_bank})
         db.commit()
     except (IntegrityError,BankConfigurationError) as exc:
         db.rollback()
         raise HTTPException(409,'Import conflicts with existing data or encryption is unavailable; nothing was committed') from exc
     return {'imported':len(ready),'existing':sum(r['status']=='existing' for r in checked),
-            'skipped_blank':sum(r['status']=='skip_blank' for r in checked),'bank_imported':bank_count}
+            'skipped_blank':sum(r['status']=='skip_blank' for r in checked),'bank_imported':bank_count,'bank_updated':bank_updated}

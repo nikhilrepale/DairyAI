@@ -35,14 +35,16 @@ MAX_FILE_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_BYTES = 24 * 1024 * 1024
 RETENTION = timedelta(hours=6)
 LEASE = timedelta(minutes=15)
-KINDS = ('OWNER_BILLS', 'SETTLEMENT', 'BANK_EXPORT', 'PAYROLL_BANK', 'FARMER_BILLS', 'ADVANCE_PDF')
+KINDS = ('OWNER_BILLS', 'SETTLEMENT', 'BANK_EXPORT', 'PAYROLL_BANK', 'PAYROLL_PDF', 'FARMER_BILLS', 'ADVANCE_PDF')
 
 
 class ReportIn(BaseModel):
     request_id: UUID
-    kind: Literal['OWNER_BILLS','SETTLEMENT','BANK_EXPORT','PAYROLL_BANK','FARMER_BILLS','ADVANCE_PDF']
+    kind: Literal['OWNER_BILLS','SETTLEMENT','BANK_EXPORT','PAYROLL_BANK','PAYROLL_PDF','FARMER_BILLS','ADVANCE_PDF']
     period_id: int | None = Field(None, gt=0)
     customer_id: int | None = Field(None, gt=0)
+    customer_ids: list[int] | None = Field(None, max_length=2500)
+    line_ids: list[int] | None = Field(None,max_length=2500)
     run_id: int | None = Field(None, gt=0)
     start: date | None = None
     end: date | None = None
@@ -54,12 +56,16 @@ class ReportIn(BaseModel):
     def required(self):
         required = {'OWNER_BILLS': ('period_id',), 'SETTLEMENT': ('period_id',),
                     'BANK_EXPORT': ('period_id','payment_date','subscription_expected'),
-                    'PAYROLL_BANK': ('run_id',), 'FARMER_BILLS': ('start','end'),
+                    'PAYROLL_BANK': ('run_id',), 'PAYROLL_PDF': ('run_id',), 'FARMER_BILLS': ('start','end'),
                     'ADVANCE_PDF': ('amount',)}
         if any(getattr(self,k) is None for k in required[self.kind]):
             raise ValueError('Missing report parameters')
         if self.kind == 'FARMER_BILLS' and (self.end < self.start or (self.end-self.start).days > 366):
             raise ValueError('Invalid report date range')
+        if self.customer_ids is not None and (self.kind!='OWNER_BILLS' or self.customer_id is not None or not self.customer_ids or min(self.customer_ids)<=0):
+            raise ValueError('Invalid farmer selection')
+        if self.line_ids is not None and (self.kind!='PAYROLL_PDF' or not self.line_ids or min(self.line_ids)<=0):
+            raise ValueError('Invalid salary selection')
         return self
 
 
@@ -79,7 +85,7 @@ def cipher():
 
 def authorize(role, kind):
     allowed = {'OWNER_BILLS': {'OWNER','MANAGER'}, 'SETTLEMENT': {'OWNER','MANAGER'},
-               'BANK_EXPORT': {'OWNER'}, 'PAYROLL_BANK': {'OWNER'},
+               'BANK_EXPORT': {'OWNER'}, 'PAYROLL_BANK': {'OWNER'}, 'PAYROLL_PDF': {'OWNER'},
                'FARMER_BILLS': {'FARMER'}, 'ADVANCE_PDF': {'FARMER'}}
     if role not in allowed[kind]:
         raise HTTPException(403, 'Report not permitted for this role')
@@ -243,13 +249,15 @@ def claim_job():
 def generate(db, ctx, kind, p):
     day=lambda k: date.fromisoformat(p[k])
     if kind=='OWNER_BILLS':
-        return experience.download_finalized_bills_pdf(p['period_id'],ctx,p.get('customer_id'),db)
+        return experience.download_finalized_bills_pdf(p['period_id'],ctx,p.get('customer_id'),db,customer_ids=','.join(map(str,p['customer_ids'])) if p.get('customer_ids') else None)
     if kind=='SETTLEMENT':
         return experience.download_settlement_excel(p['period_id'],ctx,db)
     if kind=='BANK_EXPORT':
         return banking.build_bank_export(p['period_id'],ctx,day('payment_date'),Decimal(p['subscription_expected']),db,commit=False)
     if kind=='PAYROLL_BANK':
-        return payroll.bank_xlsx(p['run_id'],ctx,db)
+        return payroll.build_salary_bank(db,ctx,p['run_id'])
+    if kind=='PAYROLL_PDF':
+        return payroll.payroll_slips_pdf(p['run_id'],ctx,line_ids=','.join(map(str,p['line_ids'])) if p.get('line_ids') else None,db=db)
     if kind=='FARMER_BILLS':
         return ecosystem.download_farmer_bills_pdf(ctx,day('start'),day('end'),db)
     return ecosystem.farmer_advance_request_pdf(ctx,Decimal(p['amount']),db)

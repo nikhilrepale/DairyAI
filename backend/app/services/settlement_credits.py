@@ -77,4 +77,8 @@ def post_credits(db,did,start,end,item,bill_id,user_id):
             if dec(r.quantity)>0: db.add(MilkBonusAllocation(dairy_id=did,award_id=award.id,scan_row_id=r.id,litres_snapshot=r.quantity))
         for r in v3:
             if dec(r.quantity_litres)>0: db.add(MilkBonusV3Allocation(dairy_id=did,award_id=award.id,collection_id=r.id,litres_snapshot=r.quantity_litres))
+    if dec(item.get('bakshis_exact'))>ZERO:
+        from .combined_distribution import post_exact
+        rows=db.query(SettlementCreditDraft).filter_by(dairy_id=did,customer_id=fid,start_date=start,end_date=end,kind='BAKSHIS_EX').all()
+        post_exact(db,did,fid,start,end,rows,bill_id,user_id)
     db.query(SettlementCreditDraft).filter_by(dairy_id=did,customer_id=fid,start_date=start,end_date=end).delete()

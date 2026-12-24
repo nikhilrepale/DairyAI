@@ -10,11 +10,13 @@
     const field=k=>p.get(k);
     let m;
     if((m=u.pathname.match(/^\/api\/v2\/billing\/(\d+)\/(bills\.pdf|settlement\.xlsx)$/)))
-      return {kind:m[2]==='bills.pdf'?'OWNER_BILLS':'SETTLEMENT',period_id:Number(m[1]),...(field('customer_id')?{customer_id:Number(field('customer_id'))}:{})};
+      return {kind:m[2]==='bills.pdf'?'OWNER_BILLS':'SETTLEMENT',period_id:Number(m[1]),...(field('customer_id')?{customer_id:Number(field('customer_id'))}:{}),...(field('customer_ids')?{customer_ids:field('customer_ids').split(',').map(Number)}:{})};
     if((m=u.pathname.match(/^\/api\/v2\/bank\/billing\/(\d+)\/export$/)))
       return {kind:'BANK_EXPORT',period_id:Number(m[1]),payment_date:field('payment_date'),subscription_expected:field('subscription_expected')};
     if((m=u.pathname.match(/^\/api\/v2\/payroll\/runs\/(\d+)\/bank\.xlsx$/)))
       return {kind:'PAYROLL_BANK',run_id:Number(m[1])};
+    if((m=u.pathname.match(/^\/api\/v2\/payroll\/runs\/(\d+)\/slips\.pdf$/)))
+      return {kind:'PAYROLL_PDF',run_id:Number(m[1]),...(field('line_ids')?{line_ids:field('line_ids').split(',').map(Number)}:{})};
     if(u.pathname==='/api/v3/farmer/bills.pdf')return {kind:'FARMER_BILLS',start:field('start'),end:field('end')};
     if(u.pathname==='/api/v3/farmer/advance-request.pdf')return {kind:'ADVANCE_PDF',amount:field('amount')};
     return null;

@@ -8,7 +8,7 @@ from collections import defaultdict
 from sqlalchemy.orm import Session, selectinload
 from ..models import (Customer, ScanBatch, ScanRow, FeedSale, LedgerEntry,
     Dairy, DairyFinancialPolicy, Advance, AnamatEntry, CustomerBill, BillingPeriod,
-    FeedSaleItem, MilkDispatch, OperatingExpense, DairyCenter, FarmerMasterProfile, FarmerAnamatRule)
+    FeedSaleItem, MilkDispatch, OperatingExpense, DairyCenter, FarmerMasterProfile, FarmerAnamatRule, FarmerTermKapat)
 from .amount_words import marathi_rupees
 from .business_rules import custom_presentation
 from .recovery import allocate, priority_order, previous_lots
@@ -220,8 +220,14 @@ class SettlementService:
         duration=Decimal((segment[1]-segment[0]).days+1 if segment else (end-start).days+1)
         basis=Decimal(360 if policy and policy.day_count_convention == 'ACTUAL_360' else 365)
         managed = self._kapat.at(start)
+        from .farmer_term_kapat import effective
+        owner_terms=self._batch['owner_terms'].get(customer.id) if self._batch is not None else effective(self.db,self.dairy_id,customer.id,start)
+        remaining_installment=owner_terms.installment_total if owner_terms else None
         for adv in advances:
             installment = ZERO if early else min(cash(adv.outstanding), cash(adv.installment))
+            if remaining_installment is not None and not early:
+                installment=min(cash(adv.outstanding),cash(remaining_installment))
+                remaining_installment-=installment
             # New advances only accrue from their actual issue date.
             effective_days=Decimal(max(0,(end-max(start,adv.advance_date)).days+1))
             interest_basis = dec(adv.principal if policy and policy.interest_method=='SIMPLE' else adv.outstanding)
@@ -239,6 +245,17 @@ class SettlementService:
                     outstanding=dec(adv.outstanding),
                     override=dec(adv.term_interest_rate) if adv.term_interest_rate is not None else None,
                     days=effective_days,duration=duration))
+            if owner_terms and (owner_terms.annual_interest_rate is not None or owner_terms.use_dairy_interest):
+                if managed is not None and not managed.has('interest'):
+                    interest=ZERO
+                elif owner_terms.annual_interest_rate is not None:
+                    method=managed.interest_method if managed else (policy.interest_method if policy else 'REDUCING_BALANCE')
+                    year_days=Decimal(360 if (managed.day_count if managed else (policy.day_count_convention if policy else 'ACTUAL_365'))=='ACTUAL_360' else 365)
+                    interest=cash(dec(adv.principal if method=='SIMPLE' else adv.outstanding)*owner_terms.annual_interest_rate/100*effective_days/year_days)
+                elif managed is not None:
+                    interest=cash(interest_for(managed,principal=dec(adv.principal),outstanding=dec(adv.outstanding),override=None,days=effective_days,duration=duration))
+                else:
+                    interest=cash(interest_basis*annual/100*effective_days/basis)
             planned.append({'advance_id':adv.id,'installment':str(installment),
                             'interest':str(interest),'opening_principal':str(cash(adv.outstanding))})
         # Recover only the unpaid lots from the latest finalized snapshot.
@@ -255,7 +272,7 @@ class SettlementService:
             if credit_rows is None:
                 from .settlement_credits import drafts
                 credit_rows = [r for r in drafts(self.db,self.dairy_id,start,end) if r.customer_id==customer.id]
-            credit_rows = [r for r in credit_rows if r.kind != 'ANAMAT']
+            credit_rows = [r for r in credit_rows if r.kind!='ANAMAT' and not (r.kind in ('BAKSHIS','BAKSHIS_EX') and getattr(r,'source_start',None) is not None)]
         try:
             distribution, scheduled_rebate = credit_values(self.db,self.dairy_id,customer.id,start,end,rows=credit_rows)
         except RebateBalanceChanged as exc:
@@ -270,7 +287,13 @@ class SettlementService:
         if bakshis_release > available_bakshis:
             raise SettlementIssue('BAKSHIS_SHORTFALL',customer,self._center_name(customer.center_id),
                 'Deferred bonus balance changed; review distribution', requested=str(bakshis_release), available=str(available_bakshis))
-        scheduled_rebate += bakshis_release
+        from .combined_distribution import validate_selected
+        try:
+            _,exact_bonus,distribution_source=validate_selected(self.db,self.dairy_id,customer.id,start,credit_rows)
+        except (ValueError,HTTPException) as exc:
+            raise SettlementIssue('DISTRIBUTION_CHANGED',customer,self._center_name(customer.center_id),
+                'Accumulated balance changed; review combined distribution again') from exc
+        scheduled_rebate += bakshis_release+exact_bonus
         ghasara_litres, ghasara_amount, ghasara_rules = self._term_adjustments[key].ghasara(customer.id,milk_lines)
         if ghasara_litres and any(v.get('kind')=='QUANTITY' and dec(v.get('quantity')) for v in custom.deductions.values()):
             raise SettlementIssue('RULE_REVIEW',customer,self._center_name(customer.center_id),
@@ -352,7 +375,8 @@ class SettlementService:
             'ghasara_litres':str(ghasara_litres),'ghasara_amount':str(recovered('ghasara')),'ghasara_due_current':str(ghasara_amount),'ghasara_rules':ghasara_rules,
             'difference_rate':str(difference_rate),
             'difference_amount':str(difference_amount),'rebate_amount':str(rebate_amount),
-            'anamat_distribution':str(distribution),'scheduled_rebate':str(scheduled_rebate-bakshis_release),
+            'anamat_distribution':str(distribution),'scheduled_rebate':str(scheduled_rebate-bakshis_release-exact_bonus),'bakshis_exact':str(exact_bonus),
+            **({'distribution_source':distribution_source} if distribution_source else {}),
             'bakshis_withheld':str(bakshis_held),'bakshis_deferred_current':str(deferred_held),'bakshis_release':str(bakshis_release),'bakshis_available':str(available_bakshis),'bakshis_balance':str(available_bakshis-bakshis_release),'other_earnings':str(ZERO),'feed_amount':str(recovered('feed')),'feed_purchase_amount':str(cash(feed)),'feed_lines':feed_lines,
             'feed_deduction':str(recovered('feed')),
             'advance_principal':str(cash(principal_total)),'advance_installment':str(cash(principal_total)),
@@ -395,6 +419,10 @@ class SettlementService:
         group("advances", self.db.query(Advance).filter(
             Advance.dairy_id == self.dairy_id,
             Advance.advance_date <= end, Advance.outstanding > 0).order_by(Advance.advance_date, Advance.id).all(), "customer_id")
+        data['owner_terms']={}
+        for row in self.db.query(FarmerTermKapat).filter_by(dairy_id=self.dairy_id).filter(
+                FarmerTermKapat.effective_from<=start).order_by(FarmerTermKapat.effective_from).all():
+            data['owner_terms'][row.farmer_id]=row
         data['profiles'] = {r.farmer_id:r for r in self.db.query(FarmerMasterProfile).filter_by(dairy_id=self.dairy_id).all()}
         ranked = self.db.query(CustomerBill.id.label('bill_id'), func.row_number().over(
             partition_by=CustomerBill.customer_id, order_by=(BillingPeriod.end_date.desc(), CustomerBill.id.desc())).label('rn')).join(BillingPeriod).filter(
