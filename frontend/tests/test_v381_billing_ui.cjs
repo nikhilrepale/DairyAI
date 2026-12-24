@@ -27,7 +27,7 @@ test('review action opens the first blocking milk shift and the correct workflow
  const calls=[];
  const state={billing:{v3_issues:[{date:'2026-11-22',shift:'evening',reason:'NEEDS_SENDING'}]},
    entryDay:'',entryShift:'',workflowStage:''};
- const ctx={state,go:page=>calls.push(page)};
+ const ctx={state,go:page=>calls.push(page),v496StartDrill:()=>{}};
  vm.createContext(ctx);vm.runInContext(code,ctx);await ctx.reviewBillingV3();
  assert.equal(state.entryDay,'2026-11-22');
  assert.equal(state.entryShift,'evening');

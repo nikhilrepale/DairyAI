@@ -1,22 +1,25 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 const app=read('app.js'),extract=(a,b)=>app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a)+1));
-test('payment entry cards have preview in drafts and primary downloads only when finalized',()=>{
+test('payment entry cards are the same settlement Excel and actual PDF preview for draft and final',()=>{
  const state={session:{role:'OWNER'}};
  const ctx=vm.createContext({state,t:(a,b)=>b,btn:(label,action)=>'<button data-action="'+action+'">'+label+'</button>'});
  vm.runInContext(extract('function v495ViewTitle','function v495CompactBills'),ctx);
- let draft=ctx.v495PaymentCards(false,false);
- assert.match(draft,/Payment Excel/);assert.match(draft,/Bill PDF/);assert.doesNotMatch(draft,/v495BankDownload|v495PdfDownload/);
- const final=ctx.v495PaymentCards(true,false);assert.match(final,/v495BankDownload/);assert.match(final,/v495PdfDownload/);
- assert.match(ctx.v495PaymentCards(true,true),/salaryExcel/);assert.match(ctx.v495PaymentCards(true,true),/v495SalaryPdf/);
- state.session.role='MANAGER';assert.doesNotMatch(ctx.v495PaymentCards(true,false),/v495BankDownload|Payment Excel/);
+ const draft=ctx.v495PaymentCards(false,false);
+ assert.match(draft,/Settlement Excel/);assert.match(draft,/Bill PDF/);
+ assert.match(draft,/data-kind="excel"/);assert.match(draft,/data-kind="pdf"/);
+ assert.doesNotMatch(draft,/data-kind="bank"|v495BankDownload|v495PdfDownload/);
+ assert.equal(ctx.v495PaymentCards(true,false),draft);
+ assert.match(ctx.v495PaymentCards(true,true),/Payroll Excel/);
+ assert.match(ctx.v495PaymentCards(true,true),/Payslip PDF/);
+ state.session.role='MANAGER';assert.doesNotMatch(ctx.v495PaymentCards(true,false),/data-kind="bank"/);
 });
 test('payment back returns to selected main workspace not another cached tab',()=>{
  const state={page:'billing',billingSubview:'pdf'},calls=[];
- const ctx=vm.createContext({state,go:p=>calls.push(p),v495PayrollDiscard:()=>true});
+ const ctx=vm.createContext({state,go:(p,o)=>calls.push([p,o?.payrollSubview||null]),v495PayrollDiscard:()=>true});
  vm.runInContext(extract('function ownerPageBack','async function rulesPage'),ctx);
  ctx.ownerPageBack();state.page='payroll';state.payrollSubview='bank';ctx.ownerPageBack();
- assert.deepEqual(calls,['billing','payroll']);
+ assert.deepEqual(calls,[['billing',null],['payroll','excel']]);
 });
 test('report jobs preserve selected farmer and employee IDs, rather than downloading all',()=>{
  const src=read('ecosystem/report-download.js'),start=src.indexOf('  function describe'),end=src.indexOf('  async function getReport');

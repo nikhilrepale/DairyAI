@@ -171,3 +171,20 @@ def daily_owner_summary(db, dairy_id: int, day: date) -> dict:
             'feed_sales_quantities': [{'unit': unit, 'quantity': str(dec(qty))}
                                      for unit, qty in feed_quantities],
             'low_stock_count': low_stock, 'pending_review_count': pending_review}
+
+
+def term_milk_margin(db, dairy_id: int, start: date, end: date) -> dict:
+    """Only the approved direct milk margin; never receipts minus farmer payouts."""
+    days = milk_days(db, dairy_id, start, end)
+    active = [day for day, item in days.items() if any(item[k] for k in
+              ('purchase_count', 'dispatch_count', 'pending_purchase', 'pending_sales', 'pending_prices'))]
+    pending_purchase = sum(item['pending_purchase'] for item in days.values())
+    pending_sales = sum(item['pending_sales'] for item in days.values())
+    ready = bool(active) and all(margin_ready(days[day]) for day in active)
+    return {
+        'margin': str(cash(sum((days[day]['outgoing_amount'] - days[day]['incoming_amount']
+                                for day in active), ZERO))) if ready else None,
+        'pending_purchase': pending_purchase, 'pending_sales': pending_sales,
+        'first_sale_review_day': min((day.isoformat() for day in active if days[day]['pending_sales']), default=None),
+        'complete': ready,
+    }

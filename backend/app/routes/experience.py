@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import func
+from sqlalchemy import and_, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -460,6 +460,14 @@ def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(..
             ScanRow.collection_date.between(start,end)).scalar() or 0}
 
 
+@router.get('/billing/milk-margin')
+def billing_milk_margin(context: OwnerManagerDep, start: date, end: date, db: Session = Depends(get_db)):
+    if end < start or (end-start).days > 34:
+        raise HTTPException(422, 'Choose a valid billing period of at most 35 days')
+    from ..services.owner_milk_sales import term_milk_margin
+    return term_milk_margin(db, context.dairy.id, start, end)
+
+
 class TrialFarmerRule(BaseModel):
     farmer_id: int = Field(gt=0)
     bakshis_mode: Literal['KEEP','NONE','IMMEDIATE','DEFERRED'] = 'KEEP'
@@ -620,6 +628,12 @@ def finalize_billing(body:FinalizeBillingIn,context:OwnerDep,db:Session=Depends(
         ScanRow.approved.is_(False),ScanRow.approval_status!='deleted',
         ScanRow.collection_date.between(body.start,body.end)).count()
     if pending:raise HTTPException(409,f'{pending} milk entries still need approval')
+    pending_sales = db.query(MilkDispatch.id).filter(
+        MilkDispatch.dairy_id == context.dairy.id, MilkDispatch.voided_at.is_(None),
+        MilkDispatch.dispatch_date.between(body.start, body.end),
+        MilkDispatch.approval_status.in_(['PENDING', 'RETURNED'])).count()
+    if pending_sales:
+        raise HTTPException(409, f'{pending_sales} milk sales still need approval')
     # Include only owner-approved, priced AND sent V3 milk in the frozen snapshot.
     # Never allow an unapproved amount or a V2/V3 duplicate into real payments.
     service=SettlementService(db,context.dairy.id)
@@ -797,6 +811,19 @@ def finalized_bills(period_id:int,context:OwnerManagerDep,db:Session=Depends(get
             'bills':[{'id':b.id,**_snapshot_with_payable_words(b.snapshot)} for b in bills]}
 
 
+@router.get('/billing/{period_id}/bill/{customer_id}')
+def finalized_bill_snapshot(period_id: int, customer_id: int, context: OwnerManagerDep,
+                            db: Session = Depends(get_db)):
+    bill = db.query(CustomerBill).join(BillingPeriod, and_(
+        BillingPeriod.id == CustomerBill.period_id, BillingPeriod.dairy_id == CustomerBill.dairy_id
+    )).filter(CustomerBill.dairy_id == context.dairy.id, CustomerBill.period_id == period_id,
+        CustomerBill.customer_id == customer_id, CustomerBill.status == 'FINALIZED',
+        BillingPeriod.status == 'FINALIZED').first()
+    if bill is None:
+        raise HTTPException(404, 'Finalized bill not found')
+    return _snapshot_with_payable_words(bill.snapshot)
+
+
 @router.get('/billing/{period_id}/bills.pdf')
 def download_finalized_bills_pdf(period_id:int,
                                  context:OwnerManagerDep,
@@ -955,9 +982,20 @@ def _sale_fingerprint(body):
                                else str(v) for k, v in values.items()})
 
 
-def _assert_today_sale(item, proposed_date=None):
+def _assert_today_sale(item, proposed_date=None, *, db=None, context=None):
     from ..services.platform_remittance import india_today
     day=india_today()
+    if db is not None and context is not None and item.approval_status not in ('PENDING','RETURNED'):
+        # Keep previously approved sales locked in finalized terms. Legacy pending
+        # sales may still be reviewed without rewriting a frozen farmer bill.
+        if db.query(BillingPeriod.id).filter(BillingPeriod.dairy_id == context.dairy.id,
+            BillingPeriod.status == 'FINALIZED', BillingPeriod.start_date <= item.dispatch_date,
+            BillingPeriod.end_date >= item.dispatch_date).first():
+            raise HTTPException(409, 'This billing term is finalized')
+        if context.membership.role == 'OWNER':
+            if proposed_date is not None and proposed_date != item.dispatch_date:
+                raise HTTPException(409, 'Corrections must retain the original sale date')
+            return
     if item.approval_status in ('PENDING','RETURNED'):
         if proposed_date is not None and proposed_date != item.dispatch_date:
             raise HTTPException(409, 'Review corrections must retain the original sale date')
@@ -968,7 +1006,7 @@ def _assert_today_sale(item, proposed_date=None):
 
 def _sale_price(db, context, body, existing=None):
     if existing is not None:
-        _assert_today_sale(existing, body.dispatch_date)
+        _assert_today_sale(existing, body.dispatch_date, db=db, context=context)
     from ..models import MilkRateChart
     from ..services.rate_charts import RateChartService, RateChartError
     service = RateChartService(db, context.dairy.id, context.user.id)
@@ -1003,7 +1041,11 @@ def milk_sales(day: date, context: OwnerManagerDep, db: Session = Depends(get_db
     rows = _sale_scope(db, context).filter(
         MilkDispatch.voided_at.is_(None),MilkDispatch.dispatch_date.between(first,last)).order_by(
         MilkDispatch.dispatch_date,MilkDispatch.shift, MilkDispatch.id).all()
-    return {'rows': [_sale_payload(item) for item in rows]}
+    locked = db.query(BillingPeriod.start_date, BillingPeriod.end_date).filter(
+        BillingPeriod.dairy_id == context.dairy.id, BillingPeriod.status == 'FINALIZED',
+        BillingPeriod.start_date <= last, BillingPeriod.end_date >= first).all()
+    return {'rows': [{**_sale_payload(item), 'term_locked': item.approval_status not in ('PENDING','RETURNED') and any(a <= item.dispatch_date <= b for a,b in locked)}
+                     for item in rows]}
 
 
 @router.get('/milk-sales/buyers')
@@ -1101,7 +1143,7 @@ def cancel_milk_sale(sale_id:int, context:OwnerManagerDep, expected_version:int=
     if not item:raise HTTPException(404,'Milk sale not found')
     if item.voided_at is not None:return {'deleted':True}
     _sale_edit_permission(context, item)
-    _assert_today_sale(item)
+    _assert_today_sale(item, db=db, context=context)
     if item.version!=expected_version:raise HTTPException(409,'Milk sale changed; refresh')
     record_audit(db,context.dairy.id,context.user.id,'milk_sale_cancelled','milk_dispatch',item.id,_sale_payload(item))
     item.voided_at=datetime.now(timezone.utc);item.version+=1;db.commit()

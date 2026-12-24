@@ -839,3 +839,13 @@ def void_feed_sale(sale_id: int, body: FeedVoidIn, ctx: OwnerDep,
     db.commit()
     return {'changed': True, 'voided': True, 'sale_id': sale.id,
             'farmer_notified': sale.notice_state=='SENT', 'amount_reversed': str(sale.total_amount)}
+
+
+@router.get('/warnings')
+def term_warnings(ctx: OwnerManagerDep, start: date, end: date, kind: str = Query(pattern='^(milk|sale|feed)$'),
+                  db: Session = Depends(get_db)):
+    _validate_dates(start, end)
+    from ..services.term_warnings import milk_warnings, sale_warnings, feed_warnings
+    warning_fn = {'milk': milk_warnings, 'sale': sale_warnings, 'feed': feed_warnings}[kind]
+    rows = warning_fn(db, ctx.dairy.id, start, end)
+    return {'rows': sorted(rows, key=lambda row: (row['date'], row['id']), reverse=True)}

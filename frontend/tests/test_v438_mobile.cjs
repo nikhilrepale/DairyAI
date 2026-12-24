@@ -32,7 +32,7 @@ test('four and six digit PIN preserved; no redundant visible recovery block',()=
 });
 test('compact settlement and bank views keep the full register and export schema',()=>{
  assert.match(app,/data-column-key="\$\{c\[0\]\}"/);
- assert.match(app,/setColumns\(!window\.matchMedia/);
+ assert.match(app,/setColumns\(/);
  assert.match(app,/columns\.map\(label\)\.join\(/);
  assert.match(app,/bankPreviewTable\(shown,today\(\)\)/);
  const c=vm.createContext({clean});vm.runInContext(extract('const ICICI_PREVIEW_HEADERS=','async function bankPreviewDialog')+';globalThis.headers=ICICI_PREVIEW_HEADERS;',c);

@@ -2225,3 +2225,45 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 .v495-distribution input[type=date]{min-width:0}.v495-distribution>button{margin:8px 0}
 .v495-profile-rules .field small,.v490-profile-rules .field small{display:block}
 @media(max-width:720px){.v495-record{gap:6px;padding:9px 5px}.v495-record .btn{min-height:38px;padding:6px 9px}.v495-record strong{font-size:.86rem}.v495-payment-card{padding:9px}.v495-card-open{min-height:78px}.v495-payment-card .btn{font-size:.82rem}.v495-distribution-table td:first-child{min-width:94px}.v495-distribution-table td:not(:first-child){white-space:nowrap}.unified-workspace-nav .workspace-tabbar{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* v496 billing review and non-blocking historical warnings */
+#shell .v496-margin{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;background:#e5f2e8;border:1px solid #c7dfce;border-radius:12px;padding:12px 14px;margin:8px 0;color:#164b36}
+#shell .v496-margin strong{font-size:1.55rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;text-align:right}
+#shell .v496-margin small{grid-column:1/-1;color:#506d5b}
+#shell .v496-return{width:100%;margin:5px 0 8px;background:#e5f2e8;color:#176647;text-align:left}
+#shell .v496-corrections{border:1px solid #d5e4da;background:#fff;border-radius:9px;padding:9px;margin:8px 0}
+#shell .v496-corrections summary{font-weight:700;color:#176647;cursor:pointer}
+#shell .v496-corrections button{display:block;width:100%;margin-top:6px}
+#shell .v496-exports{flex-wrap:wrap}
+#shell .v496-exports .btn{flex:1;min-width:0;white-space:normal}
+#shell .settlement-register-tools{grid-template-columns:minmax(0,1fr) auto 40px 40px}
+#shell #settlementColumns{white-space:nowrap;min-width:0;padding:6px 9px}
+#shell .v496-final-dock{position:sticky;bottom:0;z-index:5;background:#fff;border-top:1px solid #dce7de;padding:8px 0;display:grid;gap:5px;margin-top:10px}
+#shell .v496-final-dock .btn{width:100%;min-height:45px}
+#shell .v496-final-dock small{text-align:center;color:#61786a}
+#shell .v496-pdf-tools{display:grid;gap:7px;margin:8px 0}
+#shell .v496-pdf-picker{display:grid;grid-template-columns:42px minmax(0,1fr) 42px;align-items:center;gap:4px}
+#shell .v496-pdf-picker span{text-align:center;font-size:.9rem;font-weight:700;overflow-wrap:anywhere}
+#shell .v496-receipt-host{max-width:100%;min-width:0;overflow:auto;border:1px solid #d5e4da;border-radius:8px;background:#fff}
+#shell .v496-receipt-host .receipt{margin:0 auto;padding:8px;max-width:800px;min-width:0}
+#shell .v496-receipt-host table{max-width:100%}
+#shell .v496-payroll-receipt{padding:14px;max-width:600px}
+#shell .v496-warning-notice{background:#fff1d6;color:#855a13;border:1px solid #e6cc91;border-radius:8px;padding:9px;font-weight:700;margin:5px 0}
+#shell .v496-warning-list{margin:5px 0;border:1px solid #e6cc91;border-radius:9px;padding:8px}
+#shell .v496-warning-list summary{font-weight:700;color:#855a13}
+#shell .v496-warning-row{display:grid;width:100%;text-align:left;background:#fff6df;color:#684b1e;border:1px solid #edd59c;border-radius:7px;padding:8px;margin-top:5px;gap:4px}
+#shell .v496-warning-label{display:block;color:#82580e;font-weight:600;font-size:.75rem;white-space:normal}
+#shell .v496-vague-row,#shell tr.v496-vague-row>td,#shell .v496-vague-cell{background:#fff1d6!important;color:#704a10!important}
+#shell .v496-vague-row .v496-warning-label{color:#704a10}
+#shell .v496-vague-cell input{background:#fff1d6!important}
+#shell .v496-vague-row:focus-within{outline:2px solid #c48b2d;outline-offset:-2px}
+@media(max-width:720px){
+ #shell .settlement-register-tools{grid-template-columns:minmax(0,1fr) auto 36px 36px;gap:3px}
+ #shell #settlementColumns{font-size:11px;padding:5px 6px}
+ #shell .settlement-register-tools #settlementExpand{width:36px}
+ #shell .v496-margin strong{font-size:1.35rem}
+ #shell .v496-receipt-host .receipt{padding:4px}
+ #shell .v496-final-dock{bottom:0}
+}
+/* v496: compact payroll defaults to the same three financial columns. */
+#salaryGrid[data-columns="main"] [data-extra]{display:none}
