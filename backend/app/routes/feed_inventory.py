@@ -50,10 +50,10 @@ def list_products(
     if active_only:
         query = query.filter(FeedProduct.active.is_(True))
     products = query.order_by(FeedProduct.product_name).all()
-    return [
-        FeedInventoryService._product_payload(product)
-        for product in products
-    ]
+    from ..services.feed_preferences import recent_product_counts
+    counts = recent_product_counts(db, context.dairy.id)
+    return [{**FeedInventoryService._product_payload(product), "sales_count": counts.get(product.id, 0)}
+            for product in products]
 
 
 @router.post("/products", status_code=201)

@@ -252,6 +252,8 @@ def bulk_stock(body:BulkStockIn,context:OwnerManagerDep,db:Session=Depends(get_d
 
 @router.post('/advances',status_code=201)
 def give_advance(body:AdvanceIn,context:OwnerManagerDep,db:Session=Depends(get_db)):
+    from ..services.advance_register import lock_dairy
+    lock_dairy(db, context.dairy.id)
     if not db.query(Customer).filter_by(id=body.customer_id,dairy_id=context.dairy.id,active=True).with_for_update().first():
         raise HTTPException(404,'Farmer not found')
     reference = f'advance-request-{body.request_id}' if body.request_id else None
@@ -304,6 +306,59 @@ def give_advance(body:AdvanceIn,context:OwnerManagerDep,db:Session=Depends(get_d
     return {'id':advance.id,'outstanding':str(advance.outstanding),
             'term_interest_rate':str(term_rate) if term_rate is not None else None,
             'rate_source':rate_source}
+
+class CashAdvanceIn(BaseModel):
+    request_id: str = Field(min_length=16, max_length=64, pattern=r'^[a-zA-Z0-9_-]+$')
+    customer_id: int = Field(gt=0)
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    paid_on: date
+
+
+class AdvanceCorrectionIn(BaseModel):
+    request_id: str = Field(min_length=16, max_length=64, pattern=r'^[a-zA-Z0-9_-]+$')
+    expected_amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    expected_installment: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    installment: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+
+
+@router.get('/advances/register')
+def advance_register(context: OwnerManagerDep, start: date, end: date, customer_id: int | None = None, db: Session = Depends(get_db)):
+    from ..services.advance_register import register
+    DateRange(start=start, end=end)
+    return register(db, context.dairy.id, start, end, customer_id)
+
+
+@router.get('/advances/register/quote')
+def advance_register_quote(context: OwnerManagerDep, customer_id: int, day: date, db: Session = Depends(get_db)):
+    from ..services.advance_register import quote
+    return quote(db, context.dairy.id, customer_id, day)
+
+
+@router.post('/advances/register/issue', status_code=201)
+def issue_register_advance(body: AdvanceIn, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    from ..services.advance_register import lock_dairy, check_day
+    if not body.request_id:
+        raise HTTPException(422, 'Request ID required')
+    lock_dairy(db, context.dairy.id)
+    if not body.request_id or not db.query(LedgerEntry.id).filter_by(
+        dairy_id=context.dairy.id, reference='advance-request-' + body.request_id).first():
+        check_day(db, context.dairy.id, body.advance_date)
+    return give_advance(body, context, db)
+
+
+@router.post('/advances/register/repay', status_code=201)
+def receive_register_advance(body: CashAdvanceIn, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    from ..services.advance_register import receive
+    return receive(db, context.dairy.id, context.user.id, body)
+
+
+@router.post('/advances/register/{kind}/{ident}/correct')
+def correct_register_advance(kind: Literal['issue', 'repay'], ident: int, body: AdvanceCorrectionIn,
+                             context: OwnerManagerDep, db: Session = Depends(get_db)):
+    from ..services.advance_register import correct
+    return correct(db, context.dairy.id, context.user.id, kind, ident, body)
+
 
 @router.get('/advances/interest-rate')
 def advance_interest_rate(context:OwnerManagerDep,db:Session=Depends(get_db)):
@@ -436,6 +491,8 @@ def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(..
             'totals':{key:str(sum((dec(b.get(key,0)) for b in snapshots),ZERO)) for key in total_keys},
             'bill_count':len(snapshots),'status':'FINALIZED','period_id':existing.id,'comparison':comparison,'compact':compact,
             'owner_subscription_due':str(__import__('app.services.finance_v39',fromlist=['TermAdjustments']).TermAdjustments(db,context.dairy.id,start,end).owner_subscription)}
+    from ..services.advance_register import check_close
+    check_close(db, context.dairy.id, end)
     if db.query(BillingPeriod.id).filter(BillingPeriod.dairy_id==context.dairy.id,
             BillingPeriod.status=='FINALIZED',BillingPeriod.start_date<=end,BillingPeriod.end_date>=start).first():
         raise HTTPException(409,'This range includes finalized bills; choose an unsettled segment')
@@ -505,6 +562,8 @@ def draft_bill_detail(context: OwnerManagerDep, start: date, end: date, customer
     farmer=db.query(Customer).filter_by(id=customer_id,dairy_id=context.dairy.id).first()
     if farmer is None:
         raise HTTPException(404,'Farmer not found')
+    from ..services.advance_register import check_close
+    check_close(db, context.dairy.id, end)
     service=SettlementService(db,context.dairy.id)
     preview=service.term_preview(start,end,customer_id=customer_id,isolate_issues=True)
     if preview['settlement_issues'] or (preview['bills'] and not _bill_reconciles(preview['bills'][0])):
@@ -665,6 +724,8 @@ def finalize_billing(body:FinalizeBillingIn,context:OwnerDep,db:Session=Depends(
     from ..services.platform_remittance import india_today
     if existing and existing.status=='FINALIZED':
         return {'period_id':existing.id,'already_finalized':True}
+    from ..services.advance_register import check_close
+    check_close(db, context.dairy.id, body.end)
     from ..services.billing_segments import validate_close, defer_scheduled_credits
     early=validate_close(db,context.dairy.id,body.start,body.end,india_today(),getattr(body,'early_close',False))
     overlapping=db.query(BillingPeriod).filter(

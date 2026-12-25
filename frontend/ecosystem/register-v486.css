@@ -48,3 +48,25 @@
 .v487-feed-entry .v487-roll-name{font-size:12px;color:#275c42;line-height:1.2;overflow-wrap:anywhere}
 .v487-roll-name:empty{display:none}
 .v487-feed-editor[aria-busy=true]{opacity:.8}
+
+/* v500 shared owner/collector fast-entry controls. No page-wide horizontal overflow. */
+.v500-date-nav{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;gap:6px;align-items:center;margin:5px 0;text-align:center}
+.v500-date-nav>button{display:grid;place-items:center;border:1px solid #d5e1d8;background:white;color:#234e3b;min-height:40px;border-radius:7px;padding:0;font-size:22px;min-width:0;width:100%}
+.v500-date-nav>b,.v500-date-nav>strong{background:#e7f1e9;color:#174b35;padding:9px 3px;border-radius:7px;font-size:14px}
+.v500-products{display:flex;flex-direction:column;gap:5px;min-width:0;width:100%}
+.v500-product-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 54px;gap:4px}
+.v500-product-chips button,.v500-product-results button{min-width:0;width:auto;white-space:normal;overflow-wrap:anywhere;min-height:39px;border:1px solid #d4e0d8;border-radius:7px;background:white;color:#244f3a;font-size:12px;text-align:center;padding:5px 3px;margin:0}
+.v500-product-chips button.active,.v500-product-results button.active{background:#deeee4;border-color:#21704e;color:#14553a;font-weight:700}
+.v500-product-selected{display:block;color:#53715e;font-weight:650;font-size:12px}
+.v500-product-search{border:1px solid #d5e0d8;border-radius:8px;background:white;padding:6px}
+.v500-product-search[hidden],.v500-products+select[hidden],.v500-products [hidden],select[data-field=product][hidden]{display:none!important}
+.v500-product-results{max-height:200px;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin-top:5px}
+.v487-feed-entry{grid-template-columns:minmax(0,1fr) minmax(85px,.6fr) auto;align-items:start}
+.v487-feed-entry label:has(.v500-products){grid-column:1/-1;grid-row:2}
+.v487-feed-entry input[data-field=quantity]{font-size:16px}
+.v487-roll-name button[data-roll-person]{width:100%;margin:2px 0;text-align:left;border:1px solid #d5e1d8;background:white;border-radius:6px;padding:6px;color:#174c36}
+.v500-history-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;text-align:left;border:0;border-bottom:1px solid #e2ebe4;border-radius:0;background:white;color:#183d2b;width:100%;min-height:47px;padding:9px 6px;font-size:14px}
+.v500-history-row small{color:#526d5b}
+.v500-feed-dates{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:4px 0 10px}
+.v500-feed-dates button{min-width:0;min-height:34px;padding:4px;background:#f2f6f3;border:1px solid #dbe5dd;color:#275f42;border-radius:6px;font-size:12px}
+.v500-feed-dates button.active{background:#deeee4;border-color:#26734f;font-weight:700}

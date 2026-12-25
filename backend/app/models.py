@@ -419,6 +419,7 @@ class FeedSale(Base):
     __table_args__ = (
         UniqueConstraint("dairy_id", "idempotency_key", name="uq_feed_sale_idempotency"),
         CheckConstraint("total_amount >= 0", name="ck_feed_sale_total"),
+        Index("ix_feed_sales_dairy_sale_date", "dairy_id", "sale_date"),
     )
 
 class FeedSaleItem(Base):
@@ -533,6 +534,27 @@ class AdvanceRepayment(Base):
     interest = Column(Numeric(12, 2), nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     __table_args__ = (UniqueConstraint('advance_id', 'bill_id', name='uq_advance_bill_repayment'),)
+
+class AdvanceCashRepayment(Base):
+    """Direct repayment, distinct from immutable bill deductions."""
+    __tablename__ = 'advance_cash_repayments'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    customer_id = Column(Integer, ForeignKey('customers.id'), nullable=False)
+    paid_on = Column(Date, nullable=False)
+    amount = Column(Numeric(12, 2), nullable=False)
+    allocations = Column(JSON, nullable=False)
+    request_id = Column(String(64), nullable=False)
+    payload_hash = Column(String(64), nullable=False)
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    __table_args__ = (
+        UniqueConstraint('dairy_id', 'request_id', name='uq_cash_advance_request'),
+        CheckConstraint('amount > 0', name='ck_cash_advance_amount'),
+        Index('ix_cash_advance_dairy_date', 'dairy_id', 'paid_on'),
+        Index('ix_cash_advance_farmer_date', 'dairy_id', 'customer_id', 'paid_on'),
+    )
+
 
 class AnamatEntry(Base):
     __tablename__ = 'anamat_entries'

@@ -2,7 +2,7 @@
 from datetime import date
 from decimal import Decimal
 from sqlalchemy import func, or_, and_
-from ..models import (Advance, AdvanceRepayment, AnamatEntry, BillingPeriod, CustomerBill,
+from ..models import (Advance, AdvanceRepayment, AdvanceCashRepayment, AnamatEntry, BillingPeriod, CustomerBill,
                       ScanRow, ScanBatch, V3MilkCollection, V3MilkValuation)
 from .bill_presentation import dec
 from .platform_remittance import india_today
@@ -94,6 +94,7 @@ def advance_history(db, did, fid):
     advances = db.query(Advance).filter_by(dairy_id=did, customer_id=fid).order_by(
         Advance.advance_date.desc(), Advance.id.desc()).all()
     payments = {}
+    transactions = [{'id':a.id,'kind':'issue','date':str(a.advance_date),'amount':str(a.principal)} for a in advances]
     for p, start, end in db.query(AdvanceRepayment, BillingPeriod.start_date, BillingPeriod.end_date).join(
         Advance, and_(Advance.id == AdvanceRepayment.advance_id, Advance.dairy_id == did)
     ).join(CustomerBill, and_(CustomerBill.id == AdvanceRepayment.bill_id, CustomerBill.dairy_id == did,
@@ -101,10 +102,20 @@ def advance_history(db, did, fid):
         BillingPeriod.dairy_id == did)).filter(AdvanceRepayment.dairy_id == did, Advance.customer_id == fid,
         BillingPeriod.status == 'FINALIZED').order_by(BillingPeriod.end_date.desc()).all():
         payments.setdefault(p.advance_id, []).append({'start':str(start), 'end':str(end),
-            'principal':str(p.amount), 'interest':str(p.interest)})
+            'principal':str(p.amount), 'interest':str(p.interest), 'kind':'bill'})
+        if p.amount > 0: transactions.append({'id':p.id,'kind':'bill','date':str(end),'amount':str(p.amount)})
+    for p in db.query(AdvanceCashRepayment).filter_by(dairy_id=did, customer_id=fid).order_by(AdvanceCashRepayment.paid_on.desc()).all():
+        transactions.append({'id':p.id,'kind':'repay','date':str(p.paid_on),'amount':str(p.amount)})
+        for a in p.allocations:
+            payments.setdefault(a['advance_id'], []).append({'start':str(p.paid_on),'end':str(p.paid_on),'principal':a['amount'],'interest':'0','kind':'direct'})
+    running = ZERO
+    for tr in sorted(transactions,key=lambda t:(t['date'],t['kind']!='issue',t['id'])):
+        running += dec(tr['amount']) if tr['kind']=='issue' else -dec(tr['amount'])
+        tr['balance'] = str(running)
     principal = sum((a.principal for a in advances), ZERO)
     balance = sum((a.outstanding for a in advances), ZERO)
     return {'principal':str(principal), 'outstanding':str(balance), 'repaid':str(principal-balance),
+            'transactions':sorted(transactions,key=lambda t:(t['date'],t['kind']!='issue',t['id']),reverse=True),
             'advances':[{'id':a.id,'date':str(a.advance_date),'principal':str(a.principal),
                 'outstanding':str(a.outstanding),'repaid':str(a.principal-a.outstanding),
                 'installment':str(a.installment), 'repayments':payments.get(a.id,[])} for a in advances]}

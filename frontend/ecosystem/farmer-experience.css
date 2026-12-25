@@ -495,3 +495,12 @@ body[data-view="farmer"] .v498-advance-summary h2,body[data-view="farmer"] .v498
 .v498-advance-detail{border-top:1px solid #dce9dc;margin-top:10px;padding-top:8px}
 .v498-advance-detail>div{display:flex;justify-content:space-between;gap:10px;padding:7px 0;font-size:13px}
 .dairyai-sheet-row strong{white-space:pre-line;overflow-wrap:anywhere}
+
+/* v500: a compact, chronological loan statement */
+.v500-farmer-transaction{display:grid;grid-template-columns:32px minmax(0,1fr) minmax(0,auto);align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #e1eae4}
+.v500-farmer-transaction>div:last-child{text-align:right}
+.v500-farmer-transaction small{display:block;color:#53695c;font-size:12px;margin-top:3px}
+.v500-farmer-symbol{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#e6f3e9;color:#14613e;font-size:20px;font-weight:700}
+.v500-farmer-transaction.given .v500-farmer-symbol{background:#fff0db;color:#925019}
+.v500-farmer-transaction.given strong{color:#925019}
+.v500-farmer-transaction.repaid strong{color:#156746}
