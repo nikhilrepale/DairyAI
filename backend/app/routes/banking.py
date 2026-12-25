@@ -109,7 +109,7 @@ def _method(bill, customer):
     return method if method in ('CASH', 'BANK') else 'BANK'
 
 
-def _prepare(db,dairy,period_id,remittances=None):
+def _prepare(db,dairy,period_id,remittances=None,*,metrics=None):
     from ..models import PlatformRemittance
     from ..services.platform_remittance import due_rows,total
     remittances=due_rows(db,dairy.id) if remittances is None else remittances
@@ -137,7 +137,7 @@ def _prepare(db,dairy,period_id,remittances=None):
             'account':dest['account_number'],'ifsc':dest['ifsc'],'amount':amount,
             'payment_mode':dest.get('payment_mode','NEFT'),
             'mobile':_mobile(customer.phone), 'code':customer.code,'bill_id':bill.id,
-            'customer_id':customer.id})
+            'customer_id':customer.id,'farmer_name':customer.name})
     # A single additional beneficiary row represents fees ACTUALLY withheld,
     # never the fee quoted to farmers or the dairy's separate subscription.
     allocations=db.query(PlatformFeeAllocation).filter_by(dairy_id=dairy.id,period_id=period.id).all()
@@ -146,6 +146,8 @@ def _prepare(db,dairy,period_id,remittances=None):
                    for bill,_ in bills),Decimal('0.00'))
     if fee_total != billed_fee:
         raise HTTPException(409,'Fee ledger and finalized farmer bills do not reconcile')
+    if metrics is not None:
+        metrics.update(eligible=sum(1 for bill,_ in bills if _bill_payout(bill)>0), platform_fee_total=billed_fee)
     # Legacy terms retain their old export behavior; new accruals are paid only after cycle close.
     if db.query(PlatformRemittance.id).filter_by(dairy_id=dairy.id,period_id=period.id).first():
         fee_total=Decimal('0.00')
@@ -172,10 +174,10 @@ def payment_preview(period_id:int,context:OwnerDep,response:Response,payment_dat
     response.headers['Pragma']='no-cache'
     from ..services.platform_remittance import due_rows,total as remittance_total
     due=due_rows(db,context.dairy.id)
-    period,rows,missing,cash_bills=_prepare(db,context.dairy,period_id,due)
-    total=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=period.id).all()
-    eligible=sum(1 for x in total if _bill_payout(x)>0)
-    platform_fee_total=sum((Decimal(str((x.snapshot or {}).get('platform_fee_collected',0))) for x in total),Decimal('0.00'))
+    metrics={}
+    period,rows,missing,cash_bills=_prepare(db,context.dairy,period_id,due,metrics=metrics)
+    eligible=metrics['eligible']
+    platform_fee_total=metrics['platform_fee_total']
     last=db.query(BankPaymentExport).filter_by(dairy_id=context.dairy.id,period_id=period.id).order_by(BankPaymentExport.id.desc()).first()
     receipts={p.bill_id:p for p in db.query(CashBillPayment).filter_by(
         dairy_id=context.dairy.id,period_id=period.id).all()}
@@ -198,14 +200,14 @@ def payment_preview(period_id:int,context:OwnerDep,response:Response,payment_dat
         # This is a read-only rendering of the actual export rows. Never reveal the
         # full source or beneficiary account number through JSON or the browser UI.
         'preview_rows':[{'customer_id':r['customer_id'], 'code':r['code'],
-            'name':r['name'], 'mode':r['payment_mode'],
+            'name':r['name'], 'farmer_name':r.get('farmer_name',r['name']), 'mode':r['payment_mode'],
             'debit_account_masked':_mask(r['debit_account']),
             'beneficiary_account_masked':_mask(r['account']),
             'ifsc':r['ifsc'], 'amount':str(r['amount']),
-            'mobile_masked':_mask(r['mobile'])} for r in rows[:2500 if all_rows else 100]],
+            'mobile_masked':_mask(r['mobile'])} for r in (rows if all_rows else rows[:100])],
         'farmer_transfers':[{ 'customer_id':r['customer_id'], 'amount':str(r['amount'])} for r in rows if r['customer_id'] is not None],
         'platform_transfers':[{'code':r['code'],'name':r['name'],'amount':str(r['amount'])} for r in rows if r['customer_id'] is None],
-        'preview_limit':2500 if all_rows else 100,'can_export':bool(rows) and not missing,
+        'preview_limit':len(rows) if all_rows else 100,'can_export':bool(rows) and not missing,
         'format':'ICICI_PAB_VENDOR_19_COLUMNS_SAMPLE_MATCH','payment_date':str(payment_date or date.today())}
 
 @router.post('/billing/{period_id}/export')

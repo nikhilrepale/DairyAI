@@ -436,10 +436,13 @@ class SettlementService:
         data['bakshis_balances'] = reserve_balances(self.db,self.dairy_id,start)
         return data
 
-    def term_preview(self, start:date, end:date, *, include_inactive=False, isolate_issues=False):
+    def term_preview(self, start:date, end:date, *, include_inactive=False, isolate_issues=False, customer_id=None, project=None):
         # Include recently inactive farmers with historical/financial activity.
         # An inactive farmer must not lose their earned settlement.
-        customers=self.db.query(Customer).filter_by(dairy_id=self.dairy_id).order_by(Customer.code).all()
+        query=self.db.query(Customer).filter_by(dairy_id=self.dairy_id)
+        if customer_id is not None:
+            query=query.filter(Customer.id==customer_id)
+        customers=query.order_by(Customer.code).all()
         bills=[]
         issues=[]
         self._batch = self._prefetch(start,end)
@@ -447,6 +450,8 @@ class SettlementService:
             for c in customers:
                 try:
                     bill=self.customer_preview(c,start,end)
+                    if project is not None and (include_inactive or c.active or bill['has_activity']):
+                        bill=project(bill,c)
                 except SettlementIssue as exc:
                     if not isolate_issues:
                         raise

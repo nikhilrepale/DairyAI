@@ -224,7 +224,7 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
     if b.get('trial'):
         story.append(_label('नमुना बिल / TRIAL - NOT FOR PAYMENT',heading))
         story.append(_label('चाचणी हिशोब; मूळ नोंदी व संदेश बदललेले नाहीत.',body))
-    for note in bill_breakdown(b)['bakshis_notes']:
+    for note in b['bill_breakdown']['bakshis_notes']:
         story.append(_label(note,body))
     days = calendar_days(entry['start'],entry['end'],b.get('milk_lines'))
     multiline = str(entry['start'])[:7] != str(entry['end'])[:7]
@@ -281,7 +281,7 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
     if b.get("billable_litres") is not None and dec(b["billable_litres"])!=dec(b.get("litres")):
         total_milk_text += f" · देय दूध: {val(b['billable_litres'])} लि."
     total_milk = _label(total_milk_text,heading)
-    breakdown=bill_breakdown(b)
+    breakdown=b['bill_breakdown']
     green_text = ParagraphStyle('CreditLabel', parent=heading, textColor=_GREEN)
     red_text = ParagraphStyle('DebitLabel', parent=heading, textColor=colors.HexColor('#8e372e'))
     red_cell = ParagraphStyle('DebitAmount',parent=cell,textColor=colors.HexColor('#8e372e'))
@@ -347,6 +347,26 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
     return story
 
 
+class _PagedFlowables(list):
+    """Mutable Platypus queue, replenished one page at a time.
+
+    SimpleDocTemplate uses len(), pop/delete and slice insertion on its story.
+    Build maintains the same canvas/font resources and pagination; it does not
+    produce intermediate PDFs or merge thousands of page objects.
+    """
+    def __init__(self, pages):
+        super().__init__()
+        self._pages = iter(pages)
+
+    def __len__(self):
+        if not super().__len__():
+            for page in self._pages:
+                if page:
+                    self.extend(page)
+                    break
+        return super().__len__()
+
+
 @_retry_pdf
 def build_farmer_bills_pdf(dairy, bills, *, compact=True, shaping=True):
     """Landscape A4 compact owner slips, or detailed portrait farmer statements.
@@ -361,38 +381,44 @@ def build_farmer_bills_pdf(dairy, bills, *, compact=True, shaping=True):
     height=paper[1]-2*margin-12
     half=height/2
     gap=6
-    story=[]
-    pending=None
     def extent(items):
         return sum(item.wrap(width,height)[1]+item.getSpaceBefore()+item.getSpaceAfter() for item in items)
-    def page(items):
-        if story:
-            story.append(PageBreak())
-        story.extend(items)
-    for entry in bills:
-        slip=_bill_slip(dairy,entry,styles,width,compact)
-        used=extent(slip)
-        # Long ordinary single-term statements use a denser but still legible
-        # portrait layout instead of spilling a single final amount onto page 2.
-        if not compact and used > height-10:
-            slip=_bill_slip(dairy,entry,styles,width,False,dense=True)
+
+    def pages():
+        pending=None
+        first_page=True
+        def page(items):
+            nonlocal first_page
+            if not first_page:
+                items=[PageBreak(),*items]
+            first_page=False
+            return items
+        for entry in bills:
+            slip=_bill_slip(dairy,entry,styles,width,compact)
             used=extent(slip)
-        if not compact or used > half-gap:
-            if pending:
-                page(pending[0])
+            if not compact and used > height-10:
+                slip=_bill_slip(dairy,entry,styles,width,False,dense=True)
+                used=extent(slip)
+            if not compact or used > half-gap:
+                if pending:
+                    yield page(pending[0])
+                    pending=None
+                yield page(slip)
+            elif pending is None:
+                pending=(slip,used)
+            else:
+                first,first_height=pending
+                cut=Table([['']],colWidths=[width],rowHeights=[1],hAlign='LEFT')
+                cut.setStyle(TableStyle([('LINEABOVE',(0,0),(-1,0),.5,colors.grey,1,(3,3))]))
+                yield page([KeepTogether(first),Spacer(1,max(1,half-first_height-1)),cut,
+                            Spacer(1,gap),KeepTogether(slip)])
                 pending=None
-            page(slip)
-        elif pending is None:
-            pending=(slip,used)
-        else:
-            first,first_height=pending
-            cut=Table([['']],colWidths=[width],rowHeights=[1],hAlign='LEFT')
-            cut.setStyle(TableStyle([('LINEABOVE',(0,0),(-1,0),.5,colors.grey,1,(3,3))]))
-            page([KeepTogether(first),Spacer(1,max(1,half-first_height-1)),cut,
-                  Spacer(1,gap),KeepTogether(slip)])
-            pending=None
-    if pending:
-        page(pending[0])
+        if pending:
+            yield page(pending[0])
+
+    # ReportLab consumes a mutable list from the front. Supply only the next
+    # physical page's flowables when that list empties; no 2500-slip story in RAM.
+    story=_PagedFlowables(pages())
     buffer=BytesIO()
     doc=SimpleDocTemplate(buffer,pagesize=paper,leftMargin=margin,rightMargin=margin,
                           topMargin=margin,bottomMargin=margin,title='DairyAI Bill',author='DairyAI')

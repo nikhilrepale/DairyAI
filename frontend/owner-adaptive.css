@@ -2282,3 +2282,68 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #dialog .v498-compare-table th,#dialog .v498-compare-table td{padding:10px 6px;text-align:right;border-bottom:1px solid #dce6de}
 #dialog .v498-compare-table th:first-child,#dialog .v498-compare-table td:first-child{text-align:left}
 #dialog .v498-difference-explain{background:#f1f6f1;padding:6px 12px;border-radius:8px;margin:12px 0}
+
+/* v499: forest-green home and contained, responsive billing workspaces. */
+#shell .v483-home .v464-margin{background:#123d2e;border-color:#123d2e;color:#fff;padding:15px 16px}
+#shell .v483-home .v464-margin-negative{background:#123d2e;color:#fff}
+#shell .v483-home .v464-margin-negative strong{color:#ffdba3}
+#shell .v483-home .v464-margin small{color:#d7e9df}
+#shell .v483-profit-tag.is-approved{background:#dbece1;color:#15583c}
+#shell .v483-home .dai-metric-card{background:#fff;border:1px solid #d4e3d8;color:#153d2c}
+#shell .v483-home .dai-metric-card .dai-metric-icon{background:#e5f1e8;color:#1b694c}
+#shell .v483-home .dai-metric-card :is(.dai-metric-value,.dai-metric-secondary,.dai-metric-arrow){color:#155c40}
+#shell .v483-home .dai-metric-note{border-top:1px solid #e1e9e2;padding-top:6px;margin-top:auto}
+#shell .v483-home .dai-metric-heading{min-height:32px}
+#shell .v483-home .dai-metric-card:focus-visible{outline:2px solid #186748;outline-offset:2px}
+#shell .settlement-workspace,#shell #v495DocumentView,#shell #v495SalaryDocument,#shell [data-v499-bank]{min-width:0;max-width:100%;width:100%;box-sizing:border-box}
+#shell .settlement-workspace{overflow:visible;grid-template-columns:minmax(0,1fr)}
+#shell .v499-payment-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#shell .v499-payment-cards .v495-payment-card{padding:0;min-width:0;overflow:hidden}
+#shell .v499-payment-cards .v495-card-open{display:grid;grid-template-columns:44px minmax(0,1fr) 18px;align-items:center;gap:12px;text-align:start;min-height:92px;padding:12px;width:100%}
+#shell .v499-card-pdf,#shell .v499-card-pdf .v495-card-open{background:#123d2e;color:#fff;border-color:#123d2e}
+#shell .v499-card-pdf .v495-card-open strong{color:#fff}
+#shell .v499-card-pdf .v495-card-open small{color:#d8e9df}
+#shell .v499-card-bank,#shell .v499-card-bank .v495-card-open{background:#fff;color:#154a35}
+#shell .v499-payment-cards .v495-doc-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:9px;background:#e1f0e5;color:#186748;margin:0}
+#shell .v499-payment-cards .v495-doc-icon svg{width:24px;height:24px}
+#shell .v499-card-text{display:grid;gap:5px;min-width:0}
+#shell .v499-card-text strong,#shell .v499-card-text small{white-space:normal;overflow-wrap:anywhere}
+#shell .v499-bank-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#shell .v499-bank-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin:10px 0}
+#shell .v499-bank-tools input,#shell .v499-bank-tools button{min-width:0;max-width:100%}
+#shell #bankExcelTable{width:100%;max-width:100%;min-width:0;overflow:hidden}
+#shell #bankExcelTable .bank-preview-scroll{max-width:100%;min-width:0;width:100%;overflow:auto;overscroll-behavior-x:contain}
+#shell #bankExcelTable .bank-preview-grid{width:max-content;min-width:1700px}
+#shell .v499-bank-main{width:100%;table-layout:fixed;border-collapse:collapse;border:1px solid #d6e3da;font-size:13px}
+#shell .v499-bank-main :is(th,td){padding:9px 6px;overflow-wrap:anywhere;white-space:normal;border-bottom:1px solid #e1eae3;text-align:left}
+#shell .v499-bank-main th{background:#e4f0e7;color:#25543a}
+#shell .v499-bank-main :is(th,td):first-child{width:52%}
+#shell .v499-bank-main :is(th,td):nth-child(2){width:18%;text-align:center}
+#shell .v499-bank-main :is(th,td):last-child{width:30%;text-align:right;font-variant-numeric:tabular-nums}
+#shell .v499-bank-main td:last-child{font-weight:750;color:#176547}
+#shell .v499-bank-main small{display:block;color:#62766a;font-size:11px;margin-top:3px}
+#shell .v499-bank-main tbody tr:nth-child(even){background:#f1f6f2}
+#shell .v499-pagination{margin-top:6px}
+#shell .v499-warn-bill{border-color:#d9ac58;background:#fffbf0}
+#shell #v495DocumentView:has(#v496PdfAll:disabled) .v496-final-dock,#shell #v495SalaryDocument:has(#v496PdfAll:disabled) .v496-final-dock{position:static}
+#shell .v499-payroll-actions{display:grid;gap:8px;margin-top:12px}
+#shell .v499-payroll-actions .btn{width:100%}
+#shell .v496-receipt-host .receipt-table-wrap{overflow-x:auto;max-width:100%}
+#shell .v496-receipt-host .receipt{overflow:visible}
+#dialog .v499-kapat .formgrid{align-items:start;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+#dialog .v499-kapat .formgrid>.field{min-width:0;align-self:start;display:flex;flex-direction:column;gap:4px}
+#dialog .v499-kapat .formgrid>.field[hidden],#dialog .v499-kapat [hidden]{display:none!important}
+#dialog .v499-kapat input,#dialog .v499-kapat select{min-width:0;width:100%;height:44px;box-sizing:border-box}
+#dialog .v499-kapat .v469-ghasara,#dialog .v499-kapat .v490-auto-bonus,#dialog .v499-kapat .v472-bakshis-mode{grid-column:1/-1;min-width:0}
+#dialog .v499-kapat .v490-auto-bonus{background:#e4f1e7;border-color:#c8decf;flex-wrap:wrap}
+#dialog .v499-kapat .v490-auto-bonus>span{background:#d0e6d6;color:#155d3c;padding:5px 9px;border-radius:20px;font-size:12px}
+@media(max-width:720px){
+ #shell .v499-payment-cards{grid-template-columns:minmax(0,1fr)}
+ #shell .v499-payment-cards .v495-card-open{min-height:82px}
+ #shell .v499-bank-main{font-size:12px}
+ #shell .v499-bank-tools button{font-size:11px;padding:6px}
+ #shell .settlement-workspace .settlement-picker{grid-template-columns:38px minmax(0,1fr) 38px}
+ #shell .settlement-picker select{min-width:0;max-width:100%}
+ #shell .v499-bank-totals .statvalue{font-size:clamp(13px,4vw,20px);overflow-wrap:anywhere}
+ #shell .v496-final-dock{z-index:2}
+}

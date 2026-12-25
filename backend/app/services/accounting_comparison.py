@@ -18,7 +18,7 @@ def previous_bills(db, did, start, end, *, today=None):
         return None
     rows = {}
     for fid, snap, payable in db.query(CustomerBill.customer_id, CustomerBill.snapshot, CustomerBill.payable).filter_by(
-            dairy_id=did, period_id=period.id, status='FINALIZED'):
+            dairy_id=did, period_id=period.id, status='FINALIZED').yield_per(50):
         if snap.get('total_earnings') is None or snap.get('total_deductions') is None:
             continue
         rows[str(fid)] = {'net':str(payable), 'gross':str(snap['total_earnings']),

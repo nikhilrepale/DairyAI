@@ -1,13 +1,13 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 const app=read('app.js'),extract=(a,b)=>app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a)+1));
-test('correction drill retains the selected term and Excel table state, hardware back restores it',()=>{
+test('correction drill retains the selected term and PDF review state, hardware back restores it',()=>{
  const state={page:'billing',start:'2026-12-21',end:'2026-12-31'},calls=[],table={search:'001',all:true,sort:2,dir:-1,scroll:80};
  let pop,entry={};
  const ctx=vm.createContext({state,ownerOfflineScope:()=> 'd1:u2',history:{get state(){return entry},pushState:x=>entry=x,replaceState:x=>entry=x,back(){entry={};pop()}},window:{addEventListener:(_e,f)=>pop=f},$:(x)=>x==='#settlementRows'?{_v496Snapshot:()=>table}:null,go:(p,o)=>{state.page=p;calls.push([p,o.billingSubview])},termUI:{},saleUI:{},feedQuickUI:{},ledgerConfirmDiscard:()=>true,milkSaleConfirmDiscard:()=>true,t:(_m,e)=>e});
  vm.runInContext(extract('let v496Drill=null','function v496ReturnLink'),ctx);
  ctx.v496StartDrill('check');state.page='check';
- assert.equal(ctx.v496ReturnBilling(),true);assert.deepEqual(calls,[['billing','excel']]);
+ assert.equal(ctx.v496ReturnBilling(),true);assert.deepEqual(calls,[['billing','pdf']]);
  assert.equal(ctx.v496BillingReviewState(),table);
  assert.equal(ctx.v496BillingReviewState(),null);
 });

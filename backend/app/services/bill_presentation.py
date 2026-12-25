@@ -47,8 +47,36 @@ def farmer_bill(snapshot):
               'bakshis_cards','bakshis_notes','bill_breakdown','farmer_receipt','custom_rule_deferred','custom_rule_applications','custom_rate_delta'):
         b.pop(k,None)
     # Rebuild from displayed figures, leaving final payable unchanged.
-    b['bill_breakdown']=bill_breakdown(b)
+    b['bill_breakdown']=farmer_deduction_display(bill_breakdown(b))
     return b
+
+
+def farmer_deduction_display(detail):
+    """Group interest with other deductions in the receipt only.
+
+    Internal recovery categories, frozen amounts and advance history still
+    itemize interest. Never change the payable, recovered or outstanding total.
+    """
+    rows = detail['finance_deductions']
+    def interest(row):
+        return row.get('category') == 'advance_interest' or row['label'] in ('उचल व्याज','उचलीचे व्याज')
+    if not any(interest(row) for row in rows):
+        return detail
+    def grouped(row):
+        return interest(row) or row.get('category') == 'other' or row['label'] == 'इतर कपात'
+    combined = [r for r in rows if grouped(r)]
+    labels = {r['label'] for r in combined}
+    other = {'label':'इतर कपात','category':'other',
+             **{k:str(sum((dec(r.get(k)) for r in combined),ZERO)) for k in ('due','recovered','outstanding','previous_due')},
+             'show_zero':any(r.get('show_zero') for r in combined)}
+    detail['finance_deductions'] = [r for r in rows if not grouped(r)] + [other]
+    deductions = detail['deductions']
+    value = sum((dec(v) for label,v in deductions if label in labels),ZERO)
+    detail['deductions'] = [[label,v] for label,v in deductions if label not in labels]
+    if value:
+        detail['deductions'].append(['इतर कपात',str(value)])
+    detail['receipt_rows'] = receipt_summary(detail)
+    return detail
 
 
 def calendar_days(start, end, lines):

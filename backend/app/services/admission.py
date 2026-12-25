@@ -17,6 +17,7 @@ _rate_lock = Lock()
 _buckets = OrderedDict()
 # All report generation (including legacy synchronous routes) shares this gate.
 report_slot = BoundedSemaphore(1)
+billing_preview_slot = BoundedSemaphore(1)
 
 
 def sync_rate_limit(dairy_id, user_id):
@@ -216,7 +217,15 @@ class AdmissionMiddleware:
             scope['dairyai_admission_route'] = path if kind == 'sync' else '{admission-' + kind + '}'
             return await self.busy(scope, receive, send)
         report_acquired = False
+        preview_acquired = False
+        heavy_preview = method == 'GET' and (path in ('/api/v2/billing/preview','/api/v2/billing/draft/bill')
+            or bool(re.fullmatch(r'/api/v2/bank/billing/\d+/preview',path)))
         try:
+            if heavy_preview:
+                preview_acquired = billing_preview_slot.acquire(blocking=False)
+                if not preview_acquired:
+                    _reason('billing_preview_busy')
+                    return await self.busy(scope, receive, send)
             if legacy_report:
                 report_acquired = report_slot.acquire(blocking=False)
                 if not report_acquired:
@@ -225,6 +234,8 @@ class AdmissionMiddleware:
                     return await self.busy(scope, receive, send)
             await self.app(scope, receive, send)
         finally:
+            if preview_acquired:
+                billing_preview_slot.release()
             if report_acquired:
                 report_slot.release()
             self.gate.release(kind)

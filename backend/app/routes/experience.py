@@ -396,33 +396,60 @@ def save_recovery_priority(body:RecoveryPriorityIn, context:OwnerDep, db:Session
     return {'priority': list(body.priority)}
 
 
+# Lightweight index for the bill viewer. Keep all financial totals and identity,
+# never duplicate detailed milk/feed/recovery snapshots in the list response.
+_BILL_INDEX_KEYS = frozenset((
+    'customer_id','code','name','center_name','has_activity','payout','payout_method',
+    'litres','milk_amount','feed_amount','advance_principal','advance_interest',
+    'anamat_amount','difference_amount','annual_rebate','year_end_bonus','special_bonus',
+    'platform_fee_due','platform_fee_collected','platform_fee_uncollected',
+    'management_deduction','ghasara_litres','ghasara_amount','payable','final_payable',
+    'total_deductions','total_earnings','outstanding_total','bakshis_withheld','bakshis_release'
+))
+
+
+def _bill_index(snapshot):
+    return {key: value for key, value in (snapshot or {}).items() if key in _BILL_INDEX_KEYS}
+
+
+def _bill_reconciles(item):
+    from ..services.bill_presentation import bill_breakdown
+    detail = bill_breakdown(item)
+    return not (detail['legacy_unknown_deduction'] or any(dec(detail.get(k)) for k in
+        ('credit_detail_difference','deduction_detail_difference','net_difference',
+         'outstanding_detail_difference','recovery_detail_difference')))
+
+
 @router.get('/billing/preview')
-def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(...),db:Session=Depends(get_db),summary:bool=False):
+def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(...),db:Session=Depends(get_db),summary:bool=False, compact:bool=False):
     DateRange(start=start,end=end)
     from ..services.accounting_comparison import previous_bills
     comparison = None if summary else previous_bills(db, context.dairy.id, start, end)
     existing=db.query(BillingPeriod).filter_by(dairy_id=context.dairy.id,start_date=start,end_date=end,status='FINALIZED').first()
     if existing:
-        bills=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=existing.id).all()
-        snapshots=[_snapshot_with_payable_words(bill.snapshot) for bill in bills]
+        bills=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=existing.id).yield_per(50)
+        snapshots=[(_bill_index(bill.snapshot) if compact or summary else _snapshot_with_payable_words(bill.snapshot)) for bill in bills]
         total_keys=('litres','milk_amount','feed_amount','advance_principal','advance_interest',
                     'anamat_amount','difference_amount','annual_rebate','platform_fee_due',
                     'platform_fee_collected','platform_fee_uncollected','management_deduction','ghasara_litres','ghasara_amount','payable','total_deductions','total_earnings')
         return {'start':str(start),'end':str(end),'bills':[] if summary else snapshots,
             'totals':{key:str(sum((dec(b.get(key,0)) for b in snapshots),ZERO)) for key in total_keys},
-            'bill_count':len(snapshots),'status':'FINALIZED','period_id':existing.id,'comparison':comparison,
+            'bill_count':len(snapshots),'status':'FINALIZED','period_id':existing.id,'comparison':comparison,'compact':compact,
             'owner_subscription_due':str(__import__('app.services.finance_v39',fromlist=['TermAdjustments']).TermAdjustments(db,context.dairy.id,start,end).owner_subscription)}
     if db.query(BillingPeriod.id).filter(BillingPeriod.dairy_id==context.dairy.id,
             BillingPeriod.status=='FINALIZED',BillingPeriod.start_date<=end,BillingPeriod.end_date>=start).first():
         raise HTTPException(409,'This range includes finalized bills; choose an unsettled segment')
     service=SettlementService(db,context.dairy.id)
-    preview=service.term_preview(start,end,isolate_issues=True)
-    from ..services.bill_presentation import bill_breakdown
+    def compact_project(item, customer):
+        from ..services.settlements import SettlementIssue
+        if not _bill_reconciles(item):
+            raise SettlementIssue('BILL_RECONCILIATION',customer,item['center_name'],
+                                  'Bill details do not reconcile; review settlement before finalizing')
+        return _bill_index(item)
+    preview=service.term_preview(start,end,isolate_issues=True,project=compact_project if compact else None)
     valid=[]
     for item in preview['bills']:
-        detail=bill_breakdown(item)
-        if detail['legacy_unknown_deduction'] or any(dec(detail.get(k)) for k in
-                ('credit_detail_difference','deduction_detail_difference','net_difference','outstanding_detail_difference','recovery_detail_difference')):
+        if not compact and not _bill_reconciles(item):
             preview['settlement_issues'].append({
                 'kind':'BILL_RECONCILIATION','customer_id':item['customer_id'],'code':item['code'],
                 'name':item['name'],'center_name':item['center_name'],
@@ -454,14 +481,37 @@ def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(..
     if summary:
         preview['bills']=[]
     else:
-        preview['bills']=[_snapshot_with_payable_words(b) for b in preview['bills']]
-    return {**preview, 'status':'DRAFT', 'comparison':comparison,
+        preview['bills']=[(_bill_index(b) if compact else _snapshot_with_payable_words(b)) for b in preview['bills']]
+    return {**preview, 'status':'DRAFT', 'compact':compact, 'comparison':comparison,
         'pending_scan_count':db.query(func.count(ScanRow.id)).join(ScanBatch).filter(
             ScanRow.dairy_id==context.dairy.id,
             ScanBatch.dairy_id==context.dairy.id,
             ScanBatch.kind.in_(['milk','MILK_REGISTER']),
             ScanRow.approved.is_(False), ScanRow.approval_status!='deleted',
             ScanRow.collection_date.between(start,end)).scalar() or 0}
+
+
+@router.get('/billing/draft/bill')
+def draft_bill_detail(context: OwnerManagerDep, start: date, end: date, customer_id: int,
+                      db: Session = Depends(get_db)):
+    """Calculate only the selected farmer using the same batched term context.
+    No posting, notification, or change to a finalized bill.
+    """
+    DateRange(start=start,end=end)
+    if db.query(BillingPeriod.id).filter(
+            BillingPeriod.dairy_id==context.dairy.id, BillingPeriod.status=='FINALIZED',
+            BillingPeriod.start_date<=end, BillingPeriod.end_date>=start).first():
+        raise HTTPException(409,'Term is finalized; refresh the bill list')
+    farmer=db.query(Customer).filter_by(id=customer_id,dairy_id=context.dairy.id).first()
+    if farmer is None:
+        raise HTTPException(404,'Farmer not found')
+    service=SettlementService(db,context.dairy.id)
+    preview=service.term_preview(start,end,customer_id=customer_id,isolate_issues=True)
+    if preview['settlement_issues'] or (preview['bills'] and not _bill_reconciles(preview['bills'][0])):
+        raise HTTPException(409,'Bill needs settlement review')
+    if not preview['bills']:
+        raise HTTPException(404,'No bill for this farmer')
+    return _snapshot_with_payable_words(preview['bills'][0])
 
 
 @router.get('/billing/milk-margin')
@@ -855,7 +905,7 @@ def download_finalized_bills_pdf(period_id:int,
         query=query.filter(CustomerBill.customer_id.in_(requested))
     if customer_id is not None:
         query=query.filter_by(customer_id=customer_id)
-    rows=query.limit(2501).all()
+    rows=list(query.limit(2501).yield_per(40))
     if requested is not None and {b.customer_id for b in rows}!=requested:raise HTTPException(404,'Selected bill not found')
     if len(rows)>2500:raise HTTPException(413,'Report exceeds 2500 farmers; select an individual bill')
     if customer_id is not None:

@@ -440,3 +440,10 @@
 .collectorApp.has-selection .v498-collector-nav,.collectorApp.v471-typing .v498-collector-nav{display:none}
 .collectorApp.v498-home-view #collectorBack{display:none}
 .collectorApp.v498-home-view .mobileHead{padding-left:17px}
+
+/* v499: same forest-green palette, only permitted collector operations. */
+.collectorApp.v498-home-view .v498-sync-summary{background:#123d2e;color:#fff;border-color:#123d2e;padding:15px}
+.collectorApp.v498-home-view .v498-collector-card{border-color:#d4e3d8}
+.collectorApp.v498-home-view .v498-task-icon{background:#e5f1e8;color:#186748}
+.collectorApp.v498-home-view .v498-collector-card strong{color:#153d2c}
+.collectorApp.v498-home-view .v498-collector-card>span:last-child{color:#155c40}

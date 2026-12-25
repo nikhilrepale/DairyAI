@@ -105,7 +105,7 @@ def current_rate_chart(
 ):
     # The UI sees ONE current chart per cattle type; revisions remain private
     # financial history because previously priced milk references chart IDs.
-    from datetime import date, timedelta as _date
+    from datetime import date as _date
     if purpose == "SALE" and context.membership.role not in {"OWNER", "MANAGER"}:
         raise HTTPException(403, "Insufficient dairy membership role")
     try:

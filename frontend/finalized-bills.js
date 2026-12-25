@@ -51,11 +51,69 @@
    tx.oncomplete=()=>resolve(true);tx.onerror=tx.onabort=()=>reject(tx.error||Error('Archive write failed'));
   });
  }
- async function usage(){
-  const d=await db();return new Promise((resolve,reject)=>{
-   const req=d.transaction(STORE).objectStore(STORE).getAll(IDBKeyRange.bound('term|','term|\uffff'));
-   req.onsuccess=()=>resolve(req.result.reduce((n,r)=>n+r.bytes,0));req.onerror=()=>reject(req.error);
+ // v499: store just the compact term index, then individual frozen bills
+ // on demand. The v496 database/version and records remain compatible.
+ async function archiveBudget(){
+  let budget=64*MIB;
+  try{const e=await navigator.storage?.estimate?.();if(e?.quota)budget=Math.min(budget,Math.max(0,(e.quota-(e.usage||0))*.25));}catch{}
+  return budget;
+ }
+ async function archiveWrite(key,record,detail){
+  const budget=await archiveBudget(),d=await db(),now=Date.now();
+  if(record.bytes>budget)return false;
+  return new Promise((resolve,reject)=>{
+   const tx=d.transaction(STORE,'readwrite'),s=tx.objectStore(STORE);
+   let accepted=false;
+   const get=s.get('term|'+key);
+   const erase=k=>{const c=s.index('term').openKeyCursor(IDBKeyRange.only(k));c.onsuccess=()=>{const row=c.result;if(row){s.delete(row.primaryKey);row.continue();}};};
+   get.onsuccess=()=>{
+    const original=get.result;
+    if(!detail&&original){accepted=true;return;} // Never replace an existing archive or delete its details.
+    if(detail&&(!original||!original.value.bills.some(b=>Number(b.customer_id)===Number(record.value.customer_id))))return;
+    const previous=detail?s.get(record.key):null;
+    const proceed=()=>{
+     const prior=previous?.result,bytes=detail?original.bytes-(prior?size(prior.value):0)+record.bytes:record.bytes;
+     if(bytes>budget)return;
+     // Metadata scan uses a cursor, not getAll() (which clones entire term
+     // summaries and could itself cause a memory spike).
+     const terms=[],cursor=s.openCursor(IDBKeyRange.bound('term|','term|\uffff'));
+     cursor.onsuccess=()=>{
+      const c=cursor.result;
+      if(c){const r=c.value;if(r.term!==key)terms.push({term:r.term,bytes:r.bytes,saved:r.saved});c.continue();return;}
+      let used=bytes;
+      for(const r of terms.sort((a,b)=>b.saved-a.saved)){
+       if(now-r.saved>90*DAY||used+r.bytes>budget)erase(r.term);else used+=r.bytes;
+      }
+      if(detail){s.put({key:record.key,term:key,value:record.value});s.put({...original,bytes,saved:now});}
+      else s.put({key:'term|'+key,term:key,value:record.value,bytes,saved:now});
+      accepted=true;
+     };
+    };
+    if(previous)previous.onsuccess=proceed;else proceed();
+   };
+   tx.oncomplete=()=>resolve(accepted);tx.onerror=tx.onabort=()=>reject(tx.error||Error('Archive write failed'));
   });
  }
- window.DairyAIFinalizedBills=Object.freeze({term,bill,put,usage});
+ async function putIndex(scope,preview){
+  if(!scope||preview.status!=='FINALIZED'||!Array.isArray(preview.bills)||preview.bills.length!==Number(preview.bill_count)||preview.v496Archived)return false;
+  const key=termKey(scope,preview.start,preview.end);
+  // Explicitly exclude heavy fields from old v498-style full responses.
+  const keys=['customer_id','code','name','center_name','has_activity','payout','payout_method','litres','milk_amount','payable','total_deductions','total_earnings','outstanding_total'];
+  const value={...preview,compact:true,bills:preview.bills.map(b=>Object.fromEntries(keys.filter(k=>k in b).map(k=>[k,b[k]])))};
+  const bytes=size(value);if(bytes>4*MIB)return false;
+  return archiveWrite(key,{value,bytes},false);
+ }
+ async function putBill(scope,start,end,value){
+  if(!scope||!value?.customer_id||!value.bill_breakdown||value.start!==start||value.end!==end)return false;
+  const key=termKey(scope,start,end),bytes=size(value);
+  if(bytes>2*MIB)return false;
+  return archiveWrite(key,{key:'bill|'+key+'|'+Number(value.customer_id),value,bytes},true);
+ }
+ async function usage(){
+  const d=await db();return new Promise((resolve,reject)=>{
+   let bytes=0;const req=d.transaction(STORE).objectStore(STORE).openCursor(IDBKeyRange.bound('term|','term|\uffff'));
+   req.onsuccess=()=>{const c=req.result;if(c){bytes+=c.value.bytes;c.continue();}else resolve(bytes);};req.onerror=()=>reject(req.error);
+  });
+ }
+ window.DairyAIFinalizedBills=Object.freeze({term,bill,put,putIndex,putBill,usage});
 })();

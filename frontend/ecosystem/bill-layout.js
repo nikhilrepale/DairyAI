@@ -37,8 +37,19 @@
    const headers=['लि.','FAT','SNF','दर ₹','रक्कम ₹'];
    return `<div class="receipt-table-wrap farmer-register v458-milk-register"><table aria-label="दूध नोंदी"><colgroup>${widths.map(w=>`<col style="width:${w}%">`).join('')}</colgroup><thead><tr><th rowspan="2">दि.</th><th colspan="5" scope="colgroup">सकाळ</th><th colspan="5" scope="colgroup" class="shift-divider">संध्याकाळ</th></tr><tr>${[...headers,...headers].map((v,i)=>`<th scope="col" class="${i===5?'shift-divider':''}">${v}</th>`).join('')}</tr></thead>${rows}</table></div>`;
  }
+ function displayDeductions(rows){
+   // Archived receipts can predate the server's display projection. Merge only
+   // display categories, keeping the immutable source snapshot and totals intact.
+   const interest=r=>r.category==='advance_interest'||['उचल व्याज','उचलीचे व्याज','मागील उचल व्याज बाकी'].includes(r.label);
+   const related=r=>interest(r)||r.category==='other'||r.label==='इतर कपात';
+   if(!rows.some(interest))return rows;
+   const parts=rows.filter(related),sum=k=>parts.reduce((n,r)=>n+Math.round(Number(r[k]||0)*100),0)/100;
+   const merged={category:'other',label:'इतर कपात',due:sum('due'),recovered:sum('recovered'),outstanding:sum('outstanding'),previous_due:sum('previous_due'),show_zero:parts.some(r=>r.show_zero)};
+   let emitted=false;
+   return rows.flatMap(r=>{if(!related(r))return [r];if(emitted)return [];emitted=true;return [merged];});
+ }
  function financeRows(breakdown,snapshot={}){
-   if(Array.isArray(breakdown.finance_deductions))return {rows:breakdown.finance_deductions,outstanding:breakdown.total_outstanding};
+   if(Array.isArray(breakdown.finance_deductions))return {rows:displayDeductions(breakdown.finance_deductions),outstanding:breakdown.total_outstanding};
    // Pre-v458 offline snapshots have no category-level outstanding data.
    let loan=Number(snapshot.advance_outstanding_after??snapshot.advance_outstanding??0);
    const legacy=Math.max(0,Number(snapshot.carry_forward??-Number(breakdown.payable||0)));
@@ -50,7 +61,7 @@
    });
    if(loan)rows.push({label:'उचल बाकी',due:0,recovered:0,outstanding:loan});
    if(legacy)rows.push({label:'बिलाची बाकी (जुना तपशील)',due:0,recovered:0,outstanding:legacy});
-   return {rows,outstanding};
+   return {rows:displayDeductions(rows),outstanding};
  }
  function financeLabel(row){
    return esc(String(row.label).replace(/उचलीचे व्याज/g,'उचल व्याज'))+(Number(row.due)!==Number(row.recovered)?`<small>देय ₹${esc(number(row.due))}</small>`:'')+
