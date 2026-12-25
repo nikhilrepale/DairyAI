@@ -442,6 +442,9 @@ def bank_xlsx(run_id:int,ctx:OwnerDep,db:Session=Depends(get_db)):
     return build_salary_bank(db,ctx,run_id,commit=True)
 
 def build_salary_bank(db,ctx,run_id,*,commit=False):
+    from .payouts import guard_legacy, _lock
+    _lock(db,ctx.dairy.id)
+    guard_legacy(db,ctx.dairy.id,"SALARY",run_id)
     run=_run(db,ctx,run_id)
     if run.status!='FINALIZED':raise HTTPException(409,'Finalize payroll before bank export')
     try:debit=decrypt_details(run.debit_snapshot_encrypted)
@@ -459,7 +462,6 @@ def build_salary_bank(db,ctx,run_id,*,commit=False):
             'payment_mode':beneficiary.get('payment_mode','NEFT'),'amount':line.net_salary})
     if not rows:raise HTTPException(409,'No positive salary payouts')
     payment_date,year,month=run.payment_date,run.year,run.month
-    db.rollback()
     payload=build_payment_xlsx(rows,payment_date)
     record_audit(db,ctx.dairy.id,ctx.user.id,'salary_bank_exported','salary_run',run_id,{'rows':len(rows)})
     if commit:db.commit()

@@ -152,6 +152,9 @@ from .routes.finance_v39 import router as finance_v39_router
 from .routes.platform_v39 import router as platform_v39_router
 app.include_router(finance_v39_router)
 app.include_router(platform_v39_router)
+from .routes.payouts import router as payout_router, admin_router as payout_admin_router
+app.include_router(payout_router)
+app.include_router(payout_admin_router)
 from .routes.business_rules import router as business_rules_router, platform_router as platform_rules_router
 app.include_router(business_rules_router)
 app.include_router(platform_rules_router)
@@ -1466,3 +1469,12 @@ if _onboarding_ui.exists():
 @app.get('/farmer-manifest.json', include_in_schema=False)
 def farmer_manifest():
     return farmer_install_manifest()
+
+
+@app.get("/payout-workspace.js", include_in_schema=False)
+def payout_workspace_script():
+    return FileResponse(FRONTEND / "payout-workspace.js", media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+
+@app.get("/payout-workspace.css", include_in_schema=False)
+def payout_workspace_css():
+    return FileResponse(FRONTEND / "payout-workspace.css", media_type="text/css", headers={"Cache-Control": "no-cache"})

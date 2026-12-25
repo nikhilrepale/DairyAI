@@ -1456,3 +1456,58 @@ class FarmerTermKapat(Base):
     annual_interest_rate = Column(Numeric(8,4), nullable=True)
     use_dairy_interest = Column(Boolean, nullable=False, default=False)
     installment_total = Column(Numeric(12,2), nullable=True)
+
+# V501 bank file workflow. Independent of finalized bill/ledger state.
+class BankPayoutProfile(Base):
+    __tablename__ = 'bank_payout_profiles'
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), primary_key=True)
+    bank = Column(String(12), nullable=False)
+    enabled = Column(Boolean, nullable=False, default=False)
+    template = Column(JSON, nullable=False)
+    validation_note = Column(String(255), nullable=False, default='')
+    updated_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class BankPayoutBatch(Base):
+    __tablename__ = 'bank_payout_batches'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    source_kind = Column(String(12), nullable=False)
+    source_id = Column(Integer, nullable=False)
+    bank = Column(String(12), nullable=False)
+    payment_date = Column(Date, nullable=False)
+    template = Column(JSON, nullable=False)
+    filename = Column(String(160), nullable=False)
+    file_sha256 = Column(String(64), nullable=False)
+    file_encrypted = Column(Text, nullable=False)
+    export_id = Column(Integer, ForeignKey('bank_payment_exports.id'), nullable=True)
+    parent_id = Column(Integer, ForeignKey('bank_payout_batches.id'), nullable=True)
+    created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    downloaded_at = Column(DateTime(timezone=True))
+    submitted_at = Column(DateTime(timezone=True))
+    __table_args__ = (Index('ix_payout_dairy_source', 'dairy_id', 'source_kind', 'source_id'),
+                      Index('uq_payout_root', 'dairy_id', 'source_kind', 'source_id', unique=True,
+                            postgresql_where=text('parent_id IS NULL'), sqlite_where=text('parent_id IS NULL')),
+                      CheckConstraint("source_kind IN ('FARMER','SALARY')", name='ck_payout_source'))
+
+
+class BankPayoutRow(Base):
+    __tablename__ = 'bank_payout_rows'
+    id = Column(Integer, primary_key=True)
+    batch_id = Column(Integer, ForeignKey('bank_payout_batches.id'), nullable=False, index=True)
+    obligation = Column(String(80), nullable=False)
+    farmer_id = Column(Integer, ForeignKey('customers.id'), nullable=True)
+    code = Column(String(40), nullable=False)
+    name = Column(String(160), nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)
+    reference = Column(String(24), nullable=False, unique=True)
+    details_encrypted = Column(Text, nullable=False)
+    status = Column(String(20), nullable=False, default='GENERATED')
+    utr = Column(String(120), nullable=True)
+    reason = Column(String(255), nullable=True)
+    previous_id = Column(Integer, ForeignKey('bank_payout_rows.id'), nullable=True, unique=True)
+    __table_args__ = (UniqueConstraint('batch_id','obligation',name='uq_payout_batch_obligation'),
+                      CheckConstraint('amount > 0', name='ck_payout_amount'),
+                      CheckConstraint("status IN ('GENERATED','SUBMITTED','OWNER_CONFIRMED','PAID','FAILED')", name='ck_payout_status'))

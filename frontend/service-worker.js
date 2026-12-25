@@ -1,5 +1,5 @@
-const CACHE_NAME = "dairyai-shell-v500-safe-update";
-const RELEASE = "500";
+const CACHE_NAME = "dairyai-shell-v501-safe-update";
+const RELEASE = "501";
 const SHELL_ASSETS = [
   "/device-session.js", "/install-flow.js", "/ecosystem/milk-decimal.js", "/ecosystem/activation-v459.css",
   "/ecosystem/branding.css",
@@ -30,7 +30,7 @@ const SHELL_ASSETS = [
   "/farmer/manifest.webmanifest",
   "/app.js",
   "/remembered-login.js",
-  "/owner-offline.js", "/finalized-bills.js", "/ecosystem/sync-policy.js",
+  "/owner-offline.js", "/finalized-bills.js", "/payout-workspace.js", "/payout-workspace.css", "/ecosystem/sync-policy.js",
   "/owner-keyboard-navigation.js",
   "/remembered-login.css",
   "/owner-mobile-v364.css",
@@ -93,7 +93,7 @@ const REQUIRED_SHELL_ASSETS = [
   "/icons/farmer-512.png",
   "/owner/", "/collector/", "/farmer/",
   "/owner/manifest.webmanifest", "/collector/manifest.webmanifest", "/farmer/manifest.webmanifest",
-  "/app.js", "/owner-offline.js", "/finalized-bills.js", "/ecosystem/sync-policy.js", "/styles.css", "/pwa-update.js",
+  "/app.js", "/owner-offline.js", "/finalized-bills.js", "/payout-workspace.js", "/payout-workspace.css", "/ecosystem/sync-policy.js", "/styles.css", "/pwa-update.js",
   "/owner-adaptive.css", "/owner-mobile-v364.css", "/owner-keyboard-navigation.js",
   "/remembered-login.css", "/print-bills.js", "/scan-review-v328.css", "/pwa-install.js",
   "/ecosystem/styles.css", "/ecosystem/farmer-experience.css", "/ecosystem/benefits.css", "/ecosystem/benefits.js", "/ecosystem/report-download.js", "/ecosystem/collector-fast.css",

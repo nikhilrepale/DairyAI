@@ -219,6 +219,8 @@ def build_bank_export(period_id, context, payment_date, subscription_expected, d
     from ..models import Dairy
     from ..services.platform_remittance import due_rows,total
     db.query(Dairy).filter_by(id=context.dairy.id).with_for_update().first()
+    from .payouts import guard_legacy
+    guard_legacy(db,context.dairy.id,"FARMER",period_id)
     remittances=due_rows(db,context.dairy.id,lock=True)
     if (remittances or subscription_expected is not None) and subscription_expected!=total(remittances):
         raise HTTPException(409,'Subscription amount changed; reopen payment preview and confirm')

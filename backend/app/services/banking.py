@@ -120,7 +120,7 @@ def build_payment_xlsx(rows, payment_date=None):
             "PAB_VENDOR", _validate_payment_mode(item.get('payment_mode','NEFT')),
             item['debit_account'], item['name'], item['account'], item['ifsc'],
             f"{amount:.2f}", " ", " ", item.get('mobile','') or " ",
-            " ", " ", date_text, " ", " ", " ", " ", " ", " ",
+            " ", " ", date_text, item.get("reference") or " ", " ", " ", " ", " ", " ",
         ]
         lines.append(f'<row r="{row_number}">' + ''.join(
             _xml_cell(i,row_number,value) for i,value in enumerate(fields,1)) + '</row>')

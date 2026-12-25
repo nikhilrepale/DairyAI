@@ -307,10 +307,11 @@ def verify_remittance(dairy_id:int,export_id:int,body:RemittanceVerification,adm
 
 @router.post('/dairies/{dairy_id}/remittances/{export_id}/release')
 def release_remittance(dairy_id:int,export_id:int,body:RemittanceVerification,admin:PlatformDep,db:Session=Depends(get_db)):
-    from ..models import PlatformRemittance
+    from ..models import PlatformRemittance, BankPayoutBatch
     from ..services.platform_remittance import total
     db.query(Dairy).filter_by(id=dairy_id).with_for_update().first()
     rows=db.query(PlatformRemittance).filter_by(dairy_id=dairy_id,export_id=export_id).with_for_update().all()
+    if db.query(BankPayoutBatch.id).filter_by(dairy_id=dairy_id,export_id=export_id).first():raise HTTPException(409,"Tracked payout: reconcile the batch and retry its failed row instead")
     if not rows or any(r.paid_at for r in rows) or total(rows)!=body.amount:raise HTTPException(409,'Cannot release export')
     if len(body.reference.strip())<4:raise HTTPException(422,'Reconciliation note required')
     for r in rows:r.export_id=None
