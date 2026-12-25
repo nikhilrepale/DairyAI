@@ -145,8 +145,8 @@ def progress(ctx: Staff, start: date, end: date, shift: Shift | None=None,
                     else: missing.append({'farmer_id':f.id,'name':f.name,'code':f.code,
                                           'center_id':cid,'date':day.isoformat(),'shift':sh})
         day+=timedelta(days=1)
-    return {'today':india_today().isoformat(),'today_count':_today_counts(db,ctx,
-                center if ctx.membership.role=='COLLECTOR' else None)['milk'],
+    counts = _today_counts(db,ctx,center if ctx.membership.role=='COLLECTOR' else None)
+    return {'today':india_today().isoformat(),'today_count':counts['milk'],'today_counts':counts,
             'expected':expected,'completed':completed,'no_milk':skipped,
             'remaining':len(missing),'missing':missing[offset:offset+limit],
             'skipped_slots':skipped_slots[offset:offset+limit],

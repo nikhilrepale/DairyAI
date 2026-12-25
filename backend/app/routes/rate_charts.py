@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from datetime import date
+from datetime import date, timedelta
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -105,7 +105,7 @@ def current_rate_chart(
 ):
     # The UI sees ONE current chart per cattle type; revisions remain private
     # financial history because previously priced milk references chart IDs.
-    from datetime import date as _date
+    from datetime import date, timedelta as _date
     if purpose == "SALE" and context.membership.role not in {"OWNER", "MANAGER"}:
         raise HTTPException(403, "Insufficient dairy membership role")
     try:
@@ -122,13 +122,19 @@ def save_current_rate_chart(
     db: Session = Depends(get_db),
 ):
     try:
+        db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
         service = _service(db, context)
         values = body.model_dump(exclude={"expected_active_id", "reprice_term"})
         if body.reprice_term:
             from ..services.term_rate_update import replace_term_chart
             chart = replace_term_chart(service, values, body.expected_active_id)
         else:
+            from ..services.rate_notices import active_or_none, publish_purchase_change
+            day = values['effective_from']
+            previous = (active_or_none(service, values['milk_type'], day) or
+                        active_or_none(service, values['milk_type'], day-timedelta(days=1))) if values.get('purpose','PURCHASE') == 'PURCHASE' else None
             chart = service.save_and_activate(values, body.expected_active_id)
+            publish_purchase_change(service, chart, previous)
         record_audit(db, context.dairy.id, context.user.id,
                      "milk_rate_chart_replaced", "milk_rate_chart", chart.id,
                      {"milk_type": chart.milk_type, "version": chart.version,
@@ -205,7 +211,14 @@ def activate_rate_chart(
 ):
     try:
         db.query(Dairy.id).filter_by(id=context.dairy.id).with_for_update().one()
-        chart = _service(db, context).activate(chart_id)
+        from ..services.rate_notices import active_or_none, publish_purchase_change
+        service = _service(db, context)
+        draft = service._chart(chart_id)
+        day = draft.effective_from
+        previous = (active_or_none(service,draft.milk_type,day) or
+                    active_or_none(service,draft.milk_type,day-timedelta(days=1))) if draft.purpose == 'PURCHASE' else None
+        chart = service.activate(chart_id)
+        publish_purchase_change(service, chart, previous)
         record_audit(
             db, context.dairy.id, context.user.id, "milk_rate_chart_activated",
             "milk_rate_chart", chart.id, {"version": chart.version},

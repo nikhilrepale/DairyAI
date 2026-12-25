@@ -2267,3 +2267,18 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 }
 /* v496: compact payroll defaults to the same three financial columns. */
 #salaryGrid[data-columns="main"] [data-extra]{display:none}
+
+/* v498 · accounting differences are visible warnings, never blocking errors. */
+#shell .v498-difference-notice{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 3px;margin:4px 0}
+#shell .v498-difference-notice.has-warnings{background:#fff1d6;border:1px solid #e6cc91;color:#805715;border-radius:9px;padding:8px 10px;font-size:13px;font-weight:750}
+#shell .v498-difference-notice button{min-height:34px;background:#fff8e9;color:#805715;border-color:#e6cc91;font-size:12px;padding:5px 8px;white-space:nowrap}
+#shell .v498-warning-link{display:block;color:#815411;background:transparent;border:0;padding:5px 0;font-size:11px;font-weight:750;white-space:normal;text-align:left;cursor:pointer}
+#shell .v498-warning-link[hidden],#shell #salaryGrid tr[hidden]{display:none!important}
+#shell .v498-money-warning td,#shell .payroll-grid .v496-vague-row td{background:#fff2d8!important}
+#shell #v498SalarySearch{flex:1;min-width:90px;max-width:360px}
+#dialog .v498-difference-hero{background:#fff1d6;color:#805715;border:1px solid #e6cc91;border-radius:12px;padding:14px;margin:10px 0;display:grid;gap:6px}
+#dialog .v498-difference-hero strong{font-size:26px;font-variant-numeric:tabular-nums}
+#dialog .v498-compare-table{width:100%;border-collapse:collapse}
+#dialog .v498-compare-table th,#dialog .v498-compare-table td{padding:10px 6px;text-align:right;border-bottom:1px solid #dce6de}
+#dialog .v498-compare-table th:first-child,#dialog .v498-compare-table td:first-child{text-align:left}
+#dialog .v498-difference-explain{background:#f1f6f1;padding:6px 12px;border-radius:8px;margin:12px 0}

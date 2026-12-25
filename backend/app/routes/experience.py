@@ -291,9 +291,11 @@ def give_advance(body:AdvanceIn,context:OwnerManagerDep,db:Session=Depends(get_d
     record_audit(db,context.dairy.id,context.user.id,'advance_disbursed','advance',advance.id,
         {'principal':str(body.principal),'installment':str(body.installment),
          'term_interest_rate':str(term_rate) if term_rate is not None else None, 'rate_source':rate_source})
+    from ..services.farmer_overview import advance_summary
+    total_outstanding = dec(advance_summary(db, context.dairy.id, body.customer_id)['outstanding'])
     note = V3Notification(dairy_id=context.dairy.id, farmer_id=body.customer_id,
-        kind='ADVANCE_DISBURSED', title='अॅडव्हान्सची नोंद झाली',
-        message=f'{body.advance_date} रोजी आपल्या खात्यावर रु. {body.principal:,.2f} अॅडव्हान्स नोंदवला आहे.')
+        kind='ADVANCE_DISBURSED', title='उचल नोंद झाली',
+        message=f'{body.advance_date:%d/%m/%Y} रोजी आपल्या खात्यावर ₹{body.principal:,.2f} उचल नोंदवली. एकूण बाकी उचल ₹{total_outstanding:,.2f}.')
     db.add(note)
     db.flush()
     db.add(V3OutboxEvent(dairy_id=context.dairy.id, notification_id=note.id,
@@ -397,6 +399,8 @@ def save_recovery_priority(body:RecoveryPriorityIn, context:OwnerDep, db:Session
 @router.get('/billing/preview')
 def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(...),db:Session=Depends(get_db),summary:bool=False):
     DateRange(start=start,end=end)
+    from ..services.accounting_comparison import previous_bills
+    comparison = None if summary else previous_bills(db, context.dairy.id, start, end)
     existing=db.query(BillingPeriod).filter_by(dairy_id=context.dairy.id,start_date=start,end_date=end,status='FINALIZED').first()
     if existing:
         bills=db.query(CustomerBill).filter_by(dairy_id=context.dairy.id,period_id=existing.id).all()
@@ -406,7 +410,7 @@ def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(..
                     'platform_fee_collected','platform_fee_uncollected','management_deduction','ghasara_litres','ghasara_amount','payable','total_deductions','total_earnings')
         return {'start':str(start),'end':str(end),'bills':[] if summary else snapshots,
             'totals':{key:str(sum((dec(b.get(key,0)) for b in snapshots),ZERO)) for key in total_keys},
-            'bill_count':len(snapshots),'status':'FINALIZED','period_id':existing.id,
+            'bill_count':len(snapshots),'status':'FINALIZED','period_id':existing.id,'comparison':comparison,
             'owner_subscription_due':str(__import__('app.services.finance_v39',fromlist=['TermAdjustments']).TermAdjustments(db,context.dairy.id,start,end).owner_subscription)}
     if db.query(BillingPeriod.id).filter(BillingPeriod.dairy_id==context.dairy.id,
             BillingPeriod.status=='FINALIZED',BillingPeriod.start_date<=end,BillingPeriod.end_date>=start).first():
@@ -451,7 +455,7 @@ def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(..
         preview['bills']=[]
     else:
         preview['bills']=[_snapshot_with_payable_words(b) for b in preview['bills']]
-    return {**preview, 'status':'DRAFT',
+    return {**preview, 'status':'DRAFT', 'comparison':comparison,
         'pending_scan_count':db.query(func.count(ScanRow.id)).join(ScanBatch).filter(
             ScanRow.dairy_id==context.dairy.id,
             ScanBatch.dairy_id==context.dairy.id,

@@ -416,3 +416,27 @@
 .collectorApp .v492-sale-filters .v492-day-control:has(button[hidden]){grid-template-columns:1fr}
 .collectorApp [hidden]{display:none!important}
 @media(max-width:390px){.collectorApp.today-view .controls{grid-template-columns:1fr}.collectorApp .v492-day-control input{font-size:14px}.collectorApp .v486-row-wrap>.v471-single-row strong{font-size:12px}}
+
+/* v498 collector landing: three task cards, the original register stays mounted. */
+.collectorApp.v498-home-view{background:#f1f5ef}
+.v498-collector-home h2{font-size:20px;margin:8px 0 3px;color:#153e2c}
+.v498-collector-home>small{color:#62766a;font-size:12px}
+.v498-sync-summary{margin:12px 0;background:#e4f3e7;border:1px solid #cbded0;border-radius:10px;padding:12px;font-weight:700;font-size:12px;color:#25563b}
+.v498-collector-card{width:100%;display:flex;align-items:center;gap:14px;background:white;border:1px solid #d7e4d9;border-radius:13px;padding:16px 13px;text-align:left;color:#173f2d;margin:0 0 12px;min-height:100px}
+.v498-collector-card>span:nth-child(2){display:grid;gap:5px;min-width:0;flex:1}
+.v498-collector-card>span:last-child{font-size:26px;color:#186447}
+.v498-collector-card strong{font-size:17px}.v498-collector-card b{font-size:13px;color:#176547}.v498-collector-card b:empty{display:none}.v498-collector-card small{font-size:12px;color:#61796a}
+.v498-task-icon{width:51px;height:51px;border-radius:12px;display:grid;place-items:center;background:#e4f1e7;color:#1b694c;flex:0 0 auto}
+.v498-collector-card[data-collector-view="sales"] .v498-task-icon{background:#e4eef5;color:#376a86}
+.v498-collector-card[data-collector-view="feed"] .v498-task-icon{background:#f5ecd8;color:#8d6528}
+.v498-collector-card.v498-list-link{min-height:55px;padding:12px 15px}
+.v498-list-link>span:first-child{flex:1}.v498-list-link strong{font-size:14px}.v498-list-link>span:last-child{flex:none}
+.collectorApp .collectorTabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+.collectorApp .collectorTabs [data-collector-view="milk"],.collectorApp .collectorTabs [data-collector-view="today"],.collectorApp .collectorTabs [data-collector-view="farmers"]{grid-column:span 1;order:0}
+.collectorApp .collectorTabs [data-collector-view="feed"],.collectorApp .collectorTabs [data-collector-view="sales"]{display:none}
+.v498-collector-nav{position:sticky;bottom:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:white;border-top:1px solid #dee8df;z-index:3}
+.v498-collector-nav button{display:grid;justify-items:center;gap:4px;background:#fff;border:0;border-radius:8px;color:#566e5f;font-size:12px;padding:8px 2px;min-height:52px}
+.v498-collector-nav button.active{background:#e2f1e7;color:#176547;font-weight:800}
+.collectorApp.has-selection .v498-collector-nav,.collectorApp.v471-typing .v498-collector-nav{display:none}
+.collectorApp.v498-home-view #collectorBack{display:none}
+.collectorApp.v498-home-view .mobileHead{padding-left:17px}

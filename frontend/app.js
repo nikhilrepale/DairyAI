@@ -4955,6 +4955,35 @@ async function billingPage(){
  const retry=document.createElement('button');retry.className='btn outline';retry.textContent=t('पुन्हा प्रयत्न करा','Retry');retry.onclick=()=>showMode(true);root.append(retry);
  }
 }
+// v498 warnings are advisory; never change a bill or its finalization eligibility.
+function v498MoneyNumber(value){return value==null||value===''||!Number.isFinite(Number(value))?null:Number(value);}
+function v498AccountingDiff(current,prior){
+ if(!prior)return null;
+ const keys=['net','gross','deductions'],a={},b={};
+ for(const k of keys){a[k]=v498MoneyNumber(current[k]);b[k]=v498MoneyNumber(prior[k]);if(a[k]===null||b[k]===null)return null;}
+ const delta=(Math.round(a.net*100)-Math.round(b.net*100))/100;
+ return {current:a,prior:b,delta,warning:Math.abs(delta)>=5000};
+}
+function v498SignedMoney(n){return (n<0?'−':n>0?'+':'')+money(Math.abs(n));}
+function v498DifferenceMarkup(diff,period,nowLabel){
+ const row=(mr,en,k)=>'<tr><td>'+t(mr,en)+'</td><td>'+money(diff.prior[k])+'</td><td>'+money(diff.current[k])+'</td></tr>';
+ const explain=(key,mr,en)=>{const n=Math.round((diff.current[key]-diff.prior[key])*100)/100;return n?'<p>'+t(mr,en)+' <b>'+v498SignedMoney(n)+'</b></p>':'';};
+ return '<p class="small-muted">'+clean(period.start+' — '+period.end)+' · '+clean(nowLabel)+'</p><div class="v498-difference-hero"><span>'+t('निव्वळ रकमेत फरक','Net payable difference')+'</span><strong>'+v498SignedMoney(diff.delta)+'</strong></div><div class="scrolltable"><table class="v498-compare-table"><thead><tr><th>'+t('तपशील','Details')+'</th><th>'+t('मागील','Previous')+'</th><th>'+t('चालू','Current')+'</th></tr></thead><tbody>'+row('एकूण जमा','Gross credits','gross')+row('एकूण कपात','Deductions','deductions')+row('निव्वळ देय','Net payable','net')+'</tbody></table></div><div class="v498-difference-explain">'+explain('gross','एकूण जमा बदल','Change in credits')+explain('deductions','एकूण कपात बदल','Change in deductions')+'</div><p class="small-muted">'+t('हा फरक योग्यही असू शकतो. ही सूचना अंतिम करण्यास अडथळा नाही.','This may be a valid difference. The warning does not block finalization.')+'</p>';
+}
+function v498BillDifference(b,comparison=state.billing?.comparison){
+ return v498AccountingDiff({net:b.payable,gross:b.total_earnings,deductions:b.total_deductions},comparison?.rows?.[String(b.customer_id)]);
+}
+function v498ShowBillDifference(b){
+ const period=state.billing?.comparison,diff=v498BillDifference(b,period);if(!diff?.warning)return;
+ showModal(clean(b.name+' · '+b.code),v498DifferenceMarkup(diff,period,state.start+' — '+state.end),
+   state.billing?.status==='FINALIZED'?btn(t('समजले','Understood'),'close','primary'):
+    [['milk','दूध खरेदी','Milk purchase'],['sale','दूध विक्री','Milk sales'],['feed','पशुखाद्य','Feed']].map(([k,mr,en])=>btn(t(mr,en),'v498ReviewDifference','outline','data-kind="'+k+'"')).join('')+btn(t('समजले','Understood'),'close','primary'));
+}
+function v498DifferenceNotice(count,comparable,enabled,buttonId){
+ const note=count?'<span>⚠ '+t('मोठा फरक','Large difference')+' · '+count+' '+t('नोंदी','records')+'</span><button type="button" class="btn outline" id="'+buttonId+'" aria-pressed="'+enabled+'">'+(enabled?t('सर्व पहा','Show all'):t('फक्त या पहा','Warnings only'))+'</button>':
+   '<span class="small-muted">'+(comparable?t('₹५,००० किंवा अधिक फरक नाही','No differences of ₹5,000 or more'):t('तुलनेसाठी मागील समान अंतिम कालावधी उपलब्ध नाही','No comparable previous finalized period'))+'</span>';
+ return note;
+}
 function renderSettlementRegister(root,rows){
  const columns=[['code','रोल नं.','Roll'],['name','शेतकरी','Farmer'],['center_name','केंद्र','Centre'],['bank_transfer','बँक भरणा','Bank transfer'],['cash_transfer','रोख भरणा','Cash payout'],['carry_forward','थकीत कपात','Unpaid deductions'],['litres','दूध (लि.)','Litres'],['milk_amount','दूध रक्कम','Milk earnings'],['difference_amount','दर फरक (देय)','Rate difference due'],['rate_difference_recovered','दर फरक कपात','Rate deduction recovered'],['rebate_amount','बक्षीस / रिबेट','Rebate'],['anamat_distribution','अनामत वितरण','Anamat return'],['anamat_amount','अनामत','Anamat'],['feed_amount','पशुखाद्य','Feed'],['advance_principal','उचल हप्ता','Advance'],['advance_interest','व्याज','Interest'],['application_charges','डिजिटल सेवा शुल्क','App fee'],['management_deduction','व्यवस्थापन खर्च','Management'],['ghasara_litres','लिटर घट','Ghasara litres'],['ghasara_amount','लिटर घट कपात','Ghasara deduction'],['other_deductions','इतर कपात','Other deductions'],['legacy_recovered','जुनी बाकी वसुली','Legacy recovered'],['opening_carry_forward','मागील देय','Opening overdue'],['outstanding_total','एकूण येणे बाकी','Total outstanding'],['feed_purchase_amount','पशुखाद्य खरेदी','Feed purchases'],['total_earnings','एकूण जमा','Total credits'],['total_deductions','एकूण कपात','Total deductions'],['payable','निव्वळ देय','Net payable'],['payout','द्यायची रक्कम','Payout'],['advance_outstanding_after','उचल बाकी','Advance balance']];
  if(rows.some(b=>b.billable_litres!=null))columns.push(['billable_litres','देय दूध','Billable litres'],['custom_rule_credit_total','नियम जमा','Rule credits'],['custom_rule_recovered','नियम कपात','Rule deductions'],['custom_rule_outstanding','नियम बाकी','Rule outstanding']);
@@ -4964,7 +4993,11 @@ function renderSettlementRegister(root,rows){
  let sort=0,dir=1,matches=[];const collator=new Intl.Collator(state.lang==='mr'?'mr-IN':'en-IN',{numeric:true,sensitivity:'base'});
  root.innerHTML=`<div class="settlement-register-tools"><input id="settlementSearch" placeholder="${t('रोल / नाव / केंद्र शोधा','Search roll / name / centre')}" aria-label="${t('शेतकरी शोधा','Search farmers')}"><button type="button" class="btn outline" id="settlementExpand" aria-expanded="false" aria-label="${t('पूर्ण स्क्रीन','Full screen')}"><span aria-hidden="true">⤢</span></button><button type="button" class="btn outline" id="settlementColumns" aria-pressed="false">${t('सर्व स्तंभ','All columns')}</button><details class="compact-tools settlement-options"><summary aria-label="${t('हिशोब पर्याय','Register options')}">⋮</summary><div class="compact-menu-items"><button class="btn outline" id="settlementCopy">${t('Excel मध्ये कॉपी','Copy to Excel')}</button><span id="settlementCount" role="status"></span></div></details></div><div class="settlement-register-scroll" tabindex="0" aria-label="${t('शेतकरी हिशोब नोंदवही','Settlement register')}"><table class="settlement-register"><thead><tr>${columns.map((c,i)=>`<th scope="col" data-col="${i}" data-column-key="${c[0]}"><button type="button">${label(c)}</button></th>`).join('')}</tr></thead><tbody></tbody><tfoot></tfoot></table></div><p class="small-muted">${t('','')}</p>`;
  const table=root.querySelector('table');
- const saved=v496BillingReviewState();if(saved){root.querySelector('#settlementSearch').value=saved.search||'';sort=saved.sort||0;dir=saved.dir||1;}
+ const comparison=state.billing?.comparison, compared=rows.map(b=>[Number(b.customer_id),v498BillDifference(b,comparison)]).filter(([,v])=>v), warnings=new Map(compared.filter(([,v])=>v.warning));
+ let onlyWarnings=false;
+ const warningHost=document.createElement('div');warningHost.className='v498-difference-notice';root.prepend(warningHost);
+ const paintWarnings=()=>{warningHost.classList.toggle('has-warnings',warnings.size>0);warningHost.innerHTML=v498DifferenceNotice(warnings.size,compared.length>0,onlyWarnings,'v498FilterBills');warningHost.querySelector('button')?.addEventListener('click',()=>{onlyWarnings=!onlyWarnings;paintWarnings();render();});};
+ const saved=v496BillingReviewState();if(saved?.onlyWarnings&&warnings.size)onlyWarnings=true;if(saved){root.querySelector('#settlementSearch').value=saved.search||'';sort=saved.sort||0;dir=saved.dir||1;}
  const toggle=root.querySelector('#settlementColumns'),expand=root.querySelector('#settlementExpand');
  const setColumns=all=>{table.dataset.columns=all?'all':'main';toggle.setAttribute('aria-pressed',String(all));toggle.textContent=all?t('मुख्य स्तंभ','Main columns'):t('सर्व स्तंभ','All columns');};
  setColumns(!!saved?.all);
@@ -4987,16 +5020,16 @@ function renderSettlementRegister(root,rows){
   }
  });
  const adjacent=(cell,step)=>{let next=cell;do{next=step<0?next.previousElementSibling:next.nextElementSibling;}while(next&&!next.getClientRects().length);return next;};
- const render=()=>{const q=root.querySelector('input').value.trim().toLowerCase().replace(/[०-९]/g,x=>'०१२३४५६७८९'.indexOf(x));matches=rows.filter(b=>`${b.code} ${b.name} ${b.center_name||''}`.toLowerCase().replace(/[०-९]/g,x=>'०१२३४५६७८९'.indexOf(x)).includes(q)).sort((a,b)=>{const k=columns[sort][0];return dir*(sort<3?collator.compare(String(val(a,k)??''),String(val(b,k)??'')):(numeric(a,k)??0)-(numeric(b,k)??0));});
+ const render=()=>{const q=root.querySelector('input').value.trim().toLowerCase().replace(/[०-९]/g,x=>'०१२३४५६७८९'.indexOf(x));matches=rows.filter(b=>(!onlyWarnings||warnings.has(Number(b.customer_id)))&&`${b.code} ${b.name} ${b.center_name||''}`.toLowerCase().replace(/[०-९]/g,x=>'०१२३४५६७८९'.indexOf(x)).includes(q)).sort((a,b)=>{const k=columns[sort][0];return dir*(sort<3?collator.compare(String(val(a,k)??''),String(val(b,k)??'')):(numeric(a,k)??0)-(numeric(b,k)??0));});
  table.querySelectorAll('th').forEach((h,i)=>{h.setAttribute('aria-sort',i===sort?(dir===1?'ascending':'descending'):'none');h.querySelector('button').textContent=label(columns[i])+(i===sort?(dir===1?' ↑':' ↓'):'');});
- table.tBodies[0].innerHTML=matches.map(b=>`<tr>${columns.map((c,i)=>`<td tabindex="0" data-column-key="${c[0]}" data-farmer="${Number(b.customer_id)}" class="${i>=3?'numeric ':''}${c[0]==='payable'?amountColor(b.payable):c[0]==='bank_transfer'?'bank-transfer-cell':''}">${c[0]==='bank_transfer'&&b.bank_issue?t('तपशील अपूर्ण','Missing details'):display(b,c,i)}</td>`).join('')}</tr>`).join('');
+ table.tBodies[0].innerHTML=matches.map(b=>`<tr class="${warnings.has(Number(b.customer_id))?'v496-vague-row v498-money-warning':''}">${columns.map((c,i)=>`<td tabindex="0" data-column-key="${c[0]}" data-farmer="${Number(b.customer_id)}" class="${i>=3?'numeric ':''}${c[0]==='payable'?amountColor(b.payable):c[0]==='bank_transfer'?'bank-transfer-cell':''}">${c[0]==='bank_transfer'&&b.bank_issue?t('तपशील अपूर्ण','Missing details'):display(b,c,i)}${c[0]==='name'&&warnings.has(Number(b.customer_id))?'<button type="button" class="v498-warning-link" data-v498-bill-diff="'+Number(b.customer_id)+'">⚠ '+v498SignedMoney(warnings.get(Number(b.customer_id)).delta)+' ›</button>':''}</td>`).join('')}</tr>`).join('');
  table.tFoot.innerHTML=`<tr>${columns.map((c,i)=>{if(i===0)return `<td data-column-key="${c[0]}">${t('एकूण','Total')}</td>`;if(i<3)return `<td data-column-key="${c[0]}"></td>`;const values=matches.map(b=>numeric(b,c[0]));const complete=values.length&&values.every(v=>v!==null);const total=complete?values.reduce((a,b)=>a+Math.round(b*(litreColumn(c[0])?1000:100)),0)/(litreColumn(c[0])?1000:100):null;return `<td data-column-key="${c[0]}">${total===null?'—':litreColumn(c[0])?litreValue(total):money(total)}</td>`;}).join('')}</tr>`;
  root.querySelector('#settlementCount').textContent=`${matches.length} / ${rows.length}`;};
  root.querySelector('input').oninput=render;table.tHead.onclick=e=>{const h=e.target.closest('th');if(!h)return;const i=Number(h.dataset.col);dir=sort===i?-dir:1;sort=i;render();};
- table.tBodies[0].onclick=e=>{const cell=e.target.closest('td[data-farmer]');if(cell)billDetail(cell.dataset.farmer);};
- table.tBodies[0].onkeydown=e=>{const cell=e.target.closest('td');if(!cell)return;const row=cell.parentElement;const moves={ArrowLeft:()=>adjacent(cell,-1),ArrowRight:()=>adjacent(cell,1),ArrowUp:()=>row.previousElementSibling?.cells[cell.cellIndex],ArrowDown:()=>row.nextElementSibling?.cells[cell.cellIndex]};if(moves[e.key]){e.preventDefault();e.stopPropagation();moves[e.key]()?.focus();}else if(e.key==='Enter'){e.preventDefault();e.stopPropagation();billDetail(cell.dataset.farmer);}};
- root._v496Snapshot=()=>({search:root.querySelector('#settlementSearch').value,all:table.dataset.columns==='all',sort,dir,x:root.querySelector('.settlement-register-scroll').scrollLeft,y:root.querySelector('.settlement-register-scroll').scrollTop,scroll:window.scrollY});
- root.querySelector('#settlementCopy').onclick=async()=>{const safe=v=>{const x=String(v??'').replace(/[\t\r\n]/g,' ');return /^[=+@-]/.test(x)?"'"+x:x;};const text=[columns.map(label).join('\t'),...matches.map(b=>columns.map((c,i)=>i<3?safe(val(b,c[0])):numeric(b,c[0])??'').join('\t'))].join('\n');try{await navigator.clipboard.writeText(text);toast(t('हिशोब कॉपी झाला','Settlement copied'));}catch(e){alertError(e);}};render();if(saved){const sc=root.querySelector('.settlement-register-scroll');sc.scrollLeft=saved.x||0;sc.scrollTop=saved.y||0;requestAnimationFrame(()=>window.scrollTo({top:saved.scroll||0,behavior:'instant'}));}
+ table.tBodies[0].onclick=e=>{const warning=e.target.closest('[data-v498-bill-diff]');if(warning){v498ShowBillDifference(rows.find(r=>Number(r.customer_id)===Number(warning.dataset.v498BillDiff)));return;}const cell=e.target.closest('td[data-farmer]');if(cell)billDetail(cell.dataset.farmer);};
+ table.tBodies[0].onkeydown=e=>{if(e.target.closest('[data-v498-bill-diff]'))return;const cell=e.target.closest('td');if(!cell)return;const row=cell.parentElement;const moves={ArrowLeft:()=>adjacent(cell,-1),ArrowRight:()=>adjacent(cell,1),ArrowUp:()=>row.previousElementSibling?.cells[cell.cellIndex],ArrowDown:()=>row.nextElementSibling?.cells[cell.cellIndex]};if(moves[e.key]){e.preventDefault();e.stopPropagation();moves[e.key]()?.focus();}else if(e.key==='Enter'){e.preventDefault();e.stopPropagation();billDetail(cell.dataset.farmer);}};
+ root._v496Snapshot=()=>({search:root.querySelector('#settlementSearch').value,all:table.dataset.columns==='all',onlyWarnings,sort,dir,x:root.querySelector('.settlement-register-scroll').scrollLeft,y:root.querySelector('.settlement-register-scroll').scrollTop,scroll:window.scrollY});
+ root.querySelector('#settlementCopy').onclick=async()=>{const safe=v=>{const x=String(v??'').replace(/[\t\r\n]/g,' ');return /^[=+@-]/.test(x)?"'"+x:x;};const text=[columns.map(label).join('\t'),...matches.map(b=>columns.map((c,i)=>i<3?safe(val(b,c[0])):numeric(b,c[0])??'').join('\t'))].join('\n');try{await navigator.clipboard.writeText(text);toast(t('हिशोब कॉपी झाला','Settlement copied'));}catch(e){alertError(e);}};paintWarnings();render();if(saved){const sc=root.querySelector('.settlement-register-scroll');sc.scrollLeft=saved.x||0;sc.scrollTop=saved.y||0;requestAnimationFrame(()=>window.scrollTo({top:saved.scroll||0,behavior:'instant'}));}
 }
 
 function v496ReceiptMarkup(internal){
@@ -5488,8 +5521,8 @@ async function salaryOpen(runId){
  const eligible=run.can_finalize===true,finalized=run.status==='FINALIZED',sub=state.payrollSubview||'main';const firstPayDate=run.earliest_payment_date||periodEnd;
  const suggestedPayDate=(run.server_today&&run.server_today>firstPayDate)?run.server_today:firstPayDate;
  $('#view').innerHTML=`<section class="panel finance-compact"><div class="sectionline"><h2>${t('कर्मचारी पगार','Employee payroll')}</h2>${salaryMonthControls()}<b>${run.status==='FINALIZED'?t('अंतिम','Finalized'):t('मसुदा','Draft')} · ${money(run.total)}</b>${sub==='main'?v495PaymentCards(finalized,true):'<button class="btn outline" data-action="v495SalaryView" data-kind="'+(sub==='bank'?'excel':'main')+'">‹ '+t('पगार','Payroll')+'</button><h2>'+v495ViewTitle(sub,true)+'</h2>'}</div></section>
- ${sub==='main'?'':sub!=='excel'?'<section class="panel" id="v495SalaryDocument"></section>':`<section class="panel">${finalized&&state.session.role==='OWNER'?btn(t('बँक Excel','Bank Excel'),'v495SalaryView','primary','data-kind="bank"'):''}<div class="actions"><button type="button" class="btn outline" id="v496SalaryColumns" aria-pressed="false">${t("सर्व स्तंभ","All columns")}</button></div><div class="scrolltable payroll-scroll"><table class="payroll-grid" id="salaryGrid" data-columns="main"><thead><tr><th>कर्मचारी</th><th>एकूण जमा</th><th data-extra>मूळ पगार</th><th data-extra>भत्ता</th><th>कपात</th><th>निव्वळ देय ₹</th><th data-extra>बँक भरणा</th><th>क्रिया</th></tr></thead><tbody>
- ${run.lines.map(r=>`<tr data-salary-row="${r.id}"><td><b>${clean(r.employee_code)}</b><small> · ${clean(r.name)}</small></td><td class="numeric" data-salary-gross>${money(Number(r.base)+Number(r.allowance))}</td><td data-extra class="numeric">${money(r.base)}</td>
+ ${sub==='main'?'':sub!=='excel'?'<section class="panel" id="v495SalaryDocument"></section>':`<section class="panel">${finalized&&state.session.role==='OWNER'?btn(t('बँक Excel','Bank Excel'),'v495SalaryView','primary','data-kind="bank"'):''}<div id="v498SalaryTotals" class="settlement-totals"></div><div id="v498SalaryWarning" class="v498-difference-notice"></div><div class="actions"><input id="v498SalarySearch" type="search" aria-label="${t('कर्मचारी शोधा','Search employees')}" placeholder="${t('रोल / नाव शोधा','Search roll / name')}"><button type="button" class="btn outline" id="v496SalaryColumns" aria-pressed="false">${t("सर्व स्तंभ","All columns")}</button></div><div class="scrolltable payroll-scroll"><table class="payroll-grid" id="salaryGrid" data-columns="main"><thead><tr><th>कर्मचारी</th><th>एकूण जमा</th><th data-extra>मूळ पगार</th><th data-extra>भत्ता</th><th>कपात</th><th>निव्वळ देय ₹</th><th data-extra>बँक भरणा</th><th>क्रिया</th></tr></thead><tbody>
+ ${run.lines.map(r=>`<tr data-salary-row="${r.id}"><td><b>${clean(r.employee_code)}</b><small> · ${clean(r.name)}</small><button type="button" class="v498-warning-link" data-v498-salary-diff hidden></button></td><td class="numeric" data-salary-gross>${money(Number(r.base)+Number(r.allowance))}</td><td data-extra class="numeric">${money(r.base)}</td>
  <td data-extra><input aria-label="Allowances ${clean(r.name)}" type="number" step="0.01" min="0" data-salary-col="allowance" value="${clean(r.allowance)}" ${run.status==='FINALIZED'?'readonly':''}></td>
  <td><input aria-label="Deductions ${clean(r.name)}" type="number" step="0.01" min="0" data-salary-col="deduction" value="${clean(r.deduction)}" ${run.status==='FINALIZED'?'readonly':''}></td>
  <td class="numeric" data-salary-net="${r.id}">${money(r.net)}</td>
@@ -5507,12 +5540,33 @@ async function salaryOpen(runId){
  if(sub==='main'){decorateWorkspace('payments');return;}
  if(sub!=='excel'){await v495PayrollDocument(sub,run);return;}
  $('#v496SalaryColumns').onclick=()=>{const grid=$('#salaryGrid'),all=grid.dataset.columns!=='all';grid.dataset.columns=all?'all':'main';$('#v496SalaryColumns').setAttribute('aria-pressed',String(all));};
+ let onlyWarnings=false;
+ const payrollRows=$$('#salaryGrid [data-salary-row]'),lookup=new Map(run.lines.map(r=>[r.id,r])),salaryWarnings=new Map();
+ const current=tr=>{const line=lookup.get(Number(tr.dataset.salaryRow)),allowance=Number(tr.querySelector('[data-salary-col="allowance"]').value||0),deductions=Number(tr.querySelector('[data-salary-col="deduction"]').value||0),gross=Number(line.base)+allowance;return {net:gross-deductions,gross,deductions};};
+ const updateSalaryReview=()=>{
+   salaryWarnings.clear();let gross=0,deductions=0,net=0,compared=0;
+   for(const tr of payrollRows){const line=lookup.get(Number(tr.dataset.salaryRow)),v=current(tr),prior=run.comparison?.rows?.[String(line.worker_id)],diff=v498AccountingDiff(v,prior),warning=!!diff?.warning;
+    gross+=v.gross;deductions+=v.deductions;net+=v.net;
+    if(diff)compared++;if(warning)salaryWarnings.set(line.id,diff);
+    tr.classList.toggle('v496-vague-row',warning);const b=tr.querySelector('[data-v498-salary-diff]');b.hidden=!warning;b.textContent=warning?'⚠ '+v498SignedMoney(diff.delta)+' ›':'';
+   }
+   if(!salaryWarnings.size)onlyWarnings=false;
+   const host=$('#v498SalaryWarning');host.classList.toggle('has-warnings',salaryWarnings.size>0);host.innerHTML=v498DifferenceNotice(salaryWarnings.size,compared>0,onlyWarnings,'v498FilterSalary');
+   host.querySelector('button')?.addEventListener('click',()=>{onlyWarnings=!onlyWarnings;updateSalaryReview();});
+   const q=v496SearchText($('#v498SalarySearch').value);
+   for(const tr of payrollRows){const line=lookup.get(Number(tr.dataset.salaryRow));tr.hidden=(onlyWarnings&&!salaryWarnings.has(line.id)&&!tr.contains(document.activeElement))||!v496SearchText(line.employee_code+' '+line.name).includes(q);}
+   $('#v498SalaryTotals').innerHTML=stat(t('एकूण जमा','Total credits'),money(gross),'','')+stat(t('एकूण कपात','Total deductions'),money(deductions),'','')+stat(t('निव्वळ देय','Net payable'),money(net),'','');
+ };
+ $('#v498SalarySearch').oninput=updateSalaryReview;
+ $('#salaryGrid').addEventListener('focusout',()=>setTimeout(()=>{if(state.page==='payroll'&&$('#v498SalaryWarning')&&$('#salaryGrid')?.contains(payrollRows[0]))updateSalaryReview();},0));
+ for(const tr of payrollRows){tr.querySelector('[data-v498-salary-diff]').onclick=()=>{const line=lookup.get(Number(tr.dataset.salaryRow)),diff=salaryWarnings.get(line.id);if(diff)showModal(clean(line.name),v498DifferenceMarkup(diff,run.comparison,staffUI.salaryMonth),btn(t('समजले','Understood'),'close','primary'));};}
  $$('#salaryGrid [data-salary-col]').forEach(el=>el.oninput=()=>{
-   const tr=el.closest('[data-salary-row]'),line=run.lines.find(x=>x.id===Number(tr.dataset.salaryRow));
-   const a=Number(tr.querySelector('[data-salary-col="allowance"]').value||0),d=Number(tr.querySelector('[data-salary-col="deduction"]').value||0);
-   tr.querySelector('[data-salary-gross]').textContent=money(Number(line.base)+a);
-   tr.querySelector(`[data-salary-net="${line.id}"]`).textContent=money(Number(line.base)+a-d);
+   const tr=el.closest('[data-salary-row]'),line=lookup.get(Number(tr.dataset.salaryRow)),v=current(tr);
+   tr.querySelector('[data-salary-gross]').textContent=money(v.gross);
+   tr.querySelector(`[data-salary-net="${line.id}"]`).textContent=money(v.net);
+   updateSalaryReview();
  });
+ updateSalaryReview();
  $('#salaryGrid').onkeydown=e=>{
    const target=e.target.closest('[data-salary-col]');if(!target)return;
    const fields=[...$('#salaryGrid').querySelectorAll('[data-salary-col]')].filter(el=>el.offsetParent!==null);let idx=fields.indexOf(target);
@@ -5687,6 +5741,7 @@ async function roleDailyHomePage(){
 
 const handlers={
  ownerPageBack,
+ v498ReviewDifference:el=>{closeModal();return v496EditRecords(el);},
   installOwnerApp:()=>window.DairyAIInstall?.show(),
   checkAppUpdate:()=>window.DairyAIUpdate?.check(true),
   ownerRecoveryBackup:()=>ownerRecoveryBackup(),

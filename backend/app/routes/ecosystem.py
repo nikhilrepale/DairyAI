@@ -924,6 +924,26 @@ def farmer_summary(context: EcosystemDep, start: date, end: date, db: Session = 
             'status': 'UNFINALIZED_PILOT', 'note': 'Collection earnings only; not a finalized payable bill'}
 
 
+@router.get('/farmer/year-summary')
+def farmer_year_summary(context: EcosystemDep, year: int = Query(..., ge=2000, le=2100),
+                        db: Session = Depends(get_db)):
+    from ..services.farmer_overview import annual_summary, india_today
+    if context.membership.role != 'FARMER':
+        raise HTTPException(403, 'Farmer role required')
+    today = india_today()
+    if year > today.year:
+        raise HTTPException(422, 'Choose a current or past year')
+    return annual_summary(db, context.dairy.id, farmer_scope(context, db), year, today=today)
+
+
+@router.get('/farmer/advance-history')
+def farmer_advance_history(context: EcosystemDep, db: Session = Depends(get_db)):
+    from ..services.farmer_overview import advance_history
+    if context.membership.role != 'FARMER':
+        raise HTTPException(403, 'Farmer role required')
+    return advance_history(db, context.dairy.id, farmer_scope(context, db))
+
+
 @router.get('/farmer/dashboard')
 def farmer_dashboard(context: EcosystemDep, start: date, end: date, db: Session = Depends(get_db)):
     """One authenticated read for the farmer dashboard; reuse scoped queries."""
@@ -940,10 +960,17 @@ def farmer_dashboard(context: EcosystemDep, start: date, end: date, db: Session 
                             'snapshot': _bill_snapshot_with_words(finance['bill'])}]
     else:
         finalized_bills = _farmer_bills_for_range(context.dairy.id, farmer_id, start, end, db)
+    from ..services.farmer_overview import annual_summary, advance_summary, india_today
+    from ..services.rate_notices import current_benchmark
+    today = india_today()
+    profile = farmer_self_profile(context, db)
     return {
+        'annual': annual_summary(db, context.dairy.id, farmer_id, today.year, today=today),
+        'advance_summary': advance_summary(db, context.dairy.id, farmer_id),
+        'benchmark': current_benchmark(db, context.dairy.id, farmer_id, profile['milk_category'], today),
         'collections': list_collections(context=context, start=start, end=end, limit=500, cursor=None, db=db),
         'summary': farmer_summary(context, start, end, db),
-        'profile': farmer_self_profile(context, db),
+        'profile': profile,
         'finance': finance,
         'finalized_bills': finalized_bills,
         'previous_finalized_bill': _latest_farmer_bill_before(

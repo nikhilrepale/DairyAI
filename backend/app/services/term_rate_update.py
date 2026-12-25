@@ -1,16 +1,15 @@
 """Atomic replacement of a rate chart over the selected open billing term."""
 from datetime import timedelta
-from types import SimpleNamespace
 from decimal import Decimal
 from sqlalchemy import or_
 
 from ..models import (BillingPeriod, Customer, Dairy, MilkDispatch, MilkRateChart,
-                      ScanBatch, ScanRow, V3MilkCollection, V3MilkQualityTest, FarmerBakshisRule,
+                      ScanBatch, ScanRow, V3MilkCollection, V3MilkQualityTest,
                       V3MilkValuation, V3Notification, V3OutboxEvent)
 from .ledger import LedgerService
 from .rate_charts import RateChartError
 from .settlements import term_for, cash, dec
-from .bakshis import quote, dairy_rule
+from .bakshis import quote
 from .milk_display import farmer_milk_message
 from .bill_presentation import farmer_milk_line
 from .audit import record_audit
@@ -33,6 +32,8 @@ def replace_term_chart(service, values, expected_active_id):
                     (c.effective_to is None or c.effective_to >= day)), None)
     if (current.id if current else None) != expected_active_id:
         raise RateChartError('The active rate chart changed since it was loaded. Refresh and review before saving.')
+    from .rate_notices import active_or_none, publish_purchase_change
+    previous_chart = (active_or_none(service, kind, start) or active_or_none(service, kind, start-timedelta(days=1))) if purpose == 'PURCHASE' else None
     future = min((c.effective_from for c in active if c.effective_from > end), default=None)
     until = values.get('effective_to')
     if until is not None and until < end:
@@ -123,30 +124,5 @@ def replace_term_chart(service, values, expected_active_id):
                     title='दूध दर दुरुस्ती',message='सुधारित: '+farmer_milk_message(db,dairy_id,row.customer_id,row.collection_date,row.session,row.milk_type,row.quantity,row.fat,row.snf,rate,amount,row.bakshis_withheld,row.bakshis_rate))
                 db.add(note);db.flush();db.add(V3OutboxEvent(dairy_id=dairy_id,notification_id=note.id,event_type=note.kind))
         row.rate_chart_id, row.rate_per_litre, row.calculated_amount, row.amount = chart.id, rate, amount, amount
-    try:
-        standard, _ = service.calculate(chart, Decimal('1'), Decimal('3.5'), Decimal('8.5'))
-    except RateChartError:
-        standard = None
-    # A rate-change message must match the farmer's actual applicable rate,
-    # just like the daily collection message. Read rules in a single batch.
-    policy=dairy_rule(db,dairy_id,day) if kind=='cow' else None
-    rules={}
-    if policy:
-        for rule in db.query(FarmerBakshisRule).filter(FarmerBakshisRule.dairy_id==dairy_id,
-                FarmerBakshisRule.effective_from<=day).order_by(FarmerBakshisRule.effective_from).all():
-            rules[rule.farmer_id]=rule
-    notices=[]
-    for (fid,) in db.query(Customer.id).filter_by(dairy_id=dairy_id,active=True).all():
-        detail='FAT 3.5 / SNF 8.5: दरपत्रकात उपलब्ध नाही.'
-        if standard is not None:
-            proxy=SimpleNamespace(dairy_id=dairy_id,farmer_id=fid,collection_date=day,milk_type=kind)
-            applicable,total,meta=quote(db,proxy,standard,Decimal('1'),rules=(policy,rules.get(fid)))
-            shown=farmer_milk_line(dict(litres='1',rate=applicable,amount=total,**meta))
-            detail=f'FAT 3.5 / SNF 8.5: ₹{dec(shown["rate"]):.2f}/लि.'
-        message=f'{day.strftime("%d/%m/%Y")} नवीन {"गाय" if kind=="cow" else "म्हैस"} दूध दर. {detail}'
-        notices.append(V3Notification(dairy_id=dairy_id,farmer_id=fid,kind='RATE_CHANGED',
-                        title='दूध दर बदलला',message=message))
-    db.add_all(notices)
-    db.flush()
-    db.add_all([V3OutboxEvent(dairy_id=dairy_id, notification_id=n.id, event_type='RATE_CHANGED') for n in notices])
+    publish_purchase_change(service, chart, previous_chart, repriced=True)
     return chart

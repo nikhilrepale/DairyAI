@@ -464,3 +464,34 @@ body[data-view="farmer"] #farmerRetryData{color:#175b3a;padding:4px 8px;margin:2
 /* v477: clearly mark previously loaded records during a temporary outage. */
 body[data-view="farmer"] .farmer-notice:has(#farmerRetryData){background:#fff5dd;color:#735419;border:1px solid #e7d6a7;font-size:14px;line-height:1.4}
 body[data-view="farmer"] #farmerRetryData{color:#175b3a;padding:4px 8px;margin:2px 0;min-height:40px;font-weight:700}
+
+/* v498 · annual overview, current rate and on-demand advance ledger */
+body[data-view="farmer"] .v498-greeting{margin:4px 2px 12px}
+body[data-view="farmer"] .v498-greeting h1{font-size:20px;line-height:1.45}
+body[data-view="farmer"] .v498-greeting h1 span{font:inherit;color:inherit}
+body[data-view="farmer"] .v498-annual{background:#123d2e;color:#fff;border:0;border-radius:14px;padding:16px;margin-bottom:10px;box-shadow:none}
+body[data-view="farmer"] .v498-annual .farmer-hero-heading{color:#e5f2ea;gap:6px;margin-bottom:12px}
+.v498-annual select{color:#fff;background:#285343;border:1px solid #527464;border-radius:7px;padding:5px;min-width:76px;font:inherit}
+.v498-annual-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px}
+.v498-annual-grid>div{display:grid;align-content:start;gap:4px;min-width:0}
+.v498-annual-grid>div+div{border-left:1px solid #a4b5ab66;padding-left:12px}
+.v498-annual-grid strong{font-size:clamp(16px,4.6vw,25px);font-weight:800;line-height:1.3;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.v498-annual-grid small{font-size:12px;line-height:1.4}
+body[data-view="farmer"] .v498-anamat{padding:13px 15px;margin-bottom:10px;border-radius:12px}
+body[data-view="farmer"] .v498-anamat h2{font-size:15px;margin:0 0 8px}
+.v498-anamat .v498-annual-grid strong{font-size:18px;color:#19674a}
+.v498-anamat .farmer-helper{display:block;margin-top:7px;font-size:11px!important}
+.v498-rate-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;background:#e4f1e7;border:1px solid #caddce;padding:12px 14px;border-radius:12px;margin:0 0 14px;color:#194734}
+.v498-rate-card>div{display:grid;gap:5px;align-content:center;min-width:0}
+.v498-rate-card>div:last-child{text-align:right}
+.v498-rate-card strong{font-size:13px}.v498-rate-card b{font-size:18px;overflow-wrap:anywhere}.v498-rate-card small{font-size:11px;color:#4c6656}
+body[data-view="farmer"] .v498-advance-summary{background:#123d2e;color:#fff;border-radius:14px}
+body[data-view="farmer"] .v498-advance-summary h2,body[data-view="farmer"] .v498-advance-summary .farmer-account-balance{color:white}
+.v498-advance-totals{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:#d4e8dc}
+.v498-advance-item{border:1px solid #dce9dc;border-radius:10px;margin-bottom:8px;padding:10px;background:#fff}
+.v498-advance-item summary{display:flex;justify-content:space-between;gap:10px;cursor:pointer;list-style:none;color:#163d2b}
+.v498-advance-item summary span{display:grid;gap:4px}.v498-advance-item summary span:last-child{text-align:right}
+.v498-advance-item small{display:block;color:#537360;font-size:12px}
+.v498-advance-detail{border-top:1px solid #dce9dc;margin-top:10px;padding-top:8px}
+.v498-advance-detail>div{display:flex;justify-content:space-between;gap:10px;padding:7px 0;font-size:13px}
+.dairyai-sheet-row strong{white-space:pre-line;overflow-wrap:anywhere}

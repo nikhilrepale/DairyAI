@@ -362,7 +362,9 @@ def get_run(run_id:int,ctx:OwnerManagerDep,db:Session=Depends(get_db)):
     run=_run(db,ctx,run_id)
     lines=db.query(SalaryLine).filter_by(run_id=run.id,dairy_id=ctx.dairy.id).order_by(SalaryLine.worker_code_snapshot).all()
     debit=decrypt_details(run.debit_snapshot_encrypted if run.status=='FINALIZED' else ctx.dairy.bank_details_encrypted)
+    from ..services.accounting_comparison import previous_payroll
     return {'id':run.id,'year':run.year,'month':run.month,'status':run.status,
+       'comparison':previous_payroll(db,ctx.dairy.id,run.year,run.month),
        'debit_account_masked':_bank_mask(debit)['masked_account'],
        **salary_month_status(run),
        'payment_date':str(run.payment_date) if run.payment_date else None,
