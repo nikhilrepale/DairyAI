@@ -10,7 +10,7 @@ function setup(overrides={}){
   t:(_mr,en)=>en,clean:String,money:v=>'₹'+Number(v).toFixed(2),qs:x=>new URLSearchParams(x).toString(),
   navigator:{onLine:true},document:{activeElement:null},value:id=>$('#'+id).value,
   dairyDay:()=> '2026-12-21',dairyShift:()=> 'morning',ownerOfflineScope:()=> 'd1:u2',
-  ownerSnapshot:async()=>undefined,ownerSnapshotFresh:()=>false,ownerTemporaryReadError:()=>true,
+  ownerLocalQuote:()=>null,ownerSnapshot:async()=>undefined,ownerSnapshotFresh:()=>false,ownerTemporaryReadError:()=>true,
   validCalendarDate:s=>/^\d{4}-\d{2}-\d{2}$/.test(s),setTimeout,clearTimeout,confirm:()=>true,
   milkRequestId:()=> 'request-1234567890',toast(){},ownerKeepFocusedVisible(){},...overrides});
  vm.runInContext(source,c);

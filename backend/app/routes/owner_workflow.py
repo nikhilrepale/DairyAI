@@ -52,6 +52,7 @@ def _open_term(db: Session, dairy_id: int, day: date):
 
 
 def _row(record, farmer, quality=None, valuation=None):
+    from ..services.offline_pricing import frozen_basis
     return {
         'id': record.id, 'farmer_id': record.farmer_id, 'code': farmer.code,
         'name': farmer.name, 'center_id': record.center_id,
@@ -60,6 +61,7 @@ def _row(record, farmer, quality=None, valuation=None):
         'fat': str(quality.fat) if quality else str(record.collector_fat) if record.collector_fat is not None else None,
         'snf': str(quality.snf) if quality else str(record.collector_snf) if record.collector_snf is not None else None,
         'quality_source': 'APPROVED' if quality else 'COLLECTOR_DRAFT' if record.collector_fat is not None or record.collector_snf is not None else 'MISSING',
+        'pricing_basis': frozen_basis(valuation),
         'rate': str(valuation.rate_per_litre) if valuation else None,
         'amount': str(valuation.amount) if valuation else None,
         'version': record.version, 'stage': record.delivery_state,

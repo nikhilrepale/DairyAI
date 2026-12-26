@@ -48,7 +48,8 @@ def current_benchmark(db, did, fid, category, day):
     rate = _shown(db, did, fid, day, kind, _base(service, chart))
     return {'milk_type':kind, 'fat':str(FAT), 'snf':str(SNF),
             'rate':str(rate) if rate is not None else None,
-            'effective_from':str(chart.effective_from) if chart else None, 'as_of':str(day)}
+            'effective_from':str(chart.effective_from) if chart else None, 'as_of':str(day),
+            'chart_id':chart.id if chart else None, 'chart_version':chart.version if chart else None}
 
 
 def publish_purchase_change(service, chart, previous, *, repriced=False):
@@ -94,6 +95,7 @@ def publish_purchase_change(service, chart, previous, *, repriced=False):
                   'आजपासून लागू.' if not repriced else 'चालू टर्मच्या पात्र नोंदी सुधारल्या.')
         message = (f'{"गाय" if kind=="cow" else "म्हैस"} दूध · FAT 3.5 / SNF 8.5\n'
                    f'जुना दर: {fmt(old)} · नवीन दर: {fmt(new)}\n'
+                   + (f'दरातील फरक: ₹{new-old:+.2f}/लि.\n' if old is not None and new is not None else '') +
                    f'लागू: {day:%d/%m/%Y} · बदल: {today:%d/%m/%Y}\n'
                    f'{timing} अंतिम बिले बदलणार नाहीत.')
         notices.append(V3Notification(dairy_id=did,farmer_id=fid,kind='RATE_CHANGED',

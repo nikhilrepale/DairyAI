@@ -504,3 +504,16 @@ body[data-view="farmer"] .v498-advance-summary h2,body[data-view="farmer"] .v498
 .v500-farmer-transaction.given .v500-farmer-symbol{background:#fff0db;color:#925019}
 .v500-farmer-transaction.given strong{color:#925019}
 .v500-farmer-transaction.repaid strong{color:#156746}
+
+/* Current rate chart: accessible from the dashboard without crowding it. */
+button.v498-rate-card {width:100%;text-align:left;font:inherit;cursor:pointer}
+.v506-rate-kinds,.v506-rate-pages {display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.v506-rate-kinds button,.v506-rate-pages button {border:1px solid #bfd3c5;border-radius:7px;background:#fff;color:#19563c;min-height:36px;padding:7px 12px;font:inherit}
+.v506-rate-kinds button.active {color:white;background:#195f43}
+.v506-rate-table {max-width:100%;overflow:auto}
+.v506-rate-table table {width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;font-variant-numeric:tabular-nums}
+.v506-rate-table td,.v506-rate-table th {border:1px solid #d8e5da;text-align:right;padding:7px 3px;white-space:nowrap}
+.v506-rate-table th {background:#e4efe7;color:#24563c}
+.v506-rate-table td.current {background:#c5e6d0;font-weight:800}
+.v506-fixed {font-size:28px;color:#174e36;font-weight:700;padding:16px 0}
+.dairyai-sheet-row strong {white-space:pre-line}

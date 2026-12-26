@@ -56,3 +56,7 @@
  .v458-milk-register table :is(th,td),body[data-view="farmer"] .v447-receipt .v458-milk-register table :is(th,td){padding:3px 0!important}
 }
 .v458-finance-table :is(th,td),.v458-feed-table :is(th,td){border:1px solid #d4e1d6!important}
+
+/* v506: one signed ledger, one payable/outstanding total. */
+.v458-finance-table .v506-finance-total th,.v458-finance-table .v506-finance-total td {font-weight:800;background:#e0eee4;color:#174b37;border-top:1px solid #819e8e}
+.v458-finance-table .v506-finance-total td:last-child {background:#fbefdd;color:#784c1b}

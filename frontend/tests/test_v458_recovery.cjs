@@ -7,10 +7,10 @@ const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 test('actual deduction and due are aligned; previous feed remains its own row',()=>{
  const html=layout.financeTable({credits:[['दूध जमा','2500']],finance_deductions:[
   {label:'मागील पशुखाद्य बाकी',due:1000,recovered:1000,outstanding:0},
-  {label:'पशुखाद्य',due:900,recovered:500,outstanding:400}],total_earnings:2500,total_deductions:1500,total_outstanding:400});
- assert.match(html,/मागील पशुखाद्य बाकी<\/th><td>−1,000\.00<\/td><td>0\.00<\/td>/);
- assert.match(html,/पशुखाद्य<small>देय ₹900\.00<\/small><\/th><td>−500\.00<\/td><td>400\.00<\/td>/);
- assert.match(html,/येणे बाकी<\/th><td><\/td><td>400\.00/);
+  {label:'पशुखाद्य',due:900,recovered:500,outstanding:400}],total_earnings:2500,total_deductions:1500,total_outstanding:400,payable:1000});
+ assert.match(html,/मागील पशुखाद्य बाकी<\/th><td>−1,000\.00<\/td><td>—<\/td>/);
+ assert.match(html,/पशुखाद्य<\/th><td>−500\.00<\/td><td>400\.00<\/td>/);
+ assert.match(html,/एकूण देय \/ बाकी<\/th><td>1,000\.00<\/td><td>400\.00/);
  assert.match(html,/येणे बाकी ₹/);
 });
 test('both milk shifts and the finance table are shared; all columns receive a divider',()=>{

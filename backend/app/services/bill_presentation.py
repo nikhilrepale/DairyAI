@@ -294,7 +294,7 @@ def bill_breakdown(b):
     else:
         # Historical amounts remain unchanged; do not infer an unpaid category.
         loan = dec(b.get('advance_outstanding_after', b.get('advance_outstanding')))
-        legacy_due = max(ZERO, dec(b.get('carry_forward', -payable)))
+        legacy_due = max(ZERO, dec(b.get('carry_forward')), -payable)
         outstanding = loan + legacy_due
         for label, value in debits:
             loan_balance = loan if label=='उचल हप्ता' else ZERO

@@ -80,6 +80,17 @@ def _today_counts(db, ctx, center):
     return {'milk':milk.count(),'sales':dispatch.distinct().count(),'feed':feed.count()}
 
 
+@router.get('/pricing-cache')
+def pricing_cache(ctx: Staff, db: Session=Depends(get_db)):
+    from ..services.offline_pricing import make_bundle
+    center = _scope(db,ctx)
+    ids = db.query(Customer.id).filter_by(dairy_id=ctx.dairy.id,active=True)
+    if center is not None:
+        ids = ids.join(CenterFarmer, and_(CenterFarmer.dairy_id==ctx.dairy.id,
+            CenterFarmer.farmer_id==Customer.id,CenterFarmer.center_id==center))
+    return make_bundle(db,ctx.dairy.id,ctx.user.id,[v for (v,) in ids.distinct().limit(20001)])
+
+
 @router.get('/today-counts')
 def today_counts(ctx: Staff, db: Session=Depends(get_db)):
     return _today_counts(db,ctx,_scope(db,ctx))

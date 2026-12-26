@@ -944,6 +944,14 @@ def farmer_advance_history(context: EcosystemDep, db: Session = Depends(get_db))
     return advance_history(db, context.dairy.id, farmer_scope(context, db))
 
 
+@router.get('/farmer/rate-chart')
+def farmer_rate_chart(context: EcosystemDep, db: Session = Depends(get_db)):
+    if context.membership.role != 'FARMER':
+        raise HTTPException(403, 'Farmer role required')
+    from ..services.offline_pricing import make_bundle
+    return make_bundle(db,context.dairy.id,context.user.id,[farmer_scope(context,db)],farmer=True)
+
+
 @router.get('/farmer/dashboard')
 def farmer_dashboard(context: EcosystemDep, start: date, end: date, db: Session = Depends(get_db)):
     """One authenticated read for the farmer dashboard; reuse scoped queries."""

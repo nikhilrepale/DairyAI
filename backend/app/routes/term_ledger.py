@@ -62,6 +62,7 @@ def _litres(v: Decimal) -> Decimal:
 
 
 def _milk_line(row, farmer, quality, valuation, editable=True):
+    from ..services.offline_pricing import frozen_basis
     return {
         'id': row.id, 'version': row.version, 'farmer_id': farmer.id,
         'code': farmer.code, 'name': farmer.name, 'center_id': farmer.center_id,
@@ -72,6 +73,7 @@ def _milk_line(row, farmer, quality, valuation, editable=True):
         'snf': str(quality.snf) if quality else (
             str(row.collector_snf) if row.collector_snf is not None else None),
         'quality_approved': quality is not None, 'state': row.delivery_state,
+        'pricing_basis': frozen_basis(valuation),
         'rate': str(valuation.rate_per_litre) if valuation else None,
         'amount': str(valuation.amount) if valuation else None, 'editable': editable,
         **({**{k:row.pending_review[k] for k in ('litres','fat','snf','rate','amount') if k in row.pending_review},

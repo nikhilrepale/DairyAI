@@ -53,7 +53,7 @@
    if(Array.isArray(breakdown.finance_deductions))return {rows:displayDeductions(breakdown.finance_deductions),outstanding:breakdown.total_outstanding};
    // Pre-v458 offline snapshots have no category-level outstanding data.
    let loan=Number(snapshot.advance_outstanding_after??snapshot.advance_outstanding??0);
-   const legacy=Math.max(0,Number(snapshot.carry_forward??-Number(breakdown.payable||0)));
+   const legacy=Math.max(0,Number(snapshot.carry_forward||0),-Number(breakdown.payable||0));
    const outstanding=loan+legacy;
    const rows=(breakdown.deductions||[]).map(([label,value])=>{
      const balance=label==='उचल हप्ता'?loan:0;
@@ -64,19 +64,16 @@
    if(legacy)rows.push({label:'बिलाची बाकी (जुना तपशील)',due:0,recovered:0,outstanding:legacy});
    return {rows:displayDeductions(rows),outstanding};
  }
- function financeLabel(row){
-   return esc(String(row.label).replace(/उचलीचे व्याज/g,'उचल व्याज'))+(Number(row.due)!==Number(row.recovered)?`<small>देय ₹${esc(number(row.due))}</small>`:'')+
-     (Number(row.previous_due||0)?`<small>मागील देय ₹${esc(number(row.previous_due))}</small>`:'');
- }
- function bakshisSummary(){return '';} // Never expose rate composition, even on cached receipts.
+ function bakshisSummary(){return '';}
  function payableSummary(b,snapshot={}){
    const amount=b.payable;if(amount==null||amount===''||!Number.isFinite(Number(amount)))return '';
-   return `<div class="v483-bill-payable"><small>${Number(amount)<0?'डेअरीला द्यायची रक्कम':'एकूण देय'}</small><strong>₹${number(Math.abs(Number(amount)))}</strong>${snapshot.litres!=null?`<span>${esc(compact(snapshot.litres,true))} लि.</span>`:''}</div>`;
+   return `<div class="v483-bill-payable"><small>मिळणारी रक्कम</small><strong>₹${number(Math.max(0,Number(amount)))}</strong>${snapshot.litres!=null?`<span>${esc(compact(snapshot.litres,true))} लि.</span>`:''}</div>`;
  }
  function financeTable(b,snapshot={},showBakshis=true){
    const {rows,outstanding}=financeRows(b,snapshot);
-   const total=(label,amount,owing,cls)=>`<tr class="${cls}"><th scope="row">${label}</th><td>${number(amount)}</td><td>${owing==null?'':number(owing)}</td></tr>`;
-   return `<div class="v458-finance">${showBakshis?bakshisSummary(b):''}<table class="v458-finance-table" aria-label="बिलाचा हिशोब व येणे बाकी"><colgroup><col style="width:46%"><col style="width:27%"><col style="width:27%"></colgroup><thead><tr><th>तपशील</th><th>जमा / कपात ₹</th><th>येणे बाकी ₹</th></tr></thead><tbody>${(b.credits||[]).map(([label,value])=>`<tr class="v458-credit"><th scope="row">${esc(label)}</th><td>${number(value)}</td><td></td></tr>`).join('')}${total('एकूण जमा',b.total_earnings,null,'v458-credit-total')}${rows.filter(row=>row.show_zero||Number(row.recovered)||Number(row.outstanding)||Number(row.due)).map(row=>`<tr class="v458-deduction"><th scope="row">${financeLabel(row)}</th><td>${Number(row.recovered)>0?'−':Number(row.recovered)<0?'+':''}${number(Math.abs(Number(row.recovered)))}</td><td>${number(row.outstanding)}</td></tr>`).join('')}${b.milk_summary_visible?total('निव्वळ दूध रक्कम',b.milk_net,null,'v458-credit-total'):''}${total('एकूण कपात',b.total_deductions,null,'v458-debit-total')}${Number(outstanding)?`<tr class="v458-debit-total"><th scope="row">येणे बाकी</th><td></td><td>${number(outstanding)}</td></tr>`:''}</tbody></table></div>`;
+   const signed=v=>Number(v)?(Number(v)>0?'+':'−')+number(Math.abs(Number(v))):'—';
+   const owing=v=>Number(v)?number(v):'—';
+   return `<div class="v458-finance"><table class="v458-finance-table" aria-label="बिलाचा हिशोब व येणे बाकी"><colgroup><col style="width:46%"><col style="width:27%"><col style="width:27%"></colgroup><thead><tr><th>तपशील</th><th>जमा / कपात ₹</th><th>येणे बाकी ₹</th></tr></thead><tbody>${(b.credits||[]).filter(([,value])=>Number(value)).map(([label,value])=>`<tr class="v458-credit"><th scope="row">${esc(label)}</th><td>${signed(value)}</td><td>—</td></tr>`).join('')}${rows.filter(row=>Number(row.recovered)||Number(row.outstanding)).map(row=>`<tr class="v458-deduction"><th scope="row">${esc(row.label)}</th><td>${signed(-Number(row.recovered))}</td><td>${owing(row.outstanding)}</td></tr>`).join('')}<tr class="v506-finance-total"><th scope="row">एकूण देय / बाकी</th><td>${number(Math.max(0,Number(b.payable||0)))}</td><td>${number(outstanding)}</td></tr></tbody></table></div>`;
  }
  const api=Object.freeze({milkTable,financeTable,financeRows,bakshisSummary,payableSummary,compact,number});
  if(typeof module!=='undefined'&&module.exports)module.exports=api;

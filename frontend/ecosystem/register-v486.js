@@ -4,7 +4,7 @@
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const shift=s=>s==='morning'?'सकाळ':'संध्याकाळ';
 const number=n=>n==null||n===''?'—':String(Number(n));
-const gridNumber=(n,field)=>{const formatted=number(n);return field!=='litres'&&/^\d+$/.test(formatted)?formatted+'.0':formatted;};
+const gridNumber=(n,field)=>{const formatted=number(n);return /^\d+$/.test(formatted)?formatted+'.0':formatted;};
 const money=n=>n==null||n===''?'—':'₹'+Number(n).toFixed(2);
 const rateNumber=n=>n==null||n===''?'—':Number(n).toFixed(2);
 const uid=()=>global.crypto?.randomUUID?.()||'r486-'+Date.now()+'-'+Math.random().toString(36).slice(2);
@@ -133,6 +133,9 @@ function grid(host,options){
  function scheduleQuote(c){
   const item=c.item;errors.delete(item);if(!options.quote||!item.changed||!fields.every(f=>Number.isFinite(Number(val(item,f)))&&Number(val(item,f))>0)){jobs.delete(item);paintPrice();return;}
   const sig=signature(item);if(item._quoteSignature===sig&&item.rate!=null||item._quotePending===sig){paintPrice();return;}
+  const local=options.localQuote?.({...item,values:{...item.values}});
+  if(local){jobs.delete(item);item.rate=local.rate_per_litre;item.amount=local.amount;item._quoteSignature=sig;const target=host.querySelector('[data-rate486="'+c.i+':'+Math.floor(c.col/3)+'"]');if(target)target.textContent=rateNumber(item.rate);paintPrice();return;}
+  if(options.localQuote&&global.navigator?.onLine===false){jobs.delete(item);errors.set(item,'दर पडताळणी बाकी');paintPrice();return;}
   jobs.set(item,{c,sig,due:Date.now()+220});paintPrice();schedulePump();
  }
  function schedulePump(){clearTimeout(quoteTimer);if(quoting||!jobs.size||!connected())return;const due=Math.min(...[...jobs.values()].map(j=>j.due));quoteTimer=setTimeout(pump,Math.max(0,due-Date.now()));}
@@ -140,7 +143,7 @@ function grid(host,options){
   if(!connected()||quoting)return;const ready=[...jobs.entries()].filter(([,j])=>j.due<=Date.now());if(!ready.length){schedulePump();return;}
   const [item,job]=ready.find(([item])=>item===active?.item)||ready[0];jobs.delete(item);if(signature(item)!==job.sig){schedulePump();return;}
   quoting=true;item._quotePending=job.sig;paintPrice();
-  try{const q=await options.quote({...item,values:{...item.values}});if(connected()&&signature(item)===job.sig){item.rate=q.rate??q.rate_per_litre??null;item.amount=q.amount??q.total_amount??null;item._quoteSignature=job.sig;host.querySelector('[data-rate486="'+job.c.i+':'+Math.floor(job.c.col/3)+'"]').textContent=rateNumber(item.rate);}}
+  try{const args={...item,values:{...item.values}};const q=options.localQuote?.(args)||await options.quote(args);if(connected()&&signature(item)===job.sig){item.rate=q.rate??q.rate_per_litre??null;item.amount=q.amount??q.total_amount??null;item._quoteSignature=job.sig;host.querySelector('[data-rate486="'+job.c.i+':'+Math.floor(job.c.col/3)+'"]').textContent=rateNumber(item.rate);}}
   catch(e){if(connected()&&signature(item)===job.sig)errors.set(item,e.message);}
   finally{delete item._quotePending;quoting=false;if(connected()){paintPrice();schedulePump();if(keyOpen)queueGridLayout();}}
  }

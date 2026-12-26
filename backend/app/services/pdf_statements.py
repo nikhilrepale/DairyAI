@@ -185,7 +185,7 @@ def _retry_pdf(builder):
 
 
 def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
-    from .bill_presentation import bill_breakdown, calendar_days, display_date, dec, period_label, short_number, recovery_row_label
+    from .bill_presentation import calendar_days, display_date, dec, period_label, short_number
     from reportlab.lib.styles import ParagraphStyle
     from .bill_presentation import farmer_bill
     b = farmer_bill(entry['snapshot'])
@@ -288,24 +288,25 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
     red_text = ParagraphStyle('DebitLabel', parent=heading, textColor=colors.HexColor('#8e372e'))
     red_cell = ParagraphStyle('DebitAmount',parent=cell,textColor=colors.HexColor('#8e372e'))
     due_cell = ParagraphStyle('DueAmount',parent=cell,textColor=colors.HexColor('#855022'))
-    debit_bg = colors.HexColor('#f9e9e6')
     due_bg = colors.HexColor('#fbf0e4')
     data=[[_label('तपशील',head),_label('जमा / कपात ₹',head),_label('येणे बाकी ₹',head)]]
+    def signed(value):
+        value = dec(value)
+        return ('+' if value > 0 else '−') + _number(abs(value)) if value else '—'
     for label, amount in breakdown['credits']:
-        data.append([_label(label,body),_label(_number(amount),cell),''])
-    data.append([_label('एकूण जमा',body),_label(_number(breakdown['total_earnings']),cell),''])
+        if dec(amount):
+            data.append([_label(label,body),_label(signed(amount),cell),_label('—',due_cell)])
     for row in breakdown['finance_deductions']:
-        data.append([_label(recovery_row_label(row),body),_label(('−' if dec(row['recovered'])>0 else '+' if dec(row['recovered'])<0 else '')+_number(abs(dec(row['recovered']))),red_cell),
-                     _label(_number(row['outstanding']),due_cell)])
-    if breakdown['milk_summary_visible']:
-        data.append([_label('निव्वळ दूध रक्कम',body),_label(_number(breakdown['milk_net']),cell),''])
-    data.append([_label('एकूण कपात',body),_label(_number(breakdown['total_deductions']),red_cell),''])
-    if dec(breakdown['total_outstanding']):
-        data.append([_label('येणे बाकी',red_text),'',_label(_number(breakdown['total_outstanding']),due_cell)])
+        if dec(row['recovered']) or dec(row['outstanding']):
+            data.append([_label(row['label'],body),_label(signed(-dec(row['recovered'])),red_cell),
+                         _label(_number(row['outstanding']) if dec(row['outstanding']) else '—',due_cell)])
+    data.append([_label('एकूण देय / बाकी',green_text),
+                 _label(_number(max(Decimal(0),dec(breakdown['payable']))),cell),
+                 _label(_number(breakdown['total_outstanding']),due_cell)])
     finance = line_table(data,[summary_width*.46,summary_width*.27,summary_width*.27],[
         ('BACKGROUND',(0,0),(1,0),_PALE),('BACKGROUND',(2,0),(2,-1),due_bg),
         ('GRID',(0,0),(-1,-1),.35,colors.HexColor('#bacdc0')),
-        ('BACKGROUND',(0,-1),(1,-1),debit_bg)])
+        ('BACKGROUND',(0,-1),(1,-1),_PALE)])
     if side_by_side:
         left = [table,Spacer(1,3),total_milk]
         # A nested row may not split: fall back to ordinary split-capable tables
@@ -319,7 +320,7 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
             return _bill_slip(dairy,entry,s,width,compact,dense,side_by_side=False)
         story.extend([Spacer(1,4),box])
     else:
-        story.extend([Spacer(1,3),table,Spacer(1,3),total_milk,Spacer(1,3),finance])
+        story.extend([Spacer(1,3),table,Spacer(1,3),total_milk])
     feed = breakdown['feed_register']
     if feed:
         feed_data = [[_label(v,head) for v in ('दि.','पशुखाद्य','प्रमाण','खरेदी ₹')]]
@@ -335,15 +336,13 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
             ('TOPPADDING',(0,0),(-1,-1),0.65 if compact else 2 if dense else 4),('BOTTOMPADDING',(0,0),(-1,-1),0.65 if compact else 2 if dense else 4),
             ('GRID',(0,0),(-1,-1),.35,colors.HexColor('#bacdc0'))]))
         story.extend([Spacer(1,3),feed_table])
+    if not side_by_side:
+        story.extend([Spacer(1,3),finance])
     if breakdown['legacy_unknown_deduction'] or any(dec(breakdown.get(k)) for k in ('credit_detail_difference','deduction_detail_difference','net_difference','outstanding_detail_difference','recovery_detail_difference')):
         story.append(_label('जुन्या बिलाचा संपूर्ण तपशील उपलब्ध नाही. मूळ अंतिम रक्कम कायम आहे; डेअरीकडे पडताळा.',body))
-    payable=dec(breakdown['payable'])
-    final_label='डेअरीला द्यायची रक्कम' if payable<0 else 'तुम्हाला मिळणारी रक्कम' if payable>0 or breakdown['version']==458 else 'हिशोब शून्य'
-    if b.get('trial'): final_label='नमुना देय (प्रत्यक्ष भरणा नाही)'
-    final_amount_style = ParagraphStyle('FinalAmount',parent=heading,alignment=TA_RIGHT)
-    story.append(line_table([[_label(final_label,heading),_label(_money(abs(payable)),final_amount_style)]],
-                            [width*.68,width*.32],[('BACKGROUND',(0,0),(-1,-1),_PALE)]))
-    story.append(_label('अक्षरी: '+marathi_rupees(abs(payable)),body))
+    if b.get('trial'):
+        story.append(_label('नमुना देय (प्रत्यक्ष भरणा नाही)',body))
+    story.append(_label('अक्षरी: '+marathi_rupees(max(Decimal(0),dec(breakdown['payable']))),body))
     if compact and not b.get('trial'):
         story.append(_label('शेतकरी सही: __________________',body))
     return story
