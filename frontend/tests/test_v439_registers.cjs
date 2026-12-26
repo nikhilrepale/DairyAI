@@ -11,8 +11,8 @@ const money=x=>'₹'+x;
 const row=(over={})=>({item_id:1,farmer_id:20,code:'7',name:'A <Farmer>',date:'2026-12-15',product:'Feed',unit:'BAG',quantity:'1',price:'1220',line_total:'1220',editable:true,voided:false,...over});
 
 test('daily feed avoids repeated dates, farmer view shows date, and read-only sales cannot invoke edit',()=>{
- const c=vm.createContext({state:{session:{role:'OWNER'},feedMode:'date'},t,clean,money,pill:x=>x});
- vm.runInContext(extract('function feedQuantity','let feedLedgerSeq'),c);
+ const c=vm.createContext({state:{session:{role:'OWNER'},feedMode:'date'},t,clean,money,pill:x=>x,DairyAIRegister486:(()=>{const w={};require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname,'../ecosystem/register-v486.js'),'utf8'),{window:w});return w.DairyAIRegister486;})()});
+ vm.runInContext(extract('function v487FeedRowActions','async function v487DeleteFeed')+extract('function feedQuantity','let feedLedgerSeq'),c);
  const html=c.feedLedgerMarkup([row(),row({item_id:2}),row({item_id:3,date:'2026-12-14',editable:false}),row({item_id:4,date:'2026-12-14',voided:true})]);
  assert.equal((html.match(/class="feed-date-group"/g)||[]).length,0);
  assert.equal((html.match(/data-action="editTermFeed"/g)||[]).length,2);
@@ -26,8 +26,8 @@ test('daily feed avoids repeated dates, farmer view shows date, and read-only sa
 
 test('stale feed filter responses cannot overwrite the current date/search',async()=>{
  const pending=[],host={isConnected:true,innerHTML:''},counter={textContent:''},more={hidden:false};
- const c=vm.createContext({state:{page:'feed',feedTab:'sales',feedMode:'date',feedDay:'2026-12-11',feedStart:'2026-12-11',feedEnd:'2026-12-20',feedQ:'',feedSort:'desc',session:{role:'OWNER'}},t,clean,money,validCalendarDate:day=>/^2026-12-\d{2}$/.test(day),pill:x=>x,qs:x=>new URLSearchParams(x).toString(),api:()=>new Promise(resolve=>pending.push(resolve)),empty:x=>x,$:sel=>sel==='#feedLedgerRows'?host:sel==='#feedLedgerCount'?counter:more});
- vm.runInContext(extract('function feedQuantity','function feedLedgerFilters'),c);
+ const c=vm.createContext({state:{page:'feed',feedTab:'history',feedMode:'date',feedDay:'2026-12-11',feedStart:'2026-12-11',feedEnd:'2026-12-20',feedQ:'',feedSort:'desc',session:{role:'OWNER'}},t,clean,money,DairyAIRegister486:(()=>{const w={};require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname,'../ecosystem/register-v486.js'),'utf8'),{window:w});return w.DairyAIRegister486;})(),dairyDay:()=> '2026-12-20',v487OwnerFeedRegister:()=>{},v487OwnerFeedQueued:async()=>{},v496Warnings:async()=>[],v496WarningNotice:()=>'',validCalendarDate:day=>/^2026-12-\d{2}$/.test(day),pill:x=>x,qs:x=>new URLSearchParams(x).toString(),api:()=>new Promise(resolve=>pending.push(resolve)),empty:x=>x,$:sel=>sel==='#feedLedgerRows'?host:sel==='#feedLedgerCount'?counter:more});
+ vm.runInContext(extract('function v487FeedRowActions','async function v487DeleteFeed')+extract('function feedQuantity','function feedLedgerFilters'),c);
  const first=c.feedLedgerLoad();c.state.feedDay='2026-12-12';
  const second=c.feedLedgerLoad();
  pending[1]({rows:[row({name:'Current'})],next_offset:null});await second;
@@ -36,26 +36,32 @@ test('stale feed filter responses cannot overwrite the current date/search',asyn
  assert.equal(c.state.feedRows[0].name,'Current');
 });
 
-test('billing renders register immediately, queries full preview once, and keeps review blocking',async()=>{
- const nodes=Object.fromEntries(['#view','#settlementOlder','#settlementNewer','#settlementTerm','#settlementDetails','#settlementRows'].map(k=>[k,{isConnected:true,innerHTML:'',insertAdjacentHTML(){}}]));
+test('billing lands immediately without loading a preview; Excel fetches once and review blocks finalization',async()=>{
+ const {JSDOM}=require('jsdom'),dom=new JSDOM('<div id="view"></div>'),doc=dom.window.document;
  let paths=[],rendered=[],navigation=[];
  const preview={status:'DRAFT',bills:[{customer_id:1,code:'1',name:'Farmer',payable:80}],unreconciled_v3_count:2,totals:{total_earnings:100,total_deductions:20,payable:80}};
  const c=vm.createContext({state:{page:'billing',lang:'en',start:'2026-12-01',end:'2026-12-10',session:{role:'OWNER'}},t,clean,money,num:x=>x,
- window:{DairyAIOwnerOffline:null},navigator:{onLine:true},ownerOfflineScope:()=> 'tenant',today:()=> '2026-12-20',dairyDay:()=> '2026-12-20',$$:()=>[],
- $:x=>nodes[x],btn:(label,action,css,extra='')=>'<button data-action="'+action+'" '+extra+'>'+label+'</button>',stat:(k,v)=>k+v,panel:()=>'',go:x=>navigation.push(x),
- api:async p=>{paths.push(p);if(p.includes('/billing/preview'))return preview;if(p.includes('/billing/history'))return [];if(p.includes('platform-fees'))return {dairy_pricing:[],farmer_overrides:[]};throw Error(p);},
- renderSettlementRegister:(_root,rows)=>rendered=rows,alertError:e=>{throw e;}});
+ window:{DairyAIOwnerOffline:null},navigator:{onLine:true},ownerOfflineScope:()=> 'tenant',today:()=> '2026-12-20',dairyDay:()=> '2026-12-20',
+ $:x=>doc.querySelector(x),$$:x=>[...doc.querySelectorAll(x)],btn:(label,action,css,extra='')=>'<button data-action="'+action+'" '+extra+'>'+label+'</button>',
+ dairyNavIcon:()=>'',decorateWorkspace:()=>{},stat:(k,v)=>k+v,panel:()=>'',go:(page,options)=>navigation.push([page,options]),qs:x=>new URLSearchParams(x).toString(),
+ api:async p=>{paths.push(p);if(p.includes('/billing/preview'))return preview;if(p.includes('/billing/history'))return [];if(p.includes('platform-fees'))return {dairy_pricing:[],farmer_overrides:[]};if(p.includes('milk-margin'))return {margin:10};throw Error(p);}});
  vm.runInContext(app.split('\n').find(line=>line.startsWith('function termFor(iso)')),c);
  vm.runInContext(extract('let settlementLoad=0','function renderSettlementRegister'),c);
- await c.billingPage();
- assert.match(c.compactTermLabel({start:'2026-12-01',end:'2026-12-10'}),/1–Dec 10, 2026|1–10 Dec 2026/);
+ // Document rendering and trial controls are independently exercised by the browser and v505 tests.
+ c.renderV479BillingControls=()=>{};c.v495BillingDocument=async(kind,data)=>{rendered=data.bills;assert.equal(kind,'bank');};
+ const landing=c.billingPage();
+ assert.ok(doc.querySelector('[data-kind="bank"]'));assert.ok(doc.querySelector('[data-kind="pdf"]'));
+ await landing;
+ assert.deepEqual(paths,['/api/v2/billing/history']);
+ c.state.billingSubview='bank';await c.billingPage();
  assert.equal(paths.filter(p=>p.includes('/billing/preview')).length,1);
- assert.doesNotMatch(paths[0],/summary=true/);
- assert.equal(rendered[0].payable,80);assert.match(nodes['#view'].innerHTML,/records need review/);
- assert.match(nodes['#view'].innerHTML,/data-action="finalizeBills" disabled/);
- assert.doesNotMatch(nodes['#view'].innerHTML,/settlementMonth|settlementSummaryMode/);
- nodes['#settlementOlder'].onclick();
- assert.equal(c.state.start,'2026-11-21');assert.equal(c.state.end,'2026-11-30');assert.deepEqual(navigation,['billing']);
+ assert.equal(rendered[0].payable,80);
+ assert.match(doc.querySelector('#view').textContent,/records need review/);
+ assert.equal(doc.querySelector('[data-action="finalizeBills"]').disabled,true);
+ doc.querySelector('#settlementOlder').click();
+ assert.equal(c.state.start,'2026-11-21');assert.equal(c.state.end,'2026-11-30');
+ assert.equal(navigation[0][0],'billing');assert.equal(navigation[0][1].billingSubview,'bank');
+ dom.window.close();
 });
 
 test('keyboard-resized full term focuses the original row, exposes context, and restores chrome on blur',()=>{

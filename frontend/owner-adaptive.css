@@ -2309,7 +2309,9 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell .v499-card-text{display:grid;gap:5px;min-width:0}
 #shell .v499-card-text strong,#shell .v499-card-text small{white-space:normal;overflow-wrap:anywhere}
 #shell .v499-bank-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-#shell .v499-bank-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin:10px 0}
+#shell .v499-bank-tools{display:flex;align-items:center;flex-wrap:nowrap;gap:6px;margin:6px 0}
+#shell .v499-bank-tools .v504-review-label{margin-left:auto}
+#shell .v499-bank-tools .v504-review-label+.v504-columns{margin-left:0}
 #shell .v499-bank-tools input,#shell .v499-bank-tools button{min-width:0;max-width:100%}
 #shell #bankExcelTable{width:100%;max-width:100%;min-width:0;overflow:hidden}
 #shell #bankExcelTable .bank-preview-scroll{max-width:100%;min-width:0;width:100%;overflow:auto;overscroll-behavior-x:contain}
@@ -2391,3 +2393,23 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 .v500-quick-edit{display:flex;flex-direction:column;gap:3px;align-items:center}
 #feedQuickProduct[hidden],#stockQuickProduct[hidden],#feedEditProduct[hidden]{display:none!important}
 .v500-farmer-date-register .v500-history-row button{min-height:34px;min-width:0;padding:4px 8px;color:#1b5b3e;background:#e8f1e9;border:1px solid #d1e0d5;border-radius:6px;font-size:12px}
+
+/* v505 dedicated document controls, slim sales verification and add-by-section. */
+#shell .settlement-picker.v505-document-picker{grid-template-columns:36px 34px minmax(0,1fr) 34px!important;gap:4px}
+#shell .v505-document-picker button{padding:4px;min-width:0}
+#shell .v505-billing-landing .v495-payment-cards{margin:0}
+#shell .v505-staff-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#shell .v505-sale-values{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(68px,1.45fr);border:1px solid #cfdfd3;border-radius:4px;font-variant-numeric:tabular-nums}
+#shell .v505-sale-values span{display:flex;flex-direction:column;gap:3px;text-align:center;padding:4px 2px;min-width:0;border-right:1px solid #cfdfd3}
+#shell .v505-sale-values span:last-child{border:0;color:#17674a}
+#shell .v505-sale-values small{font-size:10px;color:#62766a}
+#shell .v505-sale-values b{font-size:12px;line-height:1.2;overflow-wrap:anywhere}
+#shell .v500-sale-card{border-radius:5px;padding:7px;gap:5px}
+#shell .v500-sale-card .v500-review-actions{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+#shell .v500-sale-card .v500-review-actions button{min-height:34px!important;width:auto!important;padding:5px 8px!important;font-size:12px;border-radius:5px}
+#shell .v500-sale-card .v500-approval-actions{display:flex;gap:4px;margin-left:auto;min-width:0;flex:0 1 auto}
+@media(max-width:720px){
+ #shell:has(.v496-receipt-host) .v458-owner-receipt{padding:2px!important}
+ #shell .settlement-workspace:has(.v496-receipt-host){padding:3px!important}
+ #shell .v500-sale-review .v482-review-head{gap:5px}
+}

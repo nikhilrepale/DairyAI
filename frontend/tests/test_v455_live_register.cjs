@@ -10,7 +10,7 @@ const context={day:'2026-12-22',shift:'morning',center:1};
 const queued=(id,over={})=>({id,path:'/api/v3/owner/workflow/manual',at:1,body:{collection_date:context.day,shift:context.shift,center_id:context.center,roll:'1',expected_farmer_id:1,quantity_litres:'2.500',fat:'3.5',snf:'8.5',...over}});
 const server={rows:[{request_id:'ack',name:'Server',code:'2',litres:'10',fat:'3.5',snf:'8.5',rate:'40',amount:'400'}],count:31,litres:'120',priced_count:12,priced_amount:'1800'};
 test('recent rows merge only the current centre/shift, never duplicate acknowledged IDs, and use a headerless register',()=>{
- const c=vm.createContext({state:{customers:[{id:1,name:'Farmer <1>'}]},t,clean,money,milkDecimal});
+ const c=vm.createContext({state:{customers:[{id:1,name:'Farmer <1>'}]},t,clean,money,milkDecimal,DairyAIRegister486:(()=>{const w={};require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname,'../ecosystem/register-v486.js'),'utf8'),{window:w});return w.DairyAIRegister486;})(),v486RecentDelete:()=>'',workflowVague:()=>false});
  vm.runInContext(extract('let quickRegisterSeq=0','async function milkPage'),c);
  const queue=[queued('ack'),queued('local'),queued('evening',{shift:'evening'}),queued('other',{center_id:2}),{...queued('blocked'),at:2,error:'Conflict'}];
  const rows=c.registerRows(server,queue,context,c.state.customers);
@@ -25,7 +25,7 @@ test('recent rows merge only the current centre/shift, never duplicate acknowled
 });
 test('local register stays usable offline without network requests and never invents server totals',async()=>{
  const host={innerHTML:'',isConnected:true},state={page:'milk',entryDay:context.day,entryShift:context.shift,customers:[{id:1,name:'Farmer'}]};
- const c=vm.createContext({state,t,clean,money,milkDecimal,document:{activeElement:null},navigator:{onLine:false},
+ const c=vm.createContext({state,t,clean,money,milkDecimal,v486OwnerProgress:()=>{},DairyAIRegister486:(()=>{const w={};require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname,'../ecosystem/register-v486.js'),'utf8'),{window:w});return w.DairyAIRegister486;})(),v486RecentDelete:()=>'',workflowVague:()=>false,document:{activeElement:null},navigator:{onLine:false},
   $:()=>host,value:()=>1,ownerOfflineScope:()=> 'd1:u1',qs:o=>new URLSearchParams(o).toString(),ownerSnapshot:async()=>undefined,ownerSnapshotFresh:()=>false,ownerDataRevision:0,OWNER_CHECK_TTL:10000,
   window:{DairyAIOwnerOffline:{queueList:async()=>[queued('local')]}},api:()=>{throw Error('offline network call')}});
  vm.runInContext(extract('let quickRegisterSeq=0','async function milkPage'),c);

@@ -14,7 +14,7 @@ function fixture({failFirstBatch=false,view='milk',reconcileState='confirmed',le
     collection_date:'2026-12-10',shift:'morning',milk_type:'cow',quantity_litres:'8.000',operation:legacyCorrection?'CORRECT':'CREATE',status:'QUEUED',sync_attempted:legacyCorrection};
   let clock=Date.now();class Clock extends Date{static now(){return clock}}
   const policyWindow={};require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname,'../ecosystem/sync-policy.js'),'utf8'),{window:policyWindow,Date:Clock,Math});;
-  const calls=[];let fail=failFirstBatch,confirmed=0,progressReads=0;
+  const calls=[];let fail=failFirstBatch,confirmed=0,progressReads=0,visibleProgress=0;
   const store={
     async withSyncLock(_scope,run){return run(async()=>true)},
     async markAttempt(_scope,chunk){Object.assign(pending,{sync_attempted:true,sync_protocol:2,retry_count:(pending.retry_count||0)+1});return chunk.map(()=>({...pending}))},
@@ -37,15 +37,15 @@ function fixture({failFirstBatch=false,view='milk',reconcileState='confirmed',le
       return {results:[{client_request_id:'request-7',state:reconcileState,...(reconcileState==='confirmed'?{record}:{})}]};
     throw new Error(`Unexpected API call: ${url}`);
   }
-  const run=new Function('state','store','navigator','demo','api','confirmLocal','flagReview','updateOnline','refreshToday','showReceipt','notification','updateStats','renderToday','paintStatus','$','syncPayload','refreshLocal','scheduleMilkSync','retryDelay','window','Date','setTimeout',
+  const run=new Function('state','store','navigator','demo','api','confirmLocal','flagReview','updateOnline','refreshToday','showReceipt','notification','updateStats','renderToday','paintStatus','$','syncPayload','refreshLocal','scheduleMilkSync','retryDelay','window','Date','setTimeout','v486CollectorProgress',
     `let milkTimer=null;const MILK_BATCH=15,MAX_SYNC_RETRIES=12;
 ${syncQueueSource}\nreturn syncQueue;`)(
       state,store,{onLine:true},false,api,
       async()=>{confirmed++;await store.remove('pending');state.queueItems=[];state.queueMap.clear();},
       async()=>{throw new Error('unexpected review state');},()=>{},async()=>{progressReads++;},async()=>{},()=>{},()=>{},()=>{},()=>{},
       ()=>null,p=>({client_request_id:p.client_request_id,farmer_id:p.farmer_id,collection_date:p.collection_date,shift:p.shift,
-        milk_type:p.milk_type,quantity_litres:p.quantity_litres,operation:p.operation}),async()=>{},()=>{},()=>2000,{DairyAISyncPolicy:{...policyWindow.DairyAISyncPolicy,batchDelay:()=>0}},Clock,cb=>cb());
-  return {run,advance:()=>clock+=10000,calls:()=>calls,pending,counts:()=>({confirmed,progressReads}),state};
+        milk_type:p.milk_type,quantity_litres:p.quantity_litres,operation:p.operation}),async()=>{},()=>{},()=>2000,{DairyAISyncPolicy:{...policyWindow.DairyAISyncPolicy,batchDelay:()=>0}},Clock,cb=>cb(),()=>{visibleProgress++;});
+  return {run,advance:()=>clock+=10000,calls:()=>calls,pending,counts:()=>({confirmed,progressReads,visibleProgress}),state};
 }
 
 (async()=>{
@@ -55,6 +55,7 @@ ${syncQueueSource}\nreturn syncQueue;`)(
     'a new single entry should sync with one POST and no unnecessary reconcile or progress fetch');
   assert.equal(first.counts().confirmed,1);
   assert.equal(first.counts().progressReads,0,'do not refresh hidden Today data after a Milk-view save');
+  assert.equal(first.counts().visibleProgress,1,'refresh the visible progress counter, not the hidden shift register');
 
   const uncertain=fixture({failFirstBatch:true});
   await uncertain.run();

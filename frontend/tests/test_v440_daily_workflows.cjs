@@ -12,7 +12,7 @@ function field(value=''){return {value,isConnected:true,listeners:{},addEventLis
 const tick=()=>new Promise(r=>setImmediate(r));
 
 test('stock opens with one compact valuation and a four-column register',()=>{
- const c=vm.createContext({state:{lang:'en'},t,clean,money,num:x=>x,btn:(s,a)=>'<button data-action="'+a+'">'+s+'</button>',table:(cols,rows)=>'<table>'+cols.join('|')+rows+'</table>'});
+ const c=vm.createContext({DairyAIRegister486:(()=>{const w={};require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname,'../ecosystem/register-v486.js'),'utf8'),{window:w});return w.DairyAIRegister486;})(),state:{lang:'en'},t,clean,money,num:x=>x,btn:(s,a)=>'<button data-action="'+a+'">'+s+'</button>',table:(cols,rows)=>'<table>'+cols.join('|')+rows+'</table>'});
  vm.runInContext(extract('function feedQuantity','function feedLedgerMarkup')+extract('function feedStockMarkup','async function feedPage'),c);
  const html=c.feedStockMarkup({total_inventory_value:72000,low_stock_alerts:[],products:[{product_name:'Kandi',product_code:'INTERNAL-CODE',available_quantity:36,unit:'BAG',purchase_price:1200,selling_price:1220}]});
  assert.match(html,/Stock value/);assert.match(html,/₹72000/);assert.match(html,/Kandi/);
@@ -21,13 +21,14 @@ test('stock opens with one compact valuation and a four-column register',()=>{
 });
 
 test('daily sale register shows names; farmer mode shows dates without redundant groups',()=>{
- const c=vm.createContext({state:{lang:'en',session:{role:'OWNER'}},t,clean,money});
- vm.runInContext(extract('function feedQuantity','let feedLedgerSeq'),c);
+ const c=vm.createContext({DairyAIRegister486:(()=>{const w={};require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname,'../ecosystem/register-v486.js'),'utf8'),{window:w});return w.DairyAIRegister486;})(),state:{lang:'en',session:{role:'OWNER'}},t,clean,money});
+ vm.runInContext(extract('function v487FeedRowActions','async function v487DeleteFeed')+extract('function feedQuantity','let feedLedgerSeq'),c);
  const row={item_id:1,date:'2026-12-15',name:'Dilip Repale',code:'ROLL-42',product:'Feed',unit:'BAG',quantity:'1.000',line_total:'1220',editable:true};
  const html=c.feedLedgerMarkup([row,{...row,item_id:2,date:'2026-12-14'},{...row,item_id:3,date:'2026-12-14'}]);
  assert.equal((html.match(/class="feed-date-group"/g)||[]).length,0);
  assert.equal((html.match(/<td>/g)||[]).length,6);
- assert.doesNotMatch(html,/ROLL-42|1\.000|2026-12-15/);
+ assert.match(html,/ROLL-42 .* Dilip Repale/);
+ assert.doesNotMatch(html,/1\.000|2026-12-15/);
  c.state.feedMode='farmer';assert.match(c.feedLedgerMarkup([row]),/15\/12\/2026/);
  assert.match(css,/\.owner-feed-ledger table\{width:100%;min-width:0;table-layout:fixed/);
 });

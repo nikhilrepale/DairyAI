@@ -353,7 +353,9 @@ def add_customer(
     context: OwnerManagerDep,
     db: Session = Depends(get_db),
 ):
+    from .services.farmer_contacts import require_unique_farmer_phone
     fields = body.model_dump(exclude={'bank_details', 'center_id', 'code'})
+    fields['phone']=require_unique_farmer_phone(db,context.dairy.id,fields.get('phone'))
     if body.center_id is not None:
         roll = allocate_roll(db,context.dairy.id,body.center_id,body.code)
     else:

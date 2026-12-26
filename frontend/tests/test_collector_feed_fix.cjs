@@ -11,7 +11,7 @@ assert.doesNotMatch(source,/void feedModal\(Number\(b\.dataset\.feedFarmer\)\)/)
 
 async function fixture({products,failOnce=false}={}){
   const items=products||[{id:6,name:'Cotton feed',unit:'BAG',price:'150',available:'20'}];
-  const form={values:{product_id:'6',quantity:'2'},handlers:{},addEventListener(type,callback){this.handlers[type]=callback;}};
+  const form={values:{product_id:'6',quantity:'2'},elements:{product_id:{value:'6'},quantity:{value:'2'}},handlers:{},addEventListener(type,callback){this.handlers[type]=callback;}};
   const nodes={'#feedForm':form,'#feedSubmit':{disabled:false,textContent:''},'#feedFormError':{hidden:true,textContent:''},'#feedEstimate':{textContent:''}};
   let calls=[],queued=[],attempts=[],shown='',closed=0,notice=[],seq=0;
   const context={
@@ -20,7 +20,7 @@ async function fixture({products,failOnce=false}={}){
     esc:x=>String(x),uuid:()=>`request-${++seq}`,$:selector=>nodes[selector],
     overlay:html=>{shown=html},closeOverlay:()=>{closed++},notification:(...args)=>notice.push(args),refreshToday:async()=>{},
     store:{put:async()=>{},enqueueFeed:async p=>{attempts.push(p);if(failOnce){failOnce=false;throw Error('Storage unavailable')}queued.push(p)},feedPending:async()=>queued},
-    scheduleFeedSync:()=>{},paintFeedSyncStatus:()=>{},
+    scheduleFeedSync:()=>{},paintFeedSyncStatus:()=>{},v487FeedToday:()=> '2026-11-22',v487RefreshCollectorFeed:async()=>{},DairyAIRegister486:{advise(){}},
     async api(url,method,body){calls.push({url,method,body});if(url.includes('feed-products'))return {products:items};throw Error('Unexpected network write')},
   };
   const start=vm.runInNewContext(`(async function test(farmer){${fragment}\nreturn feedModal(farmer);})`,context);

@@ -2,8 +2,9 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const app=fs.readFileSync('frontend/app.js','utf8');
 function fixture(){
  const customers=[{id:1,code:'1',name:'A',center_id:1,milk_category:'COW1'},{id:2,code:'2',name:'B',center_id:1,milk_category:'COW1'}];
- const context=vm.createContext({state:{customers,ledgerStart:'2026-12-11',ledgerEnd:'2026-12-20'},navigator:{onLine:true},dairyDay:()=> '2026-12-18',centerLabel:()=> 'C1',termDates:()=>['2026-12-17','2026-12-18','2026-12-19'],t:(mr,en)=>en,clean:v=>String(v??'')});
- vm.runInContext(app.slice(app.indexOf('function milkDecimal'),app.indexOf('function quickFarmer'))+';'+app.slice(app.indexOf('const termUI='),app.indexOf('function termUpdateShiftProgress')),context);
+ const w={};vm.runInNewContext(fs.readFileSync('frontend/ecosystem/register-v486.js','utf8'),{window:w});
+ const context=vm.createContext({DairyAIRegister486:w.DairyAIRegister486,v486MilkPending:()=>false,v496WarningLabel:()=>'',state:{customers,ledgerStart:'2026-12-11',ledgerEnd:'2026-12-20'},navigator:{onLine:true},dairyDay:()=> '2026-12-18',centerLabel:()=> 'C1',termDates:()=>['2026-12-17','2026-12-18','2026-12-19'],t:(mr,en)=>en,clean:v=>String(v??'')});
+ vm.runInContext(app.slice(app.indexOf('function milkDecimal'),app.indexOf('function quickFarmer'))+';'+app.slice(app.indexOf('function workflowVague'),app.indexOf('function workflowVolumeBlur'))+';'+app.slice(app.indexOf('const termUI='),app.indexOf('function termUpdateShiftProgress')),context);
  const run=s=>vm.runInContext(s,context);
  run("termUI.day='2026-12-18';termUI.farmer='1';termUI.masterById=new Map(state.customers.map(f=>[f.id,f]));termUI.visible=new Map()");
  return run;

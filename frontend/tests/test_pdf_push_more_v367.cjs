@@ -11,7 +11,7 @@ test('owner payments screen removes unwanted adjustment breakdown but preserves 
   const accounting=read('backend/app/routes/experience.py');
   assert.match(accounting,/difference_amount/);
   assert.match(accounting,/annual_rebate/);
-  assert.match(owner,/सर्व बिले छापा/);
+  assert.match(owner,/सर्व बिले PDF डाउनलोड/);
   assert.match(owner,/\/api\/v2\/billing\/\$\{period\.id\}\/bills\.pdf/);
   assert.match(owner,/new Blob|response\.blob\(\)/);
   assert.doesNotMatch(owner,/popup\.document\.write\(html\)/);
@@ -30,8 +30,8 @@ test('owner PDF route is finalized-only, tenant-scoped and allows every farmer i
   assert.match(pdf,/PageBreak\(\)/);
   assert.match(pdf,/milk_lines/);
   assert.match(pdf,/pagesize=A4/);
-  assert.match(pdf,/landscape\(A4\) if compact else A4/);
-  assert.match(pdf,/bill_breakdown\(b\)/);
+  assert.match(pdf,/paper=A4/);
+  assert.match(pdf,/farmer_bill\(entry\['snapshot'\]\)/);
   assert.match(pdf,/feed_register/);
   assert.match(read('backend/app/services/bill_presentation.py'),/management_deduction/);
   assert.doesNotMatch(pdf,/bank_account|account_number|ifsc/i);
@@ -52,14 +52,14 @@ test('farmer app downloads authenticated PDFs instead of opening blocked popups'
   assert.match(route,/farmer_scope\(context,db\)/);
 });
 
-test('Firebase offers owner configuration diagnostics and a rate-limited farmer test',()=>{
+test('Firebase retains the diagnostics endpoint and rate-limited farmer test without cluttering owner settings',()=>{
   const route=read('backend/app/routes/ecosystem.py');
   const owner=read('frontend/app.js');
   const farmer=read('frontend/ecosystem/app.js');
   assert.match(route,/@router\.get\('\/owner\/push\/status'\)/);
   assert.match(route,/@router\.post\('\/push\/test'\)/);
   assert.match(route,/V3Notification\.created_at>=datetime\.now\(timezone\.utc\)-timedelta\(minutes=3\)/);
-  assert.match(owner,/id=\\?"fcmHealth/);
+  assert.doesNotMatch(owner,/id=\\?"fcmHealth/);
   assert.match(farmer,/farmerTestPush/);
   assert.match(farmer,/\/api\/v3\/push\/test/);
 });

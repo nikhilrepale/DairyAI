@@ -6,11 +6,12 @@ const path=require('node:path');
 const base=path.resolve(__dirname,'..');
 const read=(p)=>fs.readFileSync(path.join(base,p),'utf8');
 
-test('collector uses exactly three visible work tabs and no unsupported scan/voice actions',()=>{
+test('collector uses five supported work tabs and no unsupported scan/voice actions',()=>{
   const src=read('frontend/ecosystem/collector-fast.js');
   const shell=src.slice(src.indexOf('function shell()'),src.indexOf("document.querySelectorAll('[data-collector-view]')"));
-  const tabs=[...shell.matchAll(/data-collector-view="(.*?)"/g)].map(m=>m[1]);
-  assert.deepEqual(tabs,['milk','feed','today']);
+  const work=shell.slice(shell.indexOf('class="collectorTabs"'),shell.indexOf('<div class="controls">'));
+  const tabs=[...work.matchAll(/data-collector-view="(.*?)" role="tab"/g)].map(m=>m[1]);
+  assert.deepEqual(tabs,['milk','feed','today','farmers','sales']);
   assert.doesNotMatch(shell,/id="(?:scanOpen|voiceOpen|voiceEntry|scanPreview)"/);
   assert.match(shell,/id="todayRecords"/);
   assert.match(shell,/id="saveNext"/);

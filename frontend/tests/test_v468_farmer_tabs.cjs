@@ -8,7 +8,7 @@ const rows=[{bank_name:original.bank_name,branch_name:original.branch_name,ifsc:
 function element(value=''){
  return {value,hidden:false,disabled:false,dataset:{},children:[],isConnected:true,events:{},attrs:{},
   setAttribute(k,v){this.attrs[k]=v;},append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){this.children=nodes;},
-  addEventListener(k,fn){this.events[k]=fn;},focus(){this.focused=true;this.onfocus?.();},contains(){return false;}};
+  addEventListener(k,fn){this.events[k]=fn;},focus(){this.focused=true;this.onfocus?.();},contains(){return false;},closest(){return this;},checkValidity(){return true;}};
 }
 function fixture(prefix='editBank',existing=original){
  const els=new Map(),selects=new Map(),putCalls=[],postCalls=[],focuses=[];
@@ -21,11 +21,11 @@ function fixture(prefix='editBank',existing=original){
  const editValues={fePhone:'9000000001',feWhatsapp:'',feVillage:'Village',feCenter:'1',feGovId:'',feCategory:'COW1',feBachat:'1.25',feInterest:'2.5',feEffective:'2026-12-21',feCowIds:'',fePan:'',feAadhaar:''};
  const createValues={cPhone:'9000000001',cWhatsapp:'',cVillage:'Village',cCenter:'1',cCategory:'COW1',cBachat:'1.25',cInterest:'2.5',cGovernmentId:'',cCowIds:'',cPan:'',cAadhaar:''};
  for(const [id,v] of Object.entries({...editValues,...createValues}))add(id,v);
- add('feVerified').checked=true;
+ add('feVerified').checked=true;const deductions=add('editSection2');deductions.dataset={managed:'1',enabled:'anamat,interest',anamatInitial:'0',interestInitial:'0'};add('newSection2');
  const root=element();root.dataset.configured=String(configured);els.set('#dialog [data-profile-bank="'+prefix+'"]',root);
  const host=els.get('#'+prefix+'Picker');host.dataset={draftOpen:'false',searchPending:'false'};
  let readCount=0,networkCount=0,scope='tenant';
- const ctx=vm.createContext({window:{},state:{token:'token',session:{role:'OWNER'},customerProfile:{id:7,version:4},farmerOriginalPayout:'BANK',farmerBankConfigured:configured,bankEditInitial:initial},
+ const ctx=vm.createContext({window:{},state:{token:'token',session:{role:'OWNER'},customerProfile:{id:7,version:4,term_interest_rate:null,bachat_per_litre:'0',milk_category:'COW1'},farmerOriginalPayout:'BANK',farmerBankConfigured:configured,bankEditInitial:initial},
   localStorage:{},$:selector=>els.get(selector)||null,value:id=>els.get('#'+id)?.value??'',check:id=>!!els.get('#'+id)?.checked,
   clean:s=>String(s??'').replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;'),
   input:(id,label,v='',type='text',extra='')=>`<div class="field"><label>${label}</label><input id="${id}" value="${v}" type="${type}" ${extra}></div>`,
@@ -33,7 +33,7 @@ function fixture(prefix='editBank',existing=original){
   t:(_mr,en)=>en,ownerOfflineScope:()=>scope,storageRead:()=>null,storageWrite(){},
   ownerSnapshot:async()=>{readCount++;return {value:{complete:true,branches:rows}};},ownerSnapshotFresh:()=>true,bankDirectory:async()=>{networkCount++;return {complete:true,branches:rows}},
   bankRefreshes:new Map(),BANK_DIRECTORY_PATH:'/api/v3/banks/directory',BANK_DIRECTORY_TTL:300000,navigator:{onLine:true},
-  document:{createElement:()=>element(),activeElement:null},setTimeout,clearTimeout,Promise,profileFocus:id=>focuses.push(id),readAadhaar:()=>null,
+  document:{createElement:()=>element(),activeElement:null},setTimeout,clearTimeout,Promise,profileFocus:id=>focuses.push(id),readAadhaar:()=>null,readGhasaraFields:()=>null,readProfileDifference:()=>null,
   put:async(path,payload)=>{putCalls.push({path,payload});return {id:7}},post:async(path,payload)=>{postCalls.push({path,payload});return {id:8,code:'8'}},
   rememberSavedBankLocally:async()=>{},closeModal(){},refreshCustomers:async()=>{},loadFarmerRegister:async()=>{},go:async()=>{},showModal(){},btn(){return ''},dairyNavIcon(){return ''},toast(){},today:()=> '2026-12-23'});
  vm.runInContext(extract('function profileBankFields','function readBankFields'),ctx);
@@ -80,7 +80,7 @@ test('existing profile: manual branch cancel preserves saved selection, masked a
  assert.equal(f.get('Type').value,'CURRENT');assert.equal(f.get('PaymentMode').value,'RTGS');
  f.select('[data-bank-cancel-account]').onclick();
  await f.ctx.saveCompleteFarmer();
- const sent=f.putCalls[0].payload;assert.equal(sent.bank_details,null);assert.equal(sent.term_interest_rate,'2.5');assert.equal(sent.bachat_per_litre,'1.25');
+ const sent=f.putCalls[0].payload;assert.equal(sent.bank_details,null);assert.equal(sent.term_changes.annual_interest_rate,'2.5');assert.equal(sent.bachat_per_litre,'1.25');
  assert.ok(!Object.keys(sent).some(k=>k.includes('installment')));assert.equal(f.counts().networkCount,0);
 });
 test('saved-bank search is local, incomplete search blocks save, replacement requires re-entry and cancel restores original routing',async()=>{

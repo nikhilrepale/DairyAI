@@ -175,3 +175,19 @@
 }
 .v504-roll-pending .v486-grid-scroll,.v504-roll-pending .v486-editor{visibility:hidden}
 .v504-progress-toggle{font-size:11px!important;min-height:30px!important;padding:3px 7px!important}
+
+/* v505: user-facing register uses a single identity row and no keypad switch. */
+.v504-grid-host .v486-grid-controls:has(.v500-grid-roll){grid-template-columns:36px minmax(0,1fr)}
+.v504-grid-host .v486-grid-controls:has(.v500-grid-roll)>small{grid-column:2}
+.v504-grid-host .v486-grid-controls>.v500-grid-roll{grid-template-columns:60px minmax(0,1fr)}
+.v504-grid-host .v500-grid-roll b{grid-column:auto!important;grid-row:auto!important;line-height:1.3}
+.v504-grid-host .v486-save{width:100%;position:relative;box-sizing:border-box;flex-shrink:0}
+#view:has(.compact-term-panel.v486-farmer-grid-open)>.milk-work-tabs{display:none!important}
+@media(max-width:720px){
+ .v504-grid-host .v486-keypad{gap:4px}
+ .v504-grid-host .v504-digits button,.v504-grid-host .v504-directions button{height:clamp(29px,5.1dvh,39px);min-height:29px}
+ .v504-grid-host .v486-save{min-height:38px;margin-bottom:env(safe-area-inset-bottom,0px)}
+ .v504-grid-host .v486-editor{scroll-margin-bottom:8px}
+ .v504-grid-host .v486-grid-scroll{overscroll-behavior-y:auto}
+ body:has(.v504-grid-editing) #view{padding-bottom:env(safe-area-inset-bottom,0px)!important}
+}

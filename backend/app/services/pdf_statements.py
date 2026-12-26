@@ -19,7 +19,7 @@ _LOG = logging.getLogger(__name__)
 import reportlab
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -273,6 +273,8 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
         ('BACKGROUND',(0,0),(-1,repeat-1),_PALE),
         ('LINEBELOW',(0,repeat-1),(-1,repeat-1),.65,_GREEN),
         ('VALIGN',(0,0),(-1,-1),'MIDDLE'),
+        ('BOX',(0,0),(-1,-1),.35,colors.HexColor('#bacdc0')),
+        ('LINEBELOW',(0,1),(-1,-1),.3,colors.HexColor('#cfdcd2')),
         ('LINEAFTER',(5,0),(5,-1),.65,colors.grey),
         *[('LINEAFTER',(i,1),(i,-1),.35,colors.HexColor('#c2d3c6')) for i in (0,1,2,3,4,6,7,8,9)],
         ('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
@@ -302,7 +304,7 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
         data.append([_label('येणे बाकी',red_text),'',_label(_number(breakdown['total_outstanding']),due_cell)])
     finance = line_table(data,[summary_width*.46,summary_width*.27,summary_width*.27],[
         ('BACKGROUND',(0,0),(1,0),_PALE),('BACKGROUND',(2,0),(2,-1),due_bg),
-        ('LINEAFTER',(0,0),(1,-1),.45,colors.HexColor('#bacdc0')),
+        ('GRID',(0,0),(-1,-1),.35,colors.HexColor('#bacdc0')),
         ('BACKGROUND',(0,-1),(1,-1),debit_bg)])
     if side_by_side:
         left = [table,Spacer(1,3),total_milk]
@@ -331,7 +333,7 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
         feed_table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),_PALE),
             ('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
             ('TOPPADDING',(0,0),(-1,-1),0.65 if compact else 2 if dense else 4),('BOTTOMPADDING',(0,0),(-1,-1),0.65 if compact else 2 if dense else 4),
-            ('LINEBELOW',(0,0),(-1,0),.4,colors.grey)]))
+            ('GRID',(0,0),(-1,-1),.35,colors.HexColor('#bacdc0'))]))
         story.extend([Spacer(1,3),feed_table])
     if breakdown['legacy_unknown_deduction'] or any(dec(breakdown.get(k)) for k in ('credit_detail_difference','deduction_detail_difference','net_difference','outstanding_detail_difference','recovery_detail_difference')):
         story.append(_label('जुन्या बिलाचा संपूर्ण तपशील उपलब्ध नाही. मूळ अंतिम रक्कम कायम आहे; डेअरीकडे पडताळा.',body))
@@ -369,14 +371,14 @@ class _PagedFlowables(list):
 
 @_retry_pdf
 def build_farmer_bills_pdf(dairy, bills, *, compact=True, shaping=True):
-    """Landscape A4 compact owner slips, or detailed portrait farmer statements.
+    """Portrait A4: two normal owner slips stacked, or detailed farmer statements.
     Exceptional long slips get their own page(s), never clipped or shrunk.
     """
     if not bills:
         raise ValueError('No finalized farmer bills to export')
     styles=_styles(shaping)
     margin=22
-    paper=landscape(A4) if compact else A4
+    paper=A4
     width=paper[0]-2*margin-12
     height=paper[1]-2*margin-12
     half=height/2
@@ -394,7 +396,7 @@ def build_farmer_bills_pdf(dairy, bills, *, compact=True, shaping=True):
             first_page=False
             return items
         for entry in bills:
-            slip=_bill_slip(dairy,entry,styles,width,compact)
+            slip=_bill_slip(dairy,entry,styles,width,compact,side_by_side=False)
             used=extent(slip)
             if not compact and used > height-10:
                 slip=_bill_slip(dairy,entry,styles,width,False,dense=True)

@@ -71,7 +71,7 @@ test('Cattle Feed opens on Sell, while other feed tabs remain selectable', () =>
   assert.match(source, /page==='feed'&&state\.page!=='feed'\)\{state\.feedTab='sales'/);
   assert.match(source, /feedTab:el=>\{[^\n]*state\.feedTab=el\.dataset\.value/);
   assert.match(source, /\['stock',t\('साठा'/);
-  assert.match(source, /\['history',t\('इतिहास'/);
+  assert.match(source, /\['history',t\('सर्व नोंदी'/);
 });
 
 test('service worker updates application assets without caching secret invitation URLs', () => {

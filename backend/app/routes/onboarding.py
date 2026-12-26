@@ -303,8 +303,8 @@ def quick_create(body: FarmerQuickCreate, context: OwnerManagerDep, db: Session 
     require_setup_manager(context)
     phone = safe_phone(body.phone)
     whatsapp_phone = safe_phone(body.whatsapp_phone) if body.whatsapp_phone else None
-    if db.query(Customer).filter_by(dairy_id=context.dairy.id, phone=phone, active=True).first():
-        raise HTTPException(409, 'Another active farmer already uses this phone number')
+    from ..services.farmer_contacts import require_unique_farmer_phone
+    phone=require_unique_farmer_phone(db,context.dairy.id,phone)
     centers = db.query(DairyCenter.id).filter_by(dairy_id=context.dairy.id, active=True).all()
     center_ids = {row[0] for row in centers}
     center_id = body.center_id or (next(iter(center_ids)) if len(center_ids) == 1 else None)
@@ -354,11 +354,13 @@ async def bulk_import(context: OwnerManagerDep, file: UploadFile = File(...),
             raise ValueError('Some CSV rows have missing or extra columns')
     except (UnicodeDecodeError, csv.Error, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
+    from ..services.farmer_contacts import lock_farmer_contacts, normalized_phone
+    lock_farmer_contacts(db,context.dairy.id)
     centers = {c.id for c in db.query(DairyCenter).filter_by(dairy_id=context.dairy.id,active=True).all()}
     known = db.query(Customer.center_id, Customer.code, Customer.phone).filter(
         Customer.dairy_id==context.dairy.id,Customer.active.is_(True)).all()
     known_codes = {(center_id,code.upper()) for center_id,code,_ in known}
-    active_phones = {phone for _,phone in db.query(Customer.code,Customer.phone).filter_by(
+    active_phones = {normalized_phone(phone) for _,phone in db.query(Customer.code,Customer.phone).filter_by(
         dairy_id=context.dairy.id,active=True).all() if phone}
     seen_phones,seen_codes=set(),set()
     prepared=[]
@@ -420,12 +422,10 @@ async def bulk_import(context: OwnerManagerDep, file: UploadFile = File(...),
 def quick_update(farmer_id: int, body: FarmerContact, context: OwnerManagerDep,
                  db: Session = Depends(get_db)):
     require_setup_manager(context)
+    from ..services.farmer_contacts import lock_farmer_contacts, require_unique_farmer_phone
+    lock_farmer_contacts(db,context.dairy.id)
     farmer = active_farmer(db, context.dairy.id, farmer_id)
-    phone = safe_phone(body.phone)
-    duplicate = db.query(Customer).filter(Customer.dairy_id==context.dairy.id,
-        Customer.phone==phone, Customer.active.is_(True), Customer.id!=farmer_id).first()
-    if duplicate:
-        raise HTTPException(409, 'Another active farmer uses this mobile number')
+    phone = require_unique_farmer_phone(db,context.dairy.id,safe_phone(body.phone),farmer_id=farmer_id,previous=farmer.phone or '')
     old_phone = farmer.phone
     farmer.name = body.name.strip()
     farmer.phone = phone
@@ -462,11 +462,14 @@ def deactivate_farmer_login(db: Session, dairy_id: int, farmer_id: int):
 def change_status(farmer_id:int, body:StatusChange, context:OwnerManagerDep,
                   db:Session=Depends(get_db)):
     require_setup_manager(context)
+    from ..services.farmer_contacts import lock_farmer_contacts, require_unique_farmer_phone
+    lock_farmer_contacts(db,context.dairy.id)
     farmer = db.query(Customer).filter_by(dairy_id=context.dairy.id,id=farmer_id).first()
     if not farmer:
         raise HTTPException(404,'Farmer not found in this dairy')
     old_code=farmer.code
     if body.active and not farmer.active:
+        require_unique_farmer_phone(db,context.dairy.id,farmer.phone,farmer_id=farmer.id,activating=True)
         if farmer.center_id is not None:
             farmer.code=allocate_roll(db,context.dairy.id,farmer.center_id,farmer.code,
                                       exclude_id=farmer.id,reallocate_on_conflict=True)

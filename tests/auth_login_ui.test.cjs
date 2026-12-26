@@ -7,7 +7,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const code=fs.readFileSync(path.join(__dirname,'../frontend/ecosystem/collector-fast.js'),'utf8');
-const body=code.match(/\bfunction login\(\)\s*\{[\s\S]*?(?=\n\s*function changeCollectorPassword\()/)?.[0];
+const body=code.match(/\bfunction login\([^)]*\)\s*\{[\s\S]*?(?=\n\s*function changeCollectorPassword\()/)?.[0];
 assert(body,'collector login function not found');
 const sleep=()=>new Promise(resolve=>setImmediate(resolve));
 function setup(){
@@ -28,7 +28,7 @@ function setup(){
     headers:{get:k=>k==='x-request-id'?'trace123':null},json:async()=>response.status===200?{access_token:'test-token'}:{detail:'error'}}};
   const esc=x=>x;
   const run=new Function('$','root','sessionStorage','location','esc','fetch','state','start','AbortController',
-    'setTimeout','clearTimeout','window','navigator',`let collectorUseFullLogin=true,collectorDeviceHintChecked=true;
+    'setTimeout','clearTimeout','window','navigator',`let collectorUseFullLogin=true,collectorDeviceHintChecked=true,collectorLoginNotice='';
 ${body}; return login;`);
   const login=run($,root,sessionStorage,location,esc,fetch,state,async()=>{started++},AbortController,setTimeout,clearTimeout,{},{});
   login();

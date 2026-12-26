@@ -13,7 +13,7 @@ window.DairyAIPayouts=(()=>{
  const matches=(row,query)=>{const q=normalized(query);return !q||(/^\d+$/.test(q)?normalized(row.code)===q:normalized([row.code,row.name,row.farmer_name].join(' ')).includes(q));};
  const desktopColumns=()=>window.matchMedia?.('(min-width: 721px)').matches||false;
  const columnsButton=t=>'<button type="button" class="btn outline v504-columns" data-p-more aria-label="'+esc(t('सर्व स्तंभ','All columns'))+'" title="'+esc(t('सर्व स्तंभ','All columns'))+'" aria-pressed="false"><span aria-hidden="true">▥</span></button>';
- const columnWidth=(h,field)=>['name','beneficiary_name'].includes(field)||/BNF_NAME|BENEFICIARY.*NAME/i.test(h)?132:/ACC|IFSC|REF|DATE/i.test(h)?112:/MODE|TYPE|CODE/i.test(h)?84:96;
+ const columnWidth=(h,field)=>['name','beneficiary_name'].includes(field)||/BNF_NAME|BENEFICIARY.*NAME/i.test(h)?132:/ACC|IFSC|REF|DATE/i.test(h)?112:/MODE|TYPE|CODE/i.test(h)?Math.max(84,Math.min(192,String(h).length*7+12)):96;
  function setColumns(scroll,button,expanded){
   if(!scroll)return;scroll.classList.toggle('v504-expanded',!!expanded);
   if(button){button.setAttribute('aria-pressed',String(!!expanded));button.disabled=!scroll.querySelector('.v502-extra');}
@@ -35,7 +35,8 @@ window.DairyAIPayouts=(()=>{
  function wireTable(host,rows,opt){
   const scroll=host.querySelector('.v502-payment-scroll'),more=host.querySelector('[data-p-more]');
   if(scroll&&more){setColumns(scroll,more,opt.expanded??desktopColumns());more.onclick=()=>{const expanded=!scroll.classList.contains('v504-expanded');setColumns(scroll,more,expanded);opt.onColumns?.(expanded);};}
-  host.querySelectorAll('[data-detail]').forEach(b=>b.onclick=()=>opt.detail?.(rows[Number(b.dataset.detail)]));
+  const buttons=[...host.querySelectorAll('[data-detail]')];
+  buttons.forEach((b,i)=>{b.onclick=()=>opt.detail?.(rows[Number(b.dataset.detail)]);b.onkeydown=e=>{if(!['ArrowDown','ArrowUp'].includes(e.key))return;e.preventDefault();buttons[Math.max(0,Math.min(buttons.length-1,i+(e.key==='ArrowDown'?1:-1)))]?.focus({preventScroll:false});};});
  }
  function prioritize(rows,warning){
   const flags=new Map(rows.map(r=>[r,!!warning?.(r)?.warning]));

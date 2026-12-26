@@ -38,7 +38,7 @@ function harness(db,c,api){
  const sb={state,store,Date:c.Date,Math,window:{DairyAISyncPolicy:policy},navigator:{onLine:true},demo:false,api,console,
    setTimeout:(cb,ms)=>{if(ms===0){cb();return 1}frames.push(ms);return frames.length+1},clearTimeout:()=>{},
    $:()=>null,updateStats:()=>{},updateOnline:()=>{},renderToday:()=>{},renderRows:()=>{},paintStatus:()=>{},
-   notification:(...v)=>notices.push(v),showReceipt:async()=>{},refreshToday:async()=>{},pendingFor:r=>state.queueMap.get(r.id),
+   notification:(...v)=>notices.push(v),showReceipt:async()=>{},refreshToday:async()=>{},v486CollectorProgress:()=>{},pendingFor:r=>state.queueMap.get(r.id),
    refreshLocal:async()=>{state.queueItems=await store.pending(scope);state.queueMap=new Map(state.queueItems.map(x=>[x.farmer_id,x]));}};
  vm.runInNewContext(code+'\nthis.runMilk=syncQueue;this.runFeed=syncFeedQueue;',sb);
  return {store,state,frames,notices,runMilk:sb.runMilk,runFeed:sb.runFeed};

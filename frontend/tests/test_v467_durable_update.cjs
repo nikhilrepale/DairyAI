@@ -7,7 +7,8 @@ const extract=(src,from,to)=>src.slice(src.indexOf(from),src.indexOf(to,src.inde
 function ownerFixture(store,initialDrafts=[]){
  const state={page:'home',session:{},token:'token'},termUI={scope:'scope',drafts:new Map(initialDrafts.map(d=>[d.key,d])),writes:new Map(),errors:new Map()};
  let scope='scope';
- const ctx=vm.createContext({window:{DairyAIOwnerOffline:store},state,ownerOfflineScope:()=>scope,termUI,ownerWriteInFlight:0,ownerSyncRunning:false,ownerSubmitting:new Set(),saleUI:{},feedQuickUI:{},rateStudio:{},t:(_mr,en)=>en});
+ const ctx=vm.createContext({window:{DairyAIOwnerOffline:store},state,ownerOfflineScope:()=>scope,termUI,ownerWriteInFlight:0,ownerSyncRunning:false,ownerSubmitting:new Set(),saleUI:{},feedQuickUI:{},v500Advance:{scope:'scope',busy:false,amount:'',installment:''},rateStudio:{},t:(_mr,en)=>en});
+ vm.runInContext(extract(owner,'function v500AdvanceDirty','function v500AdvanceReset'),ctx);
  vm.runInContext(extract(owner,'window.DairyAIUpdateGuard=','const post='),ctx);
  return {ctx,state,termUI,guard:ctx.window.DairyAIUpdateGuard,changeScope:()=>{scope='other';}};
 }
@@ -24,6 +25,9 @@ test('owner with unsent, conflicted, and local draft records can update without 
  f.termUI.errors.clear();f.ctx.ownerSyncRunning=true;assert.equal((await f.guard()).blocked,true);
  f.ctx.ownerSyncRunning=false;f.termUI.writes.set('row',Promise.resolve());assert.equal((await f.guard()).blocked,true);
  f.termUI.writes.clear();assert.equal((await f.guard()).blocked,false);
+ f.ctx.v500Advance.amount='1200';assert.equal((await f.guard()).blocked,true);
+ f.ctx.v500Advance.amount='';f.ctx.v500Advance.busy=true;assert.equal((await f.guard()).blocked,true);
+ f.ctx.v500Advance.busy=false;assert.equal((await f.guard()).blocked,false);
  assert.equal(outbox.length,2);assert.equal(outbox[0].error,'conflict');
 });
 test('owner storage failure and account switch are fail-closed',async()=>{

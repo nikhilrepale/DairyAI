@@ -933,7 +933,7 @@
  function paintSaleTab(){
    const quick=collectorSale.tab==='quick',edit=!!collectorSale.edit;
    for(const [id,active] of [['csQuickTab',quick],['csAllTab',!quick]])$('#'+id).setAttribute('aria-selected',String(active));
-   $('#csRecent').hidden=!quick;$('#csRecords').hidden=quick;$('#v486SaleBatch').hidden=quick;
+   $('#csRecent').hidden=!quick;$('#csRecords').hidden=quick;$('#v486SaleBatch').hidden=true;
    $('#csOpenRegister').hidden=quick||edit||collectorSale.registerOpen;$('#collectorSaleForm').hidden=!quick&&!edit&&!collectorSale.registerOpen;
    $('#csDay').readOnly=quick||edit;$('#csPrevDay').hidden=quick;$('#csNextDay').hidden=quick;
    $('#csPrevDay').disabled=edit;$('#csNextDay').disabled=edit||$('#csDay').value>=now();
@@ -1318,7 +1318,9 @@
        paintStatus(state.rows.indexOf(row));
      }}
      updateOnline();renderToday();if(touched)await showReceipt();
-     if(confirmed&&['today','milk'].includes(state.view))void refreshToday(true);
+     // The receipt already updates local milk rows. Only refresh the visible progress counters.
+     if(confirmed&&state.view==='today')void refreshToday(true);
+     else if(confirmed&&state.view==='milk')v486CollectorProgress();
      if(!milkTimer&&state.queueItems.some(p=>(p.status==='QUEUED'||p.retry_exhausted)&&(!state.draftMap.has(p.farmer_id)||p.sync_attempted)))scheduleMilkSync(1500);
    }
  }
@@ -1721,6 +1723,7 @@
  }
  async function v486CollectorCount(selector,kind){const host=$(selector);if(!host||demo)return;try{const out=await api('/api/v3/register/today-counts');if(host.isConnected)host.textContent='आज केलेल्या नोंदी · '+out[kind];}catch(e){if(host.isConnected)host.textContent='आजची मोजणी उपलब्ध नाही';}}
  async function v486CollectorBatch(kind){
+   if(kind==='sale')return; // Milk sale uses the single-entry register.
    const host=kind==='sale'?$('#v486SaleBatch'):$('#v486FeedBatch');if(!host||host._v486batch||demo)return;
    const scope=state.scope,milk=kind==='sale',guard=()=>{if(scope!==state.scope)throw Error('Account changed');};
    let products=[];if(!milk){try{const res=await api('/api/v3/collector/feed-products');products=res.products||[];}catch(e){const cache=await store.get('meta','feed-products:'+scope).catch(()=>null);products=cache?.products||[];}if(!products.length){host.textContent='पशुखाद्य यादीसाठी इंटरनेट जोडा';return;}}

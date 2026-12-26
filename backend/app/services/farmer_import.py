@@ -144,7 +144,8 @@ def inspect_import(db,dairy_id,rows,mapping,overrides,skip_blank,digest,row_cent
     targets,individual=_mapping(db,dairy_id,rows,mapping,row_centers or {})
     existing=db.query(Customer).filter_by(dairy_id=dairy_id,active=True).all()
     known={(c.center_id,canonical_roll(c.code)):c for c in existing}
-    occupied_phones={c.phone for c in existing if c.phone}
+    from .farmer_contacts import normalized_phone
+    occupied_phones={normalized_phone(c.phone) for c in existing if c.phone}
     counts=Counter(r['phone'] for r in rows if PHONE.fullmatch(r['phone']))
     if set(overrides)-{str(r['line']) for r in rows} or any(not isinstance(v,str) or len(v)>120 for v in overrides.values()):
         raise HTTPException(422,'Invalid name corrections; review again')

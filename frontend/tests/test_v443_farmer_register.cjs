@@ -1,7 +1,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const app=fs.readFileSync('frontend/app.js','utf8'),css=fs.readFileSync('frontend/owner-adaptive.css','utf8'),admin=fs.readFileSync('frontend/platform-admin/setup.js','utf8');
 test('six-column register restores roll, exact financial rates and direct invitation',()=>{
- const c=vm.createContext({t:(_mr,en)=>en,clean:v=>String(v).replace(/</g,'&lt;'),btn:(label,action,cls,attrs)=>`<button data-action="${action}" ${attrs}>${label}</button>`,dairyNavIcon:()=>''});
+ const c=vm.createContext({farmerRegister:{ruleColumns:null},t:(_mr,en)=>en,clean:v=>String(v).replace(/</g,'&lt;'),btn:(label,action,cls,attrs)=>`<button data-action="${action}" ${attrs}>${label}</button>`,dairyNavIcon:()=>''});
  vm.runInContext(app.slice(app.indexOf('function milkDecimal'),app.indexOf('// Fast one-decimal entry')),c);
  vm.runInContext(app.slice(app.indexOf('function farmerRegisterRow('),app.indexOf('function renderFarmerRegisterRows')),c);
  const row={id:1,code:'99999',name:'Farmer <A>',center_name:'North',bachat_per_litre:'1.1250',difference_per_litre:'-0.1250',term_interest_rate:'0.0000'};

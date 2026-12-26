@@ -99,3 +99,8 @@
  .v502-payment-grid .v504-extra-cell{font-size:12px}
  .v502-search input[data-p-search],.v499-bank-tools input{flex-basis:130px;width:130px!important}
 }
+
+/* v505 allow the page to continue scrolling at the table's vertical edges. */
+.v502-payment-scroll{overscroll-behavior-x:contain;overscroll-behavior-y:auto;max-height:min(68dvh,740px)}
+.v502-payment-grid .v502-payee:focus-visible{outline:2px solid #17674a;outline-offset:-2px;border-radius:2px}
+.v502-payment-grid td:focus-within{background:#e1efe5}

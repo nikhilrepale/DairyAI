@@ -22,5 +22,5 @@ assert(!html.includes('000000123456'));
 assert(html.includes('••••0999'));
 assert(source.includes("state.bankHistory=history.filter(p=>p.status==='FINALIZED')"));
 assert(source.includes("bankPreview:el=>bankPreviewDialog(Number(el?.dataset.id)||null)"));
-assert(source.includes("data-action=\"bankPreview\"") || source.includes("'bankPreview'"));
+assert(source.includes("'v495BillView'"));
 console.log('Bank UI preview: 19 exact columns, masked values, selectable historic terms, HTML escaping passed.');

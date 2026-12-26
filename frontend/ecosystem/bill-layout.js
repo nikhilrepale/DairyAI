@@ -25,7 +25,7 @@
    const cells=(row,shift,multiple)=>{
      const type=row&&(multiple||row.milk_type==='buffalo')?(row.milk_type==='buffalo'?'म्हैस':row.milk_type==='cow'?'गाय':''):'';
      const vals=row?[row.litres,row.fat??row.collector_fat,row.snf??row.collector_snf,row.rate,row.amount]:[null,null,null,null,null];
-     return vals.map((v,i)=>`<td class="${i===0&&shift==='evening'?'shift-divider ':''}${i===4&&row&&row.amount==null?'milk-pending':''}">${esc(i>=3?rateDisplay(v):i>0&&v!=null&&v!==''?Number(v).toFixed(1):compact(v,true))}${i===0&&type?`<small>${esc(type)}</small>`:''}</td>`).join('');
+     return vals.map((v,i)=>`<td title="${esc(i>=3?rateDisplay(v):i>0&&v!=null&&v!==''?Number(v).toFixed(1):compact(v,true))}" class="${i===0&&shift==='evening'?'shift-divider ':''}${i===4&&row&&row.amount==null?'milk-pending':''}">${esc(i>=3?rateDisplay(v):i>0&&v!=null&&v!==''?Number(v).toFixed(1):compact(v,true))}${i===0&&type?`<small>${esc(type)}</small>`:''}</td>`).join('');
    };
    const rows=[...grouped].map(([day,shifts])=>{
      const count=Math.max(1,shifts.morning.length,shifts.evening.length);
@@ -33,7 +33,8 @@
        (i===0?'<th scope="rowgroup" rowspan="'+count+'">'+esc(short?day.slice(-2):day.slice(8,10)+'-'+day.slice(5,7))+'</th>':'')+
        cells(shifts.morning[i],'morning',shifts.morning.length>1)+cells(shifts.evening[i],'evening',shifts.evening.length>1)+'</tr>').join('')+'</tbody>';
    }).join('');
-   const widths=[short?6:10,...[9,8,8,9,13,9,8,8,9,13].map(w=>w*(short?1:90/94))];
+   const dateWidth=short?6:9, weights=[8,7,7,10,15,8,7,7,10,15];
+   const widths=[dateWidth,...weights.map(w=>w*(100-dateWidth)/94)];
    const headers=['लि.','FAT','SNF','दर ₹','रक्कम ₹'];
    return `<div class="receipt-table-wrap farmer-register v458-milk-register"><table aria-label="दूध नोंदी"><colgroup>${widths.map(w=>`<col style="width:${w}%">`).join('')}</colgroup><thead><tr><th rowspan="2">दि.</th><th colspan="5" scope="colgroup">सकाळ</th><th colspan="5" scope="colgroup" class="shift-divider">संध्याकाळ</th></tr><tr>${[...headers,...headers].map((v,i)=>`<th scope="col" class="${i===5?'shift-divider':''}">${v}</th>`).join('')}</tr></thead>${rows}</table></div>`;
  }

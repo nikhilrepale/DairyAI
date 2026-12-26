@@ -289,9 +289,11 @@ class QuickFarmer(BaseModel):
 def collector_add_farmer(body:QuickFarmer,ctx:EcosystemDep,db:Session=Depends(get_db)):
     if ctx.membership.role!='COLLECTOR': raise HTTPException(403,'Collector role required')
     center_id=assigned_center(db,ctx)
+    from ..services.farmer_contacts import require_unique_farmer_phone
+    phone=require_unique_farmer_phone(db,ctx.dairy.id,body.phone)
     roll=allocate_roll(db,ctx.dairy.id,center_id,body.code)
     farmer=Customer(dairy_id=ctx.dairy.id,center_id=center_id,code=roll,name=body.name.strip(),
-                    phone=body.phone.strip(),village=body.village.strip(),active=True)
+                    phone=phone,village=body.village.strip(),active=True)
     try:
         db.add(farmer);db.flush()
         db.add(CenterFarmer(dairy_id=ctx.dairy.id,center_id=center_id,farmer_id=farmer.id))
@@ -485,8 +487,9 @@ def _write_rule_changes(db,ctx,farmer_id,changes):
 @router.post('/owner/farmers',status_code=201)
 def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get_db)):
     """One transaction for farmer, center, verified identity metadata and optional encrypted bank data."""
-    if body.current_term_kapat or body.term_changes is not None or body.ghasara is not None or body.difference is not None or body.auto_financial_effective or body.bakshis_mode is not None or body.rule_changes:
-        db.query(Dairy.id).filter_by(id=ctx.dairy.id).with_for_update().one()
+    from ..services.farmer_contacts import lock_farmer_contacts, require_unique_farmer_phone
+    lock_farmer_contacts(db,ctx.dairy.id)
+    phone=require_unique_farmer_phone(db,ctx.dairy.id,body.phone)
     from ..services.kapat import at, start_for
     current_day=None
     from ..services.farmer_term_kapat import open_day, save_term_changes, replace_dated
@@ -529,7 +532,7 @@ def owner_create_farmer(body:OwnerFarmerCreate,ctx:Manage,db:Session=Depends(get
     else:
         pan_encrypted=bank_encrypted=None
     farmer=Customer(dairy_id=ctx.dairy.id,center_id=body.center_id,code=roll,name=body.name.strip(),
-                    phone=body.phone.strip(),whatsapp_phone=(body.whatsapp_phone or "").strip() or None,
+                    phone=phone,whatsapp_phone=(body.whatsapp_phone or "").strip() or None,
                     village=body.village.strip(),bank_details_encrypted=bank_encrypted,
                     payout_method=body.payout_method,active=True)
     try:
@@ -816,6 +819,9 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
               .with_for_update().first())
     if farmer is None:
         raise HTTPException(404, 'Farmer not found in this dairy')
+    from ..services.farmer_contacts import require_unique_farmer_phone
+    old_phone=farmer.phone or ''
+    phone=require_unique_farmer_phone(db,did,body.phone,farmer_id=farmer_id,previous=old_phone)
     profile = (db.query(FarmerMasterProfile)
                .filter_by(dairy_id=did, farmer_id=farmer_id)
                .with_for_update().first())
@@ -872,7 +878,10 @@ def update_complete_farmer(farmer_id: int, body: OwnerFarmerCompleteEdit,
            'name': farmer.name, 'milk_category': profile.milk_category if profile else 'COW1',
            'version': version}
     farmer.name = body.name.strip()
-    farmer.phone = body.phone.strip()
+    farmer.phone = phone
+    if old_phone != phone:
+        from .onboarding import deactivate_farmer_login
+        deactivate_farmer_login(db,did,farmer_id)
     farmer.whatsapp_phone = (body.whatsapp_phone or '').strip() or None
     farmer.village = body.village.strip()
     if body.payout_method is not None:
@@ -978,10 +987,16 @@ class FarmerContactUpdate(BaseModel):
 def update_owner_farmer_contact(
     farmer_id: int, body: FarmerContactUpdate, ctx: Manage, db: Session = Depends(get_db)
 ):
+    from ..services.farmer_contacts import lock_farmer_contacts, require_unique_farmer_phone
+    lock_farmer_contacts(db,ctx.dairy.id)
     farmer = require_farmer_access(db, ctx, farmer_id)
+    phone=require_unique_farmer_phone(db,ctx.dairy.id,body.phone,farmer_id=farmer_id,previous=farmer.phone or "")
     original = {'phone': farmer.phone or '', 'whatsapp_phone': farmer.whatsapp_phone or '',
                 'village': farmer.village or ''}
-    farmer.phone = body.phone.strip()
+    farmer.phone = phone
+    if original["phone"] != phone:
+        from .onboarding import deactivate_farmer_login
+        deactivate_farmer_login(db,ctx.dairy.id,farmer_id)
     farmer.whatsapp_phone = (body.whatsapp_phone or '').strip() or None
     farmer.village = body.village.strip()
     record_audit(db, ctx.dairy.id, ctx.user.id, 'farmer_contact_updated', 'customer', farmer_id,

@@ -41,3 +41,18 @@
 .v483-bill-bonus b{font-size:13px}
 .v483-bill-bonus strong{font-size:14px;line-height:1.4;color:#18382c;overflow-wrap:anywhere}
 .v483-bill-bonus small{font-size:12px;line-height:1.5;color:#526b5b}
+
+/* v505: same full-width, one-date-row spreadsheet in owner and farmer receipts. */
+.v458-milk-register.receipt-table-wrap{container-type:inline-size;overflow:visible!important;margin:0;width:100%;min-width:0!important;max-width:100%}
+.v458-milk-register table,body[data-view="farmer"] .v447-receipt .v458-milk-register table{width:100%!important;min-width:0!important;max-width:100%;table-layout:fixed;border-collapse:collapse;border:1px solid #bdcfc1;font-size:clamp(8px,2.65cqw,14px);line-height:1.18;font-variant-numeric:tabular-nums}
+.v458-milk-register table :is(th,td),body[data-view="farmer"] .v447-receipt .v458-milk-register table :is(th,td){padding:4px 1px!important;border:1px solid #cdded1!important;white-space:nowrap;overflow-wrap:normal;word-break:normal;line-height:1.2}
+.v458-milk-register table .shift-divider,body[data-view="farmer"] .v447-receipt .v458-milk-register table .shift-divider{border-left:2px solid #9bb8a3!important}
+.v458-milk-register table td{overflow-wrap:anywhere;white-space:normal}
+.v458-milk-register table td small{font-size:.82em}
+.v458-milk-register table td:nth-child(5),.v458-milk-register table td:nth-child(10){background:#f0f7f1}
+.v458-milk-register table td:nth-child(6),.v458-milk-register table td:nth-child(11){font-weight:600}
+@container (max-width:390px){
+ .v458-milk-register table,body[data-view="farmer"] .v447-receipt .v458-milk-register table{font-size:clamp(8px,2.6cqw,10px)}
+ .v458-milk-register table :is(th,td),body[data-view="farmer"] .v447-receipt .v458-milk-register table :is(th,td){padding:3px 0!important}
+}
+.v458-finance-table :is(th,td),.v458-feed-table :is(th,td){border:1px solid #d4e1d6!important}
