@@ -27,7 +27,7 @@ async function progress(host,options){
  host.classList.add('v486-progress');host.textContent='नोंदी मोजत आहे…';
  try{
   const data=await options.api('/api/v3/register/progress?'+qs(params));if(!current())return;
-  host.innerHTML='<div><span>आज केलेल्या नोंदी</span><b>'+data.today_count+'</b></div><button type="button"><span>बाकी नोंदी</span><b>'+data.remaining+' / '+data.expected+' ›</b></button><small>पूर्ण '+data.completed+' · दूध नाही '+data.no_milk+'</small>';
+  host.innerHTML='<div><span>आज केलेल्या नोंदी</span><b>'+data.today_count+'</b></div><button type="button"><span>बाकी नोंदी</span><b>'+data.remaining+' / '+data.expected+' ›</b></button>';
   host.querySelector('button').onclick=()=>missing(data,params,options);
  }catch(e){if(current())host.textContent='नोंद मोजणीसाठी इंटरनेट आवश्यक';}
 }

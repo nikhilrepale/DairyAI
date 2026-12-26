@@ -2520,6 +2520,174 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell .v510-review-filters select{min-height:30px;height:30px;font-size:12px;padding:3px}
 #shell.owner-review-edit .v510-review-filters{display:none}
 
+/* Compact milk review preview: one monetary cell and end-of-row actions. */
+#shell .v511-money{display:flex;justify-content:center;align-items:center;gap:4px;white-space:nowrap;min-width:0;overflow-x:auto;overflow-y:hidden;font-variant-numeric:tabular-nums;scrollbar-width:none}
+#shell .v511-money::-webkit-scrollbar{display:none}
+#shell .v511-money .v511-rate{color:#536b5c;font-weight:500}
+#shell .v511-money .v511-money-divider{color:#879c8e;font-weight:500}
+#shell .v511-money .v511-amount{color:#1a543c;font-weight:700}
+#shell .v510-ledger-row{grid-template-columns:minmax(0,2.6fr) minmax(0,.9fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,2.4fr) 26px}
+#shell .v510-ledger-row>.v511-money-head,#shell .v510-ledger-row>.v511-money{text-align:center;white-space:nowrap}
+#shell .v510-ledger-row>.v511-money{padding:4px 2px}
+#shell .review-register .workflow-table :is(th,td):nth-child(1){width:29%;text-align:left}
+#shell .review-register .workflow-table :is(th,td):nth-child(2){width:11%;text-align:center}
+#shell .review-register .workflow-table :is(th,td):nth-child(3),#shell .review-register .workflow-table :is(th,td):nth-child(4){width:9%}
+#shell .review-register .workflow-table :is(th,td):nth-child(5){width:26%;display:table-cell;text-align:center;white-space:nowrap}
+#shell .review-register .workflow-table :is(th,td):nth-child(6){width:16%;display:table-cell;text-align:center;white-space:nowrap}
+#shell .review-register .workflow-table .v511-person-line{display:flex;align-items:center;gap:2px;min-width:0;white-space:nowrap}
+#shell .review-register .workflow-table .v511-person-line .v510-roll{flex:none}
+#shell .review-register .workflow-table .v511-person-line .review-person{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
+#shell .review-register .workflow-table .v511-person-line .review-person :is(.v510-short,.v510-full){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#shell .review-register.review-shared-context .workflow-table .namecell .review-context-row{display:none}
+#shell .review-register .workflow-table .namecell .review-context-row{margin-top:3px}
+#shell .review-register .workflow-table .v511-review-actions .btn,#shell .review-register .workflow-table .v511-review-actions .v486-delete{display:inline-flex!important;vertical-align:middle;align-items:center;justify-content:center;width:28px;min-width:28px!important;height:32px;min-height:32px!important;padding:3px!important;border-radius:5px;margin:0}
+#shell .review-register .workflow-table .v511-review-actions .v486-delete{margin-left:3px}
+#shell .review-register .workflow-table .v511-review-actions svg{width:16px;height:16px;flex:none}
+#shell .review-register .workflow-table .v511-money-cell{padding:4px 2px}
+#shell .review-register .workflow-table .v511-money-cell .v511-money{justify-content:center;gap:3px}
+#shell .v511-typing-context{display:none}
+@media(min-width:721px){
+ #shell .review-register .workflow-table .v511-review-actions .btn,#shell .review-register .workflow-table .v511-review-actions .v486-delete{width:35px;min-width:35px!important;height:35px;min-height:35px!important}
+ #shell .review-register .workflow-table input[data-cell]{max-width:110px}
+}
+@media(max-width:720px){
+ #shell .v510-ledger-row{grid-template-columns:minmax(0,2.7fr) minmax(0,.87fr) minmax(0,.63fr) minmax(0,.63fr) minmax(0,2.45fr) 23px}
+ #shell .v510-ledger-row>.v511-money{font-size:11px;gap:2px}
+ #shell .review-register .workflow-table :is(th,td){padding:4px 2px}
+ #shell .review-register .workflow-table input[data-cell]{font-size:11px;min-height:34px;height:34px;padding:2px 0}
+ #shell .review-register .workflow-table .v511-review-actions .btn,#shell .review-register .workflow-table .v511-review-actions .v486-delete{width:24px;min-width:24px!important;height:32px;min-height:32px!important;padding:2px!important}
+ #shell .review-register .workflow-table .v511-review-actions .v486-delete{margin-left:2px}
+ #shell .review-register .workflow-table .v511-review-actions svg{width:15px;height:15px}
+ #shell .review-register .workflow-table .v511-money-cell .v511-money{gap:2px;font-size:11px}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:first-child{grid-column:1/-1;width:auto!important}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:nth-child(n+2):nth-child(-n+4){grid-column:auto;width:auto!important}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row .v511-money-cell{grid-column:1/3;width:auto!important;text-align:left}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row .v511-money-cell .v511-money{justify-content:flex-start;font-size:16px;gap:6px}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row .v511-review-actions{grid-column:3;width:auto!important;text-align:right}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row .v511-review-actions .btn,#shell.owner-review-edit .review-register .workflow-table tr.review-active-row .v511-review-actions .v486-delete{width:36px;min-width:36px!important;height:40px;min-height:40px!important}
+ #shell.owner-quick-edit #quickMilkForm>.v510-day-header,#shell.owner-quick-edit #quickMilkForm>.entry-shifts,#shell.owner-quick-edit #v486QuickProgress{display:none!important}
+ #shell.owner-quick-edit #quickMilkForm>.v511-typing-context{display:block;grid-column:1/-1;font-size:11px;color:#536b5c;padding:2px 4px;line-height:1.3}
+ #shell.owner-quick-edit #quickMilkForm>.dai-register-action{position:static;bottom:auto}
+ #shell.owner-register-tight #quickRegister .v510-ledger-row:not(.v510-ledger-head){display:grid}
+ #shell.owner-register-tiny #quickRegister .v510-ledger-row:not(.v510-ledger-head):not(:last-child){display:none}
+}
+@media(max-width:345px){
+ #shell .review-register .workflow-table :is(th,td):nth-child(1){width:26%}
+ #shell .review-register .workflow-table :is(th,td):nth-child(5){width:27%}
+ #shell .review-register .workflow-table :is(th,td):nth-child(6){width:18%}
+ #shell .review-register .workflow-table .v511-money-cell .v511-money,#shell .v510-ledger-row>.v511-money{font-size:10px;gap:1px}
+ #shell .review-register .workflow-table .v511-review-actions .btn,#shell .review-register .workflow-table .v511-review-actions .v486-delete{width:22px;min-width:22px!important}
+}
+#shell .review-register .workflow-table .v511-action-pair{display:flex;align-items:center;justify-content:center;gap:3px;white-space:nowrap}
+#shell .review-register .workflow-table td.v511-review-actions .v511-action-pair :is(.btn,.v486-delete){width:35px!important;max-width:35px!important;min-width:35px!important;flex:0 0 35px;margin:0!important}
+#shell #quickMilkForm .dai-register-action:has(#quickPrice:not([hidden]))>:is(#quickPrice,button[type=submit]){grid-column:auto;grid-row:auto}
+#shell #quickMilkForm .dai-register-action>#quickVague:not([hidden]){grid-column:1/-1;max-width:none}
+#shell #quickMilkForm .dai-register-action>#quickPrice{flex-direction:row;align-items:center;justify-content:space-between;white-space:nowrap;gap:3px}
+#shell .v511-money{justify-content:safe center}
+@media(max-width:720px){
+ #shell .review-register .workflow-table td.v511-review-actions .v511-action-pair :is(.btn,.v486-delete){width:24px!important;max-width:24px!important;min-width:24px!important;flex:0 0 24px}
+ #shell .review-register .workflow-table .v511-action-pair{gap:2px}
+ #shell.owner-review-edit #v486ReviewProgress,#shell.owner-review-edit #reviewRegisterHistory:empty{display:none!important}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td.v511-review-actions .v511-action-pair{justify-content:flex-end}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td.v511-review-actions .v511-action-pair :is(.btn,.v486-delete){width:36px!important;max-width:36px!important;min-width:36px!important;flex:0 0 36px}
+ #shell #quickMilkForm .dai-register-action:has(#quickPrice:not([hidden])){grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+ #shell #quickMilkForm .dai-register-action>#quickPrice{font-size:11px;line-height:1.2;flex-wrap:wrap;justify-content:flex-start;gap:2px 6px}
+ #shell #quickMilkForm .dai-register-action>#quickPrice strong{font-size:14px}
+}
+@media(max-width:345px){
+ #shell .review-register .workflow-table td.v511-review-actions .v511-action-pair :is(.btn,.v486-delete){width:22px!important;max-width:22px!important;min-width:22px!important;flex:0 0 22px}
+}
+/* Only one name variant may be visible on desktop or mobile. */
+#shell .v510-ledger-row .v510-person .v510-short{display:none}
+#shell .v510-ledger-row .v510-person .v510-full{display:block}
+@media(max-width:720px){
+ #shell .v510-ledger-row .v510-person .v510-short{display:block!important}
+ #shell .v510-ledger-row .v510-person .v510-full{display:none!important}
+}
+
+/* Review actions sit on opposite edges: no adjacent send/delete targets.
+   Compact monetary columns use presentation-only precision and no wrapping. */
+#shell .review-register .workflow-table :is(th,td):nth-child(1){width:42px;text-align:center}
+#shell .review-register .workflow-table :is(th,td):nth-child(2){width:28%;text-align:left}
+#shell .review-register .workflow-table :is(th,td):nth-child(3){width:12%}
+#shell .review-register .workflow-table :is(th,td):nth-child(4),
+#shell .review-register .workflow-table :is(th,td):nth-child(5){width:9%}
+#shell .review-register .workflow-table :is(th,td):nth-child(6){width:auto;text-align:center}
+#shell .review-register .workflow-table :is(th,td):nth-child(7){width:42px;text-align:center}
+#shell .review-register .workflow-table :is(th,td).v511-send-cell,
+#shell .review-register .workflow-table :is(th,td).v511-review-actions{padding:3px 1px;vertical-align:middle;text-align:center}
+#shell .review-register .workflow-table td.v511-send-cell [data-cell=confirm],
+#shell .review-register .workflow-table td.v511-review-actions .v486-delete{display:inline-flex!important;justify-content:center;align-items:center;width:35px!important;min-width:35px!important;max-width:35px!important;min-height:34px!important;height:34px;padding:3px!important;margin:0!important;border-radius:5px}
+#shell .review-register .workflow-table :is(.v511-send-cell,.v511-review-actions) svg{width:16px;height:16px;vertical-align:middle}
+#shell .review-register .workflow-table .namecell .review-person{font-size:inherit}
+#shell .review-register .workflow-table .v511-money-cell .v511-money{justify-content:safe center;gap:2px}
+#shell .v511-recent-safe .v510-ledger-row{grid-template-columns:35px minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,2.25fr) 23px;cursor:pointer}
+#shell .v511-recent-safe:not(:has(.v486-delete)) .v510-ledger-row{grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,2.25fr) 24px}
+#shell .v511-recent-safe:not(:has(.v486-delete)) :is(.v511-recent-delete,.v511-delete-head){display:none}
+#shell .v511-recent-safe .v511-person-button{width:100%;min-width:0;min-height:0;line-height:1.25;text-align:left;font:inherit;font-weight:650;background:transparent;border:0;border-right:1px solid #dfe9e0;border-bottom:1px solid #dfe9e0;border-radius:0;padding:4px 3px;overflow:hidden}
+#shell .v511-recent-safe .v511-person-button b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#shell .v511-recent-safe .v511-recent-delete{display:flex;align-items:center;justify-content:center;padding:1px;cursor:default}
+#shell .v511-recent-safe .v511-delete-head{text-align:center;display:flex;align-items:center;justify-content:center}
+#shell .v511-recent-safe .v511-delete-head svg{width:14px;height:14px}
+#shell .v511-recent-safe .v511-recent-delete .v486-delete{min-width:29px!important;width:29px;max-width:29px;min-height:30px!important;height:30px;padding:3px!important;margin:0!important;border-radius:5px}
+#shell .v511-recent-safe .v511-recent-delete svg{width:15px;height:15px}
+#shell .v511-recent-safe .v510-status{align-content:center}
+@media(max-width:720px){
+ #shell .review-register .workflow-table :is(th,td):nth-child(1),
+ #shell .review-register .workflow-table :is(th,td):nth-child(7){width:34px}
+ #shell .review-register .workflow-table :is(th,td):nth-child(2){width:29%;text-align:left}
+ #shell .review-register .workflow-table :is(th,td):nth-child(3){width:10.5%}
+ #shell .review-register .workflow-table :is(th,td):nth-child(4),
+ #shell .review-register .workflow-table :is(th,td):nth-child(5){width:8.5%}
+ #shell .review-register .workflow-table :is(th,td):nth-child(6){width:auto}
+ #shell .review-register .workflow-table td.v511-send-cell [data-cell=confirm],
+ #shell .review-register .workflow-table td.v511-review-actions .v486-delete{width:29px!important;min-width:29px!important;max-width:29px!important;min-height:32px!important;height:32px;padding:2px!important}
+ #shell .review-register .workflow-table .v511-money-cell .v511-money{font-size:11px;gap:1px}
+ #shell .v511-recent-safe .v510-ledger-row{grid-template-columns:33px minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,2.25fr) 20px}
+ #shell .v511-recent-safe .v511-person-button{padding:4px 2px}
+ #shell .v511-recent-safe .v511-money{font-size:11px}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row{grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td.namecell{display:block!important;grid-row:1;grid-column:1/-1!important;width:auto!important}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:has(input[data-cell=litres]){grid-column:1/3!important;grid-row:2}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:has(input[data-cell=fat]){grid-column:3/5!important;grid-row:2}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:has(input[data-cell=snf]){grid-column:5/7!important;grid-row:2}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td.v511-send-cell{display:flex!important;justify-content:flex-end;align-items:center;grid-column:6/7!important;grid-row:3}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td.v511-review-actions{display:flex!important;justify-content:flex-start;align-items:center;grid-column:1/2!important;grid-row:3}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td.v511-money-cell{grid-column:2/6!important;grid-row:3;text-align:center}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td.namecell::before{display:none;content:none}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row .v511-money-cell .v511-money{font-size:15px;justify-content:center;gap:3px}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td.v511-send-cell [data-cell=confirm],
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td.v511-review-actions .v486-delete{width:38px!important;min-width:38px!important;max-width:38px!important;min-height:40px!important;height:40px}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:has(input[data-cell])::before{display:block;content:attr(data-review-label);font-size:11px}
+}
+@media(max-width:345px){
+ #shell .review-register .workflow-table :is(th,td):nth-child(1),
+ #shell .review-register .workflow-table :is(th,td):nth-child(7){width:29px}
+ #shell .review-register .workflow-table td.v511-send-cell [data-cell=confirm],
+ #shell .review-register .workflow-table td.v511-review-actions .v486-delete{width:25px!important;min-width:25px!important;max-width:25px!important}
+ #shell .review-register .workflow-table .v511-money-cell .v511-money,#shell .v511-recent-safe .v511-money{font-size:10px;gap:1px}
+ #shell .v511-recent-safe .v510-ledger-row{grid-template-columns:30px minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,2.25fr) 19px}
+ #shell .v511-recent-safe .v511-recent-delete .v486-delete{min-width:25px!important;width:25px;max-width:25px}
+}
+
+/* Sale approval and deletion use the same separated edge targets. */
+#shell .v511-sale-safe .v510-ledger-row{grid-template-columns:35px minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,2.25fr) 35px}
+#shell .v511-sale-safe .v510-ledger-row>:first-child{justify-self:stretch;text-align:center;align-self:center}
+#shell .v511-sale-safe .v510-review-person{text-align:left;min-width:0}
+#shell .v511-sale-safe .v511-delete-head,#shell .v511-sale-safe .v511-recent-delete{display:flex;align-items:center;justify-content:center;padding:1px}
+#shell .v511-sale-safe .v511-delete-head svg,#shell .v511-sale-safe .v511-recent-delete svg{width:15px;height:15px}
+#shell .v511-sale-safe .v511-recent-delete .v486-delete{min-width:29px!important;width:29px;max-width:29px;min-height:30px!important;height:30px;padding:3px!important;margin:0!important;border-radius:5px}
+@media(max-width:720px){#shell .v511-sale-safe .v510-ledger-row{grid-template-columns:33px minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,2.25fr) 33px}}
+
+#shell .v511-sale-safe .v510-ledger-head>:nth-child(2){text-align:left}
+
+/* Delete is left, send/approval/status is right in all compact registers. */
+#shell .v511-sale-safe .v510-ledger-row>:last-child{justify-self:stretch;text-align:center;align-self:center}
+#shell .v511-recent-safe .v510-ledger-head>:nth-child(2){text-align:left}
+#shell .v511-recent-safe:not(:has(.v486-delete)) .v510-ledger-head>:nth-child(2){text-align:left}
+#shell.owner-review-edit .review-register .workflow-table tr.review-active-row :is(td.v511-review-actions,td.v511-send-cell){width:auto!important}
+
 /* v510 compact milk ledgers: shared column positions, no wrap on numbers. */
 #shell .v510-ledger{width:100%;min-width:0;border:1px solid #d7e5da;border-radius:6px;overflow:hidden}
 #shell .v510-ledger-row{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,1fr) minmax(0,1.45fr) minmax(22px,.45fr);align-items:stretch;gap:0;width:100%;border:0;border-radius:0;padding:0;text-align:right;background:white;color:#234c3a;font-size:12px;min-height:38px;line-height:1.25}
