@@ -80,7 +80,7 @@ def main():
         # True revoked credential: hide data, persist gate across offline restart.
         p.close();flags.update(refresh=401,reason='revoked')
         before=calls.count('/api/auth/device-session/farmer/passwordless')
-        p=open_app();p.locator('#farmerRetry').wait_for()
+        p=open_app();p.locator('.farmer-recovery').wait_for()
         assert p.locator('.farmer-app').count()==0
         assert p.get_by_text('संदर्भ: 1234567890abcdef',exact=True).is_visible()
         assert calls.count('/api/auth/device-session/farmer/passwordless')==before

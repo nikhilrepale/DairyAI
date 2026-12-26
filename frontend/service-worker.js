@@ -1,5 +1,5 @@
-const CACHE_NAME = "dairyai-shell-v506-safe-update";
-const RELEASE = "506";
+const CACHE_NAME = "dairyai-shell-v508-safe-update";
+const RELEASE = "508";
 const SHELL_ASSETS = [
   "/device-session.js", "/install-flow.js", "/ecosystem/milk-decimal.js", "/ecosystem/activation-v459.css",
   "/ecosystem/branding.css",
@@ -104,9 +104,19 @@ const REQUIRED_SHELL_ASSETS = [
   "/ecosystem/collector-offline.js", "/ecosystem/register-v486.js", "/ecosystem/register-v486.css", "/ecosystem/collector-fast.js"
 ];
 
+// An interrupted connection must not leave a worker installing forever.
+// Keep the deadline alive until the body has been read and verified.
+async function boundedShellRequest(work,ms=25000){
+  if(typeof AbortController!=='function')return work(undefined);
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),ms);
+  try{return await work(controller.signal);}finally{clearTimeout(timer);}
+}
 async function deploymentReady() {
-  const response = await fetch('/api/version', {cache:'no-store'});
-  const version = response.ok ? await response.json() : null;
+  const version = await boundedShellRequest(async signal=>{
+    const response=await fetch('/api/version',{cache:'no-store',signal});
+    return response.ok?await response.json():null;
+  });
   if (String(version?.pwa_release) !== RELEASE || version?.schema_ready !== true ||
       !version.offline_payload_versions?.includes(1)||!version.offline_payload_versions?.includes(2))
     throw Error('DairyAI release or database migration not yet ready');
@@ -136,15 +146,17 @@ self.addEventListener("install", event => {
       async function stage(url,required){
         try{
           if(!required&&!manifest[url])return;
-          const response=await fetch(url,{cache:'no-store'});
-          if(!response.ok)throw Error('Offline shell failed: '+url+' ('+response.status+')');
-          await verifyAsset(url,response,manifest);
-          if(['/owner/','/collector/','/farmer/'].includes(url)&&
-             !(await response.clone().text()).includes('/pwa-update.js?v='+RELEASE))
-            throw Error('Mixed DairyAI role shell: '+url);
-          if(url==='/pwa-update.js'&&!(await response.clone().text()).includes("const RELEASE='"+RELEASE+"'"))
-            throw Error('Mixed DairyAI update manager');
-          await cache.put(url,response);staged.push(url);
+          await boundedShellRequest(async signal=>{
+            const response=await fetch(url,{cache:'no-store',signal});
+            if(!response.ok)throw Error('Offline shell failed: '+url+' ('+response.status+')');
+            await verifyAsset(url,response,manifest);
+            if(['/owner/','/collector/','/farmer/'].includes(url)&&
+               !(await response.clone().text()).includes('/pwa-update.js?v='+RELEASE))
+              throw Error('Mixed DairyAI role shell: '+url);
+            if(url==='/pwa-update.js'&&!(await response.clone().text()).includes("const RELEASE='"+RELEASE+"'"))
+              throw Error('Mixed DairyAI update manager');
+            await cache.put(url,response);staged.push(url);
+          });
         }catch(error){if(required)throw error;console.warn('DairyAI optional offline asset unavailable:',url,error);}
       }
       async function batches(urls,required){

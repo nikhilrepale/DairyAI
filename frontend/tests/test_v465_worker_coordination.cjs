@@ -107,3 +107,13 @@ test('a diagnostic version tab never blocks an otherwise safe role update',async
  const busy=fixture([true,false,null],false,['https://dairy.test/owner/','https://dairy.test/collector/','https://dairy.test/api/version']);
  await busy.request();assert.equal(busy.activations,0);
 });
+
+test('stalled release metadata request aborts and keeps the installed cache',async()=>{
+ const events={},deleted=[];
+ vm.runInNewContext(source,{self:{addEventListener:(k,f)=>events[k]=f},console:{warn(){}},AbortController,
+   setTimeout:(fn,_ms)=>setTimeout(fn,2),clearTimeout,
+   caches:{open:async()=>({}),delete:async key=>deleted.push(key)},
+   fetch:async(_url,{signal})=>new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted'))))});
+ let installation;events.install({waitUntil:p=>installation=p});
+ await assert.rejects(installation,/aborted/);assert.deepEqual(deleted,[shell(release)]);
+});

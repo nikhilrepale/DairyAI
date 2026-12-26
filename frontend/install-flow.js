@@ -84,13 +84,16 @@
  async function check(host,r,onBack){
    // Some installed Android shortcuts open with display-mode: browser. The
    // verified HttpOnly handoff, not display mode, is the security boundary.
-   if((r!=='collector'&&gateChecked)||navigator.onLine===false)return false;
+   if((r==='owner'&&gateChecked)||navigator.onLine===false)return false;
    if(gatePromise)return gatePromise;
    gateChecked=true;
    gatePromise=(async()=>{try{
      if(r==='farmer'){await claimFarmer({});return true}
      const info=await api('/api/auth/install/'+r+'/info',{});pinForm(host,r,info,null);return true
    }catch(e){
+     // The farmer caller bounds retries; a temporary claim failure is not
+     // proof that the device has no verified handoff.
+     if(r==='farmer'){if(!e.status||[408,425,429].includes(e.status)||e.status>=500)throw e;return false;}
      if(r!=='collector'||[404,410].includes(e.status))return false;
      // Transient network/backend failure is not proof that no handoff exists.
      suppressCollectorInstall();
@@ -125,7 +128,7 @@
        window.DairyAIInstall?.suppress?.();
        try{await claimFarmer({invite})}
        catch(e){if(e.status===410){location.replace('/farmer/');return}
-         error.textContent=[401,403,404].includes(e.status)?'डेअरीकडून नवीन वैयक्तिक लिंक मागवा.':'खाते सुरू झाले नाही. इंटरनेट तपासून पुन्हा प्रयत्न करा.';error.hidden=false;}
+         error.textContent=[401,403,404].includes(e.status)?'या फोनवर अ‍ॅप सुरू करण्यासाठी डेअरीशी संपर्क साधा.':'खाते सुरू झाले नाही. इंटरनेट तपासून पुन्हा प्रयत्न करा.';error.hidden=false;}
        finally{button.disabled=false;}
      };
      button.onclick=proceed;
@@ -137,7 +140,7 @@
      // Restore the existing verified device session from the canonical home.
      if(e.status===410){location.replace('/farmer/');return;}
      main.innerHTML=card('farmer','खाते उघडता आले नाही','', '<p role="alert"></p><button type="button" id="d459Retry">पुन्हा प्रयत्न करा</button><a class="d459-link" href="/farmer/">माझी डेअरी उघडा</a>');
-     main.querySelector('[role=alert]').textContent=[401,403,410].includes(e.status)?'WhatsApp मधील लिंक वापरा किंवा डेअरीकडून नवीन लिंक मागवा.':'इंटरनेट तपासून पुन्हा प्रयत्न करा.';
+     main.querySelector('[role=alert]').textContent=[401,403,410].includes(e.status)?'या फोनवर अ‍ॅप सुरू करण्यासाठी डेअरीशी संपर्क साधा.':'इंटरनेट तपासून पुन्हा प्रयत्न करा.';
      main.querySelector('#d459Retry').onclick=()=>farmerInvitation(main,invite);
    }
  }

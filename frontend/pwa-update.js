@@ -2,7 +2,7 @@
 (()=>{
  'use strict';
  if(!('serviceWorker' in navigator)||!window.isSecureContext)return;
- const RELEASE='506'; // Keep in sync with /api/version and the shell cache.
+ const RELEASE='508'; // Keep in sync with /api/version and the shell cache.
  const sw=navigator.serviceWorker;
  let registration=null,checking=false,lastCheck=0,reloadPending=false,reloading=false,reloadChecking=false,attempting=false;
  let lease=null,timer=null,hadController=!!sw.controller;
@@ -142,7 +142,7 @@
        }
        if(reg.waiting||reloadPending){
          const safe=await guard();
-         status(safe?'नवीन आवृत्ती सुरक्षितपणे सुरू होत आहे.':'नवीन आवृत्ती तयार आहे. नोंदी जतन करून मुख्यपृष्ठावर या.');
+         status(safe?(reg.waiting?'नवीन आवृत्ती तयार आहे. इतर DairyAI विंडोतील नोंदी जतन करा.':'नवीन आवृत्ती सुरक्षितपणे सुरू होत आहे.'):'नवीन आवृत्ती तयार आहे. नोंदी जतन करून मुख्यपृष्ठावर या.');
        }else{
          status('DairyAI v'+latest+' डाउनलोड होत आहे. अॅप आपोआप अपडेट होईल.');retryLater();
        }
@@ -154,7 +154,7 @@
    // This acknowledgement is about the static shell only, never queue deletion.
    try{sw.controller?.postMessage?.({type:'DAIRYAI_CLIENT_READY',release:RELEASE});}catch{}
    if(!navigator.onLine){if(manual)status('इंटरनेट उपलब्ध नाही.');return;}
-   if(checking||(!manual&&!retry&&Date.now()-lastCheck<60000)){void attempt();return;}
+   if(checking||(!manual&&!retry&&Date.now()-lastCheck<60000)){if(manual)status('अपडेट तपासणी सुरू आहे. थोडे थांबा.');void attempt();return;}
    if(document.hidden&&!manual)return;
    checking=true;lastCheck=Date.now();
    try{

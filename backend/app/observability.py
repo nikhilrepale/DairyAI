@@ -20,7 +20,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-RELEASE = "506"
+RELEASE = "508"
 from .request_metrics import RequestSQL, current_sql
 _log = logging.getLogger("dairyai.api")
 if not _log.handlers:
@@ -87,7 +87,7 @@ def _emit(status: int, method: str, path: str, elapsed: float, request_id: str, 
         if stats.rejection_reason:
             event["rejection_reason"] = stats.rejection_reason
     if farmer_session_reason in {'missing_cookie','unknown_cookie','expired','revoked',
-                                 'phone_changed','account_inactive','dairy_inactive','explicit_logout'}:
+                                 'phone_changed','account_inactive','dairy_inactive','explicit_logout','cookie_repaired'}:
         event["farmer_session_reason"] = farmer_session_reason
     if exception_type:
         event["exception_type"] = exception_type

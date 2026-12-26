@@ -143,6 +143,8 @@ def get_ecosystem_context(
     user, membership, dairy = identity
     if membership is None:
         raise HTTPException(status_code=403, detail="No active membership for this dairy")
+    if dairy is None:
+        raise HTTPException(status_code=403, detail="Dairy is inactive")
     from .services.kapat import require_ready
     require_ready(db,dairy.id)
     if membership.role in ('OWNER', 'COLLECTOR'):
@@ -172,8 +174,6 @@ def get_ecosystem_context(
         # Changing a farmer's phone or deactivating their record immediately blocks old sessions.
         if customer is None or (customer.phone or '') != (user.phone or ''):
             raise HTTPException(status_code=403, detail='Farmer access must be reverified')
-    if dairy is None:
-        raise HTTPException(status_code=403, detail="Dairy is inactive")
     return TenantContext(user=user, dairy=dairy, membership=membership)
 
 

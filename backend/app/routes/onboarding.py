@@ -745,14 +745,14 @@ def reject_farmer_refresh(request: Request, reason: str, detail: str):
 
 
 def valid_refresh(request:Request,db:Session):
-    raw=request.cookies.get('dairyai_farmer_device') or request.cookies.get('dairyai_farmer_refresh','')
-    if not raw:
-        reject_farmer_refresh(request, 'missing_cookie', 'Sign in required')
-    if len(raw)>128:
-        reject_farmer_refresh(request, 'unknown_cookie', 'Session expired')
-    session=db.query(FarmerRefreshSession).filter_by(token_hash=token_digest(raw)).with_for_update().first()
+    from ..services.farmer_session_credentials import select_farmer_credential
+    session, cookie_name, reason = select_farmer_credential(
+        request.cookies, lambda raw: db.query(FarmerRefreshSession).filter_by(
+            token_hash=token_digest(raw)).with_for_update().first())
     if not session:
-        reject_farmer_refresh(request, 'unknown_cookie', 'Session expired')
+        reject_farmer_refresh(request, reason, 'Sign in required' if reason=='missing_cookie' else 'Session expired')
+    # Carry only the selected cookie name, never the secret, in request scope.
+    request.scope['dairyai_farmer_refresh_cookie_name'] = cookie_name
     if session.revoked_at:
         reject_farmer_refresh(request, 'revoked', 'Session expired')
     if session.expires_at<=now():
@@ -865,7 +865,10 @@ def refresh(request:Request,response:Response,db:Session=Depends(get_db)):
     access_token=create_access_token(session.user_id,session.dairy_id,password_hash=db.get(User,session.user_id).password_hash)
     session.expires_at=now()+SESSION_LIFETIME
     db.commit()
-    set_refresh_cookie(response,request.cookies.get('dairyai_farmer_device') or request.cookies['dairyai_farmer_refresh'])
+    cookie_name=request.scope['dairyai_farmer_refresh_cookie_name']
+    set_refresh_cookie(response,request.cookies[cookie_name])
+    if cookie_name=='dairyai_farmer_refresh':
+        request.scope['dairyai_farmer_session_reason']='cookie_repaired'
     response.headers['Cache-Control']='no-store'
     return {'access_token':access_token,'token_type':'bearer','role':'FARMER',
             'identity': {'role':'FARMER','dairy_id':session.dairy_id,

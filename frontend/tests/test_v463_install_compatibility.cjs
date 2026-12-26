@@ -102,3 +102,10 @@ test('farmer legacy query and private fragment both activate, empty installed sh
   if(expected)assert.deepEqual(received,[expected]);else assert.deepEqual(paths,['/farmer/']);
  }
 });
+test('temporary verified farmer handoff failure can be retried automatically in the same launch',async()=>{
+ const f=activationFixture('farmer',{failOnce:true});
+ await assert.rejects(f.activation.check(f.host,'farmer'),/Unavailable/);
+ assert.equal(await f.activation.check(f.host,'farmer'),true);
+ assert.deepEqual(f.requests,[['/api/auth/install/farmer/claim',{}],['/api/auth/install/farmer/claim',{}]]);
+ assert.deepEqual(f.paths,['/farmer/?welcome=1']);
+});
