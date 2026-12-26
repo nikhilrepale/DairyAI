@@ -356,14 +356,19 @@ class FeedInventoryService:
             "low_stock_alerts": [row for row in rows if row["low_stock"]],
         }
 
-    def purchase_history(self, limit: int = 100) -> list[dict]:
-        rows = (
-            self.db.query(StockPurchase, FeedProduct.product_name, FeedProduct.unit)
-            .join(FeedProduct, FeedProduct.id == StockPurchase.product_id)
-            .filter(StockPurchase.dairy_id == self.dairy_id)
-            .order_by(StockPurchase.purchase_date.desc(), StockPurchase.id.desc())
-            .limit(limit).all()
-        )
+    def purchase_history(self, limit: int = 100, start_date: date | None = None,
+                         end_date: date | None = None, product_id: int | None = None,
+                         offset: int = 0) -> list[dict]:
+        query = (self.db.query(StockPurchase, FeedProduct.product_name, FeedProduct.unit)
+                 .join(FeedProduct, FeedProduct.id == StockPurchase.product_id)
+                 .filter(StockPurchase.dairy_id == self.dairy_id))
+        if start_date is not None:
+            query = query.filter(StockPurchase.purchase_date >= start_date)
+        if end_date is not None:
+            query = query.filter(StockPurchase.purchase_date <= end_date)
+        if product_id is not None:
+            query = query.filter(StockPurchase.product_id == product_id)
+        rows = query.order_by(StockPurchase.purchase_date.desc(), StockPurchase.id.desc()).offset(offset).limit(limit).all()
         return [
             {
                 "id": purchase.id, "product_id": purchase.product_id,

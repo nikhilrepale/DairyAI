@@ -1161,7 +1161,7 @@ def collector_feed_products(ctx:EcosystemDep,db:Session=Depends(get_db)):
     rows=db.query(FeedProduct).filter_by(dairy_id=ctx.dairy.id,active=True).order_by(FeedProduct.product_name).all()
     rows.sort(key=lambda p:(-counts.get(p.id,0),p.product_name,p.id))
     return {'products':[{'id':x.id,'name':x.product_name,'unit':x.unit,
-                         'price':str(x.selling_price),'available':str(x.stock_quantity),'sales_count':counts.get(x.id,0)} for x in rows]}
+                         'price':str(x.selling_price),'available':str(x.stock_quantity),'low_stock':x.stock_quantity<=x.low_stock_threshold,'sales_count':counts.get(x.id,0)} for x in rows]}
 
 
 @router.post('/collector/feed-sales',status_code=201)

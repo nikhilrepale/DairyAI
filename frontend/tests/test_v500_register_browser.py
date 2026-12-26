@@ -78,18 +78,22 @@ def main():
             assert writes[1]['customer_id']==1
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+2')
             page.evaluate("go('feed')")
+            page.locator('.v509-feed-card[data-value=sales]').click()
             page.locator('#feedQuickForm .v500-product-chips').wait_for()
             assert page.locator('#feedQuickForm .v500-product-chips [data-product]').all_text_contents()==['High','Medium','Common']
             page.locator('#feedQuickForm [data-more-products]').click()
-            page.locator('#feedQuickForm .v500-product-search input').fill('Rare')
-            page.locator('#feedQuickForm .v500-product-results button').click()
+            page.locator('#feedQuickForm .v509-product-search').fill('Rare')
+            page.locator('#feedQuickForm .v509-catalog-results button').click()
             assert page.locator('#feedQuickProduct').input_value()=='5'
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+2')
             page.locator('[data-action=feedTab][data-value=history]').click()
             page.locator('[data-feed-history-day]').first.wait_for()
             page.locator('[data-feed-history-day]').first.click()
             page.locator('#v487FeedBatch [data-field=roll]').wait_for()
-            page.locator('[data-action=feedTab][data-value=purchase]').click()
+            page.locator('#v500FeedHistoryBack').click()
+            page.locator('.v509-feed-header [data-value=sales]').click()
+            page.locator('.v509-feed-header [data-value=landing]').click()
+            page.locator('.v509-feed-card[data-value=purchase]').click()
             page.locator('#stockQuickForm .v500-product-chips').wait_for()
             assert page.locator('#stockQuickForm .v500-product-chips [data-product]').all_text_contents()==['High','Medium','Common']
             page.evaluate("async()=>{await go('milkSales');saleUI.day='2026-12-25';await milkSaleCheck()}")

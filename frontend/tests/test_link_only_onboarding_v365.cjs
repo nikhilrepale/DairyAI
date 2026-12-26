@@ -65,13 +65,13 @@ test('centre screen shows directory counts and allows owner details, not verific
   assert.doesNotMatch(screen, /workflow\/centers-summary/);
 });
 
-test('Cattle Feed opens on Sell, while other feed tabs remain selectable', () => {
+test('Cattle Feed opens independent purchase, sales and stock workspaces', () => {
   const source = read('frontend/app.js');
-  assert.match(source, /feedTab:'sales'/);
-  assert.match(source, /page==='feed'&&state\.page!=='feed'\)\{state\.feedTab='sales'/);
+  assert.match(source, /feedTab:'landing'/);
+  assert.match(source, /page==='feed'&&state\.page!=='feed'\)\{state\.feedTab='landing'/);
   assert.match(source, /feedTab:el=>\{[^\n]*state\.feedTab=el\.dataset\.value/);
-  assert.match(source, /\['stock',t\('साठा'/);
-  assert.match(source, /\['history',t\('सर्व नोंदी'/);
+  assert.match(source, /\['stock','▦',t\('साठा'/);
+  assert.match(source, /\['purchase','↓',t\('खरेदी'/);
 });
 
 test('service worker updates application assets without caching secret invitation URLs', () => {

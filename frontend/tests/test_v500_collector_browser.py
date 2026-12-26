@@ -33,6 +33,7 @@ def main():
         page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');sessionStorage.setItem('dairyai-collector-token','fixture');localStorage.setItem('dairyai-install-choice-v463-collector','later');")
         page.goto('http://localhost:8765/collector/')
         page.locator('[data-collector-view=feed]').first.click()
+        page.locator('.v509-feed-card[data-v487-feed-tab=quick]').click()
         page.locator('#v487CollectorFeedQuickForm .v500-product-chips').wait_for()
         assert page.locator('#v487CollectorFeedQuickForm .v500-product-chips [data-product]').all_text_contents()==['High','Medium','Common']
         page.locator('#v487CollectorFeedQuickForm [data-field=roll]').fill('10')
@@ -43,6 +44,7 @@ def main():
         page.locator('[data-feed-history-day]').first.wait_for()
         page.locator('[data-feed-history-day]').first.click()
         page.locator('#v487CollectorFeedBatch [data-field=roll]').wait_for()
+        page.locator('#v500CollectorFeedBack').click()
         page.locator('[data-v487-feed-mode=farmer]').click()
         page.locator('#v500FeedRoll').fill('10')
         page.locator('#v500FeedRoll').press('Enter')

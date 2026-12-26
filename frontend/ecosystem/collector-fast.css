@@ -449,3 +449,13 @@
 .collectorApp.v498-home-view .v498-collector-card>span:last-child{color:#155c40}
 
 .v506-quick-rate {margin:5px 0;color:#195c40;font-weight:700;font-size:13px}
+/* v509 compact feed and milk-sale recent rows, scoped to these workspaces. */
+.collectorApp.feed-view #feedPanel{min-width:0}
+.collectorApp.feed-view .v509-feed-card{width:100%;max-width:none}
+.collectorApp.feed-view .v509-feed-header button{min-height:36px}
+.collectorApp.feed-view .v509-quick-feed .v487-feed-entry{padding:4px 0}
+.collectorApp.feed-view .v509-quick-feed .v487-feed-actions{position:sticky;bottom:0;background:white;z-index:5}
+.collectorApp .v509-collector-farmer input{flex:0 0 76px;width:76px}
+.collectorApp .v509-collector-farmer strong{flex:1;overflow-wrap:anywhere;text-align:left}
+.collectorApp #csRecent .v509-collector-recent{width:100%;max-width:100%}
+.collectorApp .v509-catalog-results button small{white-space:normal}

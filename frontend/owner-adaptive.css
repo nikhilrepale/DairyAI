@@ -2413,3 +2413,31 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #shell .settlement-workspace:has(.v496-receipt-host){padding:3px!important}
  #shell .v500-sale-review .v482-review-head{gap:5px}
 }
+
+/* v509 feed register: scoped overrides, no change to billing or milk purchase. */
+#shell .dai-register-grid.v509-recent .dai-register-row{padding:5px 4px!important;min-width:0;min-height:35px;gap:4px;grid-template-columns:minmax(0,1.65fr) minmax(0,.8fr) minmax(0,.55fr) minmax(0,1.05fr)}
+#shell .dai-register-grid.v509-recent.v509-recent-sale .dai-register-row{grid-template-columns:minmax(0,1.65fr) repeat(3,minmax(0,.55fr)) minmax(0,1.05fr)}
+#shell .dai-register-grid.v509-recent .register-person b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#shell .dai-register-grid.v509-recent .dai-register-row[data-action]{cursor:pointer}
+#shell .dai-register-grid.v509-recent .dai-register-row.recent-first{background:#e4f1e7}
+#shell .v509-feed-workspace :is(.ledger-scroll,.stock-register-table){max-width:100%;overflow:auto;overscroll-behavior:contain}
+#shell .v509-feed-workspace .ledger-table{min-width:0;width:100%;table-layout:fixed}
+#shell .v509-feed-workspace .ledger-table :is(th,td){font-size:12px;line-height:1.3;border:1px solid #dce7df;padding:5px 3px;overflow-wrap:anywhere}
+#shell .v509-feed-workspace .ledger-table th:first-child{width:30%}
+#shell .v509-feed-workspace .ledger-table th:nth-child(2){width:23%}
+#shell .v509-feed-workspace .ledger-table th:nth-child(3){width:12%}
+#shell .v509-feed-workspace .ledger-table th:nth-child(4){width:16%}
+#shell .v509-feed-workspace .ledger-table th:nth-child(5){width:19%}
+#shell .v509-feed-workspace .v487-feed-row-actions{gap:2px}
+#shell .v509-feed-workspace .v487-feed-row-actions .v487-icon,#shell .v509-feed-workspace .v487-feed-row-actions .v486-delete{min-height:30px!important;min-width:30px!important}
+#shell .v509-feed-workspace .v509-farmer-inline>label{margin:0}
+#shell .v509-feed-workspace .v509-farmer-inline .v500-roll-name{min-height:42px;padding:8px;border:1px solid #e0e9e1;border-radius:6px;display:flex;align-items:center}
+#shell .v509-feed-workspace .v509-product-field{min-width:0}
+#shell .v509-feed-workspace .v509-product-field .field>label{display:none}
+#shell :is(#feedQuickForm,#stockQuickForm)>.dai-register-action{grid-template-columns:1fr;position:sticky;bottom:0;z-index:7;background:white;padding:3px 0}
+#shell :is(#feedQuickForm,#stockQuickForm)>:is(.v509-identity,.v509-product-field,.v509-quantity-line,.v509-stock-fields,.v500-date-nav,#stockQuickPrice,#v509CentreChoice,.v486-simple-count){grid-column:1/-1}
+#shell .v509-feed-workspace .v509-quantity-line .v456-entry-price{text-align:right}
+#shell .v509-feed-workspace .v509-catalog-dialog[open]:not(.v509-inline-catalog){width:min(100%,520px)}
+#shell .v509-feed-workspace .v509-catalog-dialog[open] .v509-catalog-results button{font-size:12px}
+@media(min-width:1000px){#shell .v509-feed-workspace :is(#feedQuickForm,#stockQuickForm){max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}#shell .v509-feed-workspace .v509-product-field{grid-column:1/-1}#shell .v509-feed-workspace .v509-quantity-line{grid-column:1}#shell .v509-feed-workspace #feedQuickForm>.dai-register-action{grid-column:2;align-self:end;justify-self:stretch;width:100%}}
+@media(max-width:720px){#shell .v509-feed-workspace{padding:7px!important}#shell :is(#feedQuickForm,#stockQuickForm){gap:5px}#shell.owner-register-form-edit .v509-feed-header{display:none}#shell.owner-register-form-edit .v509-feed-workspace .v509-picker .v500-product-chips button{min-height:34px!important}#shell .v509-feed-workspace .v509-stock-fields input{min-width:0;font-size:15px}#shell .v509-feed-workspace .v509-quantity-line input{min-width:0}#shell .v509-feed-workspace .v509-farmer-inline{grid-template-columns:76px minmax(0,1fr)}}

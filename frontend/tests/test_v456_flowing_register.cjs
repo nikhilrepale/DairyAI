@@ -16,7 +16,7 @@ test('same roll is resolved only within the selected centre',()=>{
 test('feed quick entry preserves failed input and request identity on retry',async()=>{
  const fields={feedQuickRoll:'1',feedQuickCentre:'2',feedQuickProduct:'4',feedQuickQty:'2',feedQuickDay:'2026-12-22'};
  const nodes=Object.fromEntries(Object.keys(fields).map(k=>[k,{get value(){return fields[k]},set value(v){fields[k]=v},focus(){}}]));
- nodes.feedQuickName={};nodes.feedQuickPrice={};nodes.feedQuickForm={isConnected:true,elements:Object.values(nodes)};
+ nodes.feedQuickName={};nodes.feedQuickPrice={};nodes.v509CentreChoice={};nodes.feedQuickForm={isConnected:true,elements:Object.values(nodes)};
  const requests=[];let fail=true,ids=0;
  const c=vm.createContext({state:{customers:[{id:8,code:'1',center_id:2}],products:[{id:4}]},feedQuickUI:{},document:{activeElement:nodes.feedQuickQty},$:sel=>nodes[sel.slice(1)],value:k=>fields[k],t,validCalendarDate:()=>true,dairyDay:()=>fields.feedQuickDay,ownerOfflineScope:()=>'scope',milkRequestId:()=>'req'+(++ids),ownerDurablePost:async(p,b)=>{requests.push(b);if(fail)throw Error('connection lost');return {queued:true};},toast(){},refreshFeedQuick(){},ownerKeepFocusedVisible(){}});
  vm.runInContext(extract('function feedQuickFarmer','async function refreshFeedQuick')+extract('async function saveFeedQuick','function stockQuickMarkup'),c);

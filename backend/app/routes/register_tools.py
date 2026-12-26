@@ -490,6 +490,38 @@ def send_feed_receipts(body:FeedNoticeSelection,
     return {'sent':sent}
 
 
+@router.get('/feed/summary')
+def feed_register_summary(ctx: Staff, start: date, end: date,
+                          group: Literal['date', 'farmer'] = 'date',
+                          q: str = Query('', max_length=80),
+                          offset: int = Query(0, ge=0, le=10000),
+                          limit: int = Query(100, ge=1, le=100),
+                          farmer_id: int | None = None,
+                          db: Session = Depends(get_db)):
+    """One bounded aggregate query; collector scope is enforced by _feed_period."""
+    query = _feed_period(db, ctx, start, end, farmer_id).filter(FeedSale.voided_at.is_(None))
+    total, count = query.with_entities(func.coalesce(func.sum(FeedSale.total_amount), 0),
+                                       func.count(FeedSale.id)).one()
+    if group == 'date':
+        rows = query.with_entities(FeedSale.sale_date, func.count(FeedSale.id),
+                                   func.sum(FeedSale.total_amount)).group_by(FeedSale.sale_date).order_by(
+                                       FeedSale.sale_date.desc()).all()
+        output = [{'date': str(day), 'count': n, 'amount': str(amount)} for day, n, amount in rows]
+        return {'rows': output, 'total': str(total), 'count': count, 'next_offset': None}
+    query = query.join(Customer, and_(Customer.id == FeedSale.customer_id, Customer.dairy_id == ctx.dairy.id))
+    if q.strip():
+        from sqlalchemy import or_
+        needle = '%' + q.strip().lower() + '%'
+        query = query.filter(or_(func.lower(Customer.code).like(needle), func.lower(Customer.name).like(needle)))
+    rows = query.with_entities(Customer.id, Customer.code, Customer.name, func.count(FeedSale.id),
+                               func.sum(FeedSale.total_amount)).group_by(Customer.id, Customer.code, Customer.name).order_by(
+                                   Customer.code, Customer.id).offset(offset).limit(limit + 1).all()
+    output = [{'farmer_id': fid, 'code': code, 'name': name, 'count': n, 'amount': str(amount)}
+              for fid, code, name, n, amount in rows[:limit]]
+    return {'rows': output, 'total': str(total), 'count': count,
+            'next_offset': offset + limit if len(rows) > limit else None}
+
+
 @router.get('/feed/collector-history')
 def collector_feed_history(ctx:Staff,start:date,end:date,farmer_id:int|None=None,
                            limit:int=Query(80,ge=1,le=100),

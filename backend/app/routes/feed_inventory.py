@@ -117,9 +117,15 @@ def add_stock_purchase(
 def list_stock_purchases(
     context: TenantDep,
     limit: int = Query(default=100, ge=1, le=500),
+    start_date: date | None = None,
+    end_date: date | None = None,
+    product_id: int | None = Query(default=None, gt=0),
+    offset: int = Query(default=0, ge=0, le=100000),
     db: Session = Depends(get_db),
 ):
-    return _service(db, context).purchase_history(limit)
+    if start_date and end_date and start_date > end_date:
+        raise HTTPException(422, "Invalid purchase date range")
+    return _service(db, context).purchase_history(limit, start_date, end_date, product_id, offset)
 
 
 @router.post("/sales", status_code=201)

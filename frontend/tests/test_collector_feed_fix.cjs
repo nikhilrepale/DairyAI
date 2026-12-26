@@ -20,7 +20,7 @@ async function fixture({products,failOnce=false}={}){
     esc:x=>String(x),uuid:()=>`request-${++seq}`,$:selector=>nodes[selector],
     overlay:html=>{shown=html},closeOverlay:()=>{closed++},notification:(...args)=>notice.push(args),refreshToday:async()=>{},
     store:{put:async()=>{},enqueueFeed:async p=>{attempts.push(p);if(failOnce){failOnce=false;throw Error('Storage unavailable')}queued.push(p)},feedPending:async()=>queued},
-    scheduleFeedSync:()=>{},paintFeedSyncStatus:()=>{},v487FeedToday:()=> '2026-11-22',v487RefreshCollectorFeed:async()=>{},DairyAIRegister486:{advise(){}},
+    scheduleFeedSync:()=>{},paintFeedSyncStatus:()=>{},v487FeedToday:()=> '2026-11-22',v487RefreshCollectorFeed:async()=>{},DairyAIRegister486:{advise(){},productChoices(){}},
     async api(url,method,body){calls.push({url,method,body});if(url.includes('feed-products'))return {products:items};throw Error('Unexpected network write')},
   };
   const start=vm.runInNewContext(`(async function test(farmer){${fragment}\nreturn feedModal(farmer);})`,context);
