@@ -1309,7 +1309,7 @@ class ManualMilkIn(BaseModel):
     collection_date:date
     session:Literal['morning','evening']
     milk_type:Literal['cow','buffalo']='cow'
-    quantity:Decimal=Field(gt=0,le=200,max_digits=14,decimal_places=4)
+    quantity:Decimal=Field(gt=0,max_digits=14,decimal_places=4)
     fat:Decimal=Field(gt=0,le=15,max_digits=8,decimal_places=4)
     snf:Decimal=Field(gt=0,le=20,max_digits=8,decimal_places=4)
 

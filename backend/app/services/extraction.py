@@ -295,13 +295,12 @@ class ExtractionService:
             quantity = cls._numeric_field(fields, quantity_key)
             fat = cls._numeric_field(fields, "fat_percent")
             snf = cls._numeric_field(fields, "snf_percent")
-            if quantity is not None and (
-                quantity <= 0
-                or (register_type == "MILK_REGISTER" and quantity > 200)
-            ):
+            if quantity is not None and (not quantity.is_finite() or quantity <= 0):
                 warnings.append("Quantity is outside the supported review range")
                 confidence_map[quantity_key] = min(confidence_map.get(quantity_key, 0), 0.25)
                 validated = min(validated, 0.25)
+            if quantity is not None and quantity.is_finite() and register_type == "MILK_REGISTER" and quantity > 200:
+                warnings.append("Unusually large milk quantity; verify the reading")
             for field_name, value, maximum in (
                 ("fat_percent", fat, Decimal("15")),
                 ("snf_percent", snf, Decimal("20")),

@@ -167,7 +167,7 @@ class RateChartService:
         snf: Decimal | None,
     ) -> tuple[Decimal, Decimal]:
         quantity = _decimal(quantity)
-        if quantity <= 0:
+        if not quantity.is_finite() or quantity <= 0:
             raise RateChartError("Milk quantity must be greater than zero")
         rate = self._rate_for_chart(chart, fat, snf)
         amount = _round_money(quantity * rate)
@@ -418,12 +418,11 @@ class MilkRateCalculationService:
         if milk_type not in {"cow", "buffalo"}:
             warnings.append("Select cow or buffalo milk")
             return self._result("NEEDS_REVIEW", warnings)
-        if quantity is None or _decimal(quantity) <= 0:
+        if quantity is None or not _decimal(quantity).is_finite() or _decimal(quantity) <= 0:
             warnings.append("Enter a positive milk quantity")
             return self._result("NEEDS_REVIEW", warnings)
         if _decimal(quantity) > Decimal("200"):
-            warnings.append("Milk quantity must be 200 litres or less")
-            return self._result("NEEDS_REVIEW", warnings)
+            warnings.append("Unusually large milk quantity; verify the reading")
         if fat is not None and (_decimal(fat) <= 0 or _decimal(fat) > Decimal("15")):
             warnings.append("FAT must be greater than 0 and no more than 15")
             return self._result("NEEDS_REVIEW", warnings)

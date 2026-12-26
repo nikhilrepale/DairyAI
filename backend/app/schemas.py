@@ -15,7 +15,7 @@ class CustomerIn(BaseModel):
 class ScanRowEdit(BaseModel):
     expected_version: Optional[int] = Field(default=None, ge=1)
     customer_id: Optional[int] = None
-    quantity: Optional[float] = Field(default=None, gt=0)
+    quantity: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
     fat: Optional[float] = Field(default=None, gt=0, le=15)
     snf: Optional[float] = Field(default=None, gt=0, le=20)
     collection_date: Optional[date] = None
@@ -29,7 +29,7 @@ class ScanRowEdit(BaseModel):
 
 class ScanRowCreate(BaseModel):
     customer_id: Optional[int] = None
-    quantity: Optional[float] = Field(default=None, gt=0)
+    quantity: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
     fat: Optional[float] = Field(default=None, gt=0, le=15)
     snf: Optional[float] = Field(default=None, gt=0, le=20)
     collection_date: Optional[date] = None
@@ -124,7 +124,7 @@ class MilkRatePreviewIn(BaseModel):
 class MilkEntryCalculationIn(BaseModel):
     customer_id: Optional[int] = Field(default=None, gt=0)
     milk_type: Literal["cow", "buffalo"]
-    quantity: Optional[Decimal] = Field(default=None, gt=0, le=200, max_digits=14, decimal_places=4)
+    quantity: Optional[Decimal] = Field(default=None, gt=0, max_digits=14, decimal_places=4)
     fat: Optional[Decimal] = Field(default=None, gt=0, le=15, max_digits=8, decimal_places=4)
     snf: Optional[Decimal] = Field(default=None, gt=0, le=20, max_digits=8, decimal_places=4)
     collection_date: date

@@ -456,7 +456,7 @@ def _safe_ai_check_row(row, dairy_id: int, day: date, shift: str) -> bool:
         return False
     if row.collection_date != day or (row.session and row.session != shift):
         return False
-    if row.quantity is None or not 0 < Decimal(str(row.quantity)) <= 200:
+    if row.quantity is None or not Decimal(str(row.quantity)).is_finite() or not 0 < Decimal(str(row.quantity)):
         return False
     return 0 < Decimal(str(row.fat or 0)) <= 15 and 0 < Decimal(str(row.snf or 0)) <= 20
 
@@ -795,12 +795,6 @@ def edit_scan_row(
         raise HTTPException(404, "Scan row not found")
     if row.approved:
         raise HTTPException(409, "An approved scan row cannot be edited; use a financial adjustment")
-    if (
-        row.batch.kind in {"milk", "MILK_REGISTER"}
-        and body.quantity is not None
-        and body.quantity > 200
-    ):
-        raise HTTPException(422, "Milk quantity must be 200 litres or less")
     if body.customer_id is not None and not db.query(Customer).filter_by(
         id=body.customer_id, dairy_id=context.dairy.id, active=True
     ).first():
@@ -897,12 +891,6 @@ def add_scan_row(
     ).first()
     if not batch or batch.status != "pending":
         raise HTTPException(404, "Pending scan batch not found")
-    if (
-        batch.kind in {"milk", "MILK_REGISTER"}
-        and body.quantity is not None
-        and body.quantity > 200
-    ):
-        raise HTTPException(422, "Milk quantity must be 200 litres or less")
     customer = None
     if body.customer_id:
         customer = db.query(Customer).filter_by(

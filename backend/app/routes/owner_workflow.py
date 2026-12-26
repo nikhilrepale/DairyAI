@@ -390,7 +390,7 @@ def farmer_existing_entry(farmer_id: int, ctx: Manager, collection_date: date,
 
 class PrepareIn(BaseModel):
     expected_version: int = Field(ge=1)
-    quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=1)
+    quantity_litres: Decimal = Field(gt=0, max_digits=8, decimal_places=1)
     fat: Decimal = Field(gt=0, le=15, max_digits=6, decimal_places=1)
     snf: Decimal = Field(gt=0, le=20, max_digits=6, decimal_places=1)
     correction_reason: str = Field('', max_length=200)
@@ -400,7 +400,7 @@ class StoredPrepareIn(PrepareIn):
     # Old offline payloads and persisted measurements may have 3 decimals.
     # Only the internal approval path accepts them; new interactive edits
     # still validate with the public one-decimal PrepareIn contract.
-    quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
+    quantity_litres: Decimal = Field(gt=0, max_digits=10, decimal_places=3)
     fat: Decimal = Field(gt=0, le=15, max_digits=6, decimal_places=3)
     snf: Decimal = Field(gt=0, le=20, max_digits=6, decimal_places=3)
 
@@ -672,7 +672,7 @@ def pending_confirm(body: PendingBatchIn, ctx: Manager, db: Session = Depends(ge
             continue
         fat = quality.fat if quality else row.collector_fat
         snf = quality.snf if quality else row.collector_snf
-        if fat is None or snf is None or not (0 < fat <= 15 and 0 < snf <= 20 and 0 < row.quantity_litres <= 200):
+        if fat is None or snf is None or not (0 < fat <= 15 and 0 < snf <= 20 and 0 < row.quantity_litres):
             skipped.append(row.id); continue
         if row.state == 'PRICED' and (quality is None or valuation is None):
             skipped.append(row.id); continue
@@ -806,8 +806,8 @@ def scan_to_check(batch_id:int,body:ScanToCheckIn,ctx:Manager,db:Session=Depends
                 raise HTTPException(409,f'Scan row {scan.id} already approved/deleted')
             if scan.customer_id not in valid_farmers or scan.customer_id not in assigned:
                 raise HTTPException(422,f'Scan row {scan.id} needs a registered center-assigned farmer')
-            if not 0 < Decimal(str(scan.quantity or '0')) <= 200:
-                raise HTTPException(422,f'Scan row {scan.id} needs litres between 0 and 200')
+            if not Decimal(str(scan.quantity or '0')).is_finite() or not 0 < Decimal(str(scan.quantity or '0')):
+                raise HTTPException(422,f'Scan row {scan.id} needs a positive milk quantity')
             if (scan.confidence or 0)<0.9 and not scan.corrected_by and scan.id not in reviewed_ids:
                 raise HTTPException(422,f'Low-confidence row {scan.id} must be manually reviewed')
             if scan.duplicate_warning and not scan.corrected_by:
@@ -859,7 +859,7 @@ class ManualCreateIn(BaseModel):
     center_id: int | None = Field(None, ge=1)
     roll: str = Field(min_length=1, max_length=30)
     input_precision: Literal[1] | None = None
-    quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
+    quantity_litres: Decimal = Field(gt=0, max_digits=10, decimal_places=3)
     collection_date: date
     shift: Literal['morning','evening']
     client_request_id: str = Field(min_length=16,max_length=64)

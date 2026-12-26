@@ -1351,14 +1351,14 @@ async def collector_scan_preview(
         amount = scalar(quantity_obj)
         try:
             val = Decimal(str(amount))
-            valid = Decimal('0') < val <= Decimal('200')
+            valid = val.is_finite() and val > 0
         except (ValueError, TypeError, ArithmeticError):
             val, valid = None, False
         score = confidence(quantity_obj)
         preview.append({
             'farmer_id': permitted[code], 'code': code,
             'litres': str(val) if valid else None,
-            'needs_review': not valid or score is None or score < 0.9,
+            'needs_review': not valid or (valid and val > 200) or score is None or score < 0.9,
             'confidence': score,
         })
     return {

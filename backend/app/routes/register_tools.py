@@ -364,7 +364,7 @@ class CollectorQuote(BaseModel):
     farmer_id:int=Field(gt=0)
     collection_date:date
     milk_type:Literal['cow','buffalo']
-    quantity:Decimal=Field(gt=0,le=200)
+    quantity:Decimal=Field(gt=0)
     fat:Decimal=Field(gt=0,le=15)
     snf:Decimal=Field(gt=0,le=20)
 

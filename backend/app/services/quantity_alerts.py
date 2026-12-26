@@ -39,9 +39,9 @@ def three_day_baselines(db: Session, dairy_id: int, on, farmer_ids, *, shift=Non
 
 def warning_for(baseline, quantity):
     if baseline is None:
-        return {'warning': False, 'reason': 'insufficient_history', 'sample_count': 0,
+        return {'warning': Decimal(str(quantity)) > 200, 'reason': 'large_volume' if Decimal(str(quantity)) > 200 else 'insufficient_history', 'sample_count': 0,
                 'blocking': False}
     difference = abs(Decimal(str(quantity)) - baseline).quantize(Decimal('0.001'))
-    return {'warning': difference >= THRESHOLD_LITRES,
+    return {'warning': difference >= THRESHOLD_LITRES or Decimal(str(quantity)) > 200,
             'baseline_litres': str(baseline), 'difference_litres': str(difference),
             'sample_count': 3, 'blocking': False}

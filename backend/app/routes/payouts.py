@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, File
 from pydantic import BaseModel, Field
-from sqlalchemy import func
+from sqlalchemy import func, case
 from sqlalchemy.orm import Session, defer
 from starlette.concurrency import run_in_threadpool
 
@@ -23,7 +23,7 @@ from ..models import (BankPayoutProfile, BankPayoutBatch, BankPayoutRow, BankPay
 from ..security import OwnerDep
 from ..services.audit import record_audit
 from ..services.banking import encrypt_details, decrypt_details, BankConfigurationError
-from ..services.payout_files import BANKS, default_template, validate_template, make_file, report_rows, MAX_ROWS, MAX_SIZE, preview_columns, preview_cells
+from ..services.payout_files import bank_handoff, BANKS, default_template, validate_template, make_file, report_rows, MAX_ROWS, MAX_SIZE, preview_columns, preview_cells
 from ..services.platform_remittance import due_rows, total, india_today
 from .banking import _prepare, _decode, _mask, _mobile
 from .platform_v39 import PlatformDep
@@ -41,7 +41,7 @@ def _profile(db,did): return db.get(BankPayoutProfile,did)
 
 def profile_view(p):
     return {'bank':p.bank,'enabled':p.enabled,'template':p.template,'validation_note':p.validation_note,
-            'portal':BANKS[p.bank][1]} if p else {'bank':'ICICI','enabled':False,'template':default_template('ICICI'),'validation_note':'','portal':BANKS['ICICI'][1]}
+            **bank_handoff(p.bank)} if p else {'bank':'ICICI','enabled':False,'template':default_template('ICICI'),'validation_note':'',**bank_handoff('ICICI')}
 
 class ProfileIn(BaseModel):
     bank:Literal['ICICI','AXIS','SBI','HDFC']
@@ -74,7 +74,7 @@ def admin_save_profile(dairy_id:int,body:ProfileIn,admin:PlatformDep,db:Session=
 @router.get('/profile')
 def owner_profile(ctx:OwnerDep,response:Response,db:Session=Depends(get_db)):
     _private(response);p=profile_view(_profile(db,ctx.dairy.id))
-    return {'bank':p['bank'],'enabled':p['enabled'],'portal':p['portal']}
+    return {'bank':p['bank'],'enabled':p['enabled'],**bank_handoff(p['bank'])}
 
 def _source(db,ctx,kind,sid,lock=False):
     did=ctx.dairy.id
@@ -119,20 +119,24 @@ def _batch(db,did,bid):
     if not b:raise HTTPException(404,'Payment batch not found')
     return b
 
+def _display_state():
+    return case(((BankPayoutRow.status=='SUBMITTED') & BankPayoutRow.owner_failed_at.is_not(None), 'OWNER_FAILED'), else_=BankPayoutRow.status)
+
 def _summary(db,b):
     counts={};amounts={}
-    for state,n,v in db.query(BankPayoutRow.status,func.count(BankPayoutRow.id),func.sum(BankPayoutRow.amount)).filter_by(batch_id=b.id).group_by(BankPayoutRow.status).all():
+    state_expr=_display_state()
+    for state,n,v in db.query(state_expr,func.count(BankPayoutRow.id),func.sum(BankPayoutRow.amount)).filter_by(batch_id=b.id).group_by(state_expr).all():
         counts[state]=n;amounts[state]=v
     retry_count=db.query(func.count(BankPayoutRow.id)).filter(BankPayoutRow.batch_id==b.id,BankPayoutRow.status=='FAILED',
         ~BankPayoutRow.id.in_(db.query(BankPayoutRow.previous_id).filter(BankPayoutRow.previous_id.is_not(None)))).scalar()
     status=('AWAITING_BANK_UPLOAD' if not b.submitted_at and not (counts.get('PAID') or counts.get('FAILED') or counts.get('OWNER_CONFIRMED')) else
-        'PAID' if counts.get('PAID')==sum(counts.values()) else 'NEEDS_ATTENTION' if counts.get('FAILED') else
+        'PAID' if counts.get('PAID')==sum(counts.values()) else 'NEEDS_ATTENTION' if counts.get('FAILED') or counts.get('OWNER_FAILED') else
         'OWNER_CONFIRMED' if not counts.get('GENERATED') and not counts.get('SUBMITTED') and counts.get('OWNER_CONFIRMED') else 'AWAITING_RESULT')
     return dict(id=b.id,bank=b.bank,source_kind=b.source_kind,source_id=b.source_id,filename=b.filename,
         payment_date=str(b.payment_date),created_at=str(b.created_at),parent_id=b.parent_id,
         downloaded=bool(b.downloaded_at),submitted=bool(b.submitted_at),status=status,
         count=sum(counts.values()),counts=counts,total=str(sum(amounts.values(),ZERO)),
-        paid_amount=str(amounts.get('PAID',ZERO)),retry_count=retry_count,portal=BANKS[b.bank][1])
+        paid_amount=str(amounts.get('PAID',ZERO)),owner_confirmed_amount=str(amounts.get('OWNER_CONFIRMED',ZERO)),retry_count=retry_count,**bank_handoff(b.bank))
 
 def _validate_rows(db,ctx,kind,sid,p,rows):
     if len(rows)>MAX_ROWS:raise HTTPException(413,'Too many payout rows')
@@ -201,8 +205,8 @@ def review(kind:Kind,sid:int,ctx:OwnerDep,response:Response,page:int=Query(0,ge=
     rows,missing,rem,cash=_source(db,ctx,kind,sid)
     warnings=_validate_rows(db,ctx,kind,sid,p,rows)
     search=q.strip().casefold().translate(str.maketrans('०१२३४५६७८९','0123456789'))
-    matched=[r for r in rows if search in (str(r['code'])+' '+r.get('farmer_name',r['name'])).casefold().translate(str.maketrans('०१२३४५६७८९','0123456789'))]
-    return {'managed':True,'enabled':True,'bank':p.bank,'portal':BANKS[p.bank][1],
+    matched=[r for r in rows if (str(r['code']).translate(str.maketrans('०१२३४५६७८९','0123456789')) == search if search.isascii() and search.isdigit() else search in (str(r['code'])+' '+r.get('farmer_name',r['name'])).casefold().translate(str.maketrans('०१२३४५६७८९','0123456789')))]
+    return {'managed':True,'enabled':True,'bank':p.bank,**bank_handoff(p.bank),
             'count':len(rows),'total':str(sum((r['amount'] for r in rows),ZERO)),'cash_total':str(cash),
             'subscription_due':str(total(rem)),'warnings':warnings[:100],'warning_count':len(warnings),
             'missing':missing[:100],'missing_count':len(missing),'can_create':bool(rows and not missing),
@@ -271,12 +275,19 @@ def history(ctx:OwnerDep,response:Response,offset:int=Query(0,ge=0),limit:int=Qu
 
 @router.get('/batches/{bid}')
 def get_batch(bid:int,ctx:OwnerDep,response:Response,page:int=Query(0,ge=0,le=100),size:int=Query(25,ge=1,le=100),
-              status:Literal['ALL','FAILED','PAID','SUBMITTED','GENERATED','OWNER_CONFIRMED']='ALL',q:Annotated[str,Query(max_length=120)]='',db:Session=Depends(get_db)):
+              status:Literal['ALL','FAILED','PAID','SUBMITTED','GENERATED','OWNER_CONFIRMED','OWNER_FAILED']='ALL',q:Annotated[str,Query(max_length=120)]='',db:Session=Depends(get_db)):
     _private(response);b=_batch(db,ctx.dairy.id,bid)
     search=q.strip().casefold().translate(str.maketrans('०१२३४५६७८९','0123456789'))
     query=db.query(BankPayoutRow).filter_by(batch_id=b.id)
-    if status!='ALL':query=query.filter_by(status=status)
-    if search:query=query.filter(func.lower(BankPayoutRow.code+' '+BankPayoutRow.name).contains(search,autoescape=True))
+    if status!='ALL':query=query.filter(_display_state()==status)
+    if search:
+        if search.isascii() and search.isdigit():
+            code=BankPayoutRow.code
+            for mr,en in zip('०१२३४५६७८९','0123456789'):
+                code=func.replace(code,mr,en)
+            query=query.filter(code==search)
+        else:
+            query=query.filter(func.lower(BankPayoutRow.code+' '+BankPayoutRow.name).contains(search,autoescape=True))
     count=query.count()
     rows=query.order_by(BankPayoutRow.id).offset(page*size).limit(size).all()
     worker_ids={}
@@ -287,7 +298,7 @@ def get_batch(bid:int,ctx:OwnerDep,response:Response,page:int=Query(0,ge=0,le=10
         'worker_id':worker_ids.get(int(r.obligation.split(':')[1])) if b.source_kind=='SALARY' else None,
         'line_id':int(r.obligation.split(':')[1]) if b.source_kind=='SALARY' else None,
         'file_cells':preview_cells(b.template,{**(_decode(r.details_encrypted) or {}),'amount':r.amount,'reference':r.reference,'code':r.code},b.payment_date),
-        'amount':str(r.amount),'reference':r.reference,'status':r.status,'utr':r.utr,'reason':r.reason} for r in rows])
+        'amount':str(r.amount),'reference':r.reference,'status':'OWNER_FAILED' if r.status=='SUBMITTED' and r.owner_failed_at else r.status,'utr':r.utr,'reason':r.reason} for r in rows])
     return result
 
 @router.post('/batches/{bid}/file')
@@ -300,7 +311,7 @@ def download(bid:int,ctx:OwnerDep,db:Session=Depends(get_db)):
     b.downloaded_at=b.downloaded_at or _now()
     record_audit(db,ctx.dairy.id,ctx.user.id,'bank_payout_downloaded','bank_payout_batch',b.id,{'sha256':b.file_sha256})
     filename=b.filename;db.commit()
-    mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' if filename.endswith('.xlsx') else 'application/octet-stream'
+    mime={'.xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','.csv':'text/csv','.txt':'text/plain'}.get('.'+filename.rsplit('.',1)[-1].lower(),'application/octet-stream')
     return Response(data,media_type=mime,headers={'Content-Disposition':f'attachment; filename="{filename}"','Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'})
 
 @router.post('/batches/{bid}/submitted')
@@ -322,16 +333,38 @@ def attest(bid:int,body:AttestIn,ctx:OwnerDep,db:Session=Depends(get_db)):
     if not body.confirm:raise HTTPException(422,"Explicit owner confirmation is required")
     _lock(db,ctx.dairy.id);b=_batch(db,ctx.dairy.id,bid)
     if not b.submitted_at:raise HTTPException(409,'Mark the file submitted first')
-    count=db.query(BankPayoutRow).filter_by(batch_id=b.id,status='SUBMITTED').update({'status':'OWNER_CONFIRMED'})
+    count=db.query(BankPayoutRow).filter_by(batch_id=b.id,status='SUBMITTED',owner_failed_at=None).update({'status':'OWNER_CONFIRMED'})
     record_audit(db,ctx.dairy.id,ctx.user.id,'bank_payout_owner_confirmed','bank_payout_batch',b.id,{'count':count})
     db.flush();result=_summary(db,b);db.commit();return result
+
+class OwnerOutcomeIn(BaseModel):
+    row_ids:list[int]=Field(min_length=1,max_length=100)
+    outcome:Literal['SUCCESS','FAILED','PENDING']
+    confirm:bool=False
+
+@router.post('/batches/{bid}/owner-outcome')
+def owner_outcome(bid:int,body:OwnerOutcomeIn,ctx:OwnerDep,db:Session=Depends(get_db)):
+    # Manual evidence is intentionally separate from bank-reported terminal states.
+    if not body.confirm or len(set(body.row_ids))!=len(body.row_ids) or any(x<=0 for x in body.row_ids):
+        raise HTTPException(422,'Confirm the selected bank results')
+    _lock(db,ctx.dairy.id);b=_batch(db,ctx.dairy.id,bid)
+    if not b.submitted_at:raise HTTPException(409,'Mark the file submitted first')
+    rows=db.query(BankPayoutRow).filter(BankPayoutRow.batch_id==b.id,BankPayoutRow.id.in_(body.row_ids)).all()
+    if len(rows)!=len(body.row_ids) or any(r.status not in ('SUBMITTED','OWNER_CONFIRMED') for r in rows):
+        raise HTTPException(409,'Select only unresolved or owner-reviewed rows in this batch')
+    for r in rows:
+        r.status='OWNER_CONFIRMED' if body.outcome=='SUCCESS' else 'SUBMITTED'
+        r.owner_failed_at=_now() if body.outcome=='FAILED' else None
+    record_audit(db,b.dairy_id,ctx.user.id,'bank_payout_owner_outcome','bank_payout_batch',b.id,
+        {'row_ids':body.row_ids,'outcome':body.outcome})
+    db.flush();out=_summary(db,b);db.commit();return out
 
 @router.get('/batches/{bid}/audit.csv')
 def audit_csv(bid:int,ctx:OwnerDep,db:Session=Depends(get_db)):
     b=_batch(db,ctx.dairy.id,bid)
     buf=io.StringIO(newline='');w=csv.writer(buf)
     w.writerow(['Batch','Reference','Amount','Status','UTR'])
-    rows=db.query(BankPayoutRow.reference,BankPayoutRow.amount,BankPayoutRow.status,BankPayoutRow.utr).filter_by(batch_id=b.id).order_by(BankPayoutRow.id).all()
+    rows=db.query(BankPayoutRow.reference,BankPayoutRow.amount,_display_state(),BankPayoutRow.utr).filter(BankPayoutRow.batch_id==b.id).order_by(BankPayoutRow.id).all()
     for ref,amount,status,utr in rows:w.writerow([b.id,ref,str(amount),status,utr or ''])
     return Response(buf.getvalue(),media_type='text/csv',headers={'Content-Disposition':f'attachment; filename="DairyAI_Payout_{bid}_Audit.csv"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
@@ -366,7 +399,7 @@ def _reconcile(db,ctx,bid,payload,filename):
         if item.status=='GENERATED':item.status='SUBMITTED'
     notices=[]
     for item,r in changes:
-        item.status=r['state'];item.utr=r['utr'] if item.status=='PAID' else None
+        item.status=r['state'];item.owner_failed_at=None;item.utr=r['utr'] if item.status=='PAID' else None
         item.reason=re.sub(r'\b\d{6,}\b','••••',r['reason']) if item.status=='FAILED' else None
         if item.status=='PAID' and item.farmer_id:
             n=V3Notification(dairy_id=b.dairy_id,farmer_id=item.farmer_id,billing_period_id=b.source_id,

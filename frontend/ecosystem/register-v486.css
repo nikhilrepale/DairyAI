@@ -101,3 +101,77 @@
 .v486-grid-controls:has(.v500-grid-roll)>.v500-grid-roll{grid-row:2}
 .v502-recent{font-size:.76rem;min-width:0}
 .v502-recent[open]{grid-column:1/-1}
+/* A selected cell and its on-screen keypad share the available viewport.
+   The keypad stays in normal flow; only the grid scrolls independently. */
+@media(max-width:720px){
+ .v486-grid-scroll{max-height:min(47dvh,var(--v486-available-grid,47dvh));scroll-margin-top:54px}
+ .v486-editor{min-width:0}
+}
+
+/* v504: spreadsheet and keypad stay within the actual available viewport. */
+.v504-grid-host{min-width:0;display:flex;flex-direction:column;gap:5px}
+.v504-grid-host .v486-grid-controls{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:5px;align-items:center;margin:0}
+.v504-grid-host .v486-grid-controls:has(.v500-grid-roll)>small{grid-row:1;grid-column:2;font-size:12px;white-space:normal;text-align:center}
+.v504-grid-host .v486-grid-controls>.v504-key-toggle{grid-row:1;grid-column:3}
+.v504-key-toggle{border:1px solid #cdded3;background:#f5faf6;color:#19553c;border-radius:6px;min-width:40px;min-height:34px;padding:3px 6px;font-size:19px;justify-self:end}
+.v504-grid-host .v486-grid-controls>.v500-grid-roll{grid-row:2;grid-column:1/-1;display:grid;grid-template-columns:76px minmax(0,1fr);gap:7px;align-items:center}
+.v504-grid-host .v500-grid-roll input,.v504-collector-identity input{min-width:0;width:100%;text-align:center;height:40px;padding:5px;border:1px solid #c6d9cd;border-radius:6px}
+.v504-grid-host .v500-grid-roll b,.v504-collector-identity b{min-width:0;white-space:normal;overflow-wrap:break-word;word-break:normal;font-size:14px}
+.v504-grid-host .v486-grid-controls:empty{display:none}
+.v504-grid-host .v486-grid-scroll{width:100%;max-height:min(56dvh,var(--v486-available-grid,56dvh));overflow:auto;min-width:0;scroll-margin-top:52px}
+.v504-grid-host .v486-milk-grid.v502-show-rates{table-layout:fixed;min-width:298px;width:100%;font-size:12px}
+.v504-grid-host .v504-milk-date{width:34px}.v504-grid-host .v504-milk-rate{width:41px}
+.v504-grid-host .v486-milk-grid th,.v504-grid-host .v486-milk-grid td{padding:0!important;border:1px solid #dae6dd;line-height:1.2;text-align:center;overflow:hidden}
+.v504-grid-host .v486-milk-grid thead th{font-size:11px;padding:4px 1px!important;background:#dcece0}
+.v504-grid-host .v486-milk-grid thead tr:first-child th:first-child{width:auto}
+.v504-grid-host .v486-milk-grid td button{width:100%;min-width:0;padding:3px 0!important;height:34px;font-size:12px;border-radius:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v504-grid-host .v486-milk-grid td.v486-rate{font-size:11px;font-variant-numeric:tabular-nums;background:#edf5ef;color:#215b40}
+.v504-grid-host .v504-active-row th{background:#cce7d4}
+.v504-grid-host .v486-editor{padding:6px;min-width:0;margin:0;border-radius:7px;background:#f1f7f2}
+.v504-grid-host .v504-valuebar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:6px;align-items:center}
+.v504-grid-host .v504-value input{width:100%;min-width:0;border:1px solid #a3cdb1;border-radius:5px;min-height:36px;font-size:18px;padding:4px 7px;font-weight:650}
+.v504-grid-host .v504-price{display:flex;flex-direction:column;align-items:flex-end;text-align:right;min-width:0;color:#15563a}
+.v504-grid-host .v504-price strong{font-size:19px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.v504-grid-host .v504-price small{font-size:11px;overflow-wrap:anywhere}
+.v504-grid-host .v486-keypad{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:6px;margin-top:4px}
+.v504-grid-host .v486-keypad[hidden]{display:none!important}
+.v504-grid-host .v504-digits{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+.v504-grid-host .v504-directions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(4,1fr);gap:3px}
+.v504-grid-host .v504-directions button{background:#deeee2;min-width:0;font-size:18px;padding:0}
+.v504-grid-host .v504-directions button:nth-child(1){grid-area:1/2}
+.v504-grid-host .v504-directions button:nth-child(2){grid-area:2/1}
+.v504-grid-host .v504-directions button:nth-child(3){grid-area:2/3}
+.v504-grid-host .v504-directions button:nth-child(4){grid-area:3/2}
+.v504-grid-host .v504-directions button:nth-child(5){grid-area:4/1/5/4;font-size:13px}
+.v504-grid-host .v504-digits button{min-width:0;min-height:34px;padding:2px;font-size:17px;background:#fff}
+.v504-grid-host .v486-save{margin:4px 0 0;min-height:40px;padding:6px}
+.v504-roll-pending{opacity:.7}
+.v504-collector-identity{display:grid;grid-template-columns:76px minmax(0,1fr);gap:7px;align-items:center}
+.v504-account-head{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:6px;align-items:center;background:#fff;padding:6px;border-radius:8px}
+.v504-account-head b{overflow-wrap:break-word;min-width:0}
+.v504-account-head small{font-size:11px;max-width:100px;text-align:right}
+.v504-account-head button{min-height:38px;padding:3px}
+.v504-account-other[hidden],.compact-term-panel[hidden]{display:none!important}
+.v504-account-other h3{font-size:15px;margin:7px 0}
+.v504-account-pager{display:flex;justify-content:flex-end;gap:5px}
+.v504-account-pager button{padding:3px 12px;min-height:32px}
+#v486TermProgress:empty,#v486FarmerProgress:empty{display:none!important}
+@media(max-width:720px){
+ .v504-grid-host .v486-milk-grid td button{height:32px}
+ .v504-grid-host .v504-milk-date{width:31px}.v504-grid-host .v504-milk-rate{width:38px}
+ .v504-grid-host .v486-milk-grid.v502-show-rates{min-width:284px}
+ .v504-grid-host .v486-grid-scroll{max-height:min(53dvh,var(--v486-available-grid,53dvh))}
+ .v504-grid-host .v486-grid-controls>button:first-child{min-height:33px;padding:3px 10px}
+ body:has(.v504-grid-editing) .mobile-nav,body:has(.v504-grid-editing) .farmer-bottom-nav{display:none!important}
+}
+@media(min-width:900px){
+ .v504-grid-host{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,29%);align-items:start}
+ .v504-grid-host .v486-grid-controls{grid-column:1/-1}
+ .v504-grid-host .v486-milk-grid.v502-show-rates{font-size:14px}
+ .v504-grid-host .v486-milk-grid td button{font-size:14px;height:39px}
+ .v504-grid-host .v504-milk-date{width:50px}.v504-grid-host .v504-milk-rate{width:65px}
+ .v504-grid-host .v486-milk-grid td.v486-rate{font-size:14px}
+ .v504-grid-host .v486-grid-scroll{max-height:67dvh}
+}
+.v504-roll-pending .v486-grid-scroll,.v504-roll-pending .v486-editor{visibility:hidden}
+.v504-progress-toggle{font-size:11px!important;min-height:30px!important;padding:3px 7px!important}

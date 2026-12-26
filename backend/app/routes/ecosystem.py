@@ -150,7 +150,7 @@ class CollectionIn(BaseModel):
     collection_date: date
     shift: Literal['morning', 'evening']
     milk_type: Literal['cow', 'buffalo'] = 'cow'
-    quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=1)
+    quantity_litres: Decimal = Field(gt=0, max_digits=8, decimal_places=1)
     collector_fat: Decimal | None = Field(None, gt=0, le=15, max_digits=6, decimal_places=1)
     collector_snf: Decimal | None = Field(None, gt=0, le=20, max_digits=6, decimal_places=1)
     client_request_id: UUID
@@ -240,7 +240,7 @@ def record_collection(body: CollectionIn, context: CollectRole, db: Session = De
 
 
 class CollectionCorrectionIn(BaseModel):
-    quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=1)
+    quantity_litres: Decimal = Field(gt=0, max_digits=8, decimal_places=1)
     expected_version: int = Field(ge=1)
     collector_fat: Decimal | None = Field(None, gt=0, le=15, max_digits=6, decimal_places=1)
     collector_snf: Decimal | None = Field(None, gt=0, le=20, max_digits=6, decimal_places=1)

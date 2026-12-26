@@ -1505,6 +1505,8 @@ class BankPayoutRow(Base):
     reference = Column(String(24), nullable=False, unique=True)
     details_encrypted = Column(Text, nullable=False)
     status = Column(String(20), nullable=False, default='GENERATED')
+    # Unverified owner-reported exception; never a bank failure or retry authorization.
+    owner_failed_at = Column(DateTime(timezone=True), nullable=True)
     utr = Column(String(120), nullable=True)
     reason = Column(String(255), nullable=True)
     previous_id = Column(Integer, ForeignKey('bank_payout_rows.id'), nullable=True, unique=True)

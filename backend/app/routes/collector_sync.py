@@ -38,7 +38,7 @@ class SyncItem(BaseModel):
     collection_date: date
     shift: Literal['morning', 'evening']
     milk_type: Literal['cow', 'buffalo']
-    quantity_litres: Decimal = Field(gt=0, le=200, max_digits=10, decimal_places=3)
+    quantity_litres: Decimal = Field(gt=0, max_digits=10, decimal_places=3)
     # Provisional readings; owner will confirm before pricing/settlement.
     collector_fat: Decimal | None = Field(None, gt=0, le=15, max_digits=6, decimal_places=3)
     collector_snf: Decimal | None = Field(None, gt=0, le=20, max_digits=6, decimal_places=3)
@@ -478,8 +478,8 @@ def quantity_warning(ctx: Collector, farmer_id: int, milk_type: Literal['cow', '
                      db: Session = Depends(get_db)):
     """Compatibility endpoint: advisory only; uses the same three-day rule."""
     require_farmer_access(db, ctx, farmer_id)
-    if quantity_litres <= 0 or quantity_litres > 200:
-        raise HTTPException(422, 'Quantity must be between 0 and 200 litres')
+    if not quantity_litres.is_finite() or quantity_litres <= 0:
+        raise HTTPException(422, 'Quantity must be positive')
     baselines = three_day_baselines(db, ctx.dairy.id, collection_date, [farmer_id], shift=shift)
     return warning_for(baselines.get((farmer_id, milk_type, shift)), quantity_litres)
 

@@ -46,3 +46,37 @@
  }
  root.DairyAIMilkDecimal=Object.freeze({normalize,finish,finalize,display:raw=>{if(raw==null||raw==='')return '—';const value=String(raw);const n=/^\d+\.\d+$/.test(value)?value.replace(/0+$/,'').replace(/\.$/,''):value;return finish(n);},valid:raw=>/^\d+(?:\.\d)?$/.test(String(raw))});
 })(typeof window!=='undefined'?window:globalThis);
+
+/* Shared native-keyboard safety net. This file is loaded on owner, collector,
+ * farmer, onboarding and admin pages. Existing register-specific focus
+ * handling runs first; only a field that is still outside the visible area
+ * is moved. The custom milk keypad (inputmode=none) owns its own layout. */
+(function(root){
+ 'use strict';
+ const doc=root.document;
+ if(!doc||!root.visualViewport||!root.requestAnimationFrame)return;
+ const vv=root.visualViewport,html=doc.documentElement;
+ let width=root.innerWidth,maximum=vv.height,frame=0;
+ const editable=el=>el?.matches?.('textarea:not([readonly]):not([disabled]),input:not([readonly]):not([disabled]):not([inputmode="none"]):not([type=hidden],[type=checkbox],[type=radio],[type=file],[type=button],[type=submit],[type=reset],[type=date],[type=time],[type=range],[type=color]),[contenteditable="true"]');
+ function update(){
+  if(root.innerWidth!==width){width=root.innerWidth;maximum=vv.height;}
+  maximum=Math.max(maximum,vv.height);
+  const input=doc.activeElement,mobile=root.matchMedia('(max-width: 900px) and (pointer: coarse)').matches;
+  const active=mobile&&Math.abs(vv.scale-1)<.03&&editable(input)&&maximum-vv.height>90;
+  html.classList.toggle('dai-native-keyboard',!!active);
+  if(!active){html.style.removeProperty('--dai-keyboard-visible');html.style.removeProperty('--dai-keyboard-occlusion');return;}
+  html.style.setProperty('--dai-keyboard-visible',Math.floor(vv.height)+'px');
+  html.style.setProperty('--dai-keyboard-occlusion',Math.max(0,Math.floor(html.clientHeight-vv.height-vv.offsetTop))+'px');
+  const top=vv.offsetTop,bottom=top+vv.height;
+  const rect=input.getBoundingClientRect();
+  // Scroll the nearest suitable container, including dialog or nested
+  // register, without triggering application input/change events.
+  if(rect.top<top+8||rect.bottom>bottom-12)input.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+ }
+ function schedule(){if(frame)return;frame=root.requestAnimationFrame(()=>{frame=0;update();});}
+ root.addEventListener('resize',schedule);
+ vv.addEventListener('resize',schedule);
+ vv.addEventListener('scroll',schedule);
+ doc.addEventListener('focusin',schedule);
+ doc.addEventListener('focusout',schedule);
+})(typeof window!=='undefined'?window:globalThis);

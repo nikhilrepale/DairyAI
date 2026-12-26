@@ -37,7 +37,7 @@ def milk_warnings(db, did, start, end):
         past = [v for days in (1, 2, 3) for v in history.get((*key, r.collection_date-timedelta(days=days)), [])]
         baseline = (sum(past)/3).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP) if len(past)==3 else None
         fields = quality_warnings(r.fat, r.snf)
-        if baseline is not None and abs(r.quantity_litres-baseline) >= THRESHOLD_LITRES:
+        if r.quantity_litres > 200 or (baseline is not None and abs(r.quantity_litres-baseline) >= THRESHOLD_LITRES):
             fields.append('litres')
         if fields:
             answer.append(dict(id=r.id, date=r.collection_date.isoformat(), shift=r.shift,

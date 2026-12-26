@@ -25,3 +25,18 @@
   outline:2px solid var(--dai-input-focus);
   outline-offset:1px;
 }
+/* Only during a measured native keyboard resize. Keep payment actions,
+   fields and dialogs scrollable, and restore normal chrome on dismissal. */
+@media(max-width:900px) and (pointer:coarse){
+  .dai-native-keyboard :is(.mobile-nav,.farmer-bottom-nav){display:none!important}
+  .dai-native-keyboard :is(dialog[open],.v486-dialog>section,.sheet,.dairyai-sheet-overlay>section){
+    max-height:calc(var(--dai-keyboard-visible,100dvh) - 12px)!important;
+    overflow-y:auto;
+    overscroll-behavior-y:contain;
+  }
+  .dai-native-keyboard :is(.v486-dialog,.overlay,.dairyai-sheet-overlay){bottom:var(--dai-keyboard-occlusion,0px)}
+  .dai-native-keyboard :is(input,textarea):focus{scroll-margin-block:12px}
+}
+@media(max-width:720px) and (pointer:coarse){
+  .dai-native-keyboard #dialog[open]:not(.owner-feed-keyboard){bottom:var(--dai-keyboard-occlusion,0px)}
+}

@@ -10,11 +10,18 @@ from openpyxl.cell import WriteOnlyCell
 from .banking import build_payment_xlsx, ICICI_HEADERS
 
 BANKS = {
-    'ICICI': ('ICIC', 'https://www.icici.bank.in/business-banking/cms/payment-solutions/bulk-payments/bizpay360'),
-    'AXIS': ('UTIB', 'https://www.axis.bank.in/corporate/neo-by-axis-bank/neo-for-corporates'),
+    'ICICI': ('ICIC', 'https://nextcbi.icici.bank.in/'),
+    'AXIS': ('UTIB', 'https://nfc.axis.bank.in/'),
     'SBI': ('SBIN', 'https://yonobusiness.sbi.bank.in/'),
     'HDFC': ('HDFC', 'https://corpssl.hdfc.bank.in/EnetSSL/'),
 }
+# Only fixed, official bank-owned HTTPS destinations; no arbitrary tenant URL,
+# query parameters containing payment data, app-package guesses or credentials.
+BANK_ALTERNATIVES = {'HDFC': 'https://corporatebanking.hdfc.bank.in/cbx/'}
+
+def bank_handoff(bank):
+    return {'portal': BANKS[bank][1], 'alternate_portal': BANK_ALTERNATIVES.get(bank)}
+
 MAX_ROWS = 2500
 MAX_SIZE = 2 * 1024 * 1024
 FIELDS = {'debit_account','name','account','ifsc','amount','payment_mode','mobile','reference','payment_date','code','blank'}

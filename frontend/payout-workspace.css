@@ -32,3 +32,70 @@
 .v502-payment-grid col.v502-name{width:clamp(110px,calc(100cqw - 152px),340px)}
 .v502-payment-grid .v502-payee span{font-weight:400}
 .v502-search [data-p-more]{white-space:nowrap}
+
+/* v503: compact, click-to-filter status cards and optional manual review.
+   Hidden inputs must stay hidden despite the general label/input styles. */
+.v501-payout [hidden]{display:none!important}
+.vp-status-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.vp-status-card{min-height:54px;min-width:0;padding:7px 5px;border:1px solid #d6e4da;border-radius:8px;background:#f2f6f3;color:#234e39;text-align:left;display:grid;gap:3px;cursor:pointer}
+.vp-status-card span{font-size:.72rem;overflow-wrap:normal;line-height:1.2}
+.vp-status-card strong{font-size:1.15rem;line-height:1.2}
+.vp-status-card.paid{background:#e5f2e9;color:#16633e}
+.vp-status-card.failed{background:#fcece8;color:#963b29}
+.vp-status-card.pending{background:#fcf4e3;color:#795911}
+.vp-status-card.manual{background:#f3f4f3;color:#45544e}
+.vp-status-card[aria-pressed=true]{outline:2px solid currentColor;outline-offset:-2px}
+.vp-file-name{font-size:.84rem;font-weight:600;overflow-wrap:anywhere}
+.vp-row-status[data-state=PAID]{color:#176948;font-weight:700}
+.vp-row-status[data-state=FAILED],.vp-row-status[data-state=OWNER_FAILED]{color:#963b29;font-weight:700}
+.vp-row-status[data-state=OWNER_CONFIRMED]{color:#405a4c}
+.v501-payout .vp-row-choice{display:flex;align-items:center;gap:6px;margin:4px 0;font-size:.75rem}
+.v501-payout .vp-row-choice input{width:auto;flex:none}
+.v501-payout [data-manual-tools]{display:grid;gap:7px}
+.vp-card .vp-portal{white-space:normal;overflow-wrap:anywhere;text-align:center;align-self:center}
+
+/* v504: actual three-column mobile register; expand in place, never widen the page.
+   Bank file order, masked values and the download formatter are unchanged. */
+.v502-payment-scroll{--v504-roll:32px;--v504-name:128px;--v504-amount:96px;overflow:auto;max-height:58dvh;scrollbar-width:thin;border-radius:5px;overscroll-behavior:contain}
+.v502-payment-scroll .v502-payment-grid{width:100%;min-width:100%;border-collapse:separate;border-spacing:0;font-size:13px;table-layout:fixed}
+.v502-payment-grid col.v502-roll{width:var(--v504-roll)}
+.v502-payment-grid col.v502-name{width:auto}
+.v502-payment-grid col.v502-amount{width:var(--v504-amount)}
+.v502-payment-scroll:not(.v504-expanded) :is(col.v502-extra,.v504-extra-cell){display:none}
+.v502-payment-scroll.v504-expanded .v502-payment-grid{width:max(100%,calc(var(--v504-roll) + var(--v504-name) + var(--v504-amount) + var(--v504-extra-width,0px)))}
+.v502-payment-scroll.v504-expanded col.v502-name{width:var(--v504-name)}
+.v502-payment-grid th,.v502-payment-grid td{padding:6px 4px;line-height:1.32;border:0;border-bottom:1px solid #dce7df;border-right:1px solid #dce7df;background:white}
+.v502-payment-grid th{font-size:11px;background:#deeee3;position:sticky;top:0;z-index:3}
+.v502-payment-grid th:nth-child(1),.v502-payment-grid td:nth-child(1){text-align:center;position:sticky;left:0}
+.v502-payment-grid th:nth-child(2),.v502-payment-grid td:nth-child(2){position:sticky;left:var(--v504-roll)}
+.v502-payment-grid td:nth-child(-n+2){z-index:2}
+.v502-payment-grid th:nth-child(-n+2){z-index:4}
+.v502-payment-grid tbody tr:nth-child(even) td{background:#f1f7f2}
+.v502-payment-grid tbody tr.v502-payment-warning td{background:#fff3d6}
+.v502-payment-grid tbody tr.vp-failed td{background:#ffe9e4}
+.v502-payment-grid td:nth-child(3){color:#176948}
+.v502-payment-grid .v502-payee{font-weight:600;overflow-wrap:anywhere;font-size:13px;line-height:1.35;min-height:26px}
+.v502-payment-grid small{font-size:10px;margin-top:2px}
+.v502-payment-grid tfoot td{background:#e3f1e7}
+.v502-payment-grid .v504-extra-cell{font-size:11px;overflow-wrap:anywhere}
+.v502-search,.v499-bank-tools{gap:5px;margin:3px 0;justify-content:flex-start;align-items:center;flex-wrap:nowrap}
+.v502-search input[data-p-search],.v499-bank-tools input{flex:0 1 108px;min-width:70px;width:108px!important;min-height:34px!important;height:34px;padding:4px 7px!important;font-size:14px}
+.v502-search .v504-columns,.v499-bank-tools .v504-columns{margin-left:auto;min-width:34px;width:34px;min-height:34px!important;height:34px;padding:2px!important;font-size:20px;line-height:1}
+.v504-columns[aria-pressed=true]{background:#dfefe4!important;border-color:#247050!important}
+.v502-total{padding:3px 2px;margin:0;font-size:13px}
+.v502-payment-toolbar{gap:5px;flex-wrap:nowrap}
+.v502-payment-toolbar h2{font-size:1rem;flex:1}
+.v502-payment-toolbar .btn{min-height:34px;padding:5px 8px}
+.v504-review-label{color:#815300;background:#fff3d6;border-radius:4px;padding:4px 5px;font-size:11px;white-space:nowrap}
+@media(max-width:390px){
+ .v502-payment-scroll{--v504-roll:29px;--v504-name:116px;--v504-amount:90px}
+ .v502-payment-grid th,.v502-payment-grid td{padding:5px 3px}
+ .v502-payment-grid .v502-payee,.v502-payment-grid td:nth-child(3){font-size:12px}
+}
+@media(min-width:721px){
+ .v502-payment-scroll{--v504-roll:45px;--v504-name:190px;--v504-amount:112px;max-height:67dvh}
+ .v502-payment-grid th,.v502-payment-grid td{padding:8px 6px;font-size:13px}
+ .v502-payment-grid th{font-size:12px}
+ .v502-payment-grid .v504-extra-cell{font-size:12px}
+ .v502-search input[data-p-search],.v499-bank-tools input{flex-basis:130px;width:130px!important}
+}
