@@ -48,10 +48,10 @@ test('fresh pre-v451 cache refreshes online but offline missing fields stay unkn
  assert.match(h.html(),/data-page="feed"[\s\S]*?<strong class="dai-metric-value">—<\/strong>[\s\S]*?Today’s sales/);
  assert.doesNotMatch(h.html(),/No sales today|v451-home-alerts/);
 });
-test('complete fresh cache avoids extra reads; a forced refresh loads new counts',async()=>{
+test('complete fresh cache is only a preview; authoritative counts refresh on navigation',async()=>{
  const h=harness({snapshot:{value:payload},data:{...payload,low_stock_count:0,pending_review_count:0}});
- await h.c.homePage();assert.equal(h.calls.length,0);assert.match(h.html(),/v451-home-alerts/);
- await h.c.homePage(true);assert.equal(h.calls.length,1);assert.doesNotMatch(h.html(),/v451-home-alerts/);
+ await h.c.homePage();assert.equal(h.calls.length,1);assert.doesNotMatch(h.html(),/v451-home-alerts/);
+ await h.c.homePage(true);assert.equal(h.calls.length,2);assert.doesNotMatch(h.html(),/v451-home-alerts/);
 });
 
 test('compact cards display familiar numerals, nonzero fractions and Marathi labels',async()=>{

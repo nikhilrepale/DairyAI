@@ -435,6 +435,7 @@ def shift_progress(ctx: Collector, collection_date: date, shift: Literal['mornin
                        'feed_sales': feed_by_farmer.get(farmer.id, []),
                        'entries': [{'id': r.id, 'milk_type': r.milk_type,
                                     'litres': str(r.quantity_litres), 'status': r.state,
+                                    'delivery_state': r.delivery_state, 'pending_review': bool(r.pending_review),
                                     'version': r.version,
                                     'volume_baseline': str(baselines[(r.farmer_id,r.milk_type,shift)]) if (r.farmer_id,r.milk_type,shift) in baselines else None,
                                     'created_at': r.created_at.isoformat() if r.created_at else None,

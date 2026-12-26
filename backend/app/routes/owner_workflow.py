@@ -115,24 +115,28 @@ def pending_days(ctx: Staff, start: date | None = None, end: date | None = None,
     c = V3MilkCollection
     query = db.query(c.collection_date, c.shift,
         func.sum(case((c.state == 'RECEIVED', 1), else_=0)),
+        func.count(c.id),
         func.sum(case((or_(and_(c.state == 'PRICED', c.delivery_state.in_(['READY','CHECK'])),and_(c.pending_review.isnot(None),cast(c.pending_review,String)!='null')), 1), else_=0)))
     query = query.filter(c.dairy_id == ctx.dairy.id, or_(c.state == 'RECEIVED',
         and_(c.state == 'PRICED', c.delivery_state.in_(['READY','CHECK'])), and_(c.pending_review.isnot(None),cast(c.pending_review,String)!='null')))
     if start is not None: query = query.filter(c.collection_date >= start)
     if end is not None: query = query.filter(c.collection_date <= end)
-    return {'days': [{'date': str(day), 'shift': shift, 'check': int(check or 0), 'ready': int(ready or 0)}
-        for day, shift, check, ready in query.group_by(c.collection_date, c.shift).order_by(c.collection_date, c.shift).all()]}
+    rows = query.group_by(c.collection_date, c.shift).order_by(c.collection_date, c.shift).all()
+    return {'total_pending': sum(int(total or 0) for _, _, _, total, _ in rows),
+            'days': [{'date': str(day), 'shift': shift, 'check': int(check or 0), 'ready': int(ready or 0)}
+                     for day, shift, check, total, ready in rows]}
 
 
 @router.get('/pending-entries')
 def pending_entries(ctx: Staff, start: date | None = None, end: date | None = None,
                     cursor: int | None = Query(None, ge=1), limit: int = Query(80, ge=1, le=100),
-                    db: Session = Depends(get_db)):
+                    db: Session = Depends(get_db), shift: Literal['morning','evening'] | None = None):
     c = V3MilkCollection
     base = db.query(c).filter(c.dairy_id == ctx.dairy.id, or_(c.state == 'RECEIVED',
         and_(c.state == 'PRICED', c.delivery_state.in_(['READY','CHECK'])), and_(c.pending_review.isnot(None),cast(c.pending_review,String)!='null')))
     if start: base = base.filter(c.collection_date >= start)
     if end: base = base.filter(c.collection_date <= end)
+    if shift: base = base.filter(c.shift == shift)
     total = base.count()
     qry = base.join(Customer, and_(Customer.id == c.farmer_id, Customer.dairy_id == ctx.dairy.id)).outerjoin(
         V3MilkQualityTest, and_(V3MilkQualityTest.collection_id == c.id, V3MilkQualityTest.dairy_id == ctx.dairy.id)).outerjoin(
@@ -334,6 +338,24 @@ def farmer_recent_window(farmer_id: int, ctx: Staff,
     return {'farmer_id': farmer_id, 'as_of': day.isoformat(),
             'last_three_days': [r for r in rows if r['date'] >= (day-timedelta(days=2)).isoformat()],
             'last_ten_days': rows}
+
+
+@router.get('/quantity-history')
+def quantity_history(ctx: Manager, collection_date: date,
+                     shift: Literal['morning', 'evening'], center_id: int,
+                     db: Session = Depends(get_db)):
+    """Recent same-centre quantities for immediate advisory checks, not pricing."""
+    _center(db, ctx.dairy.id, center_id)
+    c = V3MilkCollection
+    rows = db.query(c.farmer_id, c.collection_date, c.shift, c.milk_type,
+                    c.quantity_litres, c.state).filter(
+        c.dairy_id == ctx.dairy.id, c.center_id == center_id,
+        c.shift == shift, c.collection_date >= collection_date - timedelta(days=3),
+        c.collection_date < collection_date, c.state.in_(['RECEIVED', 'PRICED'])
+    ).all()
+    return {'rows': [{'farmer_id': fid, 'date': str(day), 'shift': sh,
+                      'milk_type': kind, 'litres': str(qty), 'state': state}
+                     for fid, day, sh, kind, qty, state in rows]}
 
 
 @router.get('/farmers/{farmer_id}/previous')

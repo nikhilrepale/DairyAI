@@ -459,3 +459,31 @@
 .collectorApp .v509-collector-farmer strong{flex:1;overflow-wrap:anywhere;text-align:left}
 .collectorApp #csRecent .v509-collector-recent{width:100%;max-width:100%}
 .collectorApp .v509-catalog-results button small{white-space:normal}
+
+/* v510 ledger rows stay aligned on small phones, even above the keypad. */
+.collectorApp .v510-collector-ledger{border:1px solid #d7e5da;border-radius:5px;overflow:hidden;min-width:0}
+.collectorApp .v510-collector-row,.collectorApp #csRecent .v510-collector-row{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(0,.9fr) minmax(0,.6fr) minmax(0,.6fr) minmax(0,1fr) minmax(0,1.3fr) 23px!important;gap:0;width:100%;align-items:stretch;padding:0;min-height:34px;border:0;border-radius:0;text-align:right;background:white;color:#234c3a;font-size:11px;font-variant-numeric:tabular-nums}
+.collectorApp .v510-collector-row>*{min-width:0;padding:4px 2px;border-bottom:1px solid #dfe9e1;border-right:1px solid #dfe9e1;overflow-wrap:anywhere;align-content:center}
+.collectorApp .v510-collector-row>*:first-child{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.collectorApp .v510-collector-row>*:last-child{border-right:0;text-align:center}
+.collectorApp .v510-collector-row:nth-child(odd){background:#eff6ef}
+.collectorApp .v510-collector-row.v510-collector-head{background:#e2eee5;min-height:25px;font-weight:700}
+.collectorApp .v510-tick{font-size:14px;color:#64776b;font-weight:700;white-space:nowrap}
+.collectorApp .v510-tick.sent{color:#1c7d55}
+.collectorApp .v510-tick.double i{font-style:normal;display:inline-block}
+.collectorApp .v510-tick.double i+i{margin-left:-7px}
+@media(min-width:850px){.collectorApp .v510-collector-row,.collectorApp #csRecent .v510-collector-row{font-size:13px;min-height:39px}}
+
+/* v510 ledger rows stay aligned on small phones, even above the keypad. */
+.collectorApp .v510-collector-ledger{border:1px solid #d7e5da;border-radius:5px;overflow:hidden;min-width:0}
+.collectorApp .v510-collector-row,.collectorApp #csRecent .v510-collector-row{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(0,.9fr) minmax(0,.6fr) minmax(0,.6fr) minmax(0,1fr) minmax(0,1.3fr) 23px!important;gap:0;width:100%;align-items:stretch;padding:0;min-height:34px;border:0;border-radius:0;text-align:right;background:white;color:#234c3a;font-size:11px;font-variant-numeric:tabular-nums}
+.collectorApp .v510-collector-row>*{min-width:0;padding:4px 2px;border-bottom:1px solid #dfe9e1;border-right:1px solid #dfe9e1;overflow-wrap:anywhere;align-content:center}
+.collectorApp .v510-collector-row>*:first-child{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.collectorApp .v510-collector-row>*:last-child{border-right:0;text-align:center}
+.collectorApp .v510-collector-row:nth-child(odd){background:#eff6ef}
+.collectorApp .v510-collector-row.v510-collector-head{background:#e2eee5;min-height:25px;font-weight:700}
+.collectorApp .v510-tick{font-size:14px;color:#64776b;font-weight:700;white-space:nowrap}
+.collectorApp .v510-tick.sent{color:#1c7d55}
+.collectorApp .v510-tick.double i{font-style:normal;display:inline-block}
+.collectorApp .v510-tick.double i+i{margin-left:-7px}
+@media(min-width:850px){.collectorApp .v510-collector-row,.collectorApp #csRecent .v510-collector-row{font-size:13px;min-height:39px}}

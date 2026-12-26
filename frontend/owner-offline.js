@@ -72,15 +72,25 @@
           if(entry.id&&entry.milk_type&&milkIdentity(entry))store.put({key:'milk-known|'+scope+'|'+milkIdentity(entry),entry,savedAt:Date.now()});
         }
       }
-      const request = store.getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
-      request.onsuccess = () => {
-        const essential = r => ['/api/customers','/api/v3/centers','/api/feed/products','/api/v3/banks/directory','/api/v2/milk-sales/buyers'].includes(r.path);
-        const records = request.result.sort((a, b) => Number(essential(b))-Number(essential(a)) || b.savedAt - a.savedAt);
-        let used = 0;
-        records.forEach((record, index) => {
-          used += record.bytes || 0;
-          if (index >= MAX_RECORDS || used > MAX_SCOPE_BYTES) store.delete(record.key);
-        });
+      // Maintain lightweight metadata so every small GET does not clone up
+      // to 20 MB of cached invoices into memory. One migration read on upgrade.
+      const indexKey='read-meta|'+scope,index=store.get(indexKey);
+      const prune=records=>{
+        const fresh={key:keyFor(scope,path),path,bytes,savedAt:Date.now()};
+        const essential=r=>['/api/customers','/api/v3/centers','/api/feed/products','/api/v3/banks/directory','/api/v2/milk-sales/buyers'].includes(r.path);
+        const sorted=[...records.filter(r=>r.key!==fresh.key),fresh].sort((a,b)=>Number(essential(b))-Number(essential(a))||b.savedAt-a.savedAt);
+        let used=0;const retained=[];
+        sorted.forEach((r,i)=>{used+=r.bytes||0;if(i>=MAX_RECORDS||used>MAX_SCOPE_BYTES)store.delete(r.key);else retained.push({key:r.key,path:r.path,bytes:r.bytes,savedAt:r.savedAt});});
+        store.put({key:indexKey,records:retained});
+      };
+      index.onsuccess=()=>{
+        const keys=store.getAllKeys(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+        keys.onsuccess=()=>{
+          const meta=index.result?.records;
+          const expected=new Set([...(meta||[]).map(r=>r.key),keyFor(scope,path)]);
+          if(meta&&keys.result.length===expected.size&&keys.result.every(k=>expected.has(k)))prune(meta);
+          else{const records=store.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));records.onsuccess=()=>prune(records.result);}
+        };
       };
       };
       transaction.oncomplete = () => resolve(saved);
@@ -168,6 +178,7 @@
     return new Promise((resolve, reject) => {
       const transaction = database.transaction(STORE, 'readwrite');
       const store = transaction.objectStore(STORE);
+      store.delete('read-meta|'+scope);warmedMilkScopes.delete(scope);
       const rev=store.get('revision|'+scope);
       rev.onsuccess=()=>store.put({key:'revision|'+scope,revision:(rev.result?.revision||0)+1});
       const request = store.getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
@@ -231,10 +242,10 @@
         const tx=database.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);
         const prefix='read|'+scope+'|',req=store.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));
         const ackPrefix='ack|'+scope+'|',acks=store.getAll(IDBKeyRange.bound(ackPrefix,ackPrefix+'\uffff'));
-        acks.onsuccess=()=>{for(const ack of acks.result){const entry={...ack.operation?.body,...ack.record};if(entry.milk_type&&milkIdentity(entry)){const key='milk-known|'+scope+'|'+milkIdentity(entry),existing=store.get(key);existing.onsuccess=()=>{if(!existing.result)store.put({key,entry,savedAt:ack.savedAt});};}}};
+        acks.onsuccess=()=>{for(const ack of acks.result){const entry={...ack.operation?.body,...ack.record};if(entry.state==='CANCELLED'||entry.cancelled)continue;if(entry.milk_type&&milkIdentity(entry)){const key='milk-known|'+scope+'|'+milkIdentity(entry),existing=store.get(key);existing.onsuccess=()=>{if(!existing.result)store.put({key,entry,savedAt:ack.savedAt});};}}};
         req.onsuccess=()=>{
           for(const snapshot of req.result.sort((a,b)=>a.savedAt-b.savedAt)){
-            if(!/^\/api\/v3\/owner\/(workflow|term-ledger)\//.test(snapshot.path))continue;
+            if(snapshot.dirty||!/^\/api\/v3\/owner\/(workflow|term-ledger)\//.test(snapshot.path))continue;
             const value=snapshot.value;
             for(const entry of [...(Array.isArray(value?.rows)?value.rows:[]),...(value?.entry?[value.entry]:[])]){
               if(entry.id&&entry.milk_type&&milkIdentity(entry)){
@@ -259,13 +270,38 @@
       tx.oncomplete=()=>resolve(found);tx.onerror=tx.onabort=()=>reject(tx.error||Error('Milk lookup failed'));
     });
   }
-  async function rememberMilk(scope,body,entry){
-    if(!entry||!milkIdentity(body))return;
+  // Authoritative absence is a tombstone, not a missing cache entry. A
+  // legacy snapshot or receipt must never resurrect a deleted collection.
+  async function rememberMilk(scope,body,entry,expectedRevision){
+    if(!milkIdentity(body))return;
     const database=await db();
     return new Promise((resolve,reject)=>{
-      const tx=database.transaction(STORE,'readwrite');
-      tx.objectStore(STORE).put({key:'milk-known|'+scope+'|'+milkIdentity(body),entry,savedAt:Date.now()});
+      const tx=database.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);
+      const check=store.get('revision|'+scope);
+      check.onsuccess=()=>{
+        if(expectedRevision!==undefined&&(check.result?.revision||0)!==expectedRevision)return;
+        store.put({key:'milk-known|'+scope+'|'+milkIdentity(body),entry:entry||null,savedAt:Date.now()});
+      };
       tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||Error('Milk cache failed'));
+    });
+  }
+  async function forgetMilkById(scope,id){
+    if(!scope||!id)return;
+    await warmMilkIndex(scope);
+    const database=await db();
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);
+      const version=store.get('revision|'+scope);
+      version.onsuccess=()=>store.put({key:'revision|'+scope,revision:(version.result?.revision||0)+1});
+      for(const kind of ['milk-known','ack']){
+        const prefix=kind+'|'+scope+'|',req=store.openCursor(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+        req.onsuccess=()=>{const cur=req.result;if(!cur)return;const item=cur.value;
+          if(Number((kind==='ack'?item.record:item.entry)?.id)===Number(id)){
+            if(kind==='ack')cur.delete();else cur.update({...item,entry:null,savedAt:Date.now()});
+          }cur.continue();
+        };
+      }
+      tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||Error('Milk cache invalidation failed'));
     });
   }
   async function enqueueMilk(scope,operation,draftKey){
@@ -325,7 +361,7 @@
       for(const {operation,record} of acknowledgements){
         // Do not retain retry metadata or unnecessary payload fields.
         store.put({key:prefix+operation.id,operation:{id:operation.id,body:operation.body},record,savedAt:Date.now()});
-        if(record?.id&&milkIdentity({...operation.body,...record}))store.put({key:'milk-known|'+scope+'|'+milkIdentity({...operation.body,...record}),entry:{...operation.body,...record},savedAt:Date.now()});
+        if(record?.id&&milkIdentity({...operation.body,...record}))store.put({key:'milk-known|'+scope+'|'+milkIdentity({...operation.body,...record}),entry:record.state==='CANCELLED'||record.cancelled?null:{...operation.body,...record},savedAt:Date.now()});
         store.delete('outbox|'+scope+'|'+operation.id);
       }
       const req=store.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));
@@ -443,5 +479,5 @@
   async function askForDurableStorage(){
     return navigator.storage?.persist ? !!(await navigator.storage.persist()) : false;
   }
-  window.DairyAIOwnerOffline = Object.freeze({get, getSnapshot, revision, put, affectsRead, invalidateWrite, invalidateFinancial, queueAcknowledgeMany, queueAndAcks, ackRetire, getSession, putSession, clearScope, clearSession, queueWrite, enqueueMilk, findMilk, rememberMilk, queueList, queueRemove, draftWrite, draftList, withSyncLock, pendingSnapshot, archivePending, retryPending, restoreDraft, recoverySnapshot, askForDurableStorage});
+  window.DairyAIOwnerOffline = Object.freeze({get, getSnapshot, revision, put, affectsRead, invalidateWrite, invalidateFinancial, queueAcknowledgeMany, queueAndAcks, ackRetire, getSession, putSession, clearScope, clearSession, queueWrite, enqueueMilk, findMilk, rememberMilk, forgetMilkById, queueList, queueRemove, draftWrite, draftList, withSyncLock, pendingSnapshot, archivePending, retryPending, restoreDraft, recoverySnapshot, askForDurableStorage});
 })();

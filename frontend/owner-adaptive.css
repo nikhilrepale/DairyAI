@@ -2441,3 +2441,159 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell .v509-feed-workspace .v509-catalog-dialog[open] .v509-catalog-results button{font-size:12px}
 @media(min-width:1000px){#shell .v509-feed-workspace :is(#feedQuickForm,#stockQuickForm){max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}#shell .v509-feed-workspace .v509-product-field{grid-column:1/-1}#shell .v509-feed-workspace .v509-quantity-line{grid-column:1}#shell .v509-feed-workspace #feedQuickForm>.dai-register-action{grid-column:2;align-self:end;justify-self:stretch;width:100%}}
 @media(max-width:720px){#shell .v509-feed-workspace{padding:7px!important}#shell :is(#feedQuickForm,#stockQuickForm){gap:5px}#shell.owner-register-form-edit .v509-feed-header{display:none}#shell.owner-register-form-edit .v509-feed-workspace .v509-picker .v500-product-chips button{min-height:34px!important}#shell .v509-feed-workspace .v509-stock-fields input{min-width:0;font-size:15px}#shell .v509-feed-workspace .v509-quantity-line input{min-width:0}#shell .v509-feed-workspace .v509-farmer-inline{grid-template-columns:76px minmax(0,1fr)}}
+
+/* v510 compact milk ledgers: shared column positions, no wrap on numbers. */
+#shell .v510-ledger{width:100%;min-width:0;border:1px solid #d7e5da;border-radius:6px;overflow:hidden}
+#shell .v510-ledger-row{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,1fr) minmax(0,1.45fr) minmax(22px,.45fr);align-items:stretch;gap:0;width:100%;border:0;border-radius:0;padding:0;text-align:right;background:white;color:#234c3a;font-size:12px;min-height:38px;line-height:1.25}
+#shell .v510-ledger-row>*{min-width:0;border-right:1px solid #e1ebe3;border-bottom:1px solid #e1ebe3;padding:5px 3px;align-content:center;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#shell .v510-ledger-row>*:first-child{text-align:left}
+#shell .v510-ledger-row>*:last-child{text-align:center;border-right:0}
+#shell .v510-ledger-row:last-child>*{border-bottom:0}
+#shell .v510-ledger-head{background:#e4f0e8;min-height:25px;font-weight:700;font-size:11px}
+#shell .v510-ledger-row:nth-child(odd):not(.v510-ledger-head){background:#f3f7f3}
+#shell .v510-ledger-row.v486-amber{background:#fff3d8!important}
+#shell .v510-person b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#shell .v510-short{display:none}
+#shell .v510-full{display:inline}
+#shell .v510-status{color:#687c70;font-size:15px;font-weight:700;white-space:nowrap}
+#shell .v510-status.sent{color:#1c7d55}
+#shell .v510-status.double i{font-style:normal;display:inline-block}
+#shell .v510-status.double i+i{margin-left:-7px}
+#shell .v510-review-person{color:inherit;font:inherit;text-align:left;background:none;border:0;border-radius:0;padding:5px 3px}
+#shell .v510-review-person small{display:block;font-size:10px;color:#60756a;line-height:1.25}
+#shell .v510-approve{align-self:center;justify-self:center;background:#186b4d;color:white;border:0;border-radius:5px;min-width:24px;min-height:32px;padding:4px;font-size:18px}
+#shell .v510-day-header{grid-column:1/-1;display:grid;grid-template-columns:35px 32px minmax(0,1fr) 32px;gap:4px;align-items:center}
+#shell .v510-day-header button{height:36px;border:1px solid #dce8de;background:#f6faf6;color:#1c664a;border-radius:5px;font-size:17px;padding:0;min-width:0;min-height:0}
+#shell .v510-day-header input{height:36px;min-height:0;width:100%;padding:3px 6px;text-align:center;font-size:14px}
+#shell .v510-day-header button:disabled{opacity:.35}
+#shell .entry-shifts.v510-shifts{grid-template-columns:repeat(2,minmax(0,1fr));grid-column:1/-1}
+#shell .review-register .workflow-table{table-layout:fixed;min-width:0!important;width:100%;border-collapse:collapse}
+#shell .review-register .workflow-table :is(th,td){border:1px solid #dce8df;padding:4px 3px;vertical-align:middle;font-variant-numeric:tabular-nums;text-align:center;line-height:1.25}
+#shell .review-register .workflow-table :is(th,td):first-child{width:29%;text-align:left}
+#shell .review-register .workflow-table :is(th,td):nth-child(2){width:12%}
+#shell .review-register .workflow-table :is(th,td):nth-child(3),#shell .review-register .workflow-table :is(th,td):nth-child(4){width:10%}
+#shell .review-register .workflow-table :is(th,td):nth-child(5){width:13%}
+#shell .review-register .workflow-table :is(th,td):nth-child(6){width:17%;display:table-cell}
+#shell .review-register .workflow-table :is(th,td):nth-child(7){width:9%}
+#shell .review-register .workflow-table input[data-cell]{min-width:0;width:100%;min-height:34px;height:34px;border:1px solid transparent;background:transparent;padding:2px;font-size:13px;text-align:center}
+#shell .review-register .workflow-table input[data-cell]:focus{border-color:#318865;background:white}
+#shell .review-register .workflow-table .review-person{display:inline;color:#234c3a;padding:0;min-height:0;font-size:inherit;line-height:inherit;text-align:left;width:auto;max-width:100%}
+#shell .review-register .workflow-table .namecell .v486-delete{display:none}
+#shell .review-register .workflow-table tr:focus-within .v486-delete,#shell .review-register .workflow-table tr.review-active-row .v486-delete{display:inline-flex}
+#shell .review-register .workflow-table .namecell .review-context-row{display:block;font-size:10px;line-height:1.25}
+#shell .review-register .workflow-table .milk-money-cell strong{font-size:inherit}
+#shell .review-register .workflow-table td:last-child .btn{min-width:0;min-height:32px;width:100%;padding:3px;border-radius:4px}
+#shell .review-register .workflow-table .workflow-volume-hint{display:none}
+#shell .review-register .workflow-table tr:focus-within .workflow-volume-hint:not([hidden]){display:block}
+#shell :is(#quickMilkForm,#milkSaleForm)>.dai-register-action{position:sticky;bottom:0;z-index:6;background:white;padding:4px 0}
+#shell .v510-recent .v510-ledger-row{min-height:34px}
+#shell .v510-recent .v510-ledger-head{min-height:25px}
+@media(max-width:720px){
+ #shell .v510-ledger-row{font-size:11px;grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.6fr) minmax(0,.6fr) minmax(0,1fr) minmax(0,1.35fr) 23px}
+ #shell .v510-ledger-row>*{padding:4px 2px}
+ #shell .v510-short{display:inline!important}#shell .v510-full{display:none!important}
+ #shell .review-register .workflow-table :is(th,td){font-size:11px;white-space:normal}
+ #shell .review-register .workflow-table input[data-cell]{font-size:12px}
+ #shell .review-register .workflow-table .review-context-row{font-size:9px}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:first-child{display:block;grid-column:1/-1}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:nth-child(2){grid-column:auto}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:nth-child(5),#shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:nth-child(6),#shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:nth-child(7){grid-column:auto}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:nth-child(n+2):nth-child(-n+4)::before{display:block;content:attr(data-review-label)}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row input[data-cell]{height:42px;font-size:16px}
+ #shell.owner-register-form-edit .v510-day-header{display:none}
+}
+@media(max-width:720px){
+ #shell #quickMilkForm>.entry-shifts.v510-shifts,#shell #milkSaleForm>.entry-shifts.v510-shifts{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #shell.owner-register-tight .v510-recent .v510-ledger-row:not(.v510-ledger-head):not(:last-child){display:none}
+ #shell.owner-register-tiny .v510-recent .v510-ledger-head{display:none}
+ #shell #ownerSyncStatus:not([data-sync-critical="true"]){font-size:11px;padding:3px 6px}
+}
+#shell .v510-review-count{display:flex;justify-content:space-between;align-items:center;gap:6px}
+#shell .v510-review-count h3{margin:4px 0;font-size:14px}
+#shell .v510-review-count button{min-height:32px;padding:4px 8px;font-size:12px}
+#shell .v510-sale-term{display:flex;align-items:center;gap:6px}
+#shell .v510-sale-term input{width:16px;height:16px;min-height:0}
+#shell .v510-review-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:4px;margin-bottom:5px}
+#shell .v510-review-filters .v510-day-header{grid-column:1/-1}
+#shell .v510-review-filters label{display:flex;align-items:center;gap:5px;font-size:12px}
+#shell .v510-review-filters input[type=checkbox]{width:16px;height:16px;min-height:0}
+#shell .v510-review-filters select{min-height:30px;height:30px;font-size:12px;padding:3px}
+#shell.owner-review-edit .v510-review-filters{display:none}
+
+/* v510 compact milk ledgers: shared column positions, no wrap on numbers. */
+#shell .v510-ledger{width:100%;min-width:0;border:1px solid #d7e5da;border-radius:6px;overflow:hidden}
+#shell .v510-ledger-row{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,1fr) minmax(0,1.45fr) minmax(22px,.45fr);align-items:stretch;gap:0;width:100%;border:0;border-radius:0;padding:0;text-align:right;background:white;color:#234c3a;font-size:12px;min-height:38px;line-height:1.25}
+#shell .v510-ledger-row>*{min-width:0;border-right:1px solid #e1ebe3;border-bottom:1px solid #e1ebe3;padding:5px 3px;align-content:center;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#shell .v510-ledger-row>*:first-child{text-align:left}
+#shell .v510-ledger-row>*:last-child{text-align:center;border-right:0}
+#shell .v510-ledger-row:last-child>*{border-bottom:0}
+#shell .v510-ledger-head{background:#e4f0e8;min-height:25px;font-weight:700;font-size:11px}
+#shell .v510-ledger-row:nth-child(odd):not(.v510-ledger-head){background:#f3f7f3}
+#shell .v510-ledger-row.v486-amber{background:#fff3d8!important}
+#shell .v510-person b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#shell .v510-short{display:none}
+#shell .v510-full{display:inline}
+#shell .v510-status{color:#687c70;font-size:15px;font-weight:700;white-space:nowrap}
+#shell .v510-status.sent{color:#1c7d55}
+#shell .v510-status.double i{font-style:normal;display:inline-block}
+#shell .v510-status.double i+i{margin-left:-7px}
+#shell .v510-review-person{color:inherit;font:inherit;text-align:left;background:none;border:0;border-radius:0;padding:5px 3px}
+#shell .v510-review-person small{display:block;font-size:10px;color:#60756a;line-height:1.25}
+#shell .v510-approve{align-self:center;justify-self:center;background:#186b4d;color:white;border:0;border-radius:5px;min-width:24px;min-height:32px;padding:4px;font-size:18px}
+#shell .v510-day-header{grid-column:1/-1;display:grid;grid-template-columns:35px 32px minmax(0,1fr) 32px;gap:4px;align-items:center}
+#shell .v510-day-header button{height:36px;border:1px solid #dce8de;background:#f6faf6;color:#1c664a;border-radius:5px;font-size:17px;padding:0;min-width:0;min-height:0}
+#shell .v510-day-header input{height:36px;min-height:0;width:100%;padding:3px 6px;text-align:center;font-size:14px}
+#shell .v510-day-header button:disabled{opacity:.35}
+#shell .entry-shifts.v510-shifts{grid-template-columns:repeat(2,minmax(0,1fr));grid-column:1/-1}
+#shell .review-register .workflow-table{table-layout:fixed;min-width:0!important;width:100%;border-collapse:collapse}
+#shell .review-register .workflow-table :is(th,td){border:1px solid #dce8df;padding:4px 3px;vertical-align:middle;font-variant-numeric:tabular-nums;text-align:center;line-height:1.25}
+#shell .review-register .workflow-table :is(th,td):first-child{width:29%;text-align:left}
+#shell .review-register .workflow-table :is(th,td):nth-child(2){width:12%}
+#shell .review-register .workflow-table :is(th,td):nth-child(3),#shell .review-register .workflow-table :is(th,td):nth-child(4){width:10%}
+#shell .review-register .workflow-table :is(th,td):nth-child(5){width:13%}
+#shell .review-register .workflow-table :is(th,td):nth-child(6){width:17%;display:table-cell}
+#shell .review-register .workflow-table :is(th,td):nth-child(7){width:9%}
+#shell .review-register .workflow-table input[data-cell]{min-width:0;width:100%;min-height:34px;height:34px;border:1px solid transparent;background:transparent;padding:2px;font-size:13px;text-align:center}
+#shell .review-register .workflow-table input[data-cell]:focus{border-color:#318865;background:white}
+#shell .review-register .workflow-table .review-person{display:inline;color:#234c3a;padding:0;min-height:0;font-size:inherit;line-height:inherit;text-align:left;width:auto;max-width:100%}
+#shell .review-register .workflow-table .namecell .v486-delete{display:none}
+#shell .review-register .workflow-table tr:focus-within .v486-delete,#shell .review-register .workflow-table tr.review-active-row .v486-delete{display:inline-flex}
+#shell .review-register .workflow-table .namecell .review-context-row{display:block;font-size:10px;line-height:1.25}
+#shell .review-register .workflow-table .milk-money-cell strong{font-size:inherit}
+#shell .review-register .workflow-table td:last-child .btn{min-width:0;min-height:32px;width:100%;padding:3px;border-radius:4px}
+#shell .review-register .workflow-table .workflow-volume-hint{display:none}
+#shell .review-register .workflow-table tr:focus-within .workflow-volume-hint:not([hidden]){display:block}
+#shell :is(#quickMilkForm,#milkSaleForm)>.dai-register-action{position:sticky;bottom:0;z-index:6;background:white;padding:4px 0}
+#shell .v510-recent .v510-ledger-row{min-height:34px}
+#shell .v510-recent .v510-ledger-head{min-height:25px}
+@media(max-width:720px){
+ #shell .v510-ledger-row{font-size:11px;grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.6fr) minmax(0,.6fr) minmax(0,1fr) minmax(0,1.35fr) 23px}
+ #shell .v510-ledger-row>*{padding:4px 2px}
+ #shell .v510-short{display:inline!important}#shell .v510-full{display:none!important}
+ #shell .review-register .workflow-table :is(th,td){font-size:11px;white-space:normal}
+ #shell .review-register .workflow-table input[data-cell]{font-size:12px}
+ #shell .review-register .workflow-table .review-context-row{font-size:9px}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:first-child{display:block;grid-column:1/-1}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:nth-child(2){grid-column:auto}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:nth-child(5),#shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:nth-child(6),#shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:nth-child(7){grid-column:auto}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row td:nth-child(n+2):nth-child(-n+4)::before{display:block;content:attr(data-review-label)}
+ #shell.owner-review-edit .review-register .workflow-table tr.review-active-row input[data-cell]{height:42px;font-size:16px}
+ #shell.owner-register-form-edit .v510-day-header{display:none}
+}
+@media(max-width:720px){
+ #shell #quickMilkForm>.entry-shifts.v510-shifts,#shell #milkSaleForm>.entry-shifts.v510-shifts{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #shell.owner-register-tight .v510-recent .v510-ledger-row:not(.v510-ledger-head):not(:last-child){display:none}
+ #shell.owner-register-tiny .v510-recent .v510-ledger-head{display:none}
+ #shell #ownerSyncStatus:not([data-sync-critical="true"]){font-size:11px;padding:3px 6px}
+}
+#shell .v510-review-count{display:flex;justify-content:space-between;align-items:center;gap:6px}
+#shell .v510-review-count h3{margin:4px 0;font-size:14px}
+#shell .v510-review-count button{min-height:32px;padding:4px 8px;font-size:12px}
+#shell .v510-sale-term{display:flex;align-items:center;gap:6px}
+#shell .v510-sale-term input{width:16px;height:16px;min-height:0}
+#shell .v510-review-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:4px;margin-bottom:5px}
+#shell .v510-review-filters .v510-day-header{grid-column:1/-1}
+#shell .v510-review-filters label{display:flex;align-items:center;gap:5px;font-size:12px}
+#shell .v510-review-filters input[type=checkbox]{width:16px;height:16px;min-height:0}
+#shell .v510-review-filters select{min-height:30px;height:30px;font-size:12px;padding:3px}
+#shell.owner-review-edit .v510-review-filters{display:none}

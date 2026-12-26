@@ -19,11 +19,11 @@ test('quality auto decimal, single fractional digit, Devanagari and deliberate e
  assert.equal(f('35','3','insertText',15),'3.5');
  assert.equal(f('10.5','','insertFromPaste',15),'10.5');
 });
-test('amount and per litre rate fit one cell and estimate is marked',()=>{
+test('amount and per litre rate have separate review columns and estimate is marked',()=>{
  assert.match(evaluate("milkPreviewText(40,940,true)"),/<strong>₹940<\/strong><small>₹40\/लि\. · ~<\/small>/);
  assert.equal(evaluate("milkPreviewText(null,null)"),'—');
  assert.match(app,/data-term-price/);
- assert.match(app,/data-review-amount=.*data-review-rate=/);
+ assert.match(app,/data-review-rate=.*<\/td><td[^>]*milk-money-cell.*data-review-amount=/);
 });
 test('keyboard chain, visible milk inputs and save return to roll',()=>{
  assert.match(app,/nextField=\{quickRoll:'quickLitres',quickLitres:'quickFat',quickFat:'quickSnf'\}/);
@@ -55,11 +55,11 @@ test('previous lookups ignore superseded farmer responses and deduplicate focus'
  const host={isConnected:true,hidden:true,textContent:''};
  const c=vm.createContext({t:(_mr,en)=>en,milkDecimal:context.milkDecimal,quickFarmer:()=>farmer,$:q=>q==='#quickPrevious'?host:null,
  state:{entryDay:'2026-12-21',entryShift:'morning'},ownerOfflineScope:()=> 'tenant',navigator:{onLine:true},
- defaultMilkType:()=> 'cow',qs:obj=>new URLSearchParams(obj).toString(),setTimeout,clearTimeout,
+ v510QuickHistory:new Map(),termUI:{scope:'tenant',rows:[]},v510HistoryPath:()=> 'history',ownerSnapshot:async()=>undefined,v510MilkBaseline:()=>null,defaultMilkType:()=> 'cow',qs:obj=>new URLSearchParams(obj).toString(),setTimeout,clearTimeout,
  api:url=>new Promise(resolve=>requests.push({url,resolve}))});
  vm.runInContext(app.slice(app.indexOf('let quickBaseline'),app.indexOf('function quickPrice()'))+app.slice(app.indexOf('function workflowVague'),app.indexOf('function workflowVolumeBlur')),c);
- c.quickPrevious(true);c.quickPrevious(true);assert.equal(requests.length,1);
- farmer={id:2};c.quickPrevious(true);assert.equal(requests.length,2);
+ c.quickPrevious(true);c.quickPrevious(true);await new Promise(setImmediate);assert.equal(requests.length,1);
+ farmer={id:2};c.quickPrevious(true);await new Promise(setImmediate);assert.equal(requests.length,2);
  const entry={date:'2026-12-20',shift:'morning',litres:'5',fat:'3.5',snf:'8.5'};
  requests[1].resolve({entry});await new Promise(resolve=>setImmediate(resolve));
  requests[0].resolve({entry:{...entry,litres:'99'}});await new Promise(resolve=>setImmediate(resolve));

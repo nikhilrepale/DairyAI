@@ -22,15 +22,15 @@ test('new manual v2 envelope preserves declared intent and old rows remain v1',(
 test('all review pages are sent in one action, dirty and stale revisions are left pending',async()=>{
  let calls=[],confirmText='',reloads=0;
  const row=(id,version=1)=>({id,version,litres:8,fat:3.5,snf:8.5});
- const shown=[row(1),row(2),row(3)],all=[...shown.slice(0,2),row(3,2),...Array.from({length:85},(_,i)=>row(i+4))];
+ const shown=[row(1),row(2),row(3)],all=[...shown.slice(0,2),row(3,2),...Array.from({length:85},(_,i)=>row(i+4)),{...row(89),litres:55,volume_baseline:5}];
  const toolbar={disabled:false,isConnected:true};
  const ctx=vm.createContext({state:{page:'check',workflowSeq:1,workflowRows:shown,pendingReviewCount:all.length},navigator:{onLine:true},ownerOfflineScope:()=> 'tenant',
   $:s=>s.includes('toolbar')?toolbar:s.includes('data-workflow-row')?{querySelector:q=>({value:q.includes('litres')?(s.includes('"2"')?9:8):q.includes('fat')?3.5:8.5}),remove(){}}:null,$$:()=>[],
-  t:(_m,en)=>en,pendingPath:cursor=>'pending'+(cursor||''),api:async p=>p==='pending'?{rows:all.slice(0,80),next_cursor:80}:{rows:all.slice(80),next_cursor:null},
+  workflowVague:(row,qty)=>row.volume_baseline!=null&&Math.abs(qty-row.volume_baseline)>=10,DairyAIRegister486:{quality:()=>false},t:(_m,en)=>en,pendingPath:cursor=>'pending'+(cursor||''),api:async p=>p==='pending'?{rows:all.slice(0,80),next_cursor:80}:{rows:all.slice(80),next_cursor:null},
   post:async(p,b)=>{calls.push(b.entries);return {confirmed_ids:Object.keys(b.entries).map(Number),skipped_ids:[]};},confirm:s=>{confirmText=s;return true;},toast(){},updatePendingBadge(){},schedulePendingRefresh(){reloads++;}});
  vm.runInContext(extract('async function sendEligibleReview()','// Shared spreadsheet navigation'),ctx);
  await ctx.sendEligibleReview();assert.equal(calls.length,2);assert.ok(!('2' in calls[0])&&!('3' in calls[0]));assert.equal(Object.keys(calls[0]).length+Object.keys(calls[1]).length,86);
- assert.match(confirmText,/86 complete entries.*2 incomplete/);assert.equal(reloads,1);assert.equal(toolbar.disabled,false);
+ assert.match(confirmText,/86 complete entries.*3 incomplete/);assert.equal(reloads,1);assert.equal(toolbar.disabled,false);
 });
 test('sale mobile cards and desktop table use business day, with accessible controls only for today',()=>{
  const ctx=vm.createContext({navigator:{onLine:true},saleUI:{cached:false},state:{lang:'en'},t:(_m,en)=>en,clean:String,dairyDay:()=> '2026-12-23',money:String,btn:(l,a,c,e)=>`<button data-action="${a}" ${e}>${l}</button>`,milkSaleQuantity:String});

@@ -22,8 +22,8 @@ function boot() {
       feed_sales:[{id:5,total_amount:'1400.00',created_at:'2026-11-22T10:05:00Z',voided:false,items:[{product_name:'कंपाउंड फीड',quantity:'50.000',unit:'KG'}]}]}]},
     baselines:new Map()};
   const esc=x=>String(x??'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const f=new Function('state','$','esc','navigator','document','vagueFor','pageSize','matches','fmt','editable','DairyAIRegister486',qualityHelper+deleteButton+src.slice(src.indexOf(' function v487FeedAction'),src.indexOf(' function v487FeedRow'))+section+'; return {buildTodayGroups,renderToday};');
-  const api=f(state,k=>dom[k],esc,{onLine:true},{createElement:()=>({})},()=>null,7,(f,q)=>!q||String(f.code)===q||f.name.includes(q),v=>v==null?'—':String(Number(v)),r=>r.editable!==false&&(!r.collection_id||r.status==='RECEIVED'),shared);
+  const f=new Function('state','$','esc','navigator','document','vagueFor','pageSize','matches','fmt','editable','DairyAIRegister486','collectorPricing',qualityHelper+deleteButton+src.slice(src.indexOf(' function v487FeedAction'),src.indexOf(' function v487FeedRow'))+section+'; return {buildTodayGroups,renderToday};');
+  const api=f(state,k=>dom[k],esc,{onLine:true},{createElement:()=>({})},()=>null,7,(f,q)=>!q||String(f.code)===q||f.name.includes(q),v=>v==null?'—':String(Number(v)),r=>r.editable!==false&&(!r.collection_id||r.status==='RECEIVED'),shared,null);
   return {state,dom,api};
 }
 {
