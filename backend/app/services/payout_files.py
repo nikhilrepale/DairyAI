@@ -68,6 +68,32 @@ def validate_template(bank, raw):
         raise ValueError('Conflicting status mappings')
     return t
 
+def preview_columns(template):
+    """Bank file columns in upload order, without writing/generating a file."""
+    if template['format'] == 'ICICI':
+        return list(zip(ICICI_HEADERS, (
+            'literal:PAB_VENDOR','payment_mode','debit_account','name','account','ifsc','amount',
+            'blank','blank','mobile','blank','blank','payment_date','reference',
+            'blank','blank','blank','blank','blank')))
+    return template['columns']
+
+
+def preview_cells(template, row, day=None):
+    """Read-only, masked bank-file cells. Missing draft values remain missing."""
+    r = dict(row)
+    if r.get('amount') is not None:
+        r['amount'] = f"{Decimal(str(r['amount'])):.2f}"
+    if day is not None:
+        r['payment_date'] = day.strftime('%d-%m-%Y' if template['format']=='ICICI' else DATE_FORMATS[template['date_format']])
+    if template['mode']=='NEFT':
+        r['payment_mode']='NEFT'
+    for field in ('debit_account','account','mobile'):
+        value=str(r.get(field) or '')
+        r[field]='•'*max(0,len(value)-4)+value[-4:] if value else ''
+    return [key[8:] if key.startswith('literal:') else str(r.get(key,'') or '')
+            for _,key in preview_columns(template)]
+
+
 def make_file(bank,t,rows,day,batch_id):
     ext={'ICICI':'xlsx','XLSX':'xlsx','CSV':'csv','TXT':'txt'}[t['format']]
     filename=t['filename'].format(bank=bank,date=day.strftime('%Y%m%d'),ddmmyy=day.strftime('%d%m%y'),id=f'{batch_id:03d}',ext=ext)

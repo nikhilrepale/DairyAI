@@ -70,3 +70,34 @@
 .v500-feed-dates{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:4px 0 10px}
 .v500-feed-dates button{min-width:0;min-height:34px;padding:4px;background:#f2f6f3;border:1px solid #dbe5dd;color:#275f42;border-radius:6px;font-size:12px}
 .v500-feed-dates button.active{background:#deeee4;border-color:#26734f;font-weight:700}
+
+/* v502: keep the farmer identity readable and reserve space for the editing grid. */
+.v486-grid-controls{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px;align-items:center}
+.v486-grid-controls .v500-grid-roll{grid-column:1/-1;display:grid;grid-template-columns:38px minmax(56px,1fr) 42px 38px;gap:5px}
+.v486-grid-controls .v500-grid-roll b{grid-column:1/-1;font-size:1rem;line-height:1.4;white-space:normal;overflow-wrap:normal;word-break:normal}
+.v486-grid-controls .v500-grid-roll input{min-width:0;width:100%;text-align:center}
+.v486-grid-controls .v500-grid-roll button{width:100%;min-width:0;padding:4px}
+.v486-grid-controls>small{font-size:.78rem;white-space:nowrap}
+.v502-rate-toggle{justify-self:end;border:1px solid #d0dfd4;background:#fff;border-radius:6px;padding:6px 9px;color:#20563a;font:inherit}
+.v502-collector-farmer{grid-column:1/-1;display:grid;grid-template-columns:38px minmax(0,1fr) 38px;gap:6px;align-items:center}
+.v502-collector-farmer b{font-size:1rem;overflow-wrap:normal;word-break:normal;white-space:normal}
+.v486-milk-grid{min-width:0;font-size:.86rem}
+.v486-milk-grid:not(.v502-show-rates) .v486-rate{display:none}
+.v486-milk-grid.v502-show-rates{min-width:480px}
+.v486-milk-grid th:first-child{width:auto}.v486-milk-grid thead tr:first-child th:first-child{width:48px}
+.v486-milk-grid td button{height:38px;font-size:.88rem;font-variant-numeric:tabular-nums}
+.v486-grid-scroll{max-height:47dvh;min-width:0;overscroll-behavior:contain}
+.v486-inputrow input{width:100px;min-height:40px}.v486-keypad button{min-height:43px;font-size:1.1rem}
+.v486-grid-controls>*{min-width:0}.v486-grid-controls>button:first-child{justify-self:start}
+.v486-inputrow{flex-wrap:wrap}.v502-decimal-hint{font-size:.76rem;color:#42654d;flex:0 0 100%}
+.v502-decimal-hint:empty{display:none}
+.v486-farmer-grid-open #v486TermProgress,.v502-farmer-open #v486FarmerProgress{display:flex;justify-content:flex-end;margin:0}
+.v486-farmer-grid-open #v486TermProgress>div,.v486-farmer-grid-open #v486TermProgress>small,.v502-farmer-open #v486FarmerProgress>div,.v502-farmer-open #v486FarmerProgress>small{display:none}
+.v486-farmer-grid-open #v486TermProgress>button,.v502-farmer-open #v486FarmerProgress>button{display:flex;gap:5px;min-height:30px;padding:4px 8px;font-size:.78rem;align-items:center}
+.v502-farmer-open .v471-history-range{gap:4px}
+.v486-grid-controls:has(.v500-grid-roll){grid-template-columns:auto minmax(0,1fr) auto}
+.v486-grid-controls:has(.v500-grid-roll)>small{grid-row:1;grid-column:2;text-align:center;white-space:normal;font-size:.7rem}
+.v486-grid-controls:has(.v500-grid-roll)>.v502-rate-toggle{grid-row:1;grid-column:3}
+.v486-grid-controls:has(.v500-grid-roll)>.v500-grid-roll{grid-row:2}
+.v502-recent{font-size:.76rem;min-width:0}
+.v502-recent[open]{grid-column:1/-1}

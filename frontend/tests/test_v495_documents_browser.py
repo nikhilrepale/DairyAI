@@ -15,8 +15,8 @@ SALARY=dict(id=3,year=2026,month=11,status='FINALIZED',total='12000',payment_dat
 
 def main():
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(executable_path=os.environ.get('DAIRYAI_CHROMIUM','/usr/bin/chromium'),args=['--no-sandbox'])
         for width in (390,1280):
+            browser=pw.chromium.launch(executable_path=os.environ.get('DAIRYAI_CHROMIUM','/usr/bin/chromium'),args=['--no-sandbox','--single-process'])
             ctx=browser.new_context(viewport={'width':width,'height':844},service_workers='block')
             page=ctx.new_page()
             errors=[];page.on('pageerror',lambda error: errors.append(str(error)))
@@ -25,6 +25,7 @@ def main():
             previews=[]
             bills=[{**BILL,'customer_id':i,'code':str(i),'name':f'Farmer {i}'} for i in range(1,61)]
             compact=[{k:v for k,v in b.items() if k not in ('milk_lines','bill_breakdown')} for b in bills]
+            comparison={'start':'2026-12-01','end':'2026-12-10','rows':{'60':{'net':'9000','gross':'9020','deductions':'20'}}}
             bank_rows=[dict(customer_id=i,code=str(i),name=f'Farmer {i}',mode='NEFT',debit_account_masked='••••1000',beneficiary_account_masked='••••4321',ifsc='ABCD0123456',amount='415',mobile_masked='') for i in range(1,61)]
 
             def route(r):
@@ -42,7 +43,11 @@ def main():
                 elif path.endswith('/owner-summary'):data={'incoming_litres':60,'incoming_amount':2520,'outgoing_litres':0,'outgoing_amount':0,'milk_margin':0,'advance_outstanding':0,'month_billed_interest':0,'feed_sales_amount':0,'feed_sales_quantities':[],'pending_review_count':0,'low_stock_count':0}
                 elif path.endswith('/billing/preview'):
                     previews.append(u.query)
-                    data={'status':'FINALIZED' if final else 'DRAFT','period_id':101 if final else None,'totals':{'total_earnings':'26100','total_deductions':'1200','payable':'24900'},'start':PERIOD['start'],'end':PERIOD['end'],'bill_count':60,'bills':compact,'compact':True,'settlement_issues':[],'unreconciled_v3_count':0,'pending_scan_count':0}
+                    data={'status':'FINALIZED' if final else 'DRAFT','period_id':101 if final else None,'totals':{'total_earnings':'26100','total_deductions':'1200','payable':'24900'},'start':PERIOD['start'],'end':PERIOD['end'],'bill_count':60,'bills':compact,'compact':True,'settlement_issues':[],'unreconciled_v3_count':0,'pending_scan_count':0,'comparison':comparison}
+                elif path.endswith('/payouts/draft-columns'):
+                    ids=parse_qs(u.query).get('ids',[''])[0].split(',')
+                    data={'columns':[['Mode','payment_mode'],['AMOUNT','amount'],['Account','account'],['Date','payment_date']],'date_format':'DD-MM-YYYY','rows':{i:['NEFT','','••••4321',''] for i in ids}}
+                elif path.endswith('/payouts/FARMER/101/review') or path.endswith('/payouts/SALARY/3/review'):data={'managed':False}
                 elif path.endswith('/billing/draft/bill'):
                     fid=int(parse_qs(u.query)['customer_id'][0]);detail_requests.append(fid);data=bills[fid-1]
                 elif '/billing/101/bill/' in path:
@@ -61,44 +66,49 @@ def main():
             page.goto('http://localhost:8765/owner/')
             page.locator('.v451-home-grid').wait_for(timeout=15000)
             page.evaluate("async()=>{Object.assign(state,{start:'2026-12-11',end:'2026-12-20'});await go('billing')}")
-            page.locator('.v495-payment-card').first.wait_for()
-            assert page.locator('.v495-payment-card').count()==2
-            assert page.locator('.v495-payment-card [data-action="v495BankDownload"]').count()==0
-            assert page.locator('[data-kind="excel"]').count()==0
-            page.locator('[data-action="v495BillView"][data-kind="bank"]').click()
             page.locator('#bankExcelTable').wait_for()
+            page.wait_for_function("document.querySelector('#bankExcelTable').textContent.includes('4321')")
             assert page.locator('#bankExcelTable tbody tr').count()==25
-            assert page.locator('[data-action="downloadBankExcel"]').count()==0
+            assert 'Farmer 60' in page.locator('#bankExcelTable tbody tr').first.inner_text()
+            assert page.locator('#bankExcelTable tbody tr').first.evaluate("el=>el.classList.contains('v502-payment-warning')")
+            assert page.locator('[data-action="v502LegacyFarmerHandoff"]').count()==0
+            assert page.locator('[data-action="finalizeBills"]').is_enabled()
+            page.locator('#bankExcelTable [data-detail]').first.click()
+            page.locator('#dialog').wait_for()
+            assert 'Farmer 60' in page.locator('#dialog').inner_text()
+            page.keyboard.press('Escape')
             page.locator('[data-next]').click()
             assert '26–50 / 60' in page.locator('.v499-pagination').inner_text()
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+2')
+            # The first three columns fit the mobile viewport.
+            assert page.locator('.v502-payment-scroll').evaluate("(s)=>s.querySelector('thead th:nth-child(3)').getBoundingClientRect().right <= s.getBoundingClientRect().right+2") if width<400 else True
             page.locator('[data-action="v495BillView"][data-kind="pdf"]').click()
             page.locator('#v496PdfSearch').wait_for()
             assert '25' in page.locator('.v496-margin').inner_text()
             assert page.locator('#v496PdfAll').is_disabled()
             page.locator('#v496PdfSearch').fill('Farmer 60')
-            page.wait_for_function("document.querySelector('#v496PdfPosition').textContent.includes('Farmer 60')")
             page.wait_for_function("document.querySelector('#v496Receipt').textContent.includes('Farmer 60')")
-            assert 60 in detail_requests and len(detail_requests)<10
+            page.evaluate("ownerPageBack()")
+            page.locator('#bankExcelTable').wait_for()
+            assert '26–50 / 60' in page.locator('.v499-pagination').inner_text()
             page.on('dialog',lambda d:d.accept())
             page.locator('[data-action="finalizeBills"]').click()
-            page.wait_for_function("document.querySelector('#v496PdfAll') && !document.querySelector('#v496PdfAll').disabled")
+            page.locator('[data-action="v502LegacyFarmerHandoff"]').wait_for()
             assert final
-            page.locator('[data-action="v495BillView"][data-kind="bank"]').click()
-            page.locator('#bankExcelTable').wait_for()
             assert '4321' in page.locator('#bankExcelTable').inner_text()
             assert page.locator('#bankExcelTable tbody tr').count()==25
-            assert page.locator('[data-action="downloadBankExcel"]').is_enabled()
+            assert page.locator('[data-action="v502LegacyFarmerHandoff"]').is_enabled()
+            assert page.locator('#bankExcelTable thead th').count()==21
             page.locator('.v499-bank-tools button').click()
-            assert page.locator('#bankExcelTable thead th').count()==19
+            page.wait_for_function("document.querySelector('.v502-payment-scroll').scrollLeft > 0")
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+2')
-            page.evaluate("ownerPageBack()")
-            page.locator('.v495-payment-card').first.wait_for()
             page.locator('[data-action="v495BillView"][data-kind="pdf"]').click()
             page.locator('#v496PdfAll').wait_for()
             assert page.locator('#v496PdfAll').is_enabled()
             assert all('compact=true' in p for p in previews)
             page.evaluate("go('payroll')")
+            page.locator('#bankExcelTable').wait_for()
+            assert 'Staff A' in page.locator('#bankExcelTable').inner_text()
             page.locator('[data-action="v495SalaryView"][data-kind="pdf"]').click()
             page.locator('#v496PdfPosition').wait_for()
             assert 'Staff A' in page.locator('#v496PdfPosition').inner_text()
@@ -106,6 +116,6 @@ def main():
             assert not errors,errors
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+2')
             ctx.close()
-        browser.close()
+            browser.close()
 
 if __name__=='__main__':main()

@@ -7,7 +7,7 @@ import io
 import hashlib
 import json
 import re
-from typing import Literal
+from typing import Literal, Annotated
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, File
@@ -23,9 +23,9 @@ from ..models import (BankPayoutProfile, BankPayoutBatch, BankPayoutRow, BankPay
 from ..security import OwnerDep
 from ..services.audit import record_audit
 from ..services.banking import encrypt_details, decrypt_details, BankConfigurationError
-from ..services.payout_files import BANKS, default_template, validate_template, make_file, report_rows, MAX_ROWS, MAX_SIZE
+from ..services.payout_files import BANKS, default_template, validate_template, make_file, report_rows, MAX_ROWS, MAX_SIZE, preview_columns, preview_cells
 from ..services.platform_remittance import due_rows, total, india_today
-from .banking import _prepare, _decode, _mask
+from .banking import _prepare, _decode, _mask, _mobile
 from .platform_v39 import PlatformDep
 
 router=APIRouter(prefix='/api/v2/payouts', tags=['bank file payout batches'])
@@ -157,13 +157,40 @@ def _fingerprint(p,rows):
     material={'bank':p.bank,'template':p.template,'rows':[{**r,'amount':str(r['amount'])} for r in rows]}
     return hashlib.sha256(json.dumps(material,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
-def _preview_rows(rows,page,size):
+def _preview_rows(rows,page,size,template):
     return [{'code':r['code'],'name':r.get('farmer_name',r['name']),'customer_id':r.get('customer_id'),
-             'amount':str(r['amount']),'ifsc':r['ifsc'],'account_masked':_mask(r['account'])}
+             'line_id':int(r['obligation'].split(':')[1]) if r['obligation'].startswith('salary:') else None,
+             'amount':str(r['amount']),'ifsc':r['ifsc'],'account_masked':_mask(r['account']),
+             'file_cells':preview_cells(template,r)}
             for r in rows[page*size:(page+1)*size]]
 
+
+@router.get('/draft-columns')
+def draft_columns(kind:Kind,ctx:OwnerDep,response:Response,ids:Annotated[str,Query(max_length=1500)]='',db:Session=Depends(get_db)):
+    """Read only the current page of bank details. No file, references, or payment state."""
+    _private(response)
+    try: wanted={int(x) for x in ids.split(',') if x}
+    except ValueError: raise HTTPException(422,'Invalid payee IDs')
+    if len(wanted)>100 or any(x<=0 for x in wanted):raise HTTPException(422,'Maximum 100 payees')
+    p=_profile(db,ctx.dairy.id)
+    template=p.template if p else default_template('ICICI')
+    debit=_decode(ctx.dairy.bank_details_encrypted) or {}
+    model=Customer if kind=='FARMER' else DairyWorker
+    people=db.query(model).filter(model.dairy_id==ctx.dairy.id,model.id.in_(wanted)).all() if wanted else []
+    data={}
+    for person in people:
+        dest=_decode(person.bank_details_encrypted) or {}
+        r={'debit_account':debit.get('account_number',''),'name':dest.get('beneficiary_name',''),
+           'account':dest.get('account_number',''),'ifsc':dest.get('ifsc',''),
+           'payment_mode':dest.get('payment_mode','NEFT') if dest else '',
+           'mobile':_mobile(person.phone) if kind=='FARMER' else '',
+           'code':person.code if kind=='FARMER' else person.employee_code}
+        data[str(person.id)]=preview_cells(template,r)
+    return {'bank':p.bank if p else 'ICICI','columns':preview_columns(template),'date_format':'DD-MM-YYYY' if template['format']=='ICICI' else template['date_format'],'rows':data}
+
+
 @router.get('/{kind}/{sid}/review')
-def review(kind:Kind,sid:int,ctx:OwnerDep,response:Response,page:int=Query(0,ge=0,le=100),size:int=Query(25,ge=1,le=100),db:Session=Depends(get_db)):
+def review(kind:Kind,sid:int,ctx:OwnerDep,response:Response,page:int=Query(0,ge=0,le=100),size:int=Query(25,ge=1,le=100),q:Annotated[str,Query(max_length=120)]='',db:Session=Depends(get_db)):
     _private(response);did=ctx.dairy.id;p=_profile(db,did)
     batches=_batches(db,did,kind,sid).order_by(BankPayoutBatch.id.desc()).limit(30).all()
     if batches:
@@ -173,11 +200,13 @@ def review(kind:Kind,sid:int,ctx:OwnerDep,response:Response,page:int=Query(0,ge=
     if not p.enabled:return {'managed':True,'enabled':False,'bank':p.bank,'batches':[]}
     rows,missing,rem,cash=_source(db,ctx,kind,sid)
     warnings=_validate_rows(db,ctx,kind,sid,p,rows)
+    search=q.strip().casefold().translate(str.maketrans('०१२३४५६७८९','0123456789'))
+    matched=[r for r in rows if search in (str(r['code'])+' '+r.get('farmer_name',r['name'])).casefold().translate(str.maketrans('०१२३४५६७८९','0123456789'))]
     return {'managed':True,'enabled':True,'bank':p.bank,'portal':BANKS[p.bank][1],
             'count':len(rows),'total':str(sum((r['amount'] for r in rows),ZERO)),'cash_total':str(cash),
             'subscription_due':str(total(rem)),'warnings':warnings[:100],'warning_count':len(warnings),
             'missing':missing[:100],'missing_count':len(missing),'can_create':bool(rows and not missing),
-            'digest':_fingerprint(p,rows),'rows':_preview_rows(rows,page,size),'batches':[]}
+            'digest':_fingerprint(p,rows),'columns':preview_columns(p.template),'date_format':'DD-MM-YYYY' if p.template['format']=='ICICI' else p.template['date_format'],'matched_count':len(matched),'rows':_preview_rows(matched,page,size,p.template),'batches':[]}
 
 class CreateIn(BaseModel):
     payment_date:date
@@ -242,18 +271,22 @@ def history(ctx:OwnerDep,response:Response,offset:int=Query(0,ge=0),limit:int=Qu
 
 @router.get('/batches/{bid}')
 def get_batch(bid:int,ctx:OwnerDep,response:Response,page:int=Query(0,ge=0,le=100),size:int=Query(25,ge=1,le=100),
-              status:Literal['ALL','FAILED','PAID','SUBMITTED','GENERATED','OWNER_CONFIRMED']='ALL',db:Session=Depends(get_db)):
+              status:Literal['ALL','FAILED','PAID','SUBMITTED','GENERATED','OWNER_CONFIRMED']='ALL',q:Annotated[str,Query(max_length=120)]='',db:Session=Depends(get_db)):
     _private(response);b=_batch(db,ctx.dairy.id,bid)
-    q=db.query(BankPayoutRow).filter_by(batch_id=b.id)
-    if status!='ALL':q=q.filter_by(status=status)
-    count=q.count()
-    rows=q.order_by(BankPayoutRow.id).offset(page*size).limit(size).all()
+    search=q.strip().casefold().translate(str.maketrans('०१२३४५६७८९','0123456789'))
+    query=db.query(BankPayoutRow).filter_by(batch_id=b.id)
+    if status!='ALL':query=query.filter_by(status=status)
+    if search:query=query.filter(func.lower(BankPayoutRow.code+' '+BankPayoutRow.name).contains(search,autoescape=True))
+    count=query.count()
+    rows=query.order_by(BankPayoutRow.id).offset(page*size).limit(size).all()
     worker_ids={}
     if b.source_kind=='SALARY':
         ids=[int(r.obligation.split(':')[1]) for r in rows if r.status=='FAILED']
         if ids:worker_ids={i:w for i,w in db.query(SalaryLine.id,SalaryLine.worker_id).filter(SalaryLine.dairy_id==b.dairy_id,SalaryLine.run_id==b.source_id,SalaryLine.id.in_(ids)).all()}
-    result=_summary(db,b);result.update(row_count=count,rows=[{'id':r.id,'code':r.code,'name':r.name,'farmer_id':r.farmer_id,
+    result=_summary(db,b);result.update(columns=preview_columns(b.template),row_count=count,rows=[{'id':r.id,'code':r.code,'name':r.name,'farmer_id':r.farmer_id,
         'worker_id':worker_ids.get(int(r.obligation.split(':')[1])) if b.source_kind=='SALARY' else None,
+        'line_id':int(r.obligation.split(':')[1]) if b.source_kind=='SALARY' else None,
+        'file_cells':preview_cells(b.template,{**(_decode(r.details_encrypted) or {}),'amount':r.amount,'reference':r.reference,'code':r.code},b.payment_date),
         'amount':str(r.amount),'reference':r.reference,'status':r.status,'utr':r.utr,'reason':r.reason} for r in rows])
     return result
 

@@ -49,30 +49,51 @@ function missing(first,params,options){
 }
 // A row is one date and optional milk type. Both shifts remain visible. Adapters
 // own durable persistence and permissions; the grid never writes to the server.
+// Quality values use a fixed decimal keypad; stored values are not reformatted on selection.
+function qualityDigits(digits,scale=1){
+ if(!/^\d{1,7}$/.test(digits))return '';
+ const d=digits.padStart(scale+1,'0');return String(Number(d.slice(0,-scale)))+'.'+d.slice(-scale);
+}
 function grid(host,options){
  const fields=['litres','fat','snf'],rows=options.rows,selected=options.selected;
  const state=host._v486grid||(host._v486grid={index:0,col:0});const prev=selected||state;
  const cells=[];rows.forEach((r,i)=>['morning','evening'].forEach((sh,j)=>fields.forEach((f,k)=>{const item=r[sh];if(item?.editable)cells.push({i,col:j*3+k,item,field:f});})));
  let active=cells.find(c=>c.i===prev.index&&c.col===prev.col)||cells[0];
  const val=(item,f)=>item?.values?.[f]??'';
- host.innerHTML='<div class="v486-grid-controls">'+(options.header||'')+'</div><div class="v486-grid-scroll"><table class="v486-milk-grid"><thead><tr><th rowspan="2">दि.</th><th colspan="4">सकाळ</th><th colspan="4">संध्याकाळ</th></tr><tr>'+['लि.','FAT','SNF','दर','लि.','FAT','SNF','दर'].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+
- rows.map((r,i)=>'<tr><th>'+esc(r.label)+'</th>'+['morning','evening'].map((sh,j)=>{const item=r[sh];return fields.map((f,k)=>'<td><button type="button" '+(!item?.editable?'disabled':'')+' class="'+((f==='litres'&&item?.warning)||quality(f,val(item,f))?'v486-amber':'')+'" data-cell486="'+i+':'+(j*3+k)+'">'+esc(number(val(item,f)))+'</button></td>').join('')+'<td class="v486-rate" data-rate486="'+i+':'+j+'">'+money(item?.rate)+'</td>';}).join('')+'</tr>').join('')+'</tbody></table></div><div class="v486-editor"><div class="v486-selected"></div><div class="v486-inputrow"><input id="v486GridValue" type="text" inputmode="none" autocomplete="off" data-marathi-phonetic="off" aria-label="निवडलेली नोंद"><span class="v486-preview" aria-live="polite"></span><button type="button" data-delete486 hidden aria-label="नोंद हटवा">हटवा</button></div><div class="v486-keypad">'+['1','2','3','←','4','5','6','↑','7','8','9','↓','.','0','⌫','→'].map(k=>'<button type="button" data-key486="'+k+'">'+k+'</button>').join('')+'</div><button type="button" class="v486-save">सर्व बदल जतन करा</button></div>';
- const input=host.querySelector('input'),label=host.querySelector('.v486-selected'),preview=host.querySelector('.v486-preview'),del=host.querySelector('[data-delete486]'),save=host.querySelector('.v486-save');
- let sequence=0,timer,fresh=true;
+ host.innerHTML='<div class="v486-grid-controls">'+(options.header||'')+'</div><div class="v486-grid-scroll"><table class="v486-milk-grid"><thead><tr><th rowspan="2">दि.</th><th colspan="3" data-shift486>सकाळ</th><th colspan="3" data-shift486>संध्याकाळ</th></tr><tr>'+['लि.','FAT','SNF','दर','लि.','FAT','SNF','दर'].map(x=>'<th '+(x==='दर'?'class="v486-rate"':'')+'>'+x+'</th>').join('')+'</tr></thead><tbody>'+
+ rows.map((r,i)=>'<tr><th>'+esc(r.label)+'</th>'+['morning','evening'].map((sh,j)=>{const item=r[sh];return fields.map((f,k)=>'<td><button type="button" '+(!item?.editable?'disabled':'')+' class="'+((f==='litres'&&item?.warning)||quality(f,val(item,f))?'v486-amber':'')+'" data-cell486="'+i+':'+(j*3+k)+'">'+esc(number(val(item,f)))+'</button></td>').join('')+'<td class="v486-rate" data-rate486="'+i+':'+j+'">'+money(item?.rate)+'</td>';}).join('')+'</tr>').join('')+'</tbody></table></div><div class="v486-editor"><div class="v486-selected"></div><div class="v486-inputrow"><input id="v486GridValue" type="text" inputmode="none" autocomplete="off" data-marathi-phonetic="off" aria-label="निवडलेली नोंद"><span class="v486-preview" aria-live="polite"></span><small class="v502-decimal-hint"></small><button type="button" data-delete486 hidden aria-label="नोंद हटवा">हटवा</button></div><div class="v486-keypad">'+['1','2','3','←','4','5','6','↑','7','8','9','↓','.','0','⌫','→'].map(k=>'<button type="button" data-key486="'+k+'">'+k+'</button>').join('')+'</div><button type="button" class="v486-save">सर्व बदल जतन करा</button></div>';
+ const input=host.querySelector('#v486GridValue'),label=host.querySelector('.v486-selected'),preview=host.querySelector('.v486-preview'),del=host.querySelector('[data-delete486]'),save=host.querySelector('.v486-save');
+ let sequence=0,timer,fresh=true,digits='',scale=1,manual=false;
+ const point=host.querySelector('[data-key486="."]');
+ const rateToggle=document.createElement('button');rateToggle.type='button';rateToggle.className='v502-rate-toggle';rateToggle.textContent='दर पहा';rateToggle.setAttribute('aria-pressed','false');
+ host.querySelector('.v486-grid-controls').append(rateToggle);
+ rateToggle.onclick=()=>{const show=host.querySelector('.v486-milk-grid').classList.toggle('v502-show-rates');host.querySelectorAll('[data-shift486]').forEach(th=>th.colSpan=show?4:3);rateToggle.textContent=show?'दर लपवा':'दर पहा';rateToggle.setAttribute('aria-pressed',String(show));};
+ const isQuality=()=>active&&active.field!=='litres';
+ function enter(k){
+  if(!active)return;
+  if(isQuality()&&k==='.'){digits='';scale=1;manual=false;change('');return;}
+  if(isQuality()&&!manual){
+   if(k==='⌫'){if(fresh){const [whole,frac='']=String(input.value).split('.');scale=Math.max(1,Math.min(3,frac.replace(/0+$/,'').length));digits=whole+frac.padEnd(scale,'0').slice(0,scale);}digits=digits.slice(0,-1);}
+   else if(/^\d$/.test(k)){if(fresh)scale=1;digits=(fresh?'':digits)+k;}
+   else return;
+   const next=digits?qualityDigits(digits,scale):'';if(digits&&!next){digits=digits.slice(0,-1);return;}change(next);return;
+  }
+  change(k==='⌫'?input.value.slice(0,-1):(fresh&&/^\d$/.test(k)?k:input.value+k));
+ }
  const paintPrice=()=>{
    const c=active,s=++sequence;clearTimeout(timer);if(!c)return;preview.textContent=c.item.amount==null?'दर —':money(c.item.rate)+'/लि. · '+money(c.item.amount);
    if(!options.quote||!c.item.changed||!fields.every(f=>Number(val(c.item,f))>0))return;
    preview.textContent='दर मोजत आहे…';timer=setTimeout(async()=>{try{const q=await options.quote(c.item);if(s!==sequence||!host.isConnected)return;c.item.rate=q.rate??q.rate_per_litre;c.item.amount=q.amount;host.querySelector('[data-rate486="'+c.i+':'+Math.floor(c.col/3)+'"]').textContent=money(c.item.rate);preview.textContent=money(c.item.rate)+'/लि. · '+money(c.item.amount);}catch(e){if(s===sequence)preview.textContent=e.message;}},220);
  };
- function pick(c,scroll){if(!c)return;active=c;fresh=true;state.index=c.i;state.col=c.col;host.querySelectorAll('[data-cell486]').forEach(b=>b.classList.toggle('v486-active',b.dataset.cell486===c.i+':'+c.col));label.textContent=rows[c.i].label+' · '+shift(c.col<3?'morning':'evening')+' · '+({litres:'लिटर',fat:'FAT',snf:'SNF'}[c.field]);input.value=val(c.item,c.field);del.hidden=!c.item.deletable;input.disabled=false;paintPrice();if(scroll){input.focus({preventScroll:true});input.select();host.querySelector('[data-cell486="'+c.i+':'+c.col+'"]')?.scrollIntoView({block:'nearest',inline:'nearest'});}}
- function change(v){fresh=false;if(!active||!/^\d*(?:\.\d{0,3})?$/.test(v))return;const c=active;c.item.values[c.field]=v;c.item.changed=true;c.item.rate=null;c.item.amount=null;input.value=v;const b=host.querySelector('[data-cell486="'+c.i+':'+c.col+'"]');b.textContent=number(v);b.classList.toggle('v486-amber',quality(c.field,v)||!!options.warning?.(c.item,v,c.field));host.querySelector('[data-rate486="'+c.i+':'+Math.floor(c.col/3)+'"]').textContent='—';options.change(c.item,c.field,v);paintPrice();}
+ function pick(c,scroll){if(!c)return;active=c;fresh=true;state.index=c.i;state.col=c.col;host.querySelectorAll('[data-cell486]').forEach(b=>b.classList.toggle('v486-active',b.dataset.cell486===c.i+':'+c.col));label.textContent=rows[c.i].label+' · '+shift(c.col<3?'morning':'evening')+' · '+({litres:'लिटर',fat:'FAT',snf:'SNF'}[c.field]);input.value=val(c.item,c.field);digits='';manual=false;scale=1;point.textContent=isQuality()?'साफ':'.';point.setAttribute('aria-label',isQuality()?'Clear value':'Decimal point');input.setAttribute('aria-label',isQuality()?c.field.toUpperCase()+' · 35 → 3.5':'लिटर');host.querySelector('.v502-decimal-hint').textContent=isQuality()?(c.field==='fat'?'35 = 3.5':'85 = 8.5')+' · दशांश आपोआप':'';del.hidden=!c.item.deletable;input.disabled=false;paintPrice();if(scroll){input.focus({preventScroll:true});input.select();host.querySelector('[data-cell486="'+c.i+':'+c.col+'"]')?.scrollIntoView({block:'nearest',inline:'nearest'});}}
+ function change(v){if(!active||!/^\d*(?:\.\d{0,3})?$/.test(v))return;fresh=false;const c=active;c.item.values[c.field]=v;c.item.changed=true;c.item.rate=null;c.item.amount=null;input.value=v;const b=host.querySelector('[data-cell486="'+c.i+':'+c.col+'"]');b.textContent=number(v);b.classList.toggle('v486-amber',quality(c.field,v)||!!options.warning?.(c.item,v,c.field));host.querySelector('[data-rate486="'+c.i+':'+Math.floor(c.col/3)+'"]').textContent='—';options.change(c.item,c.field,v);paintPrice();}
  function move(key){if(!active)return;let c;if(key==='←'||key==='→'){const d=key==='←'?-1:1,idx=cells.indexOf(active);c=cells[idx+d];}else{const dir=key==='↑'?-1:1;c=cells.filter(x=>x.col===active.col&&(x.i-active.i)*dir>0).sort((a,b)=>Math.abs(a.i-active.i)-Math.abs(b.i-active.i))[0];}pick(c,true);}
  host.onclick=async e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.cell486){const [i,col]=b.dataset.cell486.split(':').map(Number);pick(cells.find(c=>c.i===i&&c.col===col),true);}
-  if(b.dataset.key486){const k=b.dataset.key486;if('←→↑↓'.includes(k))move(k);else change(k==='⌫'?input.value.slice(0,-1):(fresh&&/^[0-9]$/.test(k)?k:input.value+k));}
+  if(b.dataset.key486){const k=b.dataset.key486;if('←→↑↓'.includes(k))move(k);else enter(k);}
   if(b===del&&active){b.disabled=true;try{await options.remove(active.item);}catch(ex){options.notify(ex.message,true);b.disabled=false;}}
   if(b===save){const controls=[...host.querySelectorAll('button,input,select')].filter(x=>!x.disabled);controls.forEach(x=>x.disabled=true);try{await options.save();}catch(ex){options.notify(ex.message,true);}finally{controls.forEach(x=>x.disabled=false);}}
  };
- input.oninput=()=>change(input.value);host.onkeydown=e=>{if(!e.target.matches('#v486GridValue,[data-cell486]'))return;const key={ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',Enter:'→',Tab:e.shiftKey?'←':'→'}[e.key];if(key){e.preventDefault();move(key);}};
+ input.oninput=()=>{const v=input.value;if(isQuality()&&/^\d+$/.test(v)){const next=qualityDigits(v,1);if(!next){input.value=val(active.item,active.field);return;}digits=v;scale=1;manual=false;change(next);}else{manual=true;change(v);}};host.onkeydown=e=>{if(!e.target.matches('#v486GridValue,[data-cell486]'))return;const key={ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',Enter:'→',Tab:e.shiftKey?'←':'→'}[e.key];if(key){e.preventDefault();move(key);return;}if(/^\d$/.test(e.key)||e.key==='Backspace'){e.preventDefault();enter(e.key==='Backspace'?'⌫':e.key);}else if(e.key==='.'&&isQuality()){e.preventDefault();} };
  if(active)pick(active);else{input.disabled=true;label.textContent='संपादनासाठी नोंद उपलब्ध नाही';}
 }
 // A compact multi-entry register; successful rows are removed, failed rows
@@ -185,5 +206,5 @@ function feedRegister(host,opt){
  };
  paint();
 }
-global.DairyAIRegister486={esc,qs,uid,quality,warning,undo,progress,grid,batch,advise,feedRegister,icon,productChoices,rankedProducts,rollMatches};
+global.DairyAIRegister486={esc,qs,uid,quality,warning,undo,progress,grid,qualityDigits,batch,advise,feedRegister,icon,productChoices,rankedProducts,rollMatches};
 })(window);
