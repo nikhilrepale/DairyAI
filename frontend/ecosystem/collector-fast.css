@@ -496,6 +496,55 @@
 
 .collectorApp .v511-collector-safe .v510-collector-head>:nth-child(2){text-align:left}
 
+/* v512: shared continuous ledger, rate and total separated by a fine rule. */
+.collectorApp .v511-collector-safe .v510-collector-row,.collectorApp #csRecent .v511-collector-safe .v510-collector-row{grid-template-columns:28px minmax(0,1fr) 34px 29px 29px 98px 22px!important}
+.collectorApp .v511-collector-safe:not(:has(.v486-delete)) .v510-collector-row,.collectorApp #csRecent .v511-collector-safe:not(:has(.v486-delete)) .v510-collector-row{grid-template-columns:minmax(0,1fr) 34px 29px 29px 98px 22px!important}
+.collectorApp .v511-collector-safe .v511-collector-person{white-space:normal;overflow-wrap:anywhere;text-overflow:clip}
+.collectorApp .v511-collector-safe .v511-recent-delete .v486-delete{width:100%!important;min-width:0!important;max-width:100%!important;border:0;background:transparent;min-height:40px!important;padding:0!important}
+.collectorApp :is(.v511-money,.v512-money-head){display:grid;grid-template-columns:minmax(max-content,2fr) 1px minmax(max-content,3fr);white-space:nowrap;gap:3px;min-width:0;align-items:center;text-align:right;overflow-x:auto;scrollbar-width:none;font-size:11px}
+.collectorApp .v511-money i,.collectorApp .v512-money-head>span:nth-child(2){height:16px;width:1px;background:#cbdcd0}
+.collectorApp .v512-money-head{font-size:10px;font-weight:700}
+.collectorApp .v511-collector-safe{border-radius:0;border-left:0;border-right:0;border-bottom:2px solid #91b8a1}
+.collectorApp .v511-collector-safe .v512-age-2:not(.v486-amber){background:#f8faf8;color:#718377}
+.collectorApp .v511-collector-safe .v512-age-1:not(.v486-amber){background:#f2f7f3;color:#496652}
+.collectorApp .v511-collector-safe .v512-age-0:not(.v486-amber){background:#e8f3ea}
+.collectorApp .v511-collector-safe .v512-age-0 .v511-collector-person{border-left:2px solid #23865b}
+.collectorApp .v511-collector-safe .v512-age-2 .v511-money>*{color:#63786a}
+.collectorApp .v512-collector-term-nav,.collectorApp .v512-collector-term-modes{display:flex;align-items:center;gap:5px;margin:6px 0}
+.collectorApp .v512-collector-term-nav b{flex:1;text-align:center;padding:8px 4px;background:#e5f1e8;font-size:13px}
+.collectorApp .v512-collector-term-modes button{flex:1;font-size:12px}
+.collectorApp .v512-collector-term-modes button.active{background:#e1f0e5;color:#18583e}
+.collectorApp .v512-collector-sale-sheet{width:100%;table-layout:fixed;border-collapse:collapse;font-size:11px}
+.collectorApp .v512-collector-sale-sheet :is(td,th){border:1px solid #dce7df;padding:5px 2px;text-align:center;overflow-wrap:anywhere}
+.collectorApp .v512-collector-sale-sheet th{background:#e3efe6}
+.collectorApp .v512-collector-sale-sheet td small{display:block;font-size:10px}
+.collectorApp .v512-collector-sale-sheet tr:nth-child(even){background:#f0f7f1}
+.collectorApp .v512-collector-sale-sheet tr.selected{background:#dcefe2;outline:2px solid #3b8a60;outline-offset:-2px}
+.collectorApp .v512-collector-sale-sheet th:last-child{width:22px}
+.collectorApp .v512-collector-sale-sheet th:nth-last-child(2){width:98px}
+.collectorApp .v512-collector-sale-sheet th:nth-last-child(3),.collectorApp .v512-collector-sale-sheet th:nth-last-child(4){width:28px}
+.collectorApp .v512-collector-sale-sheet th:nth-last-child(5){width:34px}
+.collectorApp .v512-cancel-sale{color:#a33135}
+@media(max-width:345px){
+ .collectorApp .v511-collector-safe .v510-collector-row,.collectorApp #csRecent .v511-collector-safe .v510-collector-row{grid-template-columns:25px minmax(0,1fr) 30px 25px 25px 85px 20px!important}
+ .collectorApp .v511-collector-safe:not(:has(.v486-delete)) .v510-collector-row,.collectorApp #csRecent .v511-collector-safe:not(:has(.v486-delete)) .v510-collector-row{grid-template-columns:minmax(0,1fr) 30px 25px 25px 85px 20px!important}
+ .collectorApp :is(.v511-money,.v512-money-head){font-size:10px;gap:2px}
+}
+@media(min-width:721px){
+ .collectorApp .v511-collector-safe .v510-collector-row,.collectorApp #csRecent .v511-collector-safe .v510-collector-row{grid-template-columns:38px minmax(0,1fr) 12% 10% 10% 25% 40px!important}
+ .collectorApp .v511-collector-safe:not(:has(.v486-delete)) .v510-collector-row,.collectorApp #csRecent .v511-collector-safe:not(:has(.v486-delete)) .v510-collector-row{grid-template-columns:minmax(0,1fr) 12% 10% 10% 25% 40px!important}
+}
+
+.collectorApp .v509-collector-recent.v512-age-1{background:#f2f7f3;color:#496652}
+.collectorApp .v509-collector-recent.v512-age-2{background:#f8faf8;color:#718377}
+
+.collectorApp #collectorSalePanel>.todayHeader{display:none}
+.collectorApp #csDateFilters[hidden],.collectorApp #v486CollectorSaleCount[hidden]{display:none!important}
+.collectorApp .v512-collector-term-nav>button,.collectorApp .v512-collector-term-modes>button{min-height:36px;border:1px solid #d5e3da;background:#fff;color:#28543e;border-radius:5px;padding:4px 8px}
+.collectorApp .v512-collector-term-modes>button.active{font-weight:700;border-color:#d4e6d8;background:#e5f1e8}
+.collectorApp .v512-collector-term-nav>button:disabled{opacity:.45}
+.collectorApp #csOpenRegister{margin-top:8px}
+
 /* v510 ledger rows stay aligned on small phones, even above the keypad. */
 .collectorApp .v510-collector-ledger{border:1px solid #d7e5da;border-radius:5px;overflow:hidden;min-width:0}
 .collectorApp .v510-collector-row,.collectorApp #csRecent .v510-collector-row{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(0,.9fr) minmax(0,.6fr) minmax(0,.6fr) minmax(0,1fr) minmax(0,1.3fr) 23px!important;gap:0;width:100%;align-items:stretch;padding:0;min-height:34px;border:0;border-radius:0;text-align:right;background:white;color:#234c3a;font-size:11px;font-variant-numeric:tabular-nums}

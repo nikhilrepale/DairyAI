@@ -19,13 +19,13 @@ test('recent register adopts acknowledged ID/version; removed entries do not lin
  assert.equal(ctx.termRecentRows()[0].canDelete,false);
  rows[0].queue.sync_attempted=false;assert.equal(ctx.termRecentRows()[0].canDelete,true);
 });
-test('collector recent two sort by individual milk time, not feed group activity',()=>{
+test('collector latest three sort by individual milk time, not feed group activity',()=>{
  const mk=(id,at)=>({id,created_at:at,version:1,state:'sent',editable:true});
  const groups=[{milk:new Map([['cow',mk(1,'2026-12-24T01:00:00Z')]])},{milk:new Map([['cow',mk(2,'2026-12-24T03:00:00Z')],['buffalo',mk(3,'2026-12-24T02:00:00Z')]])}];
  const host={hidden:true,innerHTML:''};
  const ctx=vm.createContext({$:()=>host,state:{date:'2026-12-24',shift:'morning'},buildTodayGroups:()=>groups,collectorPricing:null,esc:String,fmt:String,qualityFmt:()=>'',v510CollectorShort:()=>'',v510CollectorStatus:e=>'<entry>'+e.id+'</entry>',DairyAIRegister486:{icon:()=>''},v486CollectorDeleteButton:()=>''});
- vm.runInContext(extract(collector,'function v511CollectorMoneyNumber','function renderToday()'),ctx);ctx.renderRecent();
- assert.equal(host.hidden,false);assert.ok(host.innerHTML.indexOf('<entry>3</entry>')<host.innerHTML.indexOf('<entry>2</entry>'));assert.doesNotMatch(host.innerHTML,/<entry>1<\/entry>/);
+ vm.runInContext(extract(collector,'function v512CollectorMoneyHead','function renderToday()'),ctx);ctx.renderRecent();
+ assert.equal(host.hidden,false);assert.ok(host.innerHTML.indexOf('<entry>3</entry>')<host.innerHTML.indexOf('<entry>2</entry>'));assert.match(host.innerHTML,/<entry>1<\/entry>/);assert.ok(host.innerHTML.indexOf('<entry>1</entry>')<host.innerHTML.indexOf('<entry>3</entry>'));assert.match(host.innerHTML,/v512-age-2/);
 });
 test('collector and owner use shared feed register with fixed daily date, no daily date field',()=>{
  const ctx=vm.createContext({window:{},URLSearchParams,Date,Math,Map,setTimeout,clearTimeout});

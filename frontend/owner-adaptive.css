@@ -2688,6 +2688,134 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell .v511-recent-safe:not(:has(.v486-delete)) .v510-ledger-head>:nth-child(2){text-align:left}
 #shell.owner-review-edit .review-register .workflow-table tr.review-active-row :is(td.v511-review-actions,td.v511-send-cell){width:auto!important}
 
+/* v512: fixed utility columns; the farmer name receives the remaining width.
+   Colgroup is authoritative; undo the inherited earlier table-width rules. */
+#shell .review-register .v512-review-table{width:100%;table-layout:fixed;border-collapse:collapse}
+#shell .review-register .v512-review-table col.v512-del{width:28px}
+#shell .review-register .v512-review-table col.v512-lit{width:36px}
+#shell .review-register .v512-review-table col.v512-quality{width:31px}
+#shell .review-register .v512-review-table col.v512-moneycol{width:99px}
+#shell .review-register .v512-review-table col.v512-send{width:35px}
+#shell .review-register .v512-review-table :is(th,td):nth-child(n){width:auto!important;min-width:0!important;max-width:none!important;padding-inline:2px}
+#shell .review-register .v512-review-table :is(th,td).v511-review-actions{padding:0!important}
+#shell .review-register .v512-review-table td.v511-review-actions .v486-delete{width:100%!important;max-width:100%!important;min-width:0!important;min-height:42px!important;height:42px;background:transparent;border:0;padding:0!important}
+#shell .review-register .v512-review-table .namecell .v511-person-line{white-space:normal;align-items:baseline;gap:2px}
+#shell .review-register .v512-review-table .namecell .review-person{white-space:normal;overflow:visible;text-overflow:clip;text-align:left}
+#shell .review-register .v512-review-table .namecell .review-person :is(.v510-short,.v510-full){white-space:normal;overflow-wrap:anywhere;text-overflow:clip}
+#shell .review-register .v512-review-table .namecell{padding-left:4px!important}
+#shell .review-register .v512-review-table input[data-cell]{padding:2px 0!important}
+#shell .v511-recent-safe .v510-ledger-row,#shell .v511-sale-safe .v510-ledger-row{grid-template-columns:28px minmax(0,1fr) 36px 31px 31px 99px 24px}
+#shell .v511-sale-safe .v510-ledger-row{grid-template-columns:28px minmax(0,1fr) 36px 31px 31px 99px 35px}
+#shell .v511-recent-safe:not(:has(.v486-delete)) .v510-ledger-row{grid-template-columns:minmax(0,1fr) 36px 31px 31px 99px 24px}
+#shell :is(.v511-recent-safe,.v511-sale-safe) .v511-recent-delete .v486-delete{width:100%!important;min-width:0!important;max-width:100%!important;min-height:40px!important;background:transparent;border:0;padding:0!important}
+#shell .v511-recent-safe .v511-person-button b{white-space:normal;overflow-wrap:anywhere;text-overflow:clip}
+#shell .v510-recent .v510-ledger-row{min-height:33px}
+#shell .v510-ledger.v510-recent{border-radius:0;border-inline:0;border-top:1px solid #d7e5da;border-bottom:2px solid #91b8a1}
+#shell .v510-recent .v512-age-2:not(.v486-amber){background:#f8faf8;color:#718377}
+#shell .v510-recent .v512-age-1:not(.v486-amber){background:#f2f7f3;color:#496652}
+#shell .v510-recent .v512-age-0:not(.v486-amber){background:#e8f3ea}
+#shell .v510-recent :is(.v512-age-1,.v512-age-2) .v511-person-button{color:inherit}
+#shell .v510-recent .v512-age-2 :is(.v511-rate,.v511-amount){color:#63786a}
+#shell .v510-recent .v512-age-0 .v511-person-button{border-left:2px solid #23865b}
+/* A single combined money cell; aligned, independently labelled sub-values. */
+#shell :is(.v511-money,.v512-money-head){display:grid;grid-template-columns:minmax(max-content,2fr) 1px minmax(max-content,3fr);align-items:center;justify-content:stretch;gap:3px;white-space:nowrap;text-align:right;min-width:0;overflow-x:auto;scrollbar-width:none}
+#shell .v511-money .v511-money-divider,#shell .v512-money-head>span:nth-child(2){display:block;width:1px;height:17px;background:#cbdcd0}
+#shell .v512-money-head{font-size:10px;font-weight:700;color:#45614e}
+#shell .review-register .workflow-table .v511-money-cell .v511-money{justify-content:stretch;gap:3px}
+#shell .v511-money>span:first-child{font-weight:500;color:#536b5c}
+#shell .v511-money>b{font-weight:750;color:#18553d}
+#shell .v512-buyer-picker{width:100%;max-width:100%;min-width:0}
+#shell .v512-sale-term{padding:7px;overflow:visible}
+#shell .v512-term-tabs{margin:5px 0}
+#shell .v512-term-buyer{margin:7px 0}
+#shell .v512-term-filters{margin:5px 0;color:#526c5b;font-size:12px}
+#shell .v512-term-filters summary{cursor:pointer;padding:3px}
+#shell .v512-sale-sheet,#shell .v512-advance-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px}
+#shell .v512-sale-sheet :is(th,td),#shell .v512-advance-table :is(th,td){border:1px solid #dce7df;padding:6px 3px;text-align:center;vertical-align:middle;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#shell .v512-sale-sheet th,#shell .v512-advance-table :is(thead,tfoot) th{background:#e3efe6;color:#28543e;font-size:11px;font-weight:700}
+#shell .v512-sale-sheet tbody tr:nth-child(even),#shell .v512-advance-table tbody tr:nth-child(even){background:#f1f7f2}
+#shell .v512-sale-sheet tbody tr[data-v512-term-row]{cursor:pointer}
+#shell .v512-sale-sheet tbody tr.selected{background:#dcefe2;box-shadow:inset 0 0 0 2px #3b8a60}
+#shell .v512-sale-sheet col.day{width:41px}
+#shell .v512-sale-sheet col.shift{width:46px;display:table-column}
+#shell .v512-sale-sheet col.quantity{width:42px}
+#shell .v512-sale-sheet col.quality{width:37px}
+#shell .v512-sale-sheet col.status{width:24px}
+#shell .v512-sale-sheet.by-date col.day{width:36px}
+#shell .v512-sale-sheet.by-date col.shift{width:37px}
+#shell .v512-sale-sheet.by-date col.quantity{width:33px}
+#shell .v512-sale-sheet.by-date col.quality{width:28px}
+#shell .v512-sale-sheet.by-date col.money{width:98px}
+#shell .v512-sale-sheet.by-date col.status{width:20px}
+#shell .v512-sale-sheet :is(td,th) small,#shell .v512-advance-table td small{display:block;font-size:10px;color:#647d6d}
+#shell .v512-sale-sheet td.buyer-name,#shell .v512-advance-table td:nth-child(2){text-align:left}
+#shell .v512-sale-sheet td:last-child{color:#1d7852;font-weight:700}
+#shell .v512-term-edit{padding:8px;background:#f3f9f4;border:1px solid #d4e5d9;border-top:0}
+#shell .v512-term-edit-head{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:13px;margin-bottom:6px}
+#shell .v512-term-edit-head small{color:#63766a;font-size:11px}
+#shell .v512-term-fields,#shell .v512-term-details{display:grid;gap:5px;grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:6px}
+#shell .v512-term-details{grid-template-columns:1fr 1fr}
+#shell .v512-term-details label:last-child{grid-column:1/-1}
+#shell :is(.v512-term-fields,.v512-term-details) label{font-size:11px;color:#526a5b;min-width:0}
+#shell :is(.v512-term-fields,.v512-term-details) :is(input,select){width:100%;min-width:0;font-size:14px;padding:5px;min-height:38px}
+#shell .v512-term-fields input{text-align:center}
+#shell .v512-term-quote,#shell .v512-term-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}
+#shell #v512TermPrice{min-width:110px;max-width:100%;font-size:14px}
+#shell #v512TermDelete{color:#a52e32}
+#shell .v512-term-actions button{flex:1;min-width:0}
+#shell .v512-advance-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;background:#dce7df;margin:8px 0}
+#shell .v512-advance-totals>div{padding:8px;background:#edf6ef}
+#shell .v512-advance-totals small,#shell .v512-advance-totals b{display:block}
+#shell .v512-advance-totals small{font-size:11px;color:#526c5b}
+#shell .v512-advance-table td:nth-child(3),#shell .v512-advance-table td:nth-child(4){text-align:right;white-space:nowrap;font-size:11px}
+#shell .v512-advance-table td:last-child{padding:0}
+#shell .v512-advance-table .v500-icon{min-width:0;width:100%;padding:0;border:0;background:transparent}
+#shell .v512-advance-actions{display:flex;gap:6px;margin-top:7px}
+#shell .v512-advance-actions button{flex:1;min-width:0}
+@media(min-width:721px){
+ #shell .review-register .v512-review-table col.v512-del{width:42px}
+ #shell .review-register .v512-review-table col.v512-lit{width:12%}
+ #shell .review-register .v512-review-table col.v512-quality{width:10%}
+ #shell .review-register .v512-review-table col.v512-moneycol{width:25%}
+ #shell .review-register .v512-review-table col.v512-send{width:45px}
+ #shell .v511-recent-safe .v510-ledger-row,#shell .v511-sale-safe .v510-ledger-row{grid-template-columns:40px minmax(0,1fr) 12% 10% 10% 25% 42px;font-size:14px}
+ #shell .v511-recent-safe:not(:has(.v486-delete)) .v510-ledger-row{grid-template-columns:minmax(0,1fr) 12% 10% 10% 25% 42px}
+ #shell .v512-money-head{font-size:12px}
+ #shell .v512-sale-sheet col.day,#shell .v512-sale-sheet.by-date col.day{width:11%}
+ #shell .v512-sale-sheet col.shift,#shell .v512-sale-sheet.by-date col.shift{width:12%}
+ #shell .v512-sale-sheet col.quantity,#shell .v512-sale-sheet.by-date col.quantity{width:12%}
+ #shell .v512-sale-sheet col.quality,#shell .v512-sale-sheet.by-date col.quality{width:9%}
+ #shell .v512-sale-sheet.by-date col.money{width:22%}
+ #shell .v512-sale-sheet col.status,#shell .v512-sale-sheet.by-date col.status{width:40px}
+ #shell .v512-sale-sheet :is(td,th){font-size:14px}
+}
+@media(max-width:345px){
+ #shell .review-register .v512-review-table col.v512-del{width:25px}
+ #shell .review-register .v512-review-table col.v512-lit{width:32px}
+ #shell .review-register .v512-review-table col.v512-quality{width:27px}
+ #shell .review-register .v512-review-table col.v512-moneycol{width:87px}
+ #shell .review-register .v512-review-table col.v512-send{width:29px}
+ #shell .v511-recent-safe .v510-ledger-row{grid-template-columns:25px minmax(0,1fr) 32px 27px 27px 87px 20px}
+ #shell .v511-recent-safe:not(:has(.v486-delete)) .v510-ledger-row{grid-template-columns:minmax(0,1fr) 32px 27px 27px 87px 20px}
+ #shell .v511-sale-safe .v510-ledger-row{grid-template-columns:25px minmax(0,1fr) 32px 27px 27px 87px 29px}
+ #shell :is(.v511-money,.v512-money-head){gap:2px;font-size:10px}
+ #shell .v512-sale-sheet.by-date col.money{width:85px}
+ #shell .v512-sale-sheet.by-date col.shift{width:32px}
+ #shell .v512-sale-sheet.by-date col.quality{width:25px}
+ #shell .v512-advance-table td:nth-child(3),#shell .v512-advance-table td:nth-child(4){font-size:10px}
+}
+@media(max-width:720px){
+ #shell.owner-review-edit .review-register .v512-review-table colgroup{display:none}
+ #shell.owner-review-edit .review-register .v512-review-table tr.review-active-row td.v511-review-actions .v486-delete{width:40px!important;max-width:40px!important}
+ #shell.owner-review-edit .review-register .v512-review-table tr.review-active-row .v511-money{grid-template-columns:minmax(max-content,1fr) 1px minmax(max-content,1fr);font-size:15px}
+ #shell.owner-register-tight #quickRegister .v512-age-2{display:none!important}
+}
+#shell .review-register .v512-review-table td.v511-send-cell [data-cell=confirm]{height:42px!important;min-height:42px!important}
+@media(max-width:720px){#shell.owner-review-edit .review-register .v512-review-table tr.review-active-row td.v511-send-cell [data-cell=confirm]{height:40px!important;min-height:40px!important}}
+
+#shell .v509-recent .dai-register-row[data-rank="1"]:not(.v486-amber){background:#f2f7f3;color:#496652}
+#shell .v509-recent .dai-register-row[data-rank="2"]:not(.v486-amber){background:#f8faf8;color:#718377}
+
 /* v510 compact milk ledgers: shared column positions, no wrap on numbers. */
 #shell .v510-ledger{width:100%;min-width:0;border:1px solid #d7e5da;border-radius:6px;overflow:hidden}
 #shell .v510-ledger-row{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,1fr) minmax(0,1.45fr) minmax(22px,.45fr);align-items:stretch;gap:0;width:100%;border:0;border-radius:0;padding:0;text-align:right;background:white;color:#234c3a;font-size:12px;min-height:38px;line-height:1.25}

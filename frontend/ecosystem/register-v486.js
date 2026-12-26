@@ -300,5 +300,43 @@ function feedRegister(host,opt){
  host._v509AddDate=day=>{if(state.busy||!byFarmer||day<opt.start||day>opt.end)return;let r=state.rows.find(r=>!r.quantity);if(!r){r=fresh();state.rows.push(r);}r.day=day;paint();const product=host.querySelector('[data-v487-row="'+state.rows.indexOf(r)+'"] [data-field=product]');product?._v509Open?.();};
  paint();
 }
-global.DairyAIRegister486={esc,qs,uid,quality,warning,undo,progress,grid,qualityDigits,batch,advise,feedRegister,icon,productChoices,rankedProducts,rollMatches};
+/* A distinct picker and add form. No free-text buyer is silently submitted. */
+function buyerPicker(field,opt){
+ if(!field||field._v512BuyerPaint)return;
+ const say=opt.say||((mr)=>mr),doc=field.ownerDocument,wrap=doc.createElement('div');
+ wrap.className='v512-buyer-picker';field.before(wrap);field.readOnly=true;
+ const button=(text,label)=>{const b=doc.createElement('button');b.type='button';b.textContent=text;b.setAttribute('aria-label',label);return b;};
+ const prev=button('‹',say('मागील खरेदीदार','Previous buyer')),next=button('›',say('पुढील खरेदीदार','Next buyer')),add=button(say('+ नवीन','+ New'),say('नवीन खरेदीदार जोडा','Add new buyer'));
+ wrap.append(prev,field,next);if(opt.add)wrap.append(add);else wrap.classList.add('select-only');field.setAttribute('aria-haspopup','dialog');
+ const names=()=>[...new Set([...opt.names(),field.value].map(x=>String(x||'').trim()).filter(Boolean))];
+ const disabled=()=>field.disabled||!!opt.busy?.()||!!opt.disabled?.();
+ function paint(){const n=names();prev.disabled=next.disabled=disabled()||n.length<2;add.disabled=disabled()||!opt.add;}
+ function select(name){if(!field.isConnected)return;field.value=name;field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));paint();}
+ function step(delta){if(disabled())return;const n=names();if(!n.length)return;const i=n.indexOf(field.value);select(n[(i<0?0:i+delta+n.length)%n.length]);}
+ prev.onclick=()=>step(-1);next.onclick=()=>step(1);
+ function open(kind){
+  if(disabled())return;const dialog=doc.createElement('dialog');dialog.className='v512-buyer-dialog';dialog.setAttribute('aria-label',say('खरेदीदार','Buyer'));
+  const head=doc.createElement('div');head.className='v512-buyer-dialog-head';const title=doc.createElement('strong'),close=button('×',say('बंद करा','Close'));head.append(title,close);
+  const body=doc.createElement('div');dialog.append(head,body);doc.body.append(dialog);
+  let pending=false;const done=()=>{if(pending)return;dialog.close();dialog.remove();if(field.isConnected)field.focus({preventScroll:true});};
+  close.onclick=done;dialog.oncancel=e=>{e.preventDefault();done();};dialog.addEventListener('click',e=>{if(e.target===dialog)done();});
+  function display(mode){
+   title.textContent=mode==='add'?say('नवीन खरेदीदार','New buyer'):say('खरेदीदार निवडा','Choose buyer');body.replaceChildren();
+   const input=doc.createElement('input');input.type=mode==='add'?'text':'search';input.maxLength=160;input.autocomplete='off';input.placeholder=mode==='add'?say('खरेदीदाराचे नाव','Buyer name'):say('खरेदीदार शोधा','Search buyers');input.setAttribute('aria-label',input.placeholder);body.append(input);
+   if(mode==='add'){
+    const error=doc.createElement('p');error.className='v512-buyer-error';error.setAttribute('role','alert');const save=button(say('जतन व निवडा','Save & select'),say('जतन व निवडा','Save & select')),back=button(say('मागे','Back'),say('मागे','Back'));save.className='primary';body.append(error,back,save);back.onclick=()=>display('pick');
+    const submit=async()=>{const name=input.value.trim();if(pending||!name||disabled())return;pending=true;save.disabled=back.disabled=close.disabled=input.disabled=true;try{const existing=names().find(x=>x.toLowerCase()===name.toLowerCase());const saved=existing||await opt.add(name);if(!saved)throw Error(say('नाव जतन झाले नाही','Buyer was not saved'));select(saved);pending=false;done();}catch(e){error.textContent=e.message||String(e);pending=false;save.disabled=back.disabled=close.disabled=input.disabled=false;}};save.onclick=submit;input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();void submit();}};
+   }else{
+    const list=doc.createElement('div');list.className='v512-buyer-list';body.append(list);
+    const render=()=>{list.replaceChildren();for(const name of names().filter(x=>x.toLowerCase().includes(input.value.trim().toLowerCase()))){const item=button(name,name);if(name===field.value)item.className='selected';item.onclick=()=>{select(name);done();};list.append(item);}if(!list.children.length){const p=doc.createElement('small');p.textContent=say('खरेदीदार सापडला नाही','No matching buyer');list.append(p);}};
+    input.oninput=render;render();if(opt.add){const b=button(say('+ नवीन खरेदीदार जोडा','+ Add new buyer'),say('नवीन खरेदीदार जोडा','Add new buyer'));body.append(b);b.onclick=()=>display('add');}
+   }input.focus();
+  }
+  dialog.showModal();display(kind);
+ }
+ field.onclick=()=>open('pick');field.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();open('pick');}});
+ add.onclick=()=>open('add');field._v512BuyerPaint=paint;paint();
+}
+
+global.DairyAIRegister486={buyerPicker,esc,qs,uid,quality,warning,undo,progress,grid,qualityDigits,batch,advise,feedRegister,icon,productChoices,rankedProducts,rollMatches};
 })(window);

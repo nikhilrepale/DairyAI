@@ -598,6 +598,16 @@ class CustomerBill(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     __table_args__ = (UniqueConstraint('dairy_id', 'customer_id', 'period_id', name='uq_customer_term_bill'),)
 
+class MilkSaleBuyer(Base):
+    """Dairy-scoped buyer directory; registering a name never creates a sale."""
+    __tablename__ = 'milk_sale_buyers'
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), nullable=False)
+    name = Column(String(160), nullable=False)
+    name_key = Column(String(640), nullable=False)
+    __table_args__ = (UniqueConstraint('dairy_id', 'name_key', name='uq_milk_sale_buyer_name'),)
+
+
 class MilkDispatch(Base):
     __tablename__ = 'milk_dispatches'
     id = Column(Integer, primary_key=True)

@@ -257,3 +257,22 @@
 @media(max-width:720px){.v487-feed-actions{position:sticky;bottom:0;z-index:6;background:white;padding:5px 0}.v509-catalog-dialog{max-height:min(87dvh,780px)}.v509-feed-header>b{font-size:13px}}
 
 .v509-collector-day{border-bottom:1px solid #dce7de;padding:5px 0}.v509-collector-day>button{width:100%;text-align:left;min-height:34px;border-radius:5px;color:#176448!important;background:#f6faf7!important}
+
+/* Shared explicit buyer choice, distinct from the add-new dialog. */
+.v512-buyer-picker{display:grid;grid-template-columns:30px minmax(0,1fr) 30px auto;gap:4px;align-items:center;min-width:0;width:100%}
+.v512-buyer-picker>button{padding:4px!important;min-width:0!important;min-height:36px;font-size:12px;white-space:nowrap;background:#fff;color:#1c6546;border:1px solid #d5e3da;border-radius:5px}
+.v512-buyer-picker>input{min-width:0!important;width:100%;cursor:pointer;font-size:13px;padding:5px!important;background:#f7fbf8}
+.v512-buyer-picker>button:disabled{opacity:.45}
+.v512-buyer-dialog{border:1px solid #d6e4d9;border-radius:12px;padding:14px;width:min(96vw,480px);max-height:85dvh;color:#204436;background:white}
+.v512-buyer-dialog::backdrop{background:#153a2f66}
+.v512-buyer-dialog-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.v512-buyer-dialog input{width:100%;min-height:42px;box-sizing:border-box;border:1px solid #cddcd2;border-radius:5px;padding:8px;font:inherit}
+.v512-buyer-dialog button{background:white;border:1px solid #d5e3da;border-radius:5px;color:#21583d;padding:8px 10px;font:inherit;min-height:36px}
+.v512-buyer-dialog button.primary{background:#176748;color:white;margin-left:6px}
+.v512-buyer-dialog .v512-buyer-list{display:flex;flex-direction:column;max-height:40dvh;overflow-y:auto;margin:6px 0}
+.v512-buyer-dialog .v512-buyer-list button{border:0;border-bottom:1px solid #e1e9e2;text-align:left;border-radius:0;min-height:42px;overflow-wrap:anywhere}
+.v512-buyer-dialog .v512-buyer-list button.selected{background:#e3f0e7;font-weight:700}
+.v512-buyer-error{color:#a53434;font-size:12px}
+@media(max-width:720px){.v512-buyer-dialog{position:fixed;inset:auto 0 0;margin:0;width:100%;max-width:100%;border-radius:12px 12px 0 0;box-sizing:border-box}}
+
+.v512-buyer-picker.select-only{grid-template-columns:32px minmax(0,1fr) 32px}

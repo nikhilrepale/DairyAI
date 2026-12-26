@@ -487,7 +487,7 @@ def quantity_warning(ctx: Collector, farmer_id: int, milk_type: Literal['cow', '
 
 # Collector sales entry is center- and submitter-scoped; no approval route exists.
 from .experience import (MilkSaleIn, MilkSaleCreate, MilkSaleUpdate, milk_sales,
-    milk_sale_buyers, milk_sale_preview, create_milk_sale, update_milk_sale, cancel_milk_sale)
+    milk_sale_buyers, MilkBuyerIn, register_milk_sale_buyer, milk_sale_preview, create_milk_sale, update_milk_sale, cancel_milk_sale)
 
 
 @router.get('/milk-sales')
@@ -499,6 +499,11 @@ def collector_milk_sales(day: date, ctx: Collector, db: Session = Depends(get_db
 @router.get('/milk-sales/buyers')
 def collector_sale_buyers(ctx: Collector, db: Session = Depends(get_db)):
     return milk_sale_buyers(ctx, db)
+
+
+@router.post('/milk-sales/buyers', status_code=201)
+def collector_register_sale_buyer(body: MilkBuyerIn, ctx: Collector, db: Session = Depends(get_db)):
+    return register_milk_sale_buyer(body, ctx, db)
 
 
 @router.post('/milk-sales/preview')

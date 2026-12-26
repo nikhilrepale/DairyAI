@@ -20,6 +20,7 @@ from ..models import (Advance, AdvanceRepayment, AnamatEntry, BillingPeriod, Cus
     CashBillPayment, CustomerBill, DairyFinancialPolicy, FeedProduct, FeedSale, LedgerEntry, ScanRowCorrection,
     MilkDispatch, OperatingExpense, ScanBatch, ScanRow, V3Notification, V3OutboxEvent)
 from ..security import TenantDep, OwnerManagerDep, OwnerDep
+from ..services.milk_buyers import list_buyers, save_buyer
 from ..services.audit import record_audit
 from ..services.feed_inventory import FeedInventoryService, FeedInventoryError, payload_fingerprint
 from ..services.ledger import LedgerService
@@ -1163,18 +1164,25 @@ def milk_sales(day: date, context: OwnerManagerDep, db: Session = Depends(get_db
                      for item in rows]}
 
 
+class MilkBuyerIn(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+
+
 @router.get('/milk-sales/buyers')
 def milk_sale_buyers(context: OwnerManagerDep, db: Session = Depends(get_db)):
-    """Recent distinct buyers for the current dairy, independent of the entry day."""
-    name = func.trim(MilkDispatch.buyer)
-    rows = (_sale_scope(db, context).with_entities(name)
-            .filter(
-                    MilkDispatch.voided_at.is_(None), name != '')
-            .group_by(name)
-            .order_by(func.max(MilkDispatch.dispatch_date).desc(),
-                      func.max(MilkDispatch.id).desc())
-            .limit(100).all())
-    return {'buyers': [buyer for (buyer,) in rows]}
+    """Registered dairy buyers and prior dispatch names (collector history scoped)."""
+    return {'buyers': list_buyers(db, context.dairy.id, _sale_scope(db, context))}
+
+
+@router.post('/milk-sales/buyers', status_code=201)
+def register_milk_sale_buyer(body: MilkBuyerIn, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    if context.membership.role == 'COLLECTOR':
+        from .centers import assigned_center
+        assigned_center(db, context)
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, 'Enter a buyer')
+    return {'name': save_buyer(db, context.dairy.id, name, _sale_scope(db, context))}
 
 
 @router.post('/milk-sales/preview')

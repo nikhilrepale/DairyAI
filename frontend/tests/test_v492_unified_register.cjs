@@ -34,10 +34,10 @@ test('collector date arrows preserve day filters and return to history without s
 });
 
 test('collector sale entry and history retain shared register and permission boundary',()=>{
- const els=new Map(),$=s=>{if(!els.has(s))els.set(s,{hidden:false,value:'2026-12-24',setAttribute(k,v){this[k]=v}});return els.get(s)};
+ const els=new Map(),$=s=>{if(!els.has(s))els.set(s,{hidden:false,value:'2026-12-24',setAttribute(k,v){this[k]=v},classList:{toggle(){}},after(){},before(){}});return els.get(s)};
  const state={tab:'quick',edit:null,registerOpen:false};
  const ctx=vm.createContext({$,collectorSale:state,now:()=> '2026-12-24'});
- vm.runInContext(extract(collector,'function paintSaleTab()','function setSaleTab('),ctx);
+ vm.runInContext(extract(collector,'function csTerm(day)','function csTermStep(')+extract(collector,'function paintSaleTab()','function setSaleTab('),ctx);
  ctx.paintSaleTab();assert.equal($('#csRecent').hidden,false);assert.equal($('#csRecords').hidden,true);
  assert.equal($('#csDay').readOnly,true);assert.equal($('#v486SaleBatch').hidden,true);
  state.tab='all';ctx.paintSaleTab();
