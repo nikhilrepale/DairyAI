@@ -1,0 +1,263 @@
+"""v516 purchase register: atomic batches, auditable corrections and linked payments.
+
+No schema changes. StockPurchase/StockMovement/FeedDealerPayment remain the
+authoritative journals. Audit metadata retains the original entered sale rate
+and inventory snapshot for a safe, exact reversal of an untouched arrival.
+"""
+from collections import OrderedDict
+from datetime import datetime, timezone
+from decimal import Decimal
+from hashlib import sha256
+import re
+
+from ..models import AuditLog, Dairy, FeedDealerPayment, FeedProduct, StockMovement, StockPurchase
+from .audit import record_audit
+from .feed_inventory import FeedInventoryError, FeedInventoryService, _money, _quantity, payload_fingerprint
+from .feed_accounts import dealer, payment, purchase, valid_day
+
+ZERO = Decimal("0")
+RECEIPT_RE = re.compile(r"(?:v514receipt-[0-9a-f]{40}|v516batch-[0-9a-f]{40}-[0-9]+)\Z")
+
+
+def _write_lock(db, did):
+    # SQLite must start a real outer transaction before purchase() savepoints.
+    conn = db.connection()
+    if conn.dialect.name == "sqlite" and not conn.connection.driver_connection.in_transaction:
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+    db.query(Dairy.id).filter_by(id=did).with_for_update().one()
+
+
+def _token(key):
+    return sha256(key.encode()).hexdigest()[:40]
+
+
+def _journal(db, did, action, key):
+    return db.query(AuditLog).filter_by(dairy_id=did, action=action, entity_id=str(key)).order_by(AuditLog.id.desc()).first()
+
+
+def _same_request(existing, fingerprint):
+    if existing.details.get("fingerprint") != fingerprint:
+        raise FeedInventoryError("This request was already used with different entries", 409)
+
+
+def _rows(db, did, receipt, lock=False):
+    if not RECEIPT_RE.fullmatch(receipt):
+        raise FeedInventoryError("Receipt not found", 404)
+    q = db.query(StockPurchase).filter_by(dairy_id=did, invoice_reference=receipt).order_by(StockPurchase.id)
+    rows = (q.with_for_update() if lock else q).all()
+    if not rows or rows[0].dealer_id is None:
+        raise FeedInventoryError("Receipt not found", 404)
+    return rows
+
+
+def _metadata(db, did, purchase_ids):
+    if not purchase_ids:
+        return {}
+    return {int(a.entity_id): a.details for a in db.query(AuditLog).filter(
+        AuditLog.dairy_id == did, AuditLog.action == "feed_purchase_register_line",
+        AuditLog.entity_id.in_([str(x) for x in purchase_ids])).all()}
+
+
+def _snapshot(p):
+    return {"quantity": str(p.stock_quantity), "average": str(p.average_cost),
+            "buy": str(p.purchase_price), "sell": str(p.selling_price)}
+
+
+def _latest(db, did, product_id):
+    return db.query(StockMovement).filter_by(dairy_id=did, product_id=product_id).order_by(StockMovement.id.desc()).first()
+
+
+def _safe_to_reverse(db, did, row, meta, product=None):
+    if not meta or row.voided_at is not None:
+        return False
+    if product is None:
+        product = db.query(FeedProduct).filter_by(dairy_id=did, id=row.product_id).first()
+    if not product:
+        return False
+    latest = _latest(db, did, row.product_id)
+    return bool(latest and latest.id == meta["movement_id"] and
+                all(Decimal(str(_snapshot(product)[k])) == Decimal(str(v)) for k, v in meta["after"].items()))
+
+
+def _new_line(db, did, uid, group, line, key):
+    service = FeedInventoryService(db, did, uid)
+    product = service._product(line["product_id"], lock=True)
+    before = _snapshot(product)
+    row, created = purchase(db, did, uid, {
+        **line, "dealer_id": group["dealer_id"], "purchase_date": group["purchase_date"],
+        "paid_amount": ZERO, "payment_method": None, "idempotency_key": key,
+        "invoice_reference": group["receipt"]})
+    if not created:
+        raise FeedInventoryError("This purchase request already exists; refresh", 409)
+    db.flush()
+    movement = _latest(db, did, row.product_id)
+    record_audit(db, did, uid, "feed_purchase_register_line", "stock_purchase", row.id,
+                 {"selling_price": str(line["selling_price"]), "before": before,
+                  "after": _snapshot(product), "movement_id": movement.id})
+    db.flush()
+    return row
+
+
+def receipt_summary(db, did, receipt):
+    rows = _rows(db, did, receipt)
+    ids = [r.id for r in rows]
+    metadata = _metadata(db, did, ids)
+    products = {p.id: p for p in db.query(FeedProduct).filter(
+        FeedProduct.dairy_id == did, FeedProduct.id.in_([r.product_id for r in rows])).all()}
+    payments = db.query(FeedDealerPayment).filter(
+        FeedDealerPayment.dairy_id == did, FeedDealerPayment.dealer_id == rows[0].dealer_id,
+        FeedDealerPayment.purchase_id.in_(ids)).order_by(FeedDealerPayment.paid_on, FeedDealerPayment.id).all()
+    active = [r for r in rows if r.voided_at is None]
+    total = sum((_money(r.quantity * r.purchase_rate) for r in active), ZERO)
+    paid = sum((p.amount for p in payments), ZERO)
+    lines = []
+    for r in active:
+        p, meta = products[r.product_id], metadata.get(r.id)
+        lines.append({"id": r.id, "product_id": r.product_id, "product_name": p.product_name,
+                      "unit": p.unit, "quantity": str(r.quantity), "purchase_rate": str(r.purchase_rate),
+                      "selling_price": meta["selling_price"] if meta else None,
+                      "amount": str(_money(r.quantity * r.purchase_rate)),
+                      "editable": _safe_to_reverse(db, did, r, meta, p)})
+    return {"receipt": receipt, "dealer_id": rows[0].dealer_id, "dealer_name": rows[0].supplier,
+            "purchase_date": str(rows[0].purchase_date), "lines": lines, "total": str(total),
+            "paid": str(paid), "due": str(max(ZERO, total-paid)), "credit": str(max(ZERO, paid-total)),
+            "payments": [{"id": p.id, "paid_on": str(p.paid_on), "amount": str(p.amount), "method": p.method}
+                         for p in payments]}
+
+
+def confirm_batch(db, did, uid, values):
+    _write_lock(db, did)
+    key = "v516batch-" + _token(values["idempotency_key"])
+    fingerprint = payload_fingerprint(values)
+    old = _journal(db, did, "feed_purchase_register_batch", key)
+    if old:
+        _same_request(old, fingerprint)
+        return {"receipts": [receipt_summary(db, did, r) for r in old.details["receipts"]]}
+    rows = values["lines"]
+    if not 1 <= len(rows) <= 100:
+        raise FeedInventoryError("Enter 1–100 purchase rows", 422)
+    groups = OrderedDict()
+    for row in rows:
+        valid_day(row["purchase_date"])
+        if row["quantity"] <= 0 or row["purchase_rate"] < 0 or row["selling_price"] < 0:
+            raise FeedInventoryError("Check quantity and rates", 422)
+        group_id = (row["dealer_id"], row["purchase_date"])
+        groups.setdefault(group_id, []).append(row)
+    for (dealer_id, _), lines in groups.items():
+        dealer(db, did, dealer_id, lock=True)
+        if len({line["product_id"] for line in lines}) != len(lines):
+            raise FeedInventoryError("Combine repeated products for the same dealer and date", 422)
+    # Lock all products in stable order before inserting; no partial batch.
+    service = FeedInventoryService(db, did, uid)
+    for product_id in sorted({row["product_id"] for row in rows}):
+        service._product(product_id, lock=True)
+    # Keep register order even when a dealer is revisited within the batch.
+    group_refs = {group_id: key + "-" + str(index) for index, group_id in enumerate(groups)}
+    positions = {group_id: 0 for group_id in groups}
+    receipts = list(group_refs.values())
+    for row in rows:
+        group_id = (row["dealer_id"], row["purchase_date"])
+        receipt = group_refs[group_id]
+        group = {"dealer_id": group_id[0], "purchase_date": group_id[1], "receipt": receipt}
+        line = {k: row[k] for k in ("product_id", "quantity", "purchase_rate", "selling_price")}
+        _new_line(db, did, uid, group, line, receipt + "-" + str(positions[group_id]))
+        positions[group_id] += 1
+    record_audit(db, did, uid, "feed_purchase_register_batch", "purchase_batch", key,
+                 {"fingerprint": fingerprint, "receipts": receipts})
+    db.flush()
+    return {"receipts": [receipt_summary(db, did, r) for r in receipts]}
+
+
+def reverse_purchase(db, did, uid, row, reason):
+    """Void a v516 arrival only while its exact stock snapshot is intact."""
+    if row.voided_at is not None:
+        return row
+    if row.dealer_id:
+        dealer(db, did, row.dealer_id, lock=True)
+    service = FeedInventoryService(db, did, uid)
+    product = service._product(row.product_id, lock=True, active=False)
+    meta = _metadata(db, did, [row.id]).get(row.id)
+    if not _safe_to_reverse(db, did, row, meta, product):
+        raise FeedInventoryError("Stock or rates changed after this purchase; reconcile inventory before correcting", 409)
+    old = meta["before"]
+    product.stock_quantity = Decimal(old["quantity"])
+    product.average_cost = Decimal(old["average"])
+    product.purchase_price = Decimal(old["buy"])
+    product.selling_price = Decimal(old["sell"])
+    row.voided_at = datetime.now(timezone.utc)
+    row.voided_by = uid
+    row.void_reason = reason
+    db.add(StockMovement(dairy_id=did, product_id=row.product_id, movement_type="adjustment",
+                         quantity_delta=-row.quantity, unit_cost=row.purchase_rate,
+                         reference_type="stock_purchase", reference_id=row.id,
+                         reason="purchase_void", created_by=uid))
+    record_audit(db, did, uid, "feed_purchase_voided", "stock_purchase", row.id,
+                 {"reason": reason, "dealer_id": row.dealer_id, "payment_preserved": True})
+    db.flush()
+    return row
+
+
+def correct_receipt(db, did, uid, receipt, values):
+    _write_lock(db, did)
+    key = "v516correction-" + _token(values["idempotency_key"])
+    fingerprint = payload_fingerprint({"receipt": receipt, **values})
+    old = _journal(db, did, "feed_purchase_register_correction", key)
+    if old:
+        _same_request(old, fingerprint)
+        return receipt_summary(db, did, receipt)
+    rows = _rows(db, did, receipt, lock=True)
+    if not receipt.startswith("v516batch-"):
+        raise FeedInventoryError("Legacy purchase has no original selling-rate snapshot", 409)
+    active = {r.id: r for r in rows if r.voided_at is None}
+    changes = values["changes"]
+    ids = [c["id"] for c in changes]
+    if len(ids) != len(set(ids)) or not ids or any(i not in active for i in ids):
+        raise FeedInventoryError("Purchase changed; reload the receipt", 409)
+    future_products = [r.product_id for i, r in active.items() if i not in ids]
+    products = set(r.product_id for r in active.values())
+    for c in changes:
+        if c["delete"] == (c["line"] is not None):
+            raise FeedInventoryError("Choose a correction or cancellation", 422)
+        if c["line"]:
+            line = c["line"]
+            if line["quantity"] <= 0 or line["purchase_rate"] < 0 or line["selling_price"] < 0:
+                raise FeedInventoryError("Check quantity and rates", 422)
+            future_products.append(line["product_id"])
+            products.add(line["product_id"])
+    if len(future_products) != len(set(future_products)):
+        raise FeedInventoryError("Combine repeated products on this receipt", 422)
+    dealer(db, did, rows[0].dealer_id, lock=True)
+    service = FeedInventoryService(db, did, uid)
+    for pid in sorted(products):
+        service._product(pid, lock=True, active=False)
+    # Preflight all rows before changing stock. Old receipts and actual payments remain.
+    meta = _metadata(db, did, ids)
+    if any(not _safe_to_reverse(db, did, active[i], meta.get(i)) for i in ids):
+        raise FeedInventoryError("Stock or rates changed after this purchase; reconcile inventory before correcting", 409)
+    group = {"receipt": receipt, "dealer_id": rows[0].dealer_id, "purchase_date": rows[0].purchase_date}
+    for c in changes:
+        reverse_purchase(db, did, uid, active[c["id"]], "Register correction" if c["line"] else "Register cancellation")
+    for pos, c in enumerate(changes):
+        if c["line"]:
+            _new_line(db, did, uid, group, c["line"], key + "-" + str(pos))
+    record_audit(db, did, uid, "feed_purchase_register_correction", "purchase_receipt", key,
+                 {"fingerprint": fingerprint, "receipt": receipt, "replaced": ids})
+    db.flush()
+    return receipt_summary(db, did, receipt)
+
+
+def pay_receipt(db, did, uid, receipt, values):
+    _write_lock(db, did)
+    rows = _rows(db, did, receipt, lock=True)
+    d = rows[0].dealer_id
+    # The first original line remains an immutable anchor even after correction/void.
+    anchor = rows[0].id
+    prior = db.query(FeedDealerPayment).filter_by(dairy_id=did, request_key=values["request_key"]).first()
+    if not prior:
+        summary = receipt_summary(db, did, receipt)
+        if values["paid_on"] < rows[0].purchase_date:
+            raise FeedInventoryError("Payment date cannot precede this purchase", 422)
+        if values["amount"] > Decimal(summary["due"]):
+            raise FeedInventoryError("Payment exceeds receipt balance; record advance separately", 422)
+    payment(db, did, uid, d, values["paid_on"], values["amount"], values["method"], values["request_key"], anchor)
+    return receipt_summary(db, did, receipt)

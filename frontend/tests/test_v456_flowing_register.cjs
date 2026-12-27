@@ -34,14 +34,6 @@ test('term save-next only submits active row; failure does not advance',async()=
  eligible=true;success=true;await c.termSaveNextEntry();assert.deepEqual(calls,['a','a']);assert.match(focused.at(-1),/"c"/);assert.equal(termUI.drafts.size,2);
 });
 
-test('stock entry validates rates and reuses the same request on response loss',async()=>{
- const fields={stockQuickProduct:'4',stockQuickQty:'5',stockQuickBuy:'80',stockQuickSell:'100',stockQuickDay:'2026-12-22',stockQuickDealer:'2',stockQuickPaid:'20',stockQuickMethod:'CASH'};
- const nodes=Object.fromEntries(Object.keys(fields).map(k=>[k,{get value(){return fields[k]},set value(v){fields[k]=v},focus(){}}]));nodes.stockQuickPrice={};nodes.v513ProductStock={};nodes.stockQuickForm={isConnected:true,elements:Object.values(nodes),reportValidity:()=>true};
- const requests=[];let fail=true,ids=0;
- const c=vm.createContext({state:{products:[{id:4}]},feedQuickUI:{},document:{activeElement:nodes.stockQuickQty},$:sel=>nodes[sel.slice(1)],value:k=>fields[k],t,validCalendarDate:()=>true,dairyDay:()=>fields.stockQuickDay,ownerOfflineScope:()=>'scope',milkRequestId:()=>'req'+(++ids),post:async(p,b)=>{requests.push(b);if(fail)throw Error('connection lost');return {id:10};},toast(){},refreshStockQuick(){},refreshProducts:async()=>{},feedQuantity:String,feedUnit:String,v513LineTotal:(q,r)=>(Number(q)*Number(r)).toFixed(2),v486TodayCount(){},api(){},ownerKeepFocusedVisible(){}});
- const storage=new Map();c.localStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
- vm.runInContext(extract('function v514ReceiptKey','function feedQuickScope')+extract('function v514StockLine','function bindStockQuick')+extract('async function saveStockQuick','function v500FeedHistory'),c);
- fields.stockQuickSell='';await assert.rejects(c.saveStockQuick(),/Check product, quantity and rates/);assert.equal(requests.length,0);
- fields.stockQuickSell='100';await assert.rejects(c.saveStockQuick(),/connection lost/);assert.equal(c.feedQuickUI.receiptDraft[0].quantity,'5');assert.equal(c.v514ReceiptRecovery('scope').id,requests[0].idempotency_key);assert.equal(fields.stockQuickQty,'');
- fail=false;await c.saveStockQuick();assert.equal(requests[0].idempotency_key,requests[1].idempotency_key);assert.equal(fields.stockQuickQty,'');assert.equal(requests[1].dealer_id,2);assert.equal(requests[1].paid_amount,'20');assert.equal(requests[1].lines[0].quantity,'5');assert.equal(fields.stockQuickPaid,'0');assert.equal(fields.stockQuickBuy,'80');assert.equal(fields.stockQuickSell,'100');assert.equal(c.v514ReceiptRecovery('scope'),null);
-});
+// Stock entry now uses the dedicated v516 register acceptance suite. The
+// same response-loss and validation contracts are tested with the actual DOM,
+// shared keypad, durable drafts, and separate payment requests there.

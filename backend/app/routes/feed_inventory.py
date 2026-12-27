@@ -413,7 +413,7 @@ def dealer_ledger(dealer_id: int, start: date, end: date, context: OwnerManagerD
     return {'dealer': next(x for x in summary['dealers'] if x['id']==d.id),
             'purchases': [{'id':p.id, 'date':str(p.purchase_date), 'product':name,
                 'amount':str(accounts_service._money(p.quantity*p.purchase_rate)), 'voided':p.voided_at is not None,
-                'receipt':p.invoice_reference if p.invoice_reference.startswith('v514receipt-') else None,
+                'receipt':p.invoice_reference if p.invoice_reference.startswith(('v514receipt-', 'v516batch-')) else None,
                 'quantity':str(p.quantity), 'rate':str(p.purchase_rate)}
                 for p,name in arrivals],
             'payments': [{'id':p.id, 'date':str(p.paid_on), 'amount':str(p.amount), 'method':p.method,
@@ -423,8 +423,76 @@ def dealer_ledger(dealer_id: int, start: date, end: date, context: OwnerManagerD
 @router.post('/purchases/{purchase_id}/void')
 def void_purchase(purchase_id: int, body: PurchaseVoidIn, context: OwnerDep, db: Session = Depends(get_db)):
     try:
+        from ..services.advance_register import lock_dairy
+        lock_dairy(db, context.dairy.id)
         row = accounts_service.cancel_purchase(db, context.dairy.id, context.user.id, purchase_id, body.reason.strip())
         result = {'id': row.id, 'voided': True}
+        _commit(db)
+        return result
+    except FeedInventoryError as exc:
+        db.rollback()
+        _handle(exc)
+
+
+# v516 phased purchase register. The older single-receipt API remains unchanged.
+from ..services import feed_purchase_register as purchase_register
+
+
+class PurchaseRegisterLine(DealerReceiptLine):
+    dealer_id: int = Field(gt=0)
+    purchase_date: date
+
+
+class PurchaseRegisterBatchIn(BaseModel):
+    lines: list[PurchaseRegisterLine] = Field(min_length=1, max_length=100)
+    idempotency_key: str = Field(min_length=8, max_length=100)
+
+
+class PurchaseRegisterCorrection(BaseModel):
+    id: int = Field(gt=0)
+    delete: bool = False
+    line: DealerReceiptLine | None = None
+
+
+class PurchaseRegisterCorrectionsIn(BaseModel):
+    changes: list[PurchaseRegisterCorrection] = Field(min_length=1, max_length=100)
+    idempotency_key: str = Field(min_length=8, max_length=100)
+
+
+@router.post('/purchase-register/batches', status_code=201)
+def confirm_purchase_register(body: PurchaseRegisterBatchIn, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    try:
+        result = purchase_register.confirm_batch(db, context.dairy.id, context.user.id, body.model_dump())
+        _commit(db)
+        return result
+    except FeedInventoryError as exc:
+        db.rollback()
+        _handle(exc)
+
+
+@router.get('/purchase-register/receipts/{receipt}')
+def purchase_register_receipt(receipt: str, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    try:
+        return purchase_register.receipt_summary(db, context.dairy.id, receipt)
+    except FeedInventoryError as exc:
+        _handle(exc)
+
+
+@router.post('/purchase-register/receipts/{receipt}/corrections')
+def correct_purchase_register(receipt: str, body: PurchaseRegisterCorrectionsIn, context: OwnerDep, db: Session = Depends(get_db)):
+    try:
+        result = purchase_register.correct_receipt(db, context.dairy.id, context.user.id, receipt, body.model_dump())
+        _commit(db)
+        return result
+    except FeedInventoryError as exc:
+        db.rollback()
+        _handle(exc)
+
+
+@router.post('/purchase-register/receipts/{receipt}/payments', status_code=201)
+def pay_purchase_register(receipt: str, body: DealerPaymentIn, context: OwnerDep, db: Session = Depends(get_db)):
+    try:
+        result = purchase_register.pay_receipt(db, context.dairy.id, context.user.id, receipt, body.model_dump())
         _commit(db)
         return result
     except FeedInventoryError as exc:

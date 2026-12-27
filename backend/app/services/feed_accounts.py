@@ -124,6 +124,9 @@ def cancel_purchase(db, did, uid, purchase_id, reason):
         raise FeedInventoryError("Purchase not found", 404)
     if row.voided_at:
         return row
+    if (row.invoice_reference or "").startswith("v516batch-"):
+        from .feed_purchase_register import reverse_purchase
+        return reverse_purchase(db, did, uid, row, reason)
     service = FeedInventoryService(db, did, uid)
     if row.dealer_id:
         dealer(db, did, row.dealer_id, lock=True)
