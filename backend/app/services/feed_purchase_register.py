@@ -143,8 +143,11 @@ def confirm_batch(db, did, uid, values):
             raise FeedInventoryError("Check quantity and rates", 422)
         group_id = (row["dealer_id"], row["purchase_date"])
         groups.setdefault(group_id, []).append(row)
-    for (dealer_id, _), lines in groups.items():
+    for (dealer_id, day), lines in groups.items():
         dealer(db, did, dealer_id, lock=True)
+        if db.query(StockPurchase.id).filter_by(dairy_id=did, dealer_id=dealer_id,
+                purchase_date=day, voided_at=None).first():
+            raise FeedInventoryError("या व्यापाऱ्याची खरेदी या दिवशी आधीच नोंदली आहे", 409)
         if len({line["product_id"] for line in lines}) != len(lines):
             raise FeedInventoryError("Combine repeated products for the same dealer and date", 422)
     # Lock all products in stable order before inserting; no partial batch.
@@ -263,15 +266,84 @@ def pay_receipt(db, did, uid, receipt, values):
     return receipt_summary(db, did, receipt)
 
 
-def purchase_calendar(db, did, start, end, *, detail=False):
+def allocate_dealer_payment(db, did, uid, dealer_id, values):
+    _write_lock(db, did)
+    dealer(db, did, dealer_id, lock=True)
+    valid_day(values["paid_on"])
+    amount = _money(values["amount"])
+    if amount <= 0:
+        raise FeedInventoryError("Check payment amount", 422)
+    key = "v519allocation-" + _token(values["request_key"])
+    fingerprint = payload_fingerprint({"dealer_id": dealer_id, **values})
+    old = _journal(db, did, "feed_dealer_payment_allocation", key)
+    if old:
+        _same_request(old, fingerprint)
+        return old.details["result"]
+    rows = db.query(StockPurchase).filter(
+        StockPurchase.dairy_id == did, StockPurchase.dealer_id == dealer_id,
+        StockPurchase.purchase_date <= values["paid_on"]).order_by(
+        StockPurchase.purchase_date, StockPurchase.id).all()
+    groups = OrderedDict()
+    for row in rows:
+        ref = row.invoice_reference
+        group = ref if RECEIPT_RE.fullmatch(ref or "") else f"legacy-{row.id}"
+        groups.setdefault(group, []).append(row)
+    paid_by_id = {}
+    for p in db.query(FeedDealerPayment).filter_by(dairy_id=did, dealer_id=dealer_id).all():
+        if p.purchase_id is not None:
+            paid_by_id[p.purchase_id] = paid_by_id.get(p.purchase_id, ZERO) + p.amount
+    left = amount
+    payments = []
+    for group in groups.values():
+        total = sum((_money(x.quantity*x.purchase_rate) for x in group if x.voided_at is None), ZERO)
+        paid = sum((paid_by_id.get(x.id, ZERO) for x in group), ZERO)
+        allocated = min(left, max(ZERO, total-paid))
+        if allocated:
+            p = payment(db, did, uid, dealer_id, values["paid_on"], allocated, values["method"],
+                        key + "-" + str(len(payments)), group[0].id)
+            payments.append({"id": p.id, "purchase_id": group[0].id, "amount": str(allocated)})
+            left -= allocated
+        if not left:
+            break
+    if left:
+        p = payment(db, did, uid, dealer_id, values["paid_on"], left, values["method"], key+"-balance")
+        payments.append({"id": p.id, "purchase_id": None, "amount": str(left)})
+    result = {"payments": payments, "total": str(amount)}
+    record_audit(db, did, uid, "feed_dealer_payment_allocation", "feed_dealer", key,
+                 {"fingerprint": fingerprint, "result": result})
+    db.flush()
+    return result
+
+
+def dealer_receipt_history(db, did, dealer_id, end, before=None):
+    # Page by whole purchasing dates, never split a receipt across pages.
+    valid_day(end)
+    dealer(db, did, dealer_id)
+    dates = db.query(StockPurchase.purchase_date).filter_by(dairy_id=did, dealer_id=dealer_id).filter(
+        StockPurchase.purchase_date <= end)
+    if before is not None:
+        dates = dates.filter(StockPurchase.purchase_date < before)
+    days = [d for (d,) in dates.distinct().order_by(StockPurchase.purchase_date.desc()).limit(31).all()]
+    if not days:
+        return {"receipts": [], "rows": [], "count": 0, "total": "0", "next_before": None}
+    result = purchase_calendar(db, did, days[min(29,len(days)-1)], days[0],
+                               detail=True, dealer_id=dealer_id, allow_long=True)
+    result["next_before"] = str(days[29]) if len(days) > 30 else None
+    return result
+
+
+def purchase_calendar(db, did, start, end, *, detail=False, dealer_id=None, allow_long=False):
     """Bounded, tenant-scoped receipt calendar; payments are attributed only
     by their original purchase link, never by dealer/date matching."""
     valid_day(end)
-    if start > end or (end - start).days > 34:
+    if start > end or (not allow_long and (end - start).days > 34):
         raise FeedInventoryError("Choose 1–35 days", 422)
-    rows = db.query(StockPurchase).filter(
+    query = db.query(StockPurchase).filter(
         StockPurchase.dairy_id == did, StockPurchase.purchase_date >= start,
-        StockPurchase.purchase_date <= end).order_by(StockPurchase.purchase_date.desc(), StockPurchase.id.desc()).all()
+        StockPurchase.purchase_date <= end)
+    if dealer_id is not None:
+        query = query.filter(StockPurchase.dealer_id == dealer_id)
+    rows = query.order_by(StockPurchase.purchase_date.desc(), StockPurchase.id.desc()).all()
     buckets = OrderedDict()
     for row in rows:
         ref = row.invoice_reference
@@ -286,6 +358,8 @@ def purchase_calendar(db, did, start, end, *, detail=False):
         ids = db.query(StockPurchase.id).filter(
             StockPurchase.dairy_id == did, StockPurchase.purchase_date >= start,
             StockPurchase.purchase_date <= end)
+        if dealer_id is not None:
+            ids = ids.filter(StockPurchase.dealer_id == dealer_id)
         payments = dict(db.query(FeedDealerPayment.purchase_id, func.sum(FeedDealerPayment.amount)).filter(
             FeedDealerPayment.dairy_id == did, FeedDealerPayment.purchase_id.in_(ids)
         ).group_by(FeedDealerPayment.purchase_id).all())

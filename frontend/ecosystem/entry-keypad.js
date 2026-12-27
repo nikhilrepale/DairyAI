@@ -181,5 +181,18 @@ function setRollSearch(el,byName){
  close();
  restoreNative(el);el.inputMode=byName?'search':'numeric';if(!byName)setup(el);
 }
-root.DairyAIEntryKeys=Object.freeze({bind,press,close,open,setRollSearch});
+// On mobile/installed PWAs, keep one same-document history entry. Back uses
+// the very same guarded app route, including drafts and billing drill-down.
+let backHandler=null,backEligible=null,backCanMove=null,backInstalled=false;
+function installBack(handler,eligible,canMove){
+ backHandler=handler;backEligible=eligible;backCanMove=canMove;
+ const active=()=>mobile()||root.matchMedia?.('(display-mode: standalone)').matches;
+ const arm=()=>{if(active()&&backEligible?.()&&!root.history.state?.v519Back)try{root.history.pushState({...root.history.state,v519Back:true},'');}catch{}};
+ if(!backInstalled){backInstalled=true;root.addEventListener('popstate',e=>{
+   if(!active()||!backEligible?.()||e.state?.v519Back)return;
+   arm();close(true);if(backCanMove?.())backHandler?.();
+ });}
+ arm();
+}
+root.DairyAIEntryKeys=Object.freeze({bind,press,close,open,setRollSearch,installBack});
 })(typeof window!=='undefined'?window:globalThis);

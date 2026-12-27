@@ -98,6 +98,12 @@
     const r = s.getAll(); r.onsuccess = () => done((r.result || []).filter(x => x.scope === scope));
   });
   const enqueueFeed = record => put('feed_pending', record);
+  const enqueueNewFeed = record => transaction('feed_pending','readwrite',(s,done)=>{
+    const q=s.getAll();q.onsuccess=()=>{
+      const b=record.payload,duplicate=q.result.find(x=>x.scope===record.scope&&x.key!==record.key&&x.payload.sale_date===b.sale_date&&Number(x.payload.customer_id)===Number(b.customer_id)&&x.payload.items.some(i=>b.items.some(j=>Number(j.product_id)===Number(i.product_id))));
+      if(!duplicate)s.put(record);done(duplicate||null);
+    };
+  });
   const removeFeed = key => remove('feed_pending', key);
   function dairyToday() {
     const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
@@ -289,6 +295,6 @@
     });
   }
   global.DairyAICollectorOffline = Object.freeze({ open, get, put, remove, scopeId, rowKey, baseKey,
-    saveRows, snapshots, drafts, allDrafts, pending, enqueue, markAttempt, acknowledge, withSyncLock, feedPending, enqueueFeed, removeFeed, exportBackup, archiveRejected, recoverySnapshot, askForDurableStorage,
+    saveRows, snapshots, drafts, allDrafts, pending, enqueue, markAttempt, acknowledge, withSyncLock, feedPending, enqueueFeed, enqueueNewFeed, removeFeed, exportBackup, archiveRejected, recoverySnapshot, askForDurableStorage,
     snapshotRetentionDays: SNAPSHOT_RETENTION_DAYS });
 })(window);

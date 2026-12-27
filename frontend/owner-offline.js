@@ -216,6 +216,21 @@
       tx.oncomplete=()=>resolve();tx.onabort=tx.onerror=()=>reject(tx.error||new Error('Outbox write failed'));
     });
   }
+  async function enqueueFeed(scope, operation, draftKey=null) {
+    const database=await db();
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readwrite'),s=tx.objectStore(STORE),prefix='outbox|'+scope+'|';
+      let duplicate=null;
+      const q=s.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+      const sales=x=>x.path==='/api/feed/sales'?[x.body]:x.path==='/api/feed/sales/bulk'?x.body.sales||[]:[];
+      q.onsuccess=()=>{
+        const current=sales(operation);
+        duplicate=q.result.find(x=>x.id!==operation.id&&sales(x).some(a=>current.some(b=>a.sale_date===b.sale_date&&Number(a.customer_id)===Number(b.customer_id)&&a.items.some(i=>b.items.some(j=>Number(i.product_id)===Number(j.product_id))))));
+        if(!duplicate){s.put({...operation,key:prefix+operation.id,scope});if(draftKey)s.delete('draft|'+scope+'|'+draftKey);}
+      };
+      tx.oncomplete=()=>resolve(duplicate||null);tx.onabort=tx.onerror=()=>reject(tx.error||Error('Feed save failed'));
+    });
+  }
   // Atomic natural-key guard for new entries across tabs.
   const milkIdentity = b => b && (b.expected_farmer_id??b.farmer_id) && (b.collection_date??b.date) && b.shift ?
     [Number(b.expected_farmer_id??b.farmer_id), b.collection_date??b.date, b.shift, b.milk_type||''].join('|') : null;
@@ -479,5 +494,5 @@
   async function askForDurableStorage(){
     return navigator.storage?.persist ? !!(await navigator.storage.persist()) : false;
   }
-  window.DairyAIOwnerOffline = Object.freeze({get, getSnapshot, revision, put, affectsRead, invalidateWrite, invalidateFinancial, queueAcknowledgeMany, queueAndAcks, ackRetire, getSession, putSession, clearScope, clearSession, queueWrite, enqueueMilk, findMilk, rememberMilk, forgetMilkById, queueList, queueRemove, draftWrite, draftList, withSyncLock, pendingSnapshot, archivePending, retryPending, restoreDraft, recoverySnapshot, askForDurableStorage});
+  window.DairyAIOwnerOffline = Object.freeze({get, getSnapshot, revision, put, affectsRead, invalidateWrite, invalidateFinancial, queueAcknowledgeMany, queueAndAcks, ackRetire, getSession, putSession, clearScope, clearSession, queueWrite, enqueueFeed, enqueueMilk, findMilk, rememberMilk, forgetMilkById, queueList, queueRemove, draftWrite, draftList, withSyncLock, pendingSnapshot, archivePending, retryPending, restoreDraft, recoverySnapshot, askForDurableStorage});
 })();

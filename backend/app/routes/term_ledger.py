@@ -682,6 +682,8 @@ def revise_feed_sale(sale_id: int, item_id: int, body: FeedReassignIn,
     Precondition fields prevent stale changes. Selling price is **never** taken
     from the request: it is read under lock from the registered feed product.
     """
+    from ..services.feed_inventory import lock_feed_writes, duplicate_feed_sale
+    lock_feed_writes(db, ctx.dairy.id)
     sale = db.query(FeedSale).filter_by(id=sale_id, dairy_id=ctx.dairy.id).with_for_update().first()
     if sale is None:
         raise HTTPException(404, 'Feed sale not found')
@@ -719,6 +721,12 @@ def revise_feed_sale(sale_id: int, item_id: int, body: FeedReassignIn,
         FeedSaleItem.dairy_id == ctx.dairy.id, FeedSaleItem.sale_id == sale.id,
         FeedSaleItem.product_id == body.product_id, FeedSaleItem.id != item.id).first():
         raise HTTPException(409, 'This feed product is already on the receipt; edit its existing line')
+    changed_keys = ([body.product_id if x.id == item.id else x.product_id for x in sale.items]
+                    if sale.customer_id != body.farmer_id else
+                    [body.product_id] if item.product_id != body.product_id else [])
+    if changed_keys and duplicate_feed_sale(db, ctx.dairy.id, body.farmer_id,
+                                            sale.sale_date, changed_keys, exclude_sale=sale.id):
+        raise HTTPException(409, 'खाद्य आधीच नोंदले आहे')
     _assert_journal_consistent(db, ctx.dairy.id, sale)
     new_price = _money(new_product.selling_price)
     new_total = _money(body.quantity * new_price)

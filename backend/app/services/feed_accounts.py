@@ -89,6 +89,8 @@ def purchase_receipt(db, did, uid, values):
     """One dealer receipt, multiple stock lines, one actual payment; atomic retry."""
     from hashlib import sha256
     valid_day(values['purchase_date'])
+    from .feed_inventory import lock_feed_writes
+    lock_feed_writes(db, did)
     dealer(db, did, values['dealer_id'], lock=True)
     lines = values['lines']
     paid = values['paid_amount']
@@ -99,6 +101,10 @@ def purchase_receipt(db, did, uid, values):
         raise FeedInventoryError("Combine repeated products on the same receipt", 422)
     key = 'v514receipt-' + sha256(values['idempotency_key'].encode()).hexdigest()[:40]
     fingerprint = payload_fingerprint(values)
+    if db.query(StockPurchase.id).filter_by(
+            dairy_id=did, dealer_id=values['dealer_id'], purchase_date=values['purchase_date'],
+            voided_at=None).filter(StockPurchase.invoice_reference != key).first():
+        raise FeedInventoryError("या व्यापाऱ्याची खरेदी या दिवशी आधीच नोंदली आहे", 409)
     # Force an outer write transaction before nested stock savepoints (SQLite
     # otherwise can release a first savepoint as an independent transaction).
     # On PostgreSQL dealer locking serialises all receipt retries.

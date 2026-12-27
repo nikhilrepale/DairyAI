@@ -482,6 +482,20 @@ def _feed_period(db, ctx, start, end, farmer_id=None):
     return query
 
 
+@router.get('/feed/day-entries')
+def feed_day_entries(ctx: Staff, day: date, db: Session = Depends(get_db)):
+    sales = _feed_period(db, ctx, day, day).filter(FeedSale.voided_at.is_(None)).with_entities(FeedSale.id).subquery()
+    rows = db.query(FeedSale, FeedSaleItem).join(
+        FeedSaleItem, FeedSaleItem.sale_id == FeedSale.id).filter(
+        FeedSale.dairy_id == ctx.dairy.id, FeedSaleItem.dairy_id == ctx.dairy.id,
+        FeedSale.id.in_(db.query(sales.c.id))).order_by(FeedSale.id).all()
+    return {"rows": [{"farmer_id": sale.customer_id, "product_id": item.product_id,
+                      "quantity": str(item.quantity), "rate": str(item.selling_price),
+                      "amount": str(item.line_total), "request_id": sale.idempotency_key,
+                      "sale_id": sale.id, "payment_mode": sale.payment_mode}
+                     for sale, item in rows]}
+
+
 @router.post('/feed/send')
 def send_feed_receipts(body:FeedNoticeSelection,
                        ctx:Annotated[TenantContext,Depends(require_v3_roles('OWNER'))],
@@ -569,7 +583,7 @@ def collector_feed_history(ctx:Staff,start:date,end:date,farmer_id:int|None=None
                 'voided':sale.voided_at is not None,
                 'can_delete':own and sale.notice_state=='PENDING',
                 'can_request_cancel':own and sale.notice_state=='SENT',
-                'items':[{'product_name':i.product.product_name,'quantity':str(i.quantity),
+                'items':[{'product_id':i.product_id,'product_name':i.product.product_name,'quantity':str(i.quantity),
                           'unit':i.product.unit,'price':str(i.selling_price)} for i in sale.items]}
     return {'rows':[payload(s) for s in rows[:limit]],
             'next_offset':offset+limit if len(rows)>limit else None}

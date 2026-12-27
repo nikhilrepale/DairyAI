@@ -128,6 +128,14 @@ def list_stock_purchases(
     return _service(db, context).purchase_history(limit, start_date, end_date, product_id, offset)
 
 
+@router.get("/purchases/{purchase_id}")
+def read_stock_purchase(purchase_id: int, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    rows = _service(db, context).purchase_history(limit=1, purchase_id=purchase_id)
+    if not rows:
+        raise HTTPException(404, "Purchase not found")
+    return rows[0]
+
+
 @router.post("/sales", status_code=201)
 def create_feed_sale(
     body: FeedSaleIn,
@@ -375,7 +383,16 @@ def add_dealer(body: DealerIn, context: OwnerManagerDep, db: Session = Depends(g
 @router.post('/dealer-purchases', status_code=201)
 def dealer_purchase(body: DealerPurchaseIn, context: OwnerManagerDep, db: Session = Depends(get_db)):
     try:
-        row, created = accounts_service.purchase(db, context.dairy.id, context.user.id, body.model_dump())
+        from ..models import StockPurchase
+        from ..services.feed_inventory import lock_feed_writes
+        lock_feed_writes(db, context.dairy.id)
+        values = body.model_dump()
+        existing = db.query(StockPurchase.id).filter_by(dairy_id=context.dairy.id,
+            idempotency_key=values['idempotency_key']).first()
+        if not existing and db.query(StockPurchase.id).filter_by(dairy_id=context.dairy.id,
+                dealer_id=values['dealer_id'], purchase_date=values['purchase_date'], voided_at=None).first():
+            raise FeedInventoryError("या व्यापाऱ्याची खरेदी या दिवशी आधीच नोंदली आहे", 409)
+        row, created = accounts_service.purchase(db, context.dairy.id, context.user.id, values)
         result = {'id': row.id, 'created': created}
         _commit(db)
         return result
@@ -389,6 +406,19 @@ def dealer_payment(dealer_id: int, body: DealerPaymentIn, context: OwnerDep, db:
     try:
         row = accounts_service.payment(db, context.dairy.id, context.user.id, dealer_id, body.paid_on, body.amount, body.method, body.request_key)
         result = {'id': row.id}
+        _commit(db)
+        return result
+    except FeedInventoryError as exc:
+        db.rollback()
+        _handle(exc)
+
+
+@router.post('/dealers/{dealer_id}/allocated-payments', status_code=201)
+def allocated_dealer_payment(dealer_id: int, body: DealerPaymentIn, context: OwnerDep,
+                             db: Session = Depends(get_db)):
+    try:
+        result = purchase_register.allocate_dealer_payment(db, context.dairy.id, context.user.id,
+                                                           dealer_id, body.model_dump())
         _commit(db)
         return result
     except FeedInventoryError as exc:
@@ -474,6 +504,27 @@ def confirm_purchase_register(body: PurchaseRegisterBatchIn, context: OwnerManag
 def purchase_register_calendar(start: date, end: date, context: OwnerManagerDep, db: Session = Depends(get_db)):
     try:
         return purchase_register.purchase_calendar(db, context.dairy.id, start, end)
+    except FeedInventoryError as exc:
+        _handle(exc)
+
+
+@router.get('/purchase-register/history')
+def purchase_register_history(start: date, end: date, context: OwnerManagerDep,
+                              dealer_id: int | None = None, db: Session = Depends(get_db)):
+    try:
+        if dealer_id is not None:
+            accounts_service.dealer(db, context.dairy.id, dealer_id)
+        return purchase_register.purchase_calendar(db, context.dairy.id, start, end,
+                                                   detail=True, dealer_id=dealer_id)
+    except FeedInventoryError as exc:
+        _handle(exc)
+
+
+@router.get('/purchase-register/dealer-history')
+def purchase_dealer_history(dealer_id: int, end: date, context: OwnerManagerDep,
+                            before: date | None = None, db: Session = Depends(get_db)):
+    try:
+        return purchase_register.dealer_receipt_history(db, context.dairy.id, dealer_id, end, before)
     except FeedInventoryError as exc:
         _handle(exc)
 

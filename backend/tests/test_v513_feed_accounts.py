@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal as D
 from types import SimpleNamespace
 from sqlalchemy import create_engine
@@ -29,8 +29,8 @@ def fx513():
     engine.dispose()
 
 
-def sell(db, key, mode='BILL', notify=True, amount=None):
-    b = FeedSaleIn(customer_id=1,sale_date=DAY,idempotency_key=key,
+def sell(db, key, mode='BILL', notify=True, amount=None, day=DAY):
+    b = FeedSaleIn(customer_id=1,sale_date=day,idempotency_key=key,
                    items=[{'product_id':1,'quantity':'2'}],payment_mode=mode,
                    auto_notify=notify,received_amount=amount)
     return FeedInventoryService(db,1,1).sell(b.model_dump(),payload_fingerprint(b.model_dump(mode='json')),False)
@@ -39,10 +39,10 @@ def sell(db, key, mode='BILL', notify=True, amount=None):
 def test_paid_sale_posts_stock_but_not_a_farmer_debit_and_notifies_once(fx513):
     db=fx513
     a,_=sell(db,'deduct-001')
-    b,_=sell(db,'cash-00001','CASH',amount='400')
-    c,_=sell(db,'upi-000001','UPI',amount='400')
+    b,_=sell(db,'cash-00001','CASH',amount='400',day=DAY+timedelta(days=1))
+    c,_=sell(db,'upi-000001','UPI',amount='400',day=DAY+timedelta(days=2))
     db.commit()
-    replay, created=sell(db,'cash-00001','CASH',amount='400')
+    replay, created=sell(db,'cash-00001','CASH',amount='400',day=DAY+timedelta(days=1))
     assert not created and replay.id==b.id
     assert db.query(LedgerEntry).count()==1 and db.query(LedgerEntry).one().amount==D('-400')
     assert db.get(FeedProduct,1).stock_quantity==94
@@ -54,12 +54,12 @@ def test_paid_sale_posts_stock_but_not_a_farmer_debit_and_notifies_once(fx513):
     service=SettlementService(db,1)
     preview=service.customer_preview(f,DAY,DAY)
     assert D(preview['feed_purchase_amount'])==400
-    summary=accounts(db,1,DAY,DAY)
+    summary=accounts(db,1,DAY,DAY+timedelta(days=2))
     assert D(summary['sales_total'])==1200
     assert D(summary['bill_deduction_sales'])==400
     assert D(summary['cash_received'])==400 and D(summary['upi_received'])==400
     with pytest.raises(FeedInventoryError):
-        sell(db,'incorrect-cash','CASH',amount='399')
+        sell(db,'incorrect-cash','CASH',amount='399',day=DAY+timedelta(days=3))
     assert db.query(FeedSale).count()==3 and db.get(FeedProduct,1).stock_quantity==94
 
 
@@ -133,6 +133,6 @@ def test_opening_balance_and_later_payment_are_separate_from_term_billing(fx513)
     assert D(accounts(db,1,DAY,DAY)['dealer_due']) == 1000
     assert db.query(LedgerEntry).count() == 0
     sell(db,'bill-00001')
-    sell(db,'cash-00002','CASH',amount='400')
+    sell(db,'cash-00002','CASH',amount='400',day=DAY+timedelta(days=1))
     preview = SettlementService(db,1).term_preview(DAY,DAY)
     assert D(preview['bills'][0]['feed_purchase_amount']) == 400

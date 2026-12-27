@@ -61,7 +61,7 @@ for(const mobile of [true,false])test('v517 '+(mobile?'mobile':'laptop')+' purch
   fill('#stockQuickPaid','2000');f.failPayment();await assert.rejects(w.v516SavePayment(f.receipts['receipt-0']),/connection lost/);assert.ok(w.v516Purchase().operation);await w.v516RunOperation();await wait();assert.deepEqual(calls[2],calls[3]);assert.equal(f.receipts['receipt-0'].paid,'2000');
   fill('#v516ConfirmedRows input[data-v516-cell="quantity"]','5');assert.ok($('#v516SaveCorrections'));assert.ok($('#v516PaymentForm').hidden);await w.v516SaveCorrections(f.receipts['receipt-0']);await wait();assert.equal(f.receipts['receipt-0'].total,'8800');assert.equal(f.receipts['receipt-0'].paid,'2000');
   $('#v516ConfirmedRows td:first-child [data-v516-remove]').click();assert.ok($('#v516SaveCorrections'));await w.v516SaveCorrections(f.receipts['receipt-0']);await wait();assert.equal(f.receipts['receipt-0'].due,'800');
-  $('#v516Finish').click();await wait();assert.equal(w.v516Purchase().stage,'entry');assert.equal(w.state.feedTab,'purchaseDay');assert.equal(errors.length,0);
+  $('#v516Finish').click();await wait();assert.equal(w.v516Purchase().stage,'entry');assert.equal(w.state.feedTab,'purchaseHistory');assert.equal(errors.length,0);
  }finally{f.dom.window.close();}
 });
 test('v516 retains the exact v514 in-flight purchase including the original payment',async()=>{

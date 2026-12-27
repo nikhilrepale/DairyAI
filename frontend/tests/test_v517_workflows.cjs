@@ -17,7 +17,7 @@ test('date boxes: both modules show only elapsed days; date opens day, receipt e
  try{
   const paths=[];w.api=async url=>{paths.push(url);return {rows:[{date:DAY,count:2,amount:'700'}],count:2,total:'700',receipts:[{receipt:'receipt-a',dealer_name:'A',total:'600',paid:'200',due:'400',credit:'0',count:2},{receipt:'receipt-b',dealer_name:'A',total:'100',paid:'0',due:'100',credit:'0',count:1}]};};
   w.eval(extract('function v517FeedSymbol(','function v509PurchaseHistory()'));
-  assert.deepEqual([...w.v509FeedHome().matchAll(/data-value="([^"]+)"/g)].map(x=>x[1]),['saleDates','purchaseDates']);
+  assert.deepEqual([...w.v509FeedHome().matchAll(/data-value="([^"]+)"/g)].map(x=>x[1]),['sales','purchase']);
   for(const kind of ['sale','purchase']){
    $('#view').innerHTML=w.v517CalendarMarkup(kind);await w.v517BindCalendar(kind);
    assert.equal(doc.querySelectorAll('[data-v517-day]').length,7);assert.equal($('[data-v517-day="2026-12-28"]'),null);assert.ok($('[data-v517-term="1"]').disabled);
@@ -58,7 +58,7 @@ for(const mobile of [true,false])test('actual feed sale register '+(mobile?'mobi
   const products=[{id:1,product_name:'Kandi',unit:'BAG',purchase_price:1200,selling_price:1220,available_quantity:60,sales_count:10},{id:2,product_name:'Hira',unit:'BAG',purchase_price:1600,selling_price:1680,available_quantity:20}];
   const customers=[{id:11,code:'1',name:'Farmer A',center_id:1,active:true}];const calls=[],errors=[];
   Object.assign(w,{state:{products,customers,centers:[{id:1,name:'Centre'}],session:{role:'OWNER'},lang:'en'},feedQuickUI:{saleDay:DAY,centre:'1',seq:0},matchMedia:()=>({matches:mobile}),centerLabel:()=> 'Centre',feedUnit:u=>u,scrollBy(){},scrollTo(){},v486Advise(){},value:id=>$('#'+id)?.value||'',productOptions:()=>products.map(p=>[p.id,p.product_name]),milkRequestId:()=>String(calls.length+1),validCalendarDate:d=>/^\d{4}-\d{2}-\d{2}$/.test(d),
-   ownerDurablePost:async(path,body)=>{calls.push({path,body});return {queued:false};},api:async()=>({rows:[],count:calls.length}),DairyAIOwnerOffline:{queueList:async()=>[]},flowingRegisterMarkup:()=>'',run:async f=>{try{return await f();}catch(e){errors.push(e);}},});
+   ownerDurablePost:async(path,body)=>{calls.push({path,body});return {queued:false};},api:async path=>({rows:path.includes('/day-entries')?calls.flatMap(({body})=>body.items.map(i=>({farmer_id:body.customer_id,product_id:i.product_id,quantity:i.quantity,amount:products.find(x=>x.id===i.product_id).selling_price*Number(i.quantity),request_id:body.idempotency_key}))):[],count:calls.length}),DairyAIOwnerOffline:{queueList:async()=>[]},flowingRegisterMarkup:()=>'',run:async f=>{try{return await f();}catch(e){errors.push(e);}},});
   w.eval(asset('milk-decimal.js'));w.eval(asset('register-v486.js'));w.eval(asset('entry-keypad.js'));
   w.eval(['input','select'].map(n=>app.split(/\r?\n/).find(l=>l.startsWith('const '+n+'='))).join('\n')+'\n'+extract('function v513LineTotal(','function v516PurchaseKey('));
   $('#view').innerHTML=w.feedQuickMarkup();w.bindFeedQuick();
@@ -68,8 +68,9 @@ for(const mobile of [true,false])test('actual feed sale register '+(mobile?'mobi
   fill('feedQuickRoll','1');assert.match($('#feedQuickName').textContent,/Farmer A/);press('next');assert.equal(doc.activeElement._v513Select,$('#feedQuickProduct'));press('down');assert.equal($('#feedQuickProduct').value,'2');press('next');
   assert.equal(doc.activeElement.id,'feedQuickQty');fill('feedQuickQty','2');assert.match($('#feedQuickPrice').textContent,/3360/);
   if(mobile){assert.equal($('#feedQuickQty').inputMode,'none');assert.equal(doc.querySelectorAll('.v513-entry-keypad:not([hidden])').length,1);}
-  press('down');await wait();assert.equal(calls.length,1);assert.equal(calls[0].body.sale_date,DAY);assert.equal(calls[0].body.payment_mode,'BILL');assert.equal(calls[0].body.auto_notify,true);assert.equal(doc.activeElement.id,'feedQuickRoll');
-  fill('feedQuickRoll','1');press('next');press('next');fill('feedQuickQty','1');$('#feedQuickPayment').value='CASH';$('#feedQuickPayment').dispatchEvent(new w.Event('change',{bubbles:true}));press('next');await wait();
-  assert.equal(calls.length,2);assert.equal(calls[1].body.payment_mode,'CASH');assert.equal(calls[1].body.received_amount,'1680.00');assert.equal($('#feedQuickPayment').value,'BILL');assert.equal(errors.length,0);
+  press('down');assert.equal(doc.activeElement._v513Select,$('#feedQuickPayment'));press('next');await wait();assert.equal(calls.length,1);assert.equal(calls[0].body.sale_date,DAY);assert.equal(calls[0].body.payment_mode,'BILL');assert.equal(calls[0].body.auto_notify,true);assert.equal(doc.activeElement.id,'feedQuickRoll');
+  fill('feedQuickRoll','1');press('next');press('next');fill('feedQuickQty','3');assert.match($('#v519FeedDuplicate').textContent,/Feed already recorded/);press('next');press('next');await wait();assert.equal(calls.length,1);assert.equal($('#feedQuickQty').value,'3');
+  fill('feedQuickRoll','1');press('next');$('#feedQuickProduct').value='1';$('#feedQuickProduct').dispatchEvent(new w.Event('change',{bubbles:true}));press('next');fill('feedQuickQty','1');press('next');press('down');assert.equal($('#feedQuickPayment').value,'CASH');press('next');await wait();
+  assert.equal(calls.length,2);assert.equal(calls[1].body.payment_mode,'CASH');assert.equal(calls[1].body.received_amount,'1220.00');assert.equal($('#feedQuickPayment').value,'BILL');assert.equal(errors.length,0);
  }finally{d.window.close();}
 });

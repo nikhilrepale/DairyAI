@@ -35,12 +35,12 @@ def exercise(browser, mobile):
     def route(r):
         path = urlsplit(r.request.url).path
         if path.endswith("/version"):
-            return r.fulfill(json={"release": "518", "pwa_release": "518", "schema_ready": True})
+            return r.fulfill(json={"release": "519", "pwa_release": "519", "schema_ready": True})
         if path == "/api/feed/products":
             return r.fulfill(json=PRODUCTS)
         if path.endswith("/purchase-register/calendar"):
             return r.fulfill(json={"rows": [], "count": 0, "total": "0"})
-        if path.endswith("/purchase-register/day"):
+        if path.endswith(("/purchase-register/day", "/purchase-register/history", "/purchase-register/dealer-history")):
             records = [dict(receipt, count=len(receipt["lines"]), voided=False)] if receipt else []
             return r.fulfill(json={"rows": [], "receipts": records, "count": len(records), "total": receipt.get("total", "0")})
         if path == "/api/feed/dealers":
@@ -74,7 +74,7 @@ def exercise(browser, mobile):
         output = os.getenv("DAIRYAI_SCREENSHOTS")
         if output:
             Path(output).mkdir(parents=True, exist_ok=True)
-            page.screenshot(path=str(Path(output)/f"v517-{stage}-{'mobile' if mobile else 'laptop'}.png"))
+            page.screenshot(path=str(Path(output)/f"v519-{stage}-{'mobile' if mobile else 'laptop'}.png"))
 
     def key(name):
         if mobile:
@@ -89,10 +89,9 @@ def exercise(browser, mobile):
           localStorage.setItem('dairyai-install-choice-v463-owner','later');""")
         page.goto("http://localhost:8765/owner/")
         page.locator('.v451-home-card[data-page="feed"]').click()
-        page.locator('[data-action=feedTab][data-value=purchaseDates]').click()
-        screenshot("calendar")
-        page.locator(".v517-date-box.today").click()
-        page.locator("#v517NewPurchase").click()
+        page.locator('[data-action=feedTab][data-value=purchase]').click()
+        page.locator("#stockQuickForm").wait_for()
+        assert page.locator(".v517-date-box").count() == 0
         page.locator("#stockQuickDealer + .v514-choice").click()
         key("down"); key("next")
         assert page.locator("#stockQuickDealer").input_value() == "1"
@@ -129,9 +128,9 @@ def exercise(browser, mobile):
         assert receipt["paid"] == "2000.0" and receipt["due"] == "4000.0"
         screenshot("payment")
         page.locator("#v516Finish").click()
-        page.locator(".v517-receipt").wait_for()
-        assert page.locator(".v517-receipt").count() == 1
-        screenshot("day")
+        page.locator(".v519-receipt-card").wait_for()
+        assert page.locator(".v519-receipt-card").count() == 1
+        screenshot("history")
     finally:
         context.close()
 
@@ -142,4 +141,4 @@ if __name__ == "__main__":
         for mobile in (True, False):
             exercise(browser, mobile)
         browser.close()
-    print("v517 actual mobile and laptop purchase workflows passed")
+    print("v519 actual mobile and laptop purchase workflows passed")

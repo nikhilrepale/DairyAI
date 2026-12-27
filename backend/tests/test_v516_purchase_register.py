@@ -118,11 +118,11 @@ def test_interleaved_dealer_rows_keep_entered_rate_order(fx513):
     assert not out['receipts'][1]['lines'][0]['editable']
 
 
-def test_date_calendar_receipts_same_dealer_separate_and_late_payment(fx513):
+def test_date_calendar_receipts_different_dealer_same_day_and_late_payment(fx513):
     from app.services.feed_purchase_register import purchase_calendar
     db=fx513;a,b,other=fixtures(db)
     first=confirm_batch(db,1,1,{'idempotency_key':'day-first-517','lines':[line(a),line(a,2,q='2',buy='50',sell='60')]})['receipts'][0];db.commit()
-    second=confirm_batch(db,1,1,{'idempotency_key':'day-second-517','lines':[line(a,q='1')]})['receipts'][0];db.commit()
+    second=confirm_batch(db,1,1,{'idempotency_key':'day-second-517','lines':[line(b,q='1')]})['receipts'][0];db.commit()
     assert first['receipt']!=second['receipt']
     pay_receipt(db,1,1,first['receipt'],{'paid_on':DAY,'amount':D('200'),'method':'UPI','request_key':'day-payment-517'});db.commit()
     result=purchase_calendar(db,1,DAY-timedelta(days=3),DAY)

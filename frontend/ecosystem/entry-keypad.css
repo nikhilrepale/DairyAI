@@ -106,3 +106,17 @@ html.v513-keypad-open .v513-count-link{min-height:28px}
 @media(max-width:359px){.v518-product-meta{font-size:10px;gap:3px}.v518-summary{font-size:10px}}
 
 @media(max-width:720px),(pointer:coarse){html.v513-keypad-open #feedQuickForm.v518-active-register .dai-register-action{display:none!important}}
+
+/* v519: an open register shows three entire rows and a quiet fragment above. */
+.v518-recent > :is(.v510-ledger-head,.v513-feed-head,.v510-collector-head),
+.v518-purchase-recent thead{display:none!important}
+.v518-recent > .v512-age-3{height:clamp(14px,2.2dvh,22px)!important;max-height:22px;opacity:.62!important;mask-image:linear-gradient(to bottom,transparent 0%,#000 100%);align-items:end}
+.v518-recent > .v512-age-2{opacity:.82!important}
+.v518-recent > .v512-age-1{opacity:.94!important}
+.v518-purchase-recent tr.v518-oldest{opacity:.5;mask-image:linear-gradient(transparent,#000)}
+.v518-purchase-recent tr.v518-oldest td{height:16px;max-height:16px;line-height:16px;overflow:hidden}
+.v519-duplicate{color:#79480a;background:#fff2d8;border:1px solid #ebd6a8;border-radius:6px;font-size:.78rem;padding:6px 8px;margin:3px 0}
+.v519-duplicate[hidden]{display:none!important}
+.v519-duplicate button{margin-inline-start:5px}
+.v518-product-meta{white-space:nowrap;gap:5px}
+.v518-product-meta b{font-variant-numeric:tabular-nums}

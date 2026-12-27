@@ -3153,6 +3153,32 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell .v510-recent.v518-recent .v512-age-2{opacity:1}
 #shell .v510-recent.v518-recent .v512-age-2>:not(.v511-recent-delete){opacity:1}
 
+/* v519: date + shift, compact money, direct feed workspaces and receipt cards. */
+#shell .v515-dayline{grid-template-columns:minmax(0,1fr) 82px!important}
+#shell .v515-dayline .v510-day-header{width:100%;min-width:0}
+#shell .v515-dayline .entry-shifts,#shell .v515-dayline .v515-review-shifts{grid-column:2!important}
+#shell .v511-money{grid-template-columns:max-content 1px minmax(0,max-content);gap:3px;overflow:hidden;justify-content:end}
+#shell .v511-money .v511-rate{font-size:.84em;font-weight:500}
+#shell .v511-money .v511-amount{font-size:1em;font-weight:750}
+#shell .v518-summary input[type=date]{min-width:0;width:100%;max-width:160px;padding:4px;font-size:.82rem;min-height:34px}
+#shell .v517-feed-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#shell .v519-purchase-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0}
+#shell .v519-purchase-nav button{padding:7px 4px;min-width:0;white-space:normal}
+#shell .v519-receipt-cards{display:grid;gap:7px;margin-top:8px}
+#shell .v519-receipt-card{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 12px;align-items:center;gap:8px;text-align:left;border:1px solid #dce7df;background:white;border-radius:9px;color:#244c3c;padding:11px;width:100%;min-width:0}
+#shell .v519-receipt-card>span{min-width:0}
+#shell .v519-receipt-card>span:nth-child(2){text-align:right;font-variant-numeric:tabular-nums}
+#shell .v519-receipt-card b{display:block;overflow-wrap:anywhere}
+#shell .v519-receipt-card small{display:block;color:#596e63;font-size:.73rem;margin-top:3px}
+#shell .v519-receipt-card:focus-visible{outline:2px solid #176a4b;outline-offset:2px}
+@media(min-width:721px){#shell .v515-dayline{grid-template-columns:minmax(180px,280px) 104px!important;justify-content:space-between}#shell .v519-receipt-cards{grid-template-columns:repeat(auto-fit,minmax(290px,1fr))}}
+@media(max-width:720px){#shell .v519-purchase-nav button{font-size:.76rem}#shell .v518-summary{gap:4px}#shell .v518-summary input[type=date]{max-width:125px}#shell .v519-receipt-card{padding:9px}}
+#shell .v519-dealer-figures,.v519-dealer-figures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+.v519-dealer-figures>div{padding:12px;background:#e7f2e9;border-radius:8px;color:#18533d;min-width:0}
+.v519-dealer-figures small,.v519-dealer-figures b{display:block;overflow-wrap:anywhere}
+.v519-dealer-figures b{font-size:1.15rem;margin-top:3px;font-variant-numeric:tabular-nums}
+#shell #v519DealerLedger{width:100%;margin-top:12px}
+
 /* v510 compact milk ledgers: shared column positions, no wrap on numbers. */
 #shell .v510-ledger{width:100%;min-width:0;border:1px solid #d7e5da;border-radius:6px;overflow:hidden}
 #shell .v510-ledger-row{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,1fr) minmax(0,1.45fr) minmax(22px,.45fr);align-items:stretch;gap:0;width:100%;border:0;border-radius:0;padding:0;text-align:right;background:white;color:#234c3a;font-size:12px;min-height:38px;line-height:1.25}

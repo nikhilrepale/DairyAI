@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from ..models import (
-    AuditLog, BillingPeriod, Customer, FeedProduct, FeedSale, FeedSaleItem, LedgerEntry,
+    AuditLog, BillingPeriod, Customer, Dairy, FeedProduct, FeedSale, FeedSaleItem, LedgerEntry,
     StockAdjustment, StockMovement, StockPurchase,
 )
 
@@ -33,6 +33,26 @@ def payload_fingerprint(payload: dict) -> str:
             payload.pop(k, None)
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def lock_feed_writes(db, dairy_id):
+    """Serialize new sales and receipt groups across owner/collector requests.
+    SQLite needs an explicit outer transaction before nested savepoints.
+    """
+    conn = db.connection()
+    if conn.dialect.name == "sqlite" and not conn.connection.driver_connection.in_transaction:
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+    db.query(Dairy.id).filter_by(id=dairy_id).with_for_update().one()
+
+
+def duplicate_feed_sale(db, dairy_id, farmer_id, day, product_ids, exclude_sale=None):
+    q = db.query(FeedSale.id).join(FeedSaleItem, FeedSaleItem.sale_id == FeedSale.id).filter(
+        FeedSale.dairy_id == dairy_id, FeedSaleItem.dairy_id == dairy_id,
+        FeedSale.customer_id == farmer_id, FeedSale.sale_date == day,
+        FeedSale.voided_at.is_(None), FeedSaleItem.product_id.in_(product_ids))
+    if exclude_sale is not None:
+        q = q.filter(FeedSale.id != exclude_sale)
+    return q.first() is not None
 
 
 def _money(value: Decimal) -> Decimal:
@@ -150,6 +170,7 @@ class FeedInventoryService:
         payload_hash: str,
         allow_price_override: bool,
     ) -> tuple[FeedSale, bool]:
+        lock_feed_writes(self.db, self.dairy_id)
         existing = (
             self.db.query(FeedSale)
             .options(joinedload(FeedSale.items).joinedload(FeedSaleItem.product))
@@ -176,6 +197,8 @@ class FeedInventoryService:
                     raise FeedInventoryError("Customer not found", 404)
 
                 product_ids = sorted(item["product_id"] for item in values["items"])
+                if duplicate_feed_sale(self.db, self.dairy_id, customer.id, values["sale_date"], product_ids):
+                    raise FeedInventoryError("खाद्य आधीच नोंदले आहे", 409)
                 products = (
                     self.db.query(FeedProduct)
                     .filter(
@@ -372,7 +395,7 @@ class FeedInventoryService:
 
     def purchase_history(self, limit: int = 100, start_date: date | None = None,
                          end_date: date | None = None, product_id: int | None = None,
-                         offset: int = 0) -> list[dict]:
+                         offset: int = 0, purchase_id: int | None = None) -> list[dict]:
         query = (self.db.query(StockPurchase, FeedProduct.product_name, FeedProduct.unit)
                  .join(FeedProduct, FeedProduct.id == StockPurchase.product_id)
                  .filter(StockPurchase.dairy_id == self.dairy_id))
@@ -382,6 +405,8 @@ class FeedInventoryService:
             query = query.filter(StockPurchase.purchase_date <= end_date)
         if product_id is not None:
             query = query.filter(StockPurchase.product_id == product_id)
+        if purchase_id is not None:
+            query = query.filter(StockPurchase.id == purchase_id)
         rows = query.order_by(StockPurchase.purchase_date.desc(), StockPurchase.id.desc()).offset(offset).limit(limit).all()
         return [
             {

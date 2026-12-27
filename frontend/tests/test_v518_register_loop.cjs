@@ -24,7 +24,7 @@ test('one mobile numeric IME: readonly before focus, canonical value, explicit n
   w.matchMedia=()=>({matches:false});w.dispatchEvent(new w.Event('resize'));assert.equal($('#farmerSearch').readOnly,false);assert.equal($('#amount').readOnly,false);assert.equal($('#original').readOnly,true);assert.equal(doc.querySelectorAll('.v513-entry-keypad:not([hidden])').length,0);
  }finally{d.window.close();}
 });
-for(const mobile of [true,false])test('collector feed loop '+(mobile?'touch':'laptop')+': stock and rate with product, quantity saves default deduction, fresh roll',async()=>{
+for(const mobile of [true,false])test('collector feed loop '+(mobile?'touch':'laptop')+': stock and rate with product, payment selector saves default deduction, fresh roll',async()=>{
  const {d,w,doc,$,press}=fixture('<main id="host"></main>',mobile);
  try{
   const payloads=[],host=$('#host'),products=[{id:1,name:'Hira',unit:'BAG',price:1680,available:23,sales_count:8},{id:2,name:'Kandi',unit:'BAG',price:1220,available:65}];
@@ -34,7 +34,7 @@ for(const mobile of [true,false])test('collector feed loop '+(mobile?'touch':'la
   key('next');assert.match($('.v518-product-meta').textContent,/23/);assert.match($('.v518-product-meta').textContent,/1,680/);
   key('down');assert.match($('.v518-product-meta').textContent,/65/);assert.match($('.v518-product-meta').textContent,/1,220/);
   key('right');const qty=$('[data-field=quantity]');assert.equal(doc.activeElement,qty);if(mobile)press('2');else{qty.value='2';qty.dispatchEvent(new w.Event('input',{bubbles:true}));qty.setSelectionRange(1,1);}
-  key('down');await new Promise(r=>setTimeout(r,30));assert.equal(payloads.length,1);assert.equal(payloads[0].payment_mode,'BILL');assert.equal(payloads[0].quantity,'2');assert.equal(doc.activeElement.dataset.field,'roll');assert.equal(doc.activeElement.value,'');
+  key('down');assert.equal(doc.activeElement._v513Select.dataset.field,'payment_mode');key('right');await new Promise(r=>setTimeout(r,30));assert.equal(payloads.length,1);assert.equal(payloads[0].payment_mode,'BILL');assert.equal(payloads[0].quantity,'2');assert.equal(doc.activeElement.dataset.field,'roll');assert.equal(doc.activeElement.value,'');
  }finally{d.window.close();}
 });
 test('managed readonly milk fields retain the original one-decimal normalization and auto-decimal',()=>{

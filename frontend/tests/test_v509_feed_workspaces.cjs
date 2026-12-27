@@ -46,7 +46,7 @@ test('feed landing has no nested tabs; history detail has one back to its overvi
  const a=app.indexOf('function v517FeedSymbol('),b=app.indexOf('function v509PurchaseHistory()');
  vm.runInContext(app.slice(a,b),ctx);
  const html=ctx.v509FeedHome();
- assert.deepEqual([...html.matchAll(/data-value="([^"]+)"/g)].map(x=>x[1]),['saleDates','purchaseDates']);
- const detail=ctx.v509FeedHeader('history');assert.match(detail,/id="v500FeedHistoryBack"/);assert.doesNotMatch(detail,/data-value="saleDates"/);
- ctx.feedQuickUI.historyOpen=false;assert.match(ctx.v509FeedHeader('history'),/data-value="saleDates"/);
+ assert.deepEqual([...html.matchAll(/data-value="([^"]+)"/g)].map(x=>x[1]),['sales','purchase']);
+ const detail=ctx.v509FeedHeader('history');assert.match(detail,/id="v500FeedHistoryBack"/);assert.doesNotMatch(detail,/data-value="saleDay"/);
+ ctx.feedQuickUI.historyOpen=false;assert.match(ctx.v509FeedHeader('history'),/data-value="saleDay"/);
 });
