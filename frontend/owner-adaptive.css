@@ -3066,6 +3066,82 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 }
 #shell .v514-stock-nav[hidden],#shell .v509-feed-header [hidden],#shell #v516PurchaseStage [hidden]{display:none!important}
 
+/* v517: same date-box → day → register hierarchy on both screen sizes. */
+#shell .v517-feed-heading{font-size:17px;color:var(--ink,#163d2e);margin:0 0 7px}
+#shell .v517-workspace{max-width:none;width:100%;min-width:0}
+#shell .v517-term{margin-bottom:8px;grid-template-columns:44px minmax(0,1fr) 44px}
+#shell .v517-term-total{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-radius:8px;background:#e5f1e9;color:#174e37;margin:7px 0;font-size:14px}
+#shell .v517-term-total b{font-size:18px;font-variant-numeric:tabular-nums}
+#shell .v517-date-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:9px;margin:12px 0}
+#shell .v517-date-box{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:78px;min-width:0;padding:9px 3px;border:1px solid #d5e1d7;border-radius:9px;background:#fff;color:#285341;cursor:pointer;font-variant-numeric:tabular-nums}
+#shell .v517-date-box b{font-size:18px}
+#shell .v517-date-box small{font-size:12px;color:#526e60}
+#shell .v517-date-box.has-records{background:#e9f3eb;border-color:#b3cfbb}
+#shell .v517-date-box.today{border:2px solid #27805b}
+#shell .v517-date-box:focus-visible,#shell .v517-sale-cell:focus-visible{outline:2px solid #267b59;outline-offset:1px}
+#shell .v517-date-box .v517-draft{color:#87591f;font-weight:700}
+#shell .v517-calendar-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+#shell .v517-calendar-tools .btn{flex:1;min-width:100px}
+#shell .v517-day-title{font-weight:700;text-align:center;padding:9px 12px;background:#e7f1e9;color:#214c36;border-radius:7px;margin:0 0 8px}
+#shell .v517-receipt{display:grid;gap:6px;width:100%;text-align:left;background:white;color:#214c36;border:1px solid #dbe7dd;border-radius:8px;padding:12px;margin:7px 0;cursor:pointer}
+#shell .v517-receipt>div{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#shell .v517-receipt strong{font-variant-numeric:tabular-nums}
+#shell .v517-receipt small{color:#597366}
+#shell #v517NewPurchase,#shell #v517ResumeDay,#shell #v517OpenSale{width:100%;margin-top:12px}
+#shell .v517-day-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:8px 0}
+#shell .v517-sale-sheet{width:100%;overflow:hidden;border:1px solid #d9e5db;border-radius:6px}
+#shell .v517-sale-sheet table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:14px;min-width:0}
+#shell .v517-sale-sheet :is(th,td){border-right:1px solid #dbe6de;border-bottom:1px solid #dbe6de;padding:5px 4px;text-align:center;overflow-wrap:anywhere}
+#shell .v517-sale-sheet th{background:#dcece1;color:#315b46;font-size:12px}
+#shell .v517-sale-sheet tr:nth-child(even){background:#f0f6f1}
+#shell .v517-sale-sheet td:nth-child(2),#shell .v517-sale-sheet td:nth-child(3){text-align:left}
+#shell .v517-sale-sheet td small{display:block;color:#5d7468;font-size:10px}
+#shell .v517-sale-sheet .v486-delete,#shell .v517-sale-sheet .v487-icon{max-width:100%;min-width:0;padding:3px;margin:0}
+#shell .v517-s-del,#shell .v517-s-status{width:7%}
+#shell .v517-s-name{width:27%}
+#shell .v517-s-feed{width:19%}
+#shell .v517-s-qty{width:10%}
+#shell .v517-s-rate{width:13%}
+#shell .v517-s-total{width:17%}
+#shell .v517-sale-cell{display:block;width:100%;border:0;padding:4px 1px;background:transparent;color:inherit;font:inherit;text-align:inherit;white-space:normal;cursor:pointer}
+#shell .v517-sale-edit{margin:8px 0;padding:9px;background:#f0f6f1;border:1px solid #d1e1d4;border-radius:8px}
+#shell .v517-sale-edit-fields{display:grid;grid-template-columns:2fr 1.5fr 1fr;gap:7px}
+#shell #v516PurchaseStage .v517-purchase-header{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.7fr);gap:8px;align-items:end;margin-bottom:7px}
+#shell #v516PurchaseStage .v516-entry-fields{grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr))}
+#shell #v516PurchaseStage .v517-purchase-header :disabled{opacity:.9}
+#shell #v516PurchaseStage #v517PayFull{justify-self:end}
+#shell .v509-feed-card svg{display:block;width:28px;height:28px}
+@media(max-width:600px){
+ #shell .v517-feed-heading{font-size:15px;margin:0 0 4px}
+ #shell .v517-date-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ #shell .v517-date-box{min-height:66px}
+ #shell .v517-date-box b{font-size:16px}
+ #shell .v517-term-total{padding:8px;font-size:12px}
+ #shell .v517-term-total b{font-size:16px}
+ #shell .v517-sale-sheet table{font-size:11px}
+ #shell .v517-sale-sheet :is(th,td){padding:4px 2px}
+ #shell .v517-sale-sheet th{font-size:10px}
+ #shell .v517-sale-sheet .v486-delete svg,#shell .v517-sale-sheet .v487-icon svg{width:14px;height:14px}
+ #shell .v517-sale-edit-fields{grid-template-columns:1fr 1fr}
+ #shell .v517-sale-edit-fields>.field:first-child{grid-column:span 2}
+ #shell #v516PurchaseStage .v517-purchase-header{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:5px}
+ #shell #v516PurchaseStage .v517-purchase-header input{min-width:0;width:100%}
+ #shell #v516PurchaseStage .v516-entry-fields{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+ #shell #v516PurchaseStage .v516-entry-fields>.v516-choice-field{grid-column:1/-1}
+ #shell #v516PurchaseStage .v516-entry-fields>.field{grid-column:span 1}
+}
+#shell .v517-editing-row td .field{margin:0}
+#shell .v517-editing-row td .field label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#shell .v517-editing-row :is(input,select){width:100%;min-width:0;padding:4px 2px;min-height:36px;font-size:inherit}
+#shell .v517-sale-edit-row td{text-align:left}
+#shell .v517-sale-edit{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}
+#shell .v517-sale-edit .v516-stage-actions{display:flex;gap:5px}
+@media(max-width:600px){#shell .v517-sale-edit{grid-template-columns:1fr}#shell .v517-sale-edit .v516-stage-actions>*{flex:1}}
+@media(min-width:1000px){
+ #shell #feedQuickForm>.v517-day-title,#shell #feedQuickForm>#feedQuickHistory{grid-column:1/-1}
+ #shell #v516PurchaseStage .v516-entry-form{grid-template-columns:minmax(0,1fr)}
+}
+
 /* v510 compact milk ledgers: shared column positions, no wrap on numbers. */
 #shell .v510-ledger{width:100%;min-width:0;border:1px solid #d7e5da;border-radius:6px;overflow:hidden}
 #shell .v510-ledger-row{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,1fr) minmax(0,1.45fr) minmax(22px,.45fr);align-items:stretch;gap:0;width:100%;border:0;border-radius:0;padding:0;text-align:right;background:white;color:#234c3a;font-size:12px;min-height:38px;line-height:1.25}

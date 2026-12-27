@@ -231,7 +231,7 @@ def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db),
     # For new CREATEs, use conflict-safe multi-row INSERT/RETURNING on both
     # supported DBs. No update/upsert of quantities: the natural key and UUID
     # constraints decide winners. Notifications are inserted only for winners.
-    from ..services.entry_quality import validate_for_day, REJECTION
+    from ..services.entry_quality import validate_collector_capture, REJECTION
     from ..services.rate_charts import RateChartError
     invalid_quality = {}
     for e in body.entries:
@@ -239,8 +239,7 @@ def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db),
         if e.quality_policy != 515 or key in receipts or key in prior or e.farmer_id not in accessible:
             continue
         try:
-            validate_for_day(db, dairy_id, user_id, e.milk_type, e.collection_date,
-                             e.collector_fat, e.collector_snf)
+            validate_collector_capture(e.collector_fat, e.collector_snf)
         except RateChartError as exc:
             invalid_quality[key] = str(exc)
     candidates=[e for e in body.entries if e.operation=='CREATE' and str(e.client_request_id) not in invalid_quality

@@ -51,3 +51,9 @@ def validate_for_day(db, dairy_id, user_id, milk_type, day, fat, snf, purpose="P
             raise
         chart = None
     validate_entry_quality(chart, fat, snf)
+
+
+def validate_collector_capture(fat, snf):
+    """Raw collection readings use expected milk quality ranges; an exact
+    pricing cell is required only when the owner prices/confirms the entry."""
+    validate_entry_quality(None, fat, snf)

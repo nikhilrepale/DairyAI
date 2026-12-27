@@ -261,3 +261,54 @@ def pay_receipt(db, did, uid, receipt, values):
             raise FeedInventoryError("Payment exceeds receipt balance; record advance separately", 422)
     payment(db, did, uid, d, values["paid_on"], values["amount"], values["method"], values["request_key"], anchor)
     return receipt_summary(db, did, receipt)
+
+
+def purchase_calendar(db, did, start, end, *, detail=False):
+    """Bounded, tenant-scoped receipt calendar; payments are attributed only
+    by their original purchase link, never by dealer/date matching."""
+    valid_day(end)
+    if start > end or (end - start).days > 34:
+        raise FeedInventoryError("Choose 1–35 days", 422)
+    rows = db.query(StockPurchase).filter(
+        StockPurchase.dairy_id == did, StockPurchase.purchase_date >= start,
+        StockPurchase.purchase_date <= end).order_by(StockPurchase.purchase_date.desc(), StockPurchase.id.desc()).all()
+    buckets = OrderedDict()
+    for row in rows:
+        ref = row.invoice_reference
+        key = ref if row.dealer_id and RECEIPT_RE.fullmatch(ref or "") else f"legacy-{row.id}"
+        buckets.setdefault(key, []).append(row)
+    by_day = {}
+    receipts = []
+    payments = {}
+    if detail and rows:
+        from sqlalchemy import func
+        # Date predicate in a subquery avoids huge IN lists on SQLite.
+        ids = db.query(StockPurchase.id).filter(
+            StockPurchase.dairy_id == did, StockPurchase.purchase_date >= start,
+            StockPurchase.purchase_date <= end)
+        payments = dict(db.query(FeedDealerPayment.purchase_id, func.sum(FeedDealerPayment.amount)).filter(
+            FeedDealerPayment.dairy_id == did, FeedDealerPayment.purchase_id.in_(ids)
+        ).group_by(FeedDealerPayment.purchase_id).all())
+    for key, group in buckets.items():
+        active = [r for r in group if r.voided_at is None]
+        total = sum((_money(r.quantity * r.purchase_rate) for r in active), ZERO)
+        row = group[0]
+        day = str(row.purchase_date)
+        if active:
+            summary = by_day.setdefault(day, {"date": day, "count": 0, "amount": ZERO})
+            summary["count"] += 1
+            summary["amount"] += total
+        if detail:
+            paid = sum((payments.get(r.id, ZERO) for r in group), ZERO)
+            receipts.append({"receipt": key if not key.startswith("legacy-") else None,
+                             "legacy_id": row.id if key.startswith("legacy-") else None,
+                             "dealer_id": row.dealer_id, "dealer_name": row.supplier,
+                             "purchase_date": day, "count": len(active), "voided": not active,
+                             "total": str(total), "paid": str(paid),
+                             "due": str(max(ZERO, total - paid)), "credit": str(max(ZERO, paid - total))})
+    result = {"rows": [{**r, "amount": str(r["amount"])} for r in by_day.values()],
+              "count": sum(r["count"] for r in by_day.values()),
+              "total": str(sum((r["amount"] for r in by_day.values()), ZERO))}
+    if detail:
+        result["receipts"] = receipts
+    return result

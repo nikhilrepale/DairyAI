@@ -38,7 +38,7 @@ const fixture=mobile=>{
  const render=()=>{$('#view').innerHTML=w.stockQuickMarkup();w.bindStockQuick();};
  return {dom,w,d,$,calls,errors,receipts,press,fill,change,wait,render,failBatch:()=>failBatch=true,failPayment:()=>failPayment=true};
 };
-for(const mobile of [true,false])test('v516 '+(mobile?'mobile':'laptop')+' purchase register: arrow entry, durable draft, left delete, inline edits, separate payment and exact retries',async()=>{
+for(const mobile of [true,false])test('v517 '+(mobile?'mobile':'laptop')+' purchase register: arrow entry, durable draft, left delete, inline edits, separate payment and exact retries',async()=>{
  const f=fixture(mobile),{w,d,$,calls,errors,press,fill,change,wait,render}=f;
  try{
   render();assert.equal($('#stockQuickPaid'),null);assert.equal($('#stockQuickMethod'),null);
@@ -51,17 +51,17 @@ for(const mobile of [true,false])test('v516 '+(mobile?'mobile':'laptop')+' purch
   fill('#stockQuickSell','');assert.throws(()=>w.v516AddStockLine(),/Check dealer, date, feed, quantity and rates/);assert.equal(w.v516Purchase().rows.length,0);assert.equal(calls.length,0);fill('#stockQuickSell','1220');
   if(!mobile)$('#stockQuickSell').setSelectionRange(4,4);press('right');assert.equal(w.v516Purchase().rows.length,1);assert.equal(d.activeElement._v513Select,$('#stockQuickProduct'));assert.equal(calls.length,0);
   change('#stockQuickProduct','2');press('next');fill('#stockQuickQty','2');press('next');press('next');press('down');assert.equal(w.v516Purchase().rows.length,2);
-  change('#stockQuickDealer','2');change('#stockQuickProduct','3');fill('#stockQuickQty','4');press('next');press('next');press('next');assert.equal(w.v516Purchase().rows.length,3);
+  assert.ok($('#stockQuickDealer').disabled);assert.ok($('#stockQuickDay').disabled);change('#stockQuickProduct','3');fill('#stockQuickQty','4');press('next');press('next');press('next');assert.equal(w.v516Purchase().rows.length,3);
   w.feedQuickUI.purchase516=w.v516LoadPurchase('one');render();assert.equal(w.v516Purchase().rows.length,3);assert.equal(d.querySelectorAll('.v516-fade').length,2);
-  $('#v516Review').click();assert.equal(d.querySelectorAll('.v516-group').length,2);assert.equal($('#stockQuickPaid'),null);const first=$('.v516-edit-sheet tbody tr');assert.ok(first.cells[0].querySelector('[data-v516-remove]'));assert.ok(first.cells[2].querySelector('input'));assert.equal(first.querySelectorAll('button:not(.v514-choice)').length,1);
+  $('#v516Review').click();assert.equal(d.querySelectorAll('.v516-group').length,1);assert.equal($('#stockQuickPaid'),null);const first=$('.v516-edit-sheet tbody tr');assert.ok(first.cells[0].querySelector('[data-v516-remove]'));assert.ok(first.cells[2].querySelector('input'));assert.equal(first.querySelectorAll('button:not(.v514-choice)').length,1);
   fill('.v516-edit-sheet tbody tr:first-child input[data-v516-cell="quantity"]','6');assert.equal(w.v516Purchase().rows[0].quantity,'6');assert.match(first.textContent,/7,?200/);
   $('.v516-edit-sheet tbody tr:nth-child(2) [data-v516-remove]').click();assert.equal(w.v516Purchase().rows.length,2);
   f.failBatch();await assert.rejects(w.v516ConfirmPurchase(),/connection lost/);assert.ok(w.v516Purchase().pending);assert.equal(d.querySelectorAll('[data-v516-cell]').length,0);
-  w.feedQuickUI.purchase516=w.v516LoadPurchase('one');render();await w.v516ConfirmPurchase();await wait();assert.deepEqual(calls[0],calls[1]);assert.equal(w.v516Purchase().rows.length,0);assert.ok($('#stockQuickPaid'));assert.equal($('#v516PaymentStage').querySelectorAll('.v516-edit-sheet tbody tr').length,1);
+  w.feedQuickUI.purchase516=w.v516LoadPurchase('one');render();await w.v516ConfirmPurchase();await wait();assert.deepEqual(calls[0],calls[1]);assert.equal(w.v516Purchase().rows.length,0);assert.ok($('#stockQuickPaid'));assert.equal($('#v516PaymentStage').querySelectorAll('.v516-edit-sheet tbody tr').length,2);
   fill('#stockQuickPaid','2000');f.failPayment();await assert.rejects(w.v516SavePayment(f.receipts['receipt-0']),/connection lost/);assert.ok(w.v516Purchase().operation);await w.v516RunOperation();await wait();assert.deepEqual(calls[2],calls[3]);assert.equal(f.receipts['receipt-0'].paid,'2000');
-  fill('#v516ConfirmedRows input[data-v516-cell="quantity"]','5');assert.ok($('#v516SaveCorrections'));assert.ok($('#v516PaymentForm').hidden);await w.v516SaveCorrections(f.receipts['receipt-0']);await wait();assert.equal(f.receipts['receipt-0'].total,'6000');assert.equal(f.receipts['receipt-0'].paid,'2000');
-  $('#v516ConfirmedRows td:first-child [data-v516-remove]').click();assert.ok($('#v516SaveCorrections'));await w.v516SaveCorrections(f.receipts['receipt-0']);await wait();assert.equal(f.receipts['receipt-0'].credit,'2000');
-  $('#v516Finish').click();await wait();assert.equal(w.v516Purchase().selected,'receipt-1');assert.ok($('#stockQuickPaid'));assert.equal(errors.length,0);
+  fill('#v516ConfirmedRows input[data-v516-cell="quantity"]','5');assert.ok($('#v516SaveCorrections'));assert.ok($('#v516PaymentForm').hidden);await w.v516SaveCorrections(f.receipts['receipt-0']);await wait();assert.equal(f.receipts['receipt-0'].total,'8800');assert.equal(f.receipts['receipt-0'].paid,'2000');
+  $('#v516ConfirmedRows td:first-child [data-v516-remove]').click();assert.ok($('#v516SaveCorrections'));await w.v516SaveCorrections(f.receipts['receipt-0']);await wait();assert.equal(f.receipts['receipt-0'].due,'800');
+  $('#v516Finish').click();await wait();assert.equal(w.v516Purchase().stage,'entry');assert.equal(w.state.feedTab,'purchaseDay');assert.equal(errors.length,0);
  }finally{f.dom.window.close();}
 });
 test('v516 retains the exact v514 in-flight purchase including the original payment',async()=>{
@@ -77,5 +77,15 @@ test('a stale tab cannot silently overwrite another saved purchase draft',()=>{
  try{render();w.v516PatchPurchase({input:{quantity:'5'}});const key=w.v516PurchaseKey('one');const raw=w.localStorage.getItem(key);w.localStorage.setItem(key,JSON.stringify({...JSON.parse(raw),input:{quantity:'6'}}));
   assert.throws(()=>w.v516PatchPurchase({input:{quantity:'10'}}),/Purchase changed in another tab/);
   assert.equal(JSON.parse(w.localStorage.getItem(key)).input.quantity,'6');
+ }finally{f.dom.window.close();}
+});
+
+test('v517 retained v516 mixed dealer draft stays grouped; exact request survives reload',async()=>{
+ const f=fixture(false),{w,$,calls,render,wait}=f;
+ try{
+  const rows=[{id:'a',dealer_id:1,purchase_date:DAY,product_id:1,quantity:'5',purchase_rate:'1200',selling_price:'1220'},{id:'b',dealer_id:2,purchase_date:DAY,product_id:2,quantity:'2',purchase_rate:'1600',selling_price:'1680'}];
+  w.v516PatchPurchase({rows,stage:'review'});render();
+  assert.equal(f.d.querySelectorAll('.v516-group').length,2);assert.equal($('#v517ReviewDay'),null);
+  await w.v516ConfirmPurchase();await wait();assert.equal(calls[0][1].lines.length,2);assert.equal(w.v516Purchase().refs.length,2);
  }finally{f.dom.window.close();}
 });

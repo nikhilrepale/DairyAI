@@ -70,8 +70,8 @@ test('Cattle Feed opens independent purchase, sales and stock workspaces', () =>
   assert.match(source, /feedTab:'landing'/);
   assert.match(source, /page==='feed'&&state\.page!=='feed'\)\{state\.feedTab='landing'/);
   assert.match(source, /feedTab:el=>\{[^\n]*state\.feedTab=el\.dataset\.value/);
-  assert.match(source, /stock:'purchase'/);
-  assert.match(source, /\['purchase','↓',t\('खरेदी व साठा'/);
+  assert.match(source, /stock:'purchaseDates'/);
+  assert.match(source, /\['purchaseDates',v517FeedSymbol\('purchase'\),t\('खरेदी व साठा'/);
 });
 
 test('service worker updates application assets without caching secret invitation URLs', () => {

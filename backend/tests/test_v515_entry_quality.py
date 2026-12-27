@@ -32,3 +32,16 @@ def test_exact_and_fallback_quality():
     assert set(quality_issues(None,D("NaN"),D("5"))) == {"fat","snf"}
     fixed=NS(chart_type="FIXED_RATE", match_policy="NEAREST", fixed_rate=D("40"),entries=[])
     assert not quality_issues(fixed, D("3.5"),D("8.5"))
+
+
+def test_collector_capture_does_not_require_a_rate_cell():
+    from app.services.entry_quality import validate_collector_capture
+    # Both a between-cell reading and values outside a narrow configured chart
+    # are real measurements. The owner still needs a valid price to confirm.
+    validate_collector_capture(D("3.5"), D("8.5"))
+    validate_collector_capture(D("5.2"), D("7.3"))
+    with pytest.raises(RateChartError):
+        validate_entry_quality(chart("EXACT_MATCH"), D("3.5"), D("8.5"))
+    for fat, snf in [("1.9", "8"), ("3.5", "5.9"), ("10.1", "8"), ("3.5", "12.1")]:
+        with pytest.raises(RateChartError):
+            validate_collector_capture(D(fat), D(snf))

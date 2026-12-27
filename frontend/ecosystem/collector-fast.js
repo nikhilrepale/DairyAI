@@ -631,7 +631,7 @@
      renderToday();if(state.active>=0)showVagueFeedback(state.active);
    }catch(_ignored){/* advisory warning is optional and never blocks the entry */}
  }
- function collectorQualityIssues(args,basis){return window.DairyAIOfflinePricing?.qualityIssues(collectorPricing?.current(),args,basis)||{};}
+ function collectorQualityIssues(args,basis){return window.DairyAIOfflinePricing?.qualityIssues(args.purpose==='SALE'?collectorPricing?.current():null,args,basis)||{};}
  function collectorQualityGuard(args,basis){const issues=collectorQualityIssues(args,basis);if(Object.keys(issues).length)throw Error(window.DairyAIOfflinePricing.qualityMessage(issues));}
  function rowQualityArgs(row,fat=row.draftFat??row.collector_fat,snf=row.draftSnf??row.collector_snf){return {collection_date:state.date,milk_type:row.milk_type||(row.milk_category==='BUFFALO'?'buffalo':'cow'),fat,snf};}
  function paintCollectorQuickRate(index){

@@ -470,6 +470,22 @@ def confirm_purchase_register(body: PurchaseRegisterBatchIn, context: OwnerManag
         _handle(exc)
 
 
+@router.get('/purchase-register/calendar')
+def purchase_register_calendar(start: date, end: date, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    try:
+        return purchase_register.purchase_calendar(db, context.dairy.id, start, end)
+    except FeedInventoryError as exc:
+        _handle(exc)
+
+
+@router.get('/purchase-register/day')
+def purchase_register_day(day: date, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    try:
+        return purchase_register.purchase_calendar(db, context.dairy.id, day, day, detail=True)
+    except FeedInventoryError as exc:
+        _handle(exc)
+
+
 @router.get('/purchase-register/receipts/{receipt}')
 def purchase_register_receipt(receipt: str, context: OwnerManagerDep, db: Session = Depends(get_db)):
     try:
