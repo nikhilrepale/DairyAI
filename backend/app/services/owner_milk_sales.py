@@ -7,7 +7,7 @@ from ..models import (Advance, BillingPeriod, CustomerBill, MilkDispatch, FeedPr
 from .settlements import ZERO, dec, cash
 
 
-def milk_days(db, dairy_id: int, start: date, end: date):
+def milk_days(db, dairy_id: int, start: date, end: date, *, operational=False):
     """Approved milk only; a day is complete when both sides of every shift are reviewed.
 
     Historical dispatches marked LEGACY remain visible without pretending that
@@ -18,6 +18,7 @@ def milk_days(db, dairy_id: int, start: date, end: date):
         return dict(incoming_litres=ZERO, incoming_amount=ZERO, pending_prices=0,
             pending_purchase=0, pending_sales=0, outgoing_litres=ZERO, outgoing_amount=ZERO,
             dispatch_count=0, purchase_count=0, lines=[], purchase_shifts=set(), sale_shifts=set(),
+            shifts=defaultdict(lambda: dict(incoming_litres=ZERO, outgoing_litres=ZERO, incoming_amount=ZERO, outgoing_amount=ZERO, missing=0, purchases=0, sales=0)),
             incoming_fat_sum=ZERO, incoming_snf_sum=ZERO, incoming_fat_litres=ZERO, incoming_snf_litres=ZERO,
             outgoing_fat_sum=ZERO, outgoing_snf_sum=ZERO, outgoing_fat_litres=ZERO, outgoing_snf_litres=ZERO)
     days = defaultdict(blank)
@@ -33,11 +34,24 @@ def milk_days(db, dairy_id: int, start: date, end: date):
 
     def add(day, fid, rid, shift, qty, amount, fat, snf, kind, mode, premium, held):
         item = days[day]
+        qty = dec(qty)
         if amount is None:
             item['pending_prices'] += 1
-            item['pending_purchase'] += 1
+            if not operational:
+                item['pending_purchase'] += 1
+                return
+            item['incoming_litres'] += qty
+            quality(item,'incoming',qty,fat,snf)
+            bucket = item['shifts'][shift]
+            bucket['incoming_litres'] += qty
+            bucket['missing'] += 1
+            bucket['purchases'] += 1
             return
-        qty = dec(qty)
+        if operational:
+            bucket = item['shifts'][shift]
+            bucket['incoming_litres'] += qty
+            bucket['incoming_amount'] += dec(amount)
+            bucket['purchases'] += 1
         item['incoming_litres'] += qty
         item['incoming_amount'] += dec(amount)
         item['purchase_count'] += 1
@@ -70,6 +84,11 @@ def milk_days(db, dairy_id: int, start: date, end: date):
             .filter(V3MilkCollection.dairy_id == dairy_id,
                     V3MilkCollection.collection_date.between(start,end),
                     V3MilkCollection.state.in_(['RECEIVED', 'PRICED'])).all())
+    if operational:
+        from .rate_charts import RateChartService, RateChartError
+        from .bakshis import quote
+        rates = RateChartService(db, dairy_id, 0)
+        charts = {}
     for row,valuation,test in rows:
         day,fid,shift,kind=row.collection_date,row.farmer_id,row.shift,row.milk_type
         item=days[day]
@@ -77,12 +96,37 @@ def milk_days(db, dairy_id: int, start: date, end: date):
             # Do not count a duplicate twice or publish a margin while ambiguous.
             item['pending_purchase'] += 1
             continue
-        if row.state!='PRICED' or row.delivery_state!='SENT' or row.pending_review or valuation is None or test is None:
+        awaiting = row.state!='PRICED' or row.delivery_state!='SENT' or row.pending_review or valuation is None or test is None
+        if awaiting:
             item['pending_purchase'] += 1
-            if row.state!='PRICED' or valuation is None or test is None:
-                item['pending_prices'] += 1
-            continue
-        add(day,fid,row.id,shift,row.quantity_litres,valuation.amount,test.fat,test.snf,kind,valuation.bakshis_mode,valuation.bakshis_rate,valuation.bakshis_withheld)
+            if not operational:
+                if row.state!='PRICED' or valuation is None or test is None:
+                    item['pending_prices'] += 1
+                continue
+        if not operational or (valuation is not None and test is not None and not row.pending_review):
+            add(day,fid,row.id,shift,row.quantity_litres,valuation.amount,test.fat,test.snf,kind,valuation.bakshis_mode,valuation.bakshis_rate,valuation.bakshis_withheld)
+        else:
+            # Read-only preview of saved entries. Never create a valuation, send a
+            # message, or change the frozen billing ledger. Pending cancellations
+            # keep their posted value until confirmed.
+            proposal = row.pending_review or {}
+            deleting = proposal.get('action') == 'DELETE'
+            qty = dec(proposal.get('litres', row.quantity_litres)) if not deleting else row.quantity_litres
+            fat = proposal.get('fat', test.fat if test else row.collector_fat) if not deleting else (test.fat if test else row.collector_fat)
+            snf = proposal.get('snf', test.snf if test else row.collector_snf) if not deleting else (test.snf if test else row.collector_snf)
+            amount = valuation.amount if deleting and valuation else proposal.get('amount') if proposal and not deleting else None
+            if amount is None and fat is not None and snf is not None:
+                try:
+                    key2 = (kind, day)
+                    if key2 not in charts:
+                        try: charts[key2] = rates.get_active_chart(kind, day)
+                        except RateChartError as exc: charts[key2] = exc
+                    if isinstance(charts[key2], RateChartError): raise charts[key2]
+                    rate, _ = rates.calculate(charts[key2], qty, dec(fat), dec(snf))
+                    _, amount, _ = quote(db,row,rate,qty)
+                except RateChartError:
+                    pass
+            add(day,fid,row.id,shift,qty,amount,fat,snf,kind,None,ZERO,ZERO)
     sales = db.query(MilkDispatch).filter(
         MilkDispatch.dairy_id==dairy_id, MilkDispatch.voided_at.is_(None),
         MilkDispatch.dispatch_date.between(start,end)).all()
@@ -90,8 +134,14 @@ def milk_days(db, dairy_id: int, start: date, end: date):
         item=days[sale.dispatch_date]
         if sale.approval_status not in ('APPROVED','LEGACY'):
             item['pending_sales']+=1
-            continue
+            if not operational:
+                continue
         qty=dec(sale.litres)
+        if operational:
+            bucket = item['shifts'][sale.shift]
+            bucket['outgoing_litres'] += qty
+            bucket['outgoing_amount'] += dec(sale.amount)
+            bucket['sales'] += 1
         item['outgoing_litres']+=qty
         item['outgoing_amount']+=dec(sale.amount)
         item['dispatch_count']+=1
@@ -117,6 +167,31 @@ def average_quality(item, side, metric):
     if not litres or litres!=item[f'{side}_litres']:
         return None
     return str(cash(item[f'{side}_{metric}_sum']/litres))
+
+
+def live_milk_summary(db, dairy_id, day):
+    """Operational preview; confirmed totals remain authoritative for billing."""
+    item = milk_days(db, dairy_id, day, day, operational=True)[day]
+    shifts = {}
+    for name in ('morning', 'evening'):
+        x = item['shifts'][name]
+        shifts[name] = {
+            'incoming_litres': str(x['incoming_litres']), 'outgoing_litres': str(x['outgoing_litres']),
+            'incoming_amount': None if x['missing'] else str(cash(x['incoming_amount'])),
+            'outgoing_amount': str(cash(x['outgoing_amount'])),
+            'margin': str(cash(x['outgoing_amount'] - x['incoming_amount']))
+                if x['purchases'] and x['sales'] and not x['missing'] else None,
+        }
+    return {
+        'incoming_litres': str(item['incoming_litres']), 'outgoing_litres': str(item['outgoing_litres']),
+        'incoming_amount': None if item['pending_prices'] else str(cash(item['incoming_amount'])),
+        'outgoing_amount': str(cash(item['outgoing_amount'])),
+        'milk_margin': str(cash(item['outgoing_amount'] - item['incoming_amount']))
+            if item['purchase_count'] and item['dispatch_count'] and not item['pending_prices'] else None,
+        'incoming_fat': average_quality(item,'incoming','fat'), 'incoming_snf': average_quality(item,'incoming','snf'),
+        'outgoing_fat': average_quality(item,'outgoing','fat'), 'outgoing_snf': average_quality(item,'outgoing','snf'),
+        'pending_prices': item['pending_prices'], 'shifts': shifts,
+    }
 
 
 def daily_owner_summary(db, dairy_id: int, day: date) -> dict:
@@ -170,7 +245,11 @@ def daily_owner_summary(db, dairy_id: int, day: date) -> dict:
             'feed_sales_amount': str(cash(feed_amount)),
             'feed_sales_quantities': [{'unit': unit, 'quantity': str(dec(qty))}
                                      for unit, qty in feed_quantities],
-            'low_stock_count': low_stock, 'pending_review_count': pending_review}
+            'low_stock_count': low_stock, 'pending_review_count': pending_review,
+            'operational': live_milk_summary(db,dairy_id,day),
+            'pending_sales_global_count': db.query(func.count(MilkDispatch.id)).filter(
+                MilkDispatch.dairy_id==dairy_id, MilkDispatch.voided_at.is_(None),
+                MilkDispatch.approval_status.in_(['PENDING','RETURNED'])).scalar()}
 
 
 def term_milk_margin(db, dairy_id: int, start: date, end: date) -> dict:

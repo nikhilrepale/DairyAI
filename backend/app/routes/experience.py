@@ -4,7 +4,7 @@ All mutations are dairy-scoped and tenant roles are checked. Financial calculati
 are deterministic; AI never supplies money to be posted.
 """
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal
 from typing import Literal
 
@@ -1160,8 +1160,40 @@ def milk_sales(day: date, context: OwnerManagerDep, db: Session = Depends(get_db
     locked = db.query(BillingPeriod.start_date, BillingPeriod.end_date).filter(
         BillingPeriod.dairy_id == context.dairy.id, BillingPeriod.status == 'FINALIZED',
         BillingPeriod.start_date <= last, BillingPeriod.end_date >= first).all()
-    return {'rows': [{**_sale_payload(item), 'term_locked': item.approval_status not in ('PENDING','RETURNED') and any(a <= item.dispatch_date <= b for a,b in locked)}
-                     for item in rows]}
+    return {'rows': [{**payload, 'term_locked': item.approval_status not in ('PENDING','RETURNED') and any(a <= item.dispatch_date <= b for a,b in locked)}
+                     for item,payload in zip(rows,_v514_sale_payloads(db,context,rows))]}
+
+
+def _v514_sale_payloads(db, context, rows):
+    if not rows:
+        return []
+    from collections import defaultdict
+    days = {r.dispatch_date - timedelta(days=offset) for r in rows for offset in (1,2,3)}
+    history = _sale_scope(db, context).filter(MilkDispatch.voided_at.is_(None),
+        MilkDispatch.dispatch_date.in_(days)).all()
+    prior = defaultdict(list)
+    for r in history:
+        prior[(r.buyer.strip().casefold(), r.milk_type, r.shift)].append(r)
+    out = []
+    for r in rows:
+        entries = [x.litres for x in prior[(r.buyer.strip().casefold(), r.milk_type, r.shift)]
+                   if r.dispatch_date - timedelta(days=3) <= x.dispatch_date < r.dispatch_date
+                   and x.litres > 0]
+        out.append({**_sale_payload(r), "volume_baseline": str(sum(entries)/len(entries)) if entries else None})
+    return out
+
+
+@router.get('/milk-sales/pending')
+def milk_sales_pending(context: OwnerManagerDep, db: Session = Depends(get_db),
+                       cursor: int | None = None):
+    query = _sale_scope(db, context).filter(MilkDispatch.voided_at.is_(None),
+        MilkDispatch.approval_status.in_(['PENDING','RETURNED']))
+    total = query.count()
+    if cursor is not None:
+        query = query.filter(MilkDispatch.id < cursor)
+    rows = query.order_by(MilkDispatch.id.desc()).limit(101).all()
+    return {'rows': _v514_sale_payloads(db, context, rows[:100]),
+            'total_pending': total, 'next_cursor': rows[99].id if len(rows) > 100 else None}
 
 
 class MilkBuyerIn(BaseModel):

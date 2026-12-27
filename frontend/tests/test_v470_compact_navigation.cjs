@@ -38,7 +38,7 @@ test('every owner workspace has its own page title and secondary header; only ho
 
 test('back returns to the actual prior page, ignores refreshes and respects unsaved changes',()=>{
  const {run}=runtime();
- run("go=async page=>{trackOwnerPage(page);state.page=page;};state.page='home';go('management');go('customers');go('customers')");
+ run("go=async (page,options={})=>{trackOwnerPage(page);if(page==='milk')state.milkLanding=options.landing||!options.entry;state.page=page;};state.page='home';go('management');go('customers');go('customers')");
  assert.equal(run("ownerPageTrail.join(',')"),'home,management');
  run("ledgerConfirmDiscard=()=>false;ownerPageBack()");
  assert.equal(run('state.page'),'customers');
@@ -52,8 +52,9 @@ test('back returns to the actual prior page, ignores refreshes and respects unsa
  run("ownerPageBack()");
  assert.equal(run('state.page'),'home');
  assert.equal(run('ownerPageTrail.length'),0);
- run("go('milk');go('check');go('milk');ownerPageBack()");
- assert.equal(run('state.page'),'home');
+ run("go('milk');go('check');ownerPageBack()");
+ assert.equal(run('state.page'),'milk');
+ run('ownerPageBack()');assert.equal(run('state.page'),'home');
 });
 
 test('farmer register keeps roll, savings, difference and interest, with an icon-only accessible share',()=>{

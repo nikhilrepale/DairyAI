@@ -163,6 +163,13 @@ def pending_entries(ctx: Staff, start: date | None = None, end: date | None = No
                 row.update(rate=str(rate), amount=str(amount))
             except RateChartError as exc: row['price_error'] = str(exc)
         rows.append(row)
+    from ..services.quantity_alerts import three_day_baselines
+    for day, shift in {(record.collection_date, record.shift) for record, *_ in matched[:limit]}:
+        subset = [r for r in rows if r['date'] == str(day) and r['shift'] == shift]
+        bases = three_day_baselines(db, ctx.dairy.id, day, [r['farmer_id'] for r in subset], shift=shift)
+        for r in subset:
+            avg = bases.get((r['farmer_id'], r['milk_type'], shift))
+            r['volume_baseline'] = str(avg) if avg is not None else None
     return {'rows': rows, 'total_pending': total, 'next_cursor': rows[-1]['id'] if len(matched)>limit else None}
 
 

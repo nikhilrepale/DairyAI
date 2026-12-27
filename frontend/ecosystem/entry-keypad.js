@@ -1,4 +1,4 @@
-/* DairyAI v513 shared entry navigation. No persistence or network calls here;
+/* DairyAI v514 shared entry navigation. No persistence or network calls here;
  * existing register handlers still own validation, saving and messaging. */
 (function(root){
 'use strict';
@@ -7,8 +7,15 @@ const mobile=()=>root.matchMedia?.('(max-width: 720px), (pointer: coarse)').matc
 const bound=new WeakMap();let target=null,pad=null,frame=0;
 const inputSelector='#quickRoll,#quickCenter,#quickDate,#quickLitres,#quickFat,#quickSnf,#milkSaleDay,#milkSaleType,#milkSaleShift,#milkSaleLitres,#milkSaleFat,#milkSaleSnf,#farmerSearch,#activeLitres,.entryEditor input[data-fat],.entryEditor input[data-snf],#csDay,#csType,#csShift,#csLitres,#csFat,#csSnf,#v500AdvanceRoll,#v500AdvanceCentre,#v500AdvanceAmount,#v500Installment,#v500AdvanceDay,[data-v513-field],[data-v513-chooser]';
 const config=el=>{for(let p=el;p;p=p.parentElement){if(bound.has(p))return bound.get(p);}return null;};
-const usable=el=>el&&el.isConnected&&!el.disabled&&(!el.hidden||el._v513Focus)&&!el.closest('[hidden]:not(select)')&&(!el.readOnly||el._v513Focus);
+const usable=el=>el&&el.isConnected&&el.type!=='hidden'&&!el.disabled&&(!el.hidden||el._v513Focus)&&!el.closest('[hidden]:not(select)')&&(!el.readOnly||el._v513Focus);
 const logical=el=>el?._v513Select||el;
+function chooser(el){
+ if(!el?.ownerDocument||el._v513Focus||!(el.tagName==='SELECT'||el.type==='date')||el.multiple)return;
+ const b=doc.createElement('button');b.type='button';b.className='v514-choice';b.dataset.v513Chooser='';b._v513Select=el;
+ b.setAttribute('aria-label',label(el));el.classList.add('v514-choice-native');el.tabIndex=-1;el.insertAdjacentElement('afterend',b);
+ const sync=()=>{b.textContent=(el.tagName==='SELECT'?el.selectedOptions[0]?.textContent:el.value?.split('-').reverse().join('/'))||'—';b.disabled=el.disabled;};
+ el._v513Focus=()=>{sync();b.focus({preventScroll:true});};el.addEventListener('change',()=>queueMicrotask(sync));b.addEventListener('focus',sync);b.addEventListener('click',()=>{if(mobile())open(b);});sync();
+}
 const fields=el=>{
  const c=config(el);if(c)return c.fields().filter(usable);
  const group=el?.closest('#quickMilkForm,#milkSaleForm,#v500AdvanceForm,#collectorSaleForm,.entryEditor,.v482-sale-form,.v487-feed-entry');
@@ -44,8 +51,10 @@ function reveal(){
  if(!target?.isConnected||!pad||pad.hidden)return;
  const b=pad.getBoundingClientRect(),r=target.getBoundingClientRect(),top=Math.max(0,doc.querySelector('.topbar,.mobileHead')?.getBoundingClientRect().bottom||0);
  doc.documentElement.style.setProperty('--v513-keypad-space',Math.ceil(b.height+12)+'px');
- if(r.bottom>b.top-8||r.top<top+4){
-   const delta=r.bottom>b.top-8?r.bottom-b.top+10:r.top-top-8;
+ const list=fields(target),last=list.indexOf(logical(target))===list.length-1,submit=last?target.closest('form')?.querySelector('[type=submit]'):null;
+ const saveRect=submit?.getBoundingClientRect(),bottom=saveRect&&saveRect.bottom>=r.bottom&&saveRect.bottom-r.top<=b.top-top-18?saveRect.bottom:r.bottom;
+ if(bottom>b.top-8||r.top<top+4){
+   const delta=bottom>b.top-8?bottom-b.top+10:r.top-top-8;
    let sc=target.parentElement;
    while(sc&&sc!==doc.body&&sc!==doc.documentElement){const cs=root.getComputedStyle(sc);if(sc.scrollHeight>sc.clientHeight+2&&/auto|scroll/.test(cs.overflowY)){sc.scrollTop+=delta;return;}sc=sc.parentElement;}
    root.scrollBy?.(0,delta);
@@ -71,6 +80,7 @@ function navigate(delta,save=false){
  if(!el||el.disabled)return;
  if(delta>0)root.DairyAIMilkDecimal?.finalize?.(el);
  if(delta>0&&c?.validate&&!c.validate(el)){el.reportValidity?.();return;}
+ if(i<0&&delta>0&&list.length){focus(list[0]);return;}
  if(i>=0&&list[i+delta]){focus(list[i+delta]);return;}
  if(delta>0&&save&&c?.save){c.save();return;}
  if(delta>0&&save){
@@ -94,7 +104,7 @@ function step(el,delta){
  // Numeric registers: up/down are previous/next fields, not accidental
  // arithmetic. Collector sheet retains row movement using its own handler.
  if(el?.matches('.entryEditor [data-cell]')){el.dispatchEvent(new KeyboardEvent('keydown',{key:delta<0?'ArrowUp':'ArrowDown',bubbles:true,cancelable:true}));return;}
- navigate(delta);
+ navigate(delta,delta>0);
 }
 function keyValue(el,key){
  if(!el?.matches('input')||el.readOnly||el.disabled||el.type==='date')return;
@@ -122,14 +132,15 @@ function press(key){
  if(key==='next'){
    if(config(target))navigate(1,true);
    else{const accepted=el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));if(accepted){const list=fields(target),i=list.indexOf(el);if(i>=0&&list[i+1])focus(list[i+1]);else el.closest('form')?.requestSubmit();}}
- }else if(key==='left'||key==='right')navigate(key==='left'?-1:1,false);
+ }else if(key==='left'||key==='right')navigate(key==='left'?-1:1,key==='right');
  else if(key==='up'||key==='down')step(el,key==='up'?-1:1);
  else keyValue(el,key);
  if(target?.isConnected&&pad&&!pad.hidden)update();
 }
 function bind(host,opt){
  if(!host)return;bound.set(host,opt);
- opt.fields().filter(Boolean).forEach(el=>{el.dataset.v513Field='';setup(el);});
+ const controls=new Set([...opt.fields().filter(Boolean),...host.querySelectorAll('select:not([multiple]),input[type=date]')]);
+ controls.forEach(el=>{el.dataset.v513Field='';chooser(el);setup(el);});
  // The product proxy is part of the bound form (select remains logical field).
 }
 doc.addEventListener('focusin',e=>{if(eligible(e.target))open(e.target);else if(!e.target.closest('.v513-entry-keypad'))close();},true);
@@ -140,7 +151,8 @@ doc.addEventListener('keydown',e=>{
  const el=logical(e.target),c=config(e.target);
  if(c&&e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();target=e.target;navigate(1,true);}
  else if((c||el._v513Step)&&['ArrowDown','ArrowUp'].includes(e.key)&&(el.tagName==='SELECT'||el.type==='date'||el._v513Step)){e.preventDefault();e.stopImmediatePropagation();target=e.target;step(el,e.key==='ArrowUp'?-1:1);}
- else if(e.altKey&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation();target=e.target;navigate(e.key==='ArrowLeft'?-1:1);}
+ else if(c&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation();target=e.target;navigate(e.key==='ArrowUp'?-1:1,e.key==='ArrowDown');}
+ else if(c&&['ArrowLeft','ArrowRight'].includes(e.key)&&(e.altKey||e.target._v513Select||el.selectionStart==null||(el.selectionStart===el.selectionEnd&&(e.key==='ArrowRight'?el.selectionEnd===el.value.length:el.selectionStart===0)))){e.preventDefault();e.stopImmediatePropagation();target=e.target;navigate(e.key==='ArrowLeft'?-1:1,e.key==='ArrowRight');}
 },true);
 const prepare=node=>{if(node.nodeType===1&&node.matches(inputSelector))setup(node);node.querySelectorAll?.(inputSelector).forEach(setup);};
 prepare(doc);if(root.MutationObserver)new MutationObserver(records=>{for(const rec of records)for(const n of rec.addedNodes)prepare(n);if(target&&!target.isConnected)close();}).observe(doc.documentElement,{childList:true,subtree:true});

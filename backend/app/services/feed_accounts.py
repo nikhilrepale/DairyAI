@@ -85,6 +85,39 @@ def purchase(db, did, uid, values):
     return row, created
 
 
+def purchase_receipt(db, did, uid, values):
+    """One dealer receipt, multiple stock lines, one actual payment; atomic retry."""
+    from hashlib import sha256
+    valid_day(values['purchase_date'])
+    dealer(db, did, values['dealer_id'], lock=True)
+    lines = values['lines']
+    paid = values['paid_amount']
+    total = sum((_money(x['quantity'] * x['purchase_rate']) for x in lines), Decimal('0'))
+    if paid > total or (paid and not values.get('payment_method')):
+        raise FeedInventoryError("Check receipt payment and total", 422)
+    if len({line['product_id'] for line in lines}) != len(lines):
+        raise FeedInventoryError("Combine repeated products on the same receipt", 422)
+    key = 'v514receipt-' + sha256(values['idempotency_key'].encode()).hexdigest()[:40]
+    fingerprint = payload_fingerprint(values)
+    # Force an outer write transaction before nested stock savepoints (SQLite
+    # otherwise can release a first savepoint as an independent transaction).
+    # On PostgreSQL dealer locking serialises all receipt retries.
+    conn = db.connection()
+    if conn.dialect.name == "sqlite" and not conn.connection.driver_connection.in_transaction:
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+    rows = []
+    for index, line in enumerate(lines):
+        row, _ = purchase(db,did,uid,{**line,'dealer_id':values['dealer_id'],
+            'purchase_date':values['purchase_date'],'paid_amount':Decimal('0'),
+            'payment_method':None,'idempotency_key':key+'-'+str(index),
+            'invoice_reference':key,'receipt_fingerprint':fingerprint})
+        rows.append(row)
+    if paid:
+        payment(db,did,uid,values['dealer_id'],values['purchase_date'],paid,
+                values['payment_method'],key+'-payment',rows[0].id)
+    return {'receipt':key,'ids':[r.id for r in rows],'total':str(total),'paid':str(paid)}
+
+
 def cancel_purchase(db, did, uid, purchase_id, reason):
     row = db.query(StockPurchase).filter_by(id=purchase_id, dairy_id=did).with_for_update().first()
     if not row:

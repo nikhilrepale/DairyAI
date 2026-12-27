@@ -30,12 +30,13 @@ test('actual owner home resolver uses the four-card summary and no late override
  assert.doesNotMatch(app,/\bhomePage\s*=\s*async/);
  c.state.session.role='OPERATOR';await c.homePage();assert.equal(calls.at(-1),'collector');
 });
-test('purchase/sale tabs share layout and history keeps separate typed columns',()=>{
- const c=context();
+test('purchase/sale landing has three destinations; child workspaces have no repeated tabs',()=>{
+ const c=context({dairyNavIcon:()=>''});
  vm.runInContext(extract('function milkTabs(active)','function milkCenterSummaryMarkup'),c);
- assert.equal((c.milkTabs('milk').match(/role="tab"/g)||[]).length,3);
- const sale=c.saleRegisterTabs(true);
- assert.equal((sale.match(/role="tab"/g)||[]).length,3);
+ assert.equal(c.milkTabs('milk'),'');assert.equal(c.saleRegisterTabs(true),'');
+ assert.equal((c.milkTabs('landing').match(/data-action=/g)||[]).length,3);
+ const sale=c.milkRegisterTabs('sale','landing');
+ assert.equal((sale.match(/data-action=/g)||[]).length,3);
  assert.match(sale,/Checking/);
  const rows=[{id:2,dispatch_date:'2026-12-21',buyer:'Morning <Buyer>',shift:'morning',milk_type:'cow',fat:3.5,snf:8.5,litres:12.5,amount:537.5,rate_per_litre:43}];
  const html=c.saleRecordTable(rows);

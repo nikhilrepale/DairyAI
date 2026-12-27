@@ -464,12 +464,12 @@ def quantity_baselines(ctx: Collector, collection_date: date,
         Customer, Customer.id == CenterFarmer.farmer_id).filter(
         CenterFarmer.dairy_id == ctx.dairy.id, CenterFarmer.center_id == center_id,
         Customer.dairy_id == ctx.dairy.id, Customer.active.is_(True)).all()]
-    baselines = three_day_baselines(db, ctx.dairy.id, collection_date, ids, shift=shift)
+    baselines = three_day_baselines(db, ctx.dairy.id, collection_date, ids, shift=shift, with_counts=True)
     return {'collection_date': collection_date.isoformat(), 'shift': shift,
             'threshold_litres': '10.000',
             'baselines': [{'farmer_id': fid, 'milk_type': milk_type,
-                           'average_litres': str(avg), 'sample_count': 3}
-                          for (fid, milk_type, _), avg in baselines.items()]}
+                           'average_litres': str(avg), 'sample_count': count}
+                          for (fid, milk_type, _), (avg,count) in baselines.items()]}
 
 
 @router.get('/collections/quantity-warning')
@@ -481,8 +481,9 @@ def quantity_warning(ctx: Collector, farmer_id: int, milk_type: Literal['cow', '
     require_farmer_access(db, ctx, farmer_id)
     if not quantity_litres.is_finite() or quantity_litres <= 0:
         raise HTTPException(422, 'Quantity must be positive')
-    baselines = three_day_baselines(db, ctx.dairy.id, collection_date, [farmer_id], shift=shift)
-    return warning_for(baselines.get((farmer_id, milk_type, shift)), quantity_litres)
+    baselines = three_day_baselines(db, ctx.dairy.id, collection_date, [farmer_id], shift=shift, with_counts=True)
+    avg,count = baselines.get((farmer_id, milk_type, shift), (None,0))
+    return warning_for(avg, quantity_litres, count)
 
 
 # Collector sales entry is center- and submitter-scoped; no approval route exists.

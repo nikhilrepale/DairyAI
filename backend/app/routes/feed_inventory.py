@@ -312,6 +312,35 @@ class DealerPurchaseIn(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=100)
 
 
+class DealerReceiptLine(BaseModel):
+    product_id: int = Field(gt=0)
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+    purchase_rate: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    selling_price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+
+
+class DealerReceiptIn(BaseModel):
+    dealer_id: int = Field(gt=0)
+    purchase_date: date
+    lines: list[DealerReceiptLine] = Field(min_length=1, max_length=100)
+    paid_amount: Decimal = Field(default=Decimal('0'), ge=0, max_digits=14, decimal_places=2)
+    payment_method: Literal['CASH', 'UPI', 'BANK'] | None = None
+    idempotency_key: str = Field(min_length=8, max_length=100)
+
+
+@router.post('/dealer-receipts', status_code=201)
+def dealer_receipt(body: DealerReceiptIn, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    from ..services.advance_register import lock_dairy
+    try:
+        lock_dairy(db, context.dairy.id)
+        result = accounts_service.purchase_receipt(db, context.dairy.id, context.user.id, body.model_dump())
+        _commit(db)
+        return result
+    except FeedInventoryError as exc:
+        db.rollback()
+        _handle(exc)
+
+
 class DealerPaymentIn(BaseModel):
     paid_on: date
     amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
@@ -383,7 +412,9 @@ def dealer_ledger(dealer_id: int, start: date, end: date, context: OwnerManagerD
         StockPurchase.purchase_date.between(start,end)).order_by(StockPurchase.purchase_date, StockPurchase.id).all()
     return {'dealer': next(x for x in summary['dealers'] if x['id']==d.id),
             'purchases': [{'id':p.id, 'date':str(p.purchase_date), 'product':name,
-                'amount':str(accounts_service._money(p.quantity*p.purchase_rate)), 'voided':p.voided_at is not None}
+                'amount':str(accounts_service._money(p.quantity*p.purchase_rate)), 'voided':p.voided_at is not None,
+                'receipt':p.invoice_reference if p.invoice_reference.startswith('v514receipt-') else None,
+                'quantity':str(p.quantity), 'rate':str(p.purchase_rate)}
                 for p,name in arrivals],
             'payments': [{'id':p.id, 'date':str(p.paid_on), 'amount':str(p.amount), 'method':p.method,
                           'purchase_id':p.purchase_id} for p in payments]}

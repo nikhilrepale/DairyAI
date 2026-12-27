@@ -30,7 +30,7 @@ test('all review pages are sent in one action, dirty and stale revisions are lef
   post:async(p,b)=>{calls.push(b.entries);return {confirmed_ids:Object.keys(b.entries).map(Number),skipped_ids:[]};},confirm:s=>{confirmText=s;return true;},toast(){},updatePendingBadge(){},schedulePendingRefresh(){reloads++;}});
  vm.runInContext(extract('async function sendEligibleReview()','// Shared spreadsheet navigation'),ctx);
  await ctx.sendEligibleReview();assert.equal(calls.length,2);assert.ok(!('2' in calls[0])&&!('3' in calls[0]));assert.equal(Object.keys(calls[0]).length+Object.keys(calls[1]).length,86);
- assert.match(confirmText,/86 complete entries.*3 incomplete/);assert.equal(reloads,1);assert.equal(toolbar.disabled,false);
+ assert.equal(confirmText,'','ready rows send directly, without a second confirmation');assert.equal(reloads,1);assert.equal(toolbar.disabled,false);
 });
 test('sale mobile cards and desktop table use business day, with accessible controls only for today',()=>{
  const ctx=vm.createContext({navigator:{onLine:true},saleUI:{cached:false},state:{lang:'en'},t:(_m,en)=>en,clean:String,dairyDay:()=> '2026-12-23',money:String,btn:(l,a,c,e)=>`<button data-action="${a}" ${e}>${l}</button>`,milkSaleQuantity:String});

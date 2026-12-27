@@ -60,3 +60,12 @@ html.v513-keypad-open .v513-count-link{min-height:28px}
 .v504-grid-host .v513-grid-keypad button[data-key486="clear"]{font-size:14px}
 .v504-grid-host .v513-grid-keypad button[data-key486="next"]{grid-column:span 2;background:#186647;color:white;font-size:15px}
 .v504-grid-host .v513-grid-keypad button:disabled{opacity:.35}
+
+/* v514: a logical selector uses the same arrows as every other register cell. */
+.v514-choice-native{position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;clip-path:inset(50%)}
+.v514-choice{width:100%;min-width:0;min-height:40px;padding:7px 10px;border:1px solid #d5e0d8;border-radius:7px;background:#fff;color:#183f31;text-align:left;font:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v514-choice:focus-visible{outline:2px solid #2f8a63;outline-offset:1px}
+.v514-choice:disabled{opacity:.7}
+.v514-keyboard-product .v500-product-chips{display:none}
+.v514-keyboard-product .v500-product-selected{font-size:.72rem;margin:2px 0}
+@media(max-width:720px){html.v513-keypad-open .v514-keyboard-product .v509-picker-heading{display:none}html.v513-keypad-open .v513-entry-keypad{bottom:env(safe-area-inset-bottom,0px)}}

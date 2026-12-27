@@ -4,7 +4,7 @@
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const shift=s=>s==='morning'?'सकाळ':'संध्याकाळ';
 const number=n=>n==null||n===''?'—':String(Number(n));
-const gridNumber=(n,field)=>{const formatted=number(n);return /^\d+$/.test(formatted)?formatted+'.0':formatted;};
+const gridNumber=(n,field)=>n==null||n===''||!Number.isFinite(Number(n))?'—':Number(n).toFixed(1);
 const money=n=>n==null||n===''?'—':'₹'+Number(n).toFixed(2);
 const rateNumber=n=>n==null||n===''?'—':Number(n).toFixed(2);
 const uid=()=>global.crypto?.randomUUID?.()||'r486-'+Date.now()+'-'+Math.random().toString(36).slice(2);
@@ -27,7 +27,7 @@ async function progress(host,options){
  host.classList.add('v486-progress');host.textContent='नोंदी मोजत आहे…';
  try{
   const data=await options.api('/api/v3/register/progress?'+qs(params));if(!current())return;
-  host.innerHTML='<div><span>आज केलेल्या नोंदी</span><b>'+data.today_count+'</b></div><button type="button"><span>बाकी नोंदी</span><b>'+data.remaining+' / '+data.expected+' ›</b></button>';
+  host.innerHTML='<div><span>नोंदी</span><b>'+data.today_count+'</b></div><button type="button"><span>बाकी</span><b>'+data.remaining+' ›</b></button>';
   host.querySelector('button').onclick=()=>missing(data,params,options);
  }catch(e){if(current())host.textContent='नोंद मोजणीसाठी इंटरनेट आवश्यक';}
 }
@@ -225,7 +225,7 @@ function productChoices(select,products,say=((mr)=>mr),options={}){
  const unit=p=>say(({BAG:'गोणी',KG:'किलो',TON:'टन',LITRE:'लि.'})[p.unit]||p.unit,p.unit);
  const rate=p=>options.purchase?p.purchase_price:(p.selling_price??p.price);
  const available=p=>p.available_quantity??p.available??p.stock_quantity;
- const host=document.createElement('div');host.className='v500-products v509-picker';select.insertAdjacentElement('afterend',host);select.hidden=true;select.tabIndex=-1;
+ const host=document.createElement('div');host.className='v500-products v509-picker'+(options.keyboard?' v514-keyboard-product':'');select.insertAdjacentElement('afterend',host);select.hidden=true;select.tabIndex=-1;
  const card=(p,detail=false)=>'<button type="button" data-product="'+esc(p.id)+'" aria-pressed="false"><strong>'+esc(name(p))+'</strong>'+(detail?'<small>'+esc(rate(p)==null?'—':money(rate(p))+' / '+unit(p))+'</small>'+(available(p)!=null?'<small class="'+(p.low_stock||Number(available(p))<=0?'v509-low-stock':'')+'">'+say('साठा','Stock')+' '+esc(number(available(p))+' '+unit(p))+'</small>':''):'')+'</button>';
  host.innerHTML='<div class="v509-picker-heading"><span>'+say('पशुखाद्य','Feed')+'</span><button type="button" data-more-products aria-expanded="false" '+(list.length<=3&&!options.newProduct?'hidden':'')+'>▦ '+say('सर्व खाद्य','All products')+'</button></div><div class="v500-product-chips">'+top.map(p=>card(p)).join('')+'</div><small class="v500-product-selected" role="status"></small><dialog class="v509-catalog-dialog" aria-label="'+say('पशुखाद्य निवडा','Choose feed')+'"><div class="v509-catalog"><div class="v509-catalog-head"><strong>'+say('पशुखाद्य निवडा','Choose feed')+'</strong><button type="button" data-close-product aria-label="'+say('बंद करा','Close')+'">×</button></div><input type="search" class="v509-product-search" placeholder="'+say('नाव शोधा','Search by name')+'" aria-label="'+say('पशुखाद्य शोधा','Search feed')+'"><div class="v509-catalog-results"></div>'+(options.newProduct?'<button type="button" data-new-product class="v509-catalog-new">＋ '+say('नवीन खाद्य','New product')+'</button>':'')+'</div></dialog>';
  const dialog=host.querySelector('dialog'),field=dialog.querySelector('input'),more=host.querySelector('[data-more-products]'),results=dialog.querySelector('.v509-catalog-results');

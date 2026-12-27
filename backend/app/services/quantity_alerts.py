@@ -13,7 +13,7 @@ from ..models import V3MilkCollection
 THRESHOLD_LITRES = Decimal('10.000')
 
 
-def three_day_baselines(db: Session, dairy_id: int, on, farmer_ids, *, shift=None):
+def three_day_baselines(db: Session, dairy_id: int, on, farmer_ids, *, shift=None, with_counts=False):
     ids = sorted({int(fid) for fid in farmer_ids})
     if not ids:
         return {}
@@ -32,16 +32,17 @@ def three_day_baselines(db: Session, dairy_id: int, on, farmer_ids, *, shift=Non
     values = defaultdict(list)
     for fid, milk_type, row_shift, litres in query.all():
         values[(fid, milk_type, row_shift)].append(Decimal(str(litres)))
-    # Full three-day history avoids false positives from a single atypical day.
-    return {key: (sum(v) / len(v)).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
-            for key, v in values.items() if len(v) == 3}
+    # Any recent reading is sufficient for a non-blocking advisory.
+    averages = {key: (sum(v) / len(v)).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
+                for key, v in values.items() if v}
+    return {key: (avg, len(values[key])) for key, avg in averages.items()} if with_counts else averages
 
 
-def warning_for(baseline, quantity):
+def warning_for(baseline, quantity, sample_count=None):
     if baseline is None:
         return {'warning': Decimal(str(quantity)) > 200, 'reason': 'large_volume' if Decimal(str(quantity)) > 200 else 'insufficient_history', 'sample_count': 0,
                 'blocking': False}
     difference = abs(Decimal(str(quantity)) - baseline).quantize(Decimal('0.001'))
     return {'warning': difference >= THRESHOLD_LITRES or Decimal(str(quantity)) > 200,
             'baseline_litres': str(baseline), 'difference_litres': str(difference),
-            'sample_count': 3, 'blocking': False}
+            'sample_count': sample_count, 'blocking': False}

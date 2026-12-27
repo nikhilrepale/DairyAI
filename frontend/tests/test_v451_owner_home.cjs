@@ -27,7 +27,7 @@ test('four clickable cards, mixed quantities, and action-only alerts',async()=>{
  assert.match(html,/data-page="milk" title="Milk entries">/);assert.match(html,/data-page="milkSales" title="Sales records">/);
  assert.match(html,/data-page="feed" title="Sales & stock">/);assert.match(html,/data-page="advances" title="Advance details · interest billed this month">/);
  assert.match(html,/₹2,820\.00/);assert.match(html,/2 bags · 5\.5 kg/);
- assert.match(html,/data-action="openCheck"[\s\S]*?3<\/b>/);
+ assert.match(html,/data-action="v514CombinedReview"[\s\S]*?3<\/b>/);
  assert.match(html,/data-action="homeFeedStock"[\s\S]*?1<\/b>/);
  assert.match(app,/homeFeedStock:\(\)=>go\('feed',\{feedTab:'stock'\}\)/);
  assert.match(app,/page==='feed'&&options\.feedTab==='stock'\)state\.feedTab='stock'/);
@@ -36,8 +36,8 @@ test('four clickable cards, mixed quantities, and action-only alerts',async()=>{
 test('zero sales is real zero and zero alerts leave no empty panel',async()=>{
  const h=harness({data:{...payload,feed_sales_amount:0,feed_sales_quantities:[],low_stock_count:0,pending_review_count:0}});
  await h.c.homePage();
- assert.match(h.html(),/₹0\.00/);assert.match(h.html(),/Today’s sales/);assert.doesNotMatch(h.html(),/No sales today/);assert.match(h.html(),/FAT <b>3.75<\/b><\/span><span>SNF <b>8.75/);
- assert.doesNotMatch(h.html(),/v451-home-alerts|data-action="openCheck"|data-action="homeFeedStock"/);
+ assert.match(h.html(),/₹0\.00/);assert.match(h.html(),/Today’s sales/);assert.doesNotMatch(h.html(),/No sales today/);assert.match(h.html(),/FAT <b>3.8<\/b><\/span><span>SNF <b>8.8/);
+ assert.doesNotMatch(h.html(),/v451-home-alerts|data-action="v514CombinedReview"|data-action="homeFeedStock"/);
 });
 test('fresh pre-v451 cache refreshes online but offline missing fields stay unknown',async()=>{
  const old={...payload};delete old.feed_sales_amount;delete old.feed_sales_quantities;delete old.low_stock_count;delete old.pending_review_count;
@@ -61,7 +61,7 @@ test('compact cards display familiar numerals, nonzero fractions and Marathi lab
  assert.match(html,/0\.0 <span class="dai-metric-unit">लि\.<\/span>/);
  assert.match(html,/₹2,670\.75/);assert.match(html,/₹1,23,45,678\.56/);
  assert.match(html,/dai-value-long/);assert.match(html,/महिन्याचे व्याज/);assert.match(html,/या महिन्यातील बिलातील व्याज/);
- assert.match(html,/दर तपासणी बाकी · 2/);
+ assert.match(html,/तपासणी पूर्ण करा · 3/);
  assert.doesNotMatch(html,/v450-home-route|v452-icon-tile/);
  assert.match(html,/ui\.svg#truck/);assert.match(html,/ui\.svg#chevron-right/);
 });
@@ -74,6 +74,14 @@ test('unknown balances do not become zero and whole rupees are not abbreviated',
 });
 
 test('daily margin is signed, and pending values are not fabricated',async()=>{
- const h=harness();await h.c.homePage();assert.match(h.html(),/Today’s milk margin/);assert.match(h.html(),/v464-margin-negative/);assert.match(h.html(),/2,670\.00/);
- const p=harness({data:{...payload,milk_margin:null,milk_approval_complete:false,pending_prices:1}});await p.c.homePage();assert.match(p.html(),/Margin available after purchase and sales review/);assert.match(p.html(),/Today’s milk margin[\s\S]*?<strong>—/);
+ const h=harness();await h.c.homePage();assert.match(h.html(),/Sales − purchase difference/);assert.match(h.html(),/v464-margin-negative/);assert.match(h.html(),/2,670\.00/);
+ const p=harness({data:{...payload,milk_margin:null,milk_approval_complete:false,pending_prices:1}});await p.c.homePage();assert.match(p.html(),/Sales − purchase difference[\s\S]*?<strong>—/);
+});
+
+test('v514 live totals override approved-only totals; quality stays on milk cards, task counts stay outside',async()=>{
+ const data={...payload,incoming_litres:0,incoming_amount:0,outgoing_amount:0,pending_sales_global_count:2,operational:{incoming_litres:10,outgoing_litres:10,incoming_amount:400,outgoing_amount:450,incoming_fat:3.5,incoming_snf:8.5,outgoing_fat:3.6,outgoing_snf:8.6,milk_margin:50,shifts:{morning:{margin:50},evening:{margin:null}}}};
+ const h=harness({data});await h.c.homePage();const html=h.html();
+ assert.match(html,/Today’s estimated milk margin[\s\S]*?₹50\.00/);assert.match(html,/Morning[\s\S]*?₹50\.00/);
+ assert.match(html,/Complete review · 5/);assert.match(html,/Sales approvals 2 · Messages pending 3/);
+ for(const card of html.match(/<button[^>]*data-page="(?:milk|milkSales)"[\s\S]*?<\/button>/g)){assert.match(card,/FAT/);assert.match(card,/SNF/);assert.doesNotMatch(card,/Messages pending|entries pending|Complete review/);}
 });
