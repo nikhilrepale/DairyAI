@@ -579,6 +579,10 @@
  .collectorApp #csRecent .v511-collector-safe .v510-collector-row,
  .collectorApp #csRecent .v511-collector-safe:not(:has(.v486-delete)) .v510-collector-row{grid-template-columns:21px minmax(0,1fr) 35px 31px 31px 78px 25px!important}
 }
+/* The common roll keypad remains numeric; name lookup is explicit and uses
+   the system text keyboard, never both keyboards together. */
+.collectorApp #v518NameSearch{padding:4px 8px;min-width:42px;flex:none;font-size:12px;white-space:nowrap}
+.collectorApp .searchbar #farmerSearch{min-width:0;flex:1}
 
 /* v510 ledger rows stay aligned on small phones, even above the keypad. */
 .collectorApp .v510-collector-ledger{border:1px solid #d7e5da;border-radius:5px;overflow:hidden;min-width:0}

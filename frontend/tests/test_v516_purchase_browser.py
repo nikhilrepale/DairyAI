@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
+from register_browser_helpers import fill_register
 from test_v514_home_browser import fixture
 
 PRODUCTS = [
@@ -34,7 +35,7 @@ def exercise(browser, mobile):
     def route(r):
         path = urlsplit(r.request.url).path
         if path.endswith("/version"):
-            return r.fulfill(json={"release": "517", "pwa_release": "517", "schema_ready": True})
+            return r.fulfill(json={"release": "518", "pwa_release": "518", "schema_ready": True})
         if path == "/api/feed/products":
             return r.fulfill(json=PRODUCTS)
         if path.endswith("/purchase-register/calendar"):
@@ -99,7 +100,7 @@ def exercise(browser, mobile):
             if index:
                 key("down")
             key("next")
-            page.locator("#stockQuickQty").fill("5" if not index else "2")
+            fill_register(page.locator("#stockQuickQty"), "5" if not index else "2")
             key("next"); key("next")
             assert page.locator("#stockQuickPaid").count() == 0
             if mobile:
@@ -112,7 +113,7 @@ def exercise(browser, mobile):
         rows = page.locator(".v516-edit-sheet tbody tr")
         assert rows.count() == 2
         assert rows.first.locator("td:first-child [data-v516-remove]").count() == 1
-        rows.first.locator('input[data-v516-cell=quantity]').fill("6")
+        fill_register(rows.first.locator('input[data-v516-cell=quantity]'), "6")
         rows.nth(1).locator("[data-v516-remove]").click()
         assert rows.count() == 1
         screenshot("review")
@@ -122,7 +123,7 @@ def exercise(browser, mobile):
         page.locator('#v516ConfirmedRows input[data-v516-cell=quantity]').fill("5")
         page.locator("#v516SaveCorrections").click()
         page.locator("#v516PaymentForm").wait_for()
-        page.locator("#stockQuickPaid").fill("2000")
+        fill_register(page.locator("#stockQuickPaid"), "2000")
         page.locator("#v516PaymentForm button[type=submit]").click()
         page.wait_for_function("document.querySelector('.v516-payment-log')?.textContent.includes('2,000')")
         assert receipt["paid"] == "2000.0" and receipt["due"] == "4000.0"

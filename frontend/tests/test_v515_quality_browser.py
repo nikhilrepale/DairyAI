@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
+from register_browser_helpers import fill_register
 from test_v514_home_browser import fixture
 
 
@@ -48,7 +49,7 @@ def main():
                 roll.press('Enter')
             assert 'दिलीप' in page.locator('#quickName').inner_text()
             for field,reading in [('quickLitres','20.0'),('quickFat','3.0'),('quickSnf','5.0')]:
-                page.locator('#'+field).fill(reading)
+                fill_register(page.locator('#'+field), reading)
             assert page.locator('#quickSnf').get_attribute('aria-invalid')=='true'
             assert page.locator('#quickMilkForm [type=submit]').is_disabled()
             assert page.locator('#quickPrice').is_visible()
@@ -61,7 +62,7 @@ def main():
             if output:
                 Path(output).mkdir(parents=True,exist_ok=True)
                 page.screenshot(path=str(Path(output)/('v515-invalid-'+('mobile' if mobile else 'laptop')+'.png')))
-            page.locator('#quickSnf').fill('8.5')
+            fill_register(page.locator('#quickSnf'), '8.5')
             assert page.locator('#quickSnf').get_attribute('aria-invalid')=='false'
             assert page.locator('#quickMilkForm [type=submit]').is_enabled()
             context.close()

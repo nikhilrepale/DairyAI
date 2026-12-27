@@ -3142,6 +3142,17 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  #shell #v516PurchaseStage .v516-entry-form{grid-template-columns:minmax(0,1fr)}
 }
 
+/* v518: keep all original milk ledger columns; compact only the recent sheet. */
+#shell :is(#feedQuickForm,#stockQuickForm)>.v518-summary{grid-column:1/-1}
+#shell #feedQuickForm #v514FeedStock[hidden],#shell #stockQuickForm #v513ProductStock[hidden]{display:none!important}
+#shell #feedQuickForm .v509-product-field{display:block;min-width:0}
+#shell #stockQuickForm .v516-choice-field .v509-picker{min-width:0}
+#shell .v518-summary{margin-bottom:5px}
+#shell.owner-register-tight #quickRegister .v518-recent .v512-age-2{display:grid!important}
+#shell .v510-recent.v518-recent .v512-age-3{opacity:.45;pointer-events:none}
+#shell .v510-recent.v518-recent .v512-age-2{opacity:1}
+#shell .v510-recent.v518-recent .v512-age-2>:not(.v511-recent-delete){opacity:1}
+
 /* v510 compact milk ledgers: shared column positions, no wrap on numbers. */
 #shell .v510-ledger{width:100%;min-width:0;border:1px solid #d7e5da;border-radius:6px;overflow:hidden}
 #shell .v510-ledger-row{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,1fr) minmax(0,1.45fr) minmax(22px,.45fr);align-items:stretch;gap:0;width:100%;border:0;border-radius:0;padding:0;text-align:right;background:white;color:#234c3a;font-size:12px;min-height:38px;line-height:1.25}

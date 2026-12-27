@@ -7,7 +7,7 @@ const mobile=()=>root.matchMedia?.('(max-width: 720px), (pointer: coarse)').matc
 const bound=new WeakMap();let target=null,pad=null,frame=0;
 const inputSelector='#quickRoll,#quickCenter,#quickDate,#quickLitres,#quickFat,#quickSnf,#milkSaleDay,#milkSaleType,#milkSaleShift,#milkSaleLitres,#milkSaleFat,#milkSaleSnf,#farmerSearch,#activeLitres,.entryEditor input[data-fat],.entryEditor input[data-snf],#csDay,#csType,#csShift,#csLitres,#csFat,#csSnf,#v500AdvanceRoll,#v500AdvanceCentre,#v500AdvanceAmount,#v500Installment,#v500AdvanceDay,[data-v513-field],[data-v513-chooser]';
 const config=el=>{for(let p=el;p;p=p.parentElement){if(bound.has(p))return bound.get(p);}return null;};
-const usable=el=>el&&el.isConnected&&el.type!=='hidden'&&!el.disabled&&(!el.hidden||el._v513Focus)&&!el.closest('[hidden]:not(select)')&&(!el.readOnly||el._v513Focus);
+const usable=el=>el&&el.isConnected&&el.type!=='hidden'&&!el.disabled&&(!el.hidden||el._v513Focus)&&!el.closest('[hidden]:not(select)')&&(!el.readOnly||el._v513Focus||el.dataset.v518Ime==='1');
 const logical=el=>el?._v513Select||el;
 function chooser(el){
  if(!el?.ownerDocument||el._v513Focus||!(el.tagName==='SELECT'||el.type==='date')||el.multiple)return;
@@ -23,14 +23,27 @@ const fields=el=>{
  return [];
 };
 const eligible=el=>el?.matches?.(inputSelector)&&usable(el)&&!el.closest('.v504-grid-host');
+const numericField=el=>el?.matches('input')&&(el.dataset.v518Ime==='1'||el.type==='number'||['numeric','decimal','tel'].includes(el.inputMode));
+const customField=el=>!!(el?._v513Select||el?._v513Step||el?.tagName==='SELECT'||el?.type==='date'||numericField(el));
+function restoreNative(el){
+ if(el.dataset.v518Ime==='1'){el.readOnly=false;delete el.dataset.v518Ime;}
+ if(el.dataset.v513InputMode){el.inputMode=el.dataset.v513InputMode;delete el.dataset.v513InputMode;}
+}
+// Read-only presentation prevents Android IME even when a WebView ignores
+// inputmode=none; the canonical input still holds and submits the real value.
+function validManaged(el){
+ if(el.dataset.v518Ime!=='1')return true;
+ const probe=el.cloneNode();probe.readOnly=false;probe.value=el.value;
+ return probe.checkValidity();
+}
 function setup(el){
+ if(!mobile()&&el.dataset.v518Ime==='1')restoreNative(el);
  if(!eligible(el))return;
- if(el.matches('input')&&el.type!=='date'&&el.type!=='time'&&mobile()){
+ if(numericField(el)&&mobile()){
   if(!el.dataset.v513InputMode)el.dataset.v513InputMode=el.inputMode||'decimal';
-  // Leave number constraints intact; numeric entry is assigned via the same
-  // input/change events rather than a simulated system keyboard.
+  if(!el.readOnly){el.dataset.v518Ime='1';el.readOnly=true;}
   el.inputMode='none';el.autocomplete='off';
- }else if(el.dataset.v513InputMode&&!mobile()){el.inputMode=el.dataset.v513InputMode;delete el.dataset.v513InputMode;}
+ }else if(!mobile())restoreNative(el);
 }
 function focus(el){
  if(!usable(el))return false;
@@ -52,7 +65,7 @@ function reveal(){
  const b=pad.getBoundingClientRect(),r=target.getBoundingClientRect(),top=Math.max(0,doc.querySelector('.topbar,.mobileHead')?.getBoundingClientRect().bottom||0);
  doc.documentElement.style.setProperty('--v513-keypad-space',Math.ceil(b.height+12)+'px');
  const list=fields(target),last=list.indexOf(logical(target))===list.length-1,submit=last?target.closest('form')?.querySelector('[type=submit]'):null;
- const saveRect=submit?.getBoundingClientRect(),bottom=saveRect&&saveRect.bottom>=r.bottom&&saveRect.bottom-r.top<=b.top-top-18?saveRect.bottom:r.bottom;
+ const saveRect=submit?.getClientRects().length?submit.getBoundingClientRect():null,bottom=saveRect&&saveRect.bottom>=r.bottom&&saveRect.bottom-r.top<=b.top-top-18?saveRect.bottom:r.bottom;
  if(bottom>b.top-8||r.top<top+4){
    const delta=bottom>b.top-8?bottom-b.top+10:r.top-top-8;
    let sc=target.parentElement;
@@ -68,18 +81,18 @@ function update(){
  schedule();
 }
 function close(blur=false){
- if(pad)pad.hidden=true;doc.documentElement.classList.remove('v513-keypad-open');doc.documentElement.style.removeProperty('--v513-keypad-space');
+ if(pad)pad.hidden=true;doc.querySelectorAll('.v518-active-register').forEach(n=>n.classList.remove('v518-active-register'));doc.documentElement.classList.remove('v513-keypad-open');doc.documentElement.style.removeProperty('--v513-keypad-space');
  if(blur)target?.blur();target=null;
 }
 function open(el){
- if(!mobile()||!eligible(el))return;
- target=el;setup(el);ensurePad().hidden=false;doc.documentElement.classList.add('v513-keypad-open');update();
+ if(!mobile()||!eligible(el)||!customField(el)){close();return;}
+ target=el;setup(el);doc.querySelectorAll('.v518-active-register').forEach(n=>n.classList.remove('v518-active-register'));el.closest('#quickMilkForm,#milkSaleForm,#collectorSaleForm,#feedQuickForm,#stockQuickForm,.entryEditor,.v509-quick-feed')?.classList.add('v518-active-register');ensurePad().hidden=false;doc.documentElement.classList.add('v513-keypad-open');update();
 }
 function navigate(delta,save=false){
  const el=logical(target),c=config(target),list=fields(target),i=list.indexOf(el);
  if(!el||el.disabled)return;
  if(delta>0)root.DairyAIMilkDecimal?.finalize?.(el);
- if(delta>0&&c?.validate&&!c.validate(el)){el.reportValidity?.();return;}
+ if(delta>0&&(!validManaged(el)||c?.validate&&!c.validate(el))){el.reportValidity?.();return;}
  if(i<0&&delta>0&&list.length){focus(list[0]);return;}
  if(i>=0&&list[i+delta]){focus(list[i+delta]);return;}
  if(delta>0&&save&&c?.save){c.save();return;}
@@ -103,11 +116,11 @@ function step(el,delta){
  }
  // Numeric registers: up/down are previous/next fields, not accidental
  // arithmetic. Collector sheet retains row movement using its own handler.
- if(el?.matches('.entryEditor [data-cell]')){el.dispatchEvent(new KeyboardEvent('keydown',{key:delta<0?'ArrowUp':'ArrowDown',bubbles:true,cancelable:true}));return;}
+ if(!config(target)&&el?.matches('.entryEditor [data-cell]')){el.dispatchEvent(new KeyboardEvent('keydown',{key:delta<0?'ArrowUp':'ArrowDown',bubbles:true,cancelable:true}));return;}
  navigate(delta,delta>0);
 }
 function keyValue(el,key){
- if(!el?.matches('input')||el.readOnly||el.disabled||el.type==='date')return;
+ if(!el?.matches('input')||(el.readOnly&&el.dataset.v518Ime!=='1')||el.disabled||el.type==='date')return;
  const old=el.value,k=root.DairyAIMilkDecimal?.kind?.(el),one=!!k||el.matches('[data-v513-one-decimal]'),numeric=el.type==='number';
  let start=el.selectionStart??old.length,end=el.selectionEnd??start,next;
  if(key==='clear')next='';
@@ -149,6 +162,9 @@ doc.addEventListener('focusout',()=>setTimeout(()=>{if(!eligible(doc.activeEleme
 doc.addEventListener('keydown',e=>{
  if(e.defaultPrevented||e.isComposing||!eligible(e.target))return;
  const el=logical(e.target),c=config(e.target);
+ if(el.dataset.v518Ime==='1'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&/^(\d|\.|Backspace|Delete)$/.test(e.key)){
+   e.preventDefault();e.stopImmediatePropagation();keyValue(el,e.key==='Backspace'?'back':e.key==='Delete'?'clear':e.key);return;
+ }
  if(c&&e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();target=e.target;navigate(1,true);}
  else if((c||el._v513Step)&&['ArrowDown','ArrowUp'].includes(e.key)&&(el.tagName==='SELECT'||el.type==='date'||el._v513Step)){e.preventDefault();e.stopImmediatePropagation();target=e.target;step(el,e.key==='ArrowUp'?-1:1);}
  else if(c&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation();target=e.target;navigate(e.key==='ArrowUp'?-1:1,e.key==='ArrowDown');}
@@ -157,5 +173,13 @@ doc.addEventListener('keydown',e=>{
 const prepare=node=>{if(node.nodeType===1&&node.matches(inputSelector))setup(node);node.querySelectorAll?.(inputSelector).forEach(setup);};
 prepare(doc);if(root.MutationObserver)new MutationObserver(records=>{for(const rec of records)for(const n of rec.addedNodes)prepare(n);if(target&&!target.isConnected)close();}).observe(doc.documentElement,{childList:true,subtree:true});
 root.addEventListener('resize',()=>{prepare(doc);if(!mobile())close();else if(target)schedule();});root.visualViewport?.addEventListener('resize',schedule);
-root.DairyAIEntryKeys=Object.freeze({bind,press,close,open});
+// Name search is explicitly native; numeric roll capture returns to the
+// shared keypad without losing the existing name-search feature.
+function setRollSearch(el,byName){
+ if(!el)return;
+ if(doc.activeElement===el)el.blur();
+ close();
+ restoreNative(el);el.inputMode=byName?'search':'numeric';if(!byName)setup(el);
+}
+root.DairyAIEntryKeys=Object.freeze({bind,press,close,open,setRollSearch});
 })(typeof window!=='undefined'?window:globalThis);

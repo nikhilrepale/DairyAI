@@ -56,4 +56,10 @@ def validate_for_day(db, dairy_id, user_id, milk_type, day, fat, snf, purpose="P
 def validate_collector_capture(fat, snf):
     """Raw collection readings use expected milk quality ranges; an exact
     pricing cell is required only when the owner prices/confirms the entry."""
-    validate_entry_quality(None, fat, snf)
+    issues = quality_issues(None, fat, snf)
+    # A collection may be measured before its quality is available. Null is
+    # retained as null; zero and other supplied invalid readings remain errors.
+    issues = {key: value for key, value in issues.items()
+              if (fat if key == "fat" else snf) is not None}
+    if issues:
+        raise RateChartError(REJECTION + ", ".join(f"{k.upper()} {v}" for k, v in issues.items()))

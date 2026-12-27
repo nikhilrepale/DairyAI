@@ -69,3 +69,40 @@ html.v513-keypad-open .v513-count-link{min-height:28px}
 .v514-keyboard-product .v500-product-chips{display:none}
 .v514-keyboard-product .v500-product-selected{font-size:.72rem;margin:2px 0}
 @media(max-width:720px){html.v513-keypad-open .v514-keyboard-product .v509-picker-heading{display:none}html.v513-keypad-open .v513-entry-keypad{bottom:env(safe-area-inset-bottom,0px)}}
+
+/* v518: one compact shared register sheet. No layout or column changes on
+   full-term/history tables. The 4th oldest line is a visual continuation. */
+.v518-recent > .v512-age-3{height:clamp(13px,2.1dvh,20px)!important;min-height:0!important;max-height:20px;overflow:hidden;align-items:end;opacity:.45;mask-image:linear-gradient(transparent,#000);pointer-events:none}
+.v518-recent > .v512-age-3 button{visibility:hidden}
+.v518-recent > .v512-age-2{display:grid!important}
+.v518-recent > .v512-age-2,.v518-recent > .v512-age-1{opacity:1!important}
+.v518-recent > .v512-age-2 > :not(.v511-recent-delete),.v518-recent > .v512-age-1 > :not(.v511-recent-delete){opacity:1!important}
+.v518-purchase-recent tr.v518-oldest{opacity:.45}
+.v518-purchase-recent tr.v518-oldest td{padding-top:0;padding-bottom:0;line-height:16px}
+.v518-purchase-recent tr.v518-oldest td small{display:none}
+.v518-summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:7px;align-items:center;min-height:34px;padding:5px 7px;background:#e7f1e9;color:#214c36;border-radius:6px;font-size:12px;font-variant-numeric:tabular-nums}
+.v518-summary > :nth-child(2){text-align:center;min-width:0}
+.v518-summary > :last-child{text-align:right;font-weight:650;white-space:nowrap}
+.v518-summary .v500-date-nav{display:flex;gap:3px;align-items:center;min-width:0;margin:0}
+.v518-summary .v500-date-nav button{min-width:23px!important;width:23px;padding:0;min-height:30px!important}
+.v518-summary .v500-date-nav strong{font-size:11px;white-space:nowrap}
+.v518-product-choice[data-v513-chooser]{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px;padding:6px 7px;min-height:38px;max-width:100%}
+.v518-product-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.v518-product-name small{color:#53745f;display:inline}
+.v518-product-meta{display:flex;align-items:center;justify-content:flex-end;gap:5px;font-size:11px;white-space:nowrap;color:#3a624a}
+.v518-product-meta b{font-weight:650;color:#17573d;border-left:1px solid #d6e5d9;padding-left:5px}
+.v514-keyboard-product .v500-product-selected{display:none!important}
+.v514-keyboard-product .v509-picker-heading{margin:0;min-height:0}
+[data-v518-ime="1"]{cursor:text}
+@media(max-width:720px),(pointer:coarse){
+ html.v513-keypad-open .v518-active-register :is(.dai-register-action>button[type=submit],.v516-entry-actions>button[type=submit],.saveFarmer,#csSave,#milkSaleSave,[data-save]){display:none!important}
+ /* Do not hide Finish entries: that commits the staged batch, not one line. */
+ html.v513-keypad-open .v518-active-register .v516-entry-actions{display:flex}
+ html.v513-keypad-open .v518-recent > .v512-age-2{display:grid!important}
+ .v518-summary{gap:4px;font-size:11px}
+ .v518-summary .v487-fixed-day{min-width:0}
+ .v518-product-meta{gap:4px;font-size:11px}
+}
+@media(max-width:359px){.v518-product-meta{font-size:10px;gap:3px}.v518-summary{font-size:10px}}
+
+@media(max-width:720px),(pointer:coarse){html.v513-keypad-open #feedQuickForm.v518-active-register .dai-register-action{display:none!important}}

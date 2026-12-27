@@ -14,14 +14,14 @@
  };
  const finish=(raw,kind='quality')=>/^\d+\.$/.test(raw)?raw+'0':/^\d+$/.test(raw)?raw+'.0':raw;
  const kind=input=>{
-   if(!input?.matches?.('input:not([readonly]):not([disabled])'))return null;
+   if(!input?.matches?.('input:not([readonly]):not([disabled])')&&!input?.matches?.('input[data-v518-ime="1"]:not([disabled])'))return null;
    if(input.matches('#quickLitres,#milkSaleLitres,#csLitres,#activeLitres,#sentL,#mQuantity,#cmQuantity,[data-litre],[data-cell="litres"],[data-term-field="litres"],[data-term-input="litres"],#collectionForm input[name="quantity"]'))return 'litres';
    if(input.matches('#quickFat,#milkSaleFat,#csFat,#sentF,#mFat,#cmFat,[data-cell="fat"],[data-term-field="fat"],[data-term-input="fat"],[data-scan-edit="fat"],[data-field="fat"],[data-fat]:not([data-studio-rate])'))return 'fat';
    if(input.matches('#quickSnf,#milkSaleSnf,#csSnf,#sentS,#mSnf,#cmSnf,[data-cell="snf"],[data-term-field="snf"],[data-term-input="snf"],[data-scan-edit="snf"],[data-field="snf"],[data-snf]:not([data-studio-rate])'))return 'snf';
    return null;
  };
  const prior=new WeakMap();
- function setup(input){if(!kind(input))return;if(input.type==='number'){input.type='text';input.inputMode='decimal';}
+ function setup(input){if(!kind(input))return;if(input.type==='number'){input.type='text';input.inputMode=input.dataset.v518Ime==='1'?'none':'decimal';}
    for(const [key,val] of Object.entries({autocomplete:'off',autocorrect:'off',spellcheck:'false',autocapitalize:'off','data-marathi-phonetic':'off','data-marathi-suggestions':'off'}))if(input.getAttribute(key)!==val)input.setAttribute(key,val);
    if(!prior.has(input))prior.set(input,input.value);
  }

@@ -45,3 +45,14 @@ def test_collector_capture_does_not_require_a_rate_cell():
     for fat, snf in [("1.9", "8"), ("3.5", "5.9"), ("10.1", "8"), ("3.5", "12.1")]:
         with pytest.raises(RateChartError):
             validate_collector_capture(D(fat), D(snf))
+
+
+def test_collector_accepts_missing_quality_but_not_invalid_supplied_readings():
+    from app.services.entry_quality import validate_collector_capture
+    for fat, snf in [(None, None), (D("3.5"), None), (None, D("8.5"))]:
+        validate_collector_capture(fat, snf)
+        with pytest.raises(RateChartError):
+            validate_entry_quality(None, fat, snf)
+    for fat, snf in [(D("0"), None), (None, D("5")), (D("NaN"), None)]:
+        with pytest.raises(RateChartError):
+            validate_collector_capture(fat, snf)

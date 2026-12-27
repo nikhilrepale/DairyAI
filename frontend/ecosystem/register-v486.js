@@ -247,7 +247,11 @@ function productChoices(select,products,say=((mr)=>mr),options={}){
  const picker=document.createElement('button');picker.type='button';picker.dataset.v513Chooser='';picker.dataset.v513Label=say('पशुखाद्य','Feed');picker._v513Select=select;
  picker.setAttribute('aria-label',say('पशुखाद्य निवडा (वर / खाली)','Choose feed (up / down)'));
  host.insertBefore(picker,host.querySelector('.v500-product-chips'));
- const show=()=>{const p=list.find(p=>String(p.id)===select.value);picker.textContent=(p?name(p):say('पशुखाद्य निवडा','Choose feed'))+'  ↑ ↓';};
+ const show=()=>{const p=list.find(p=>String(p.id)===select.value),qty=p?available(p):null,pr=p?rate(p):null;const compactRate=pr==null?'—':'₹'+Number(pr).toLocaleString('en-IN',{maximumFractionDigits:2});
+ picker.classList.add('v518-product-choice');
+ picker.innerHTML='<span class="v518-product-name">'+esc(p?name(p):say('पशुखाद्य निवडा','Choose feed'))+' <small aria-hidden="true">↕</small></span><span class="v518-product-meta">'+(qty==null?'':('<span title="'+say('उपलब्ध साठा','Available stock')+'">'+esc(number(qty))+' '+esc(unit(p))+'</span>'))+(pr==null?'':('<b title="'+say('प्रति एकक दर','Rate per unit')+'">'+esc(compactRate)+'/'+esc(unit(p))+'</b>'))+'</span>';
+ picker.setAttribute('aria-label',say('पशुखाद्य निवडा (वर / खाली)','Choose feed (up / down)')+(p?' · '+name(p)+' · '+say('साठा','Stock')+' '+(qty??'—')+' · '+compactRate:''));};
+ select._v518UpdateProducts=fresh=>{if(!Array.isArray(fresh))return;for(const p of list){const next=fresh.find(x=>Number(x.id)===Number(p.id));if(next)Object.assign(p,next);}paint();show();};
  select._v513Focus=()=>{picker.focus({preventScroll:true});};
  select._v513Step=delta=>{if(select.disabled||!list.length)return;const idx=list.findIndex(p=>String(p.id)===select.value),p=list[Math.max(0,Math.min(list.length-1,idx+delta))];select.value=String(p.id);select.dispatchEvent(new Event('change',{bubbles:true}));show();};
  picker.addEventListener('click',e=>{e.stopPropagation();picker.focus();});select.addEventListener('change',show);show();
@@ -266,7 +270,7 @@ function feedRegister(host,opt){
  const opts=(list,selected,placeholder,label)=>'<option value="">'+esc(placeholder)+'</option>'+list.map(p=>'<option value="'+esc(p.id)+'" '+(String(p.id)===String(selected)?'selected':'')+'>'+esc(label(p))+'</option>').join('');
  const item=r=>opt.products.find(p=>String(p.id)===String(r.product));
  const effective=r=>({...r,day:byFarmer?r.day:opt.start,person:byFarmer?opt.farmer:r.person});
- const price=r=>{const p=item(r);return p&&Number(r.quantity)>0?money(Number(p.price)*Number(r.quantity))+' · '+money(p.price)+'/'+p.unit:'';};
+ const price=r=>{const p=item(r);return p&&Number(r.quantity)>0?money(Number(p.price)*Number(r.quantity)):'';};
  const paint=()=>{
   if(!host.isConnected||host._v487key!==key)return;
   host.classList?.toggle('v509-quick-feed',single);
@@ -274,7 +278,7 @@ function feedRegister(host,opt){
   if(byFarmer&&!opt.dateRows){const dates=[];for(let d=new Date(opt.start+'T12:00:00Z');d.toISOString().slice(0,10)<=opt.end&&dates.length<35;d.setUTCDate(d.getUTCDate()+1))dates.push(d.toISOString().slice(0,10));host.querySelector?.('.v487-feed-editor')?.insertAdjacentHTML('afterbegin','<div class="v500-feed-dates">'+dates.map(day=>'<button type="button" data-feed-date="'+day+'" class="'+(state.rows.some(r=>r.day===day)?'active':'')+'">'+day.slice(8)+'/'+day.slice(5,7)+'</button>').join('')+'</div>');}
   host.querySelectorAll('[data-field=product]').forEach(el=>productChoices(el,opt.products,say,{desktopInline:single,keyboard:true}));
   const count=state.rows.filter(r=>Number(r.quantity)>0).length;const save=host.querySelector?.('[data-save]');if(!single&&save)save.textContent=say('जतन करा','Save entries')+' · '+count;
-  if(global.DairyAIEntryKeys)host.querySelectorAll('[data-v487-row]').forEach(line=>{global.DairyAIEntryKeys.bind(line,{fields:()=>[byFarmer?'day':'roll','product','quantity','payment_mode'].map(k=>line.querySelector('[data-field="'+k+'"]')),validate:el=>el.dataset.field==='roll'?!!state.rows[Number(line.dataset.v487Row)].person:el.dataset.field==='quantity'?Number(el.value)>0:!!el.value,save:()=>{if(single)host.querySelector('[data-save]').click();else{const next=line.nextElementSibling;if(next)next.querySelector('input,select')?.focus();else{host.querySelector('[data-add]').click();host.querySelector('[data-v487-row]:last-child input,[data-v487-row]:last-child select')?.focus();}}}});});
+  if(global.DairyAIEntryKeys)host.querySelectorAll('[data-v487-row]').forEach(line=>{global.DairyAIEntryKeys.bind(line,{fields:()=>[byFarmer?'day':'roll','product','quantity',...(!single||document.activeElement?._v513Select?.dataset.field==='payment_mode'?['payment_mode']:[])].map(k=>line.querySelector('[data-field="'+k+'"]')),validate:el=>el.dataset.field==='roll'?!!state.rows[Number(line.dataset.v487Row)].person:el.dataset.field==='quantity'?Number(el.value)>0:!!el.value,save:()=>{if(single)host.querySelector('[data-save]').click();else{const next=line.nextElementSibling;if(next)next.querySelector('input,select')?.focus();else{host.querySelector('[data-add]').click();host.querySelector('[data-v487-row]:last-child input,[data-v487-row]:last-child select')?.focus();}}}});});
   if(state.busy)host.querySelectorAll('button,input,select').forEach(e=>e.disabled=true);
  };
  const timers=new Map();
