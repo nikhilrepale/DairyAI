@@ -37,6 +37,34 @@
   const low=cell(fl,sl)*(sd-sx)+cell(fl,sh)*sx,high=cell(fh,sl)*(sd-sx)+cell(fh,sh)*sx;
   return round(low*(fd-fx)+high*fx,fd*sd);
  }
+ // Input validation is separate from pricing; never reinterpret an existing bill.
+ // A multi-point published axis defines the allowed range. For fixed/single-point
+ // nearest charts use the existing quality bands, not an invented litre limit.
+ function qualityIssues(bundle,args,basis){
+  const day=args.collection_date||args.dispatch_date||args.date||args.day,purpose=args.purpose||'PURCHASE';
+  const chart=bundle?.charts?.find(c=>c.purpose===purpose&&c.milk_type===args.milk_type&&day>=bundle.valid_from&&day<=bundle.valid_until&&day>=c.effective_from&&(!c.effective_to||day<=c.effective_to)&&(basis===undefined||Number(basis?.chart_id)===Number(c.id)));
+  const issues={};
+  for(const [key,fallback,limit] of [['fat',[2,10],15],['snf',[6,12],20]]){
+   const value=args[key],number=Number(value),axis=(key==='fat'&&chart?.chart_type!=='FIXED_RATE'?chart?.fats:key==='snf'&&chart?.chart_type==='FAT_SNF_MATRIX'?chart?.snfs:null)||[];
+   const bounds=axis.length>1?[Number(axis[0])/10000,Number(axis.at(-1))/10000]:axis.length===1&&['EXACT_MATCH','INTERPOLATE','BILINEAR_INTERPOLATION'].includes(chart.match_policy)?[Number(axis[0])/10000,Number(axis[0])/10000]:fallback;
+   // A configured single-point nearest rate may itself be outside the advisory band.
+   if(axis.length===1){bounds[0]=Math.min(bounds[0],Number(axis[0])/10000);bounds[1]=Math.max(bounds[1],Number(axis[0])/10000);}
+   if(value==null||String(value).trim()===''||!Number.isFinite(number)||number<=0||number>limit||number<bounds[0]||number>bounds[1])issues[key]=bounds;
+  }
+  if(chart&&!Object.keys(issues).length){try{rate(chart,args.fat,args.snf);}catch{issues[chart.chart_type==='FAT_ONLY'?'fat':'snf']='chart';}}
+  return issues;
+ }
+ function qualityMessage(issues,english=false){
+  return Object.entries(issues).map(([k,v])=>k.toUpperCase()+' '+(Array.isArray(v)?(english?'allowed ':'मान्य ')+v.map(n=>n.toFixed(1)).join('–'):(english?'not in rate chart':'दरपत्रकात नाही'))).join(' · ');
+ }
+ function markQuality(fields,issues,english=false){
+  for(const key of ['fat','snf']){const el=fields[key];if(!el)continue;const invalid=!!issues[key]&&String(el.value??'').trim()!=='';
+   el.classList?.toggle('v515-invalid',invalid);el.setAttribute?.('aria-invalid',String(invalid));
+   el.setCustomValidity?.(invalid?qualityMessage({[key]:issues[key]},english):'');
+  }
+  return !Object.keys(issues).length;
+ }
+ function shiftFor(date=new Date()){return Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',hourCycle:'h23'}).format(date))<14?'morning':'evening';}
  function quote(bundle,args,basis){
   try{
    if(!bundle||bundle.schema!==1||!bundle.rules)return null;
@@ -120,7 +148,7 @@
   }
   return {current,refresh,quote:(args,basis)=>quote(current(),args,basis),clear:()=>{bundle=null;savedAt=0;key='';loading=null;epoch++;retryAt=0;refreshAgain=false;}};
  }
- const api={createClient,quote,rate,today};
+ const api={createClient,quote,rate,today,qualityIssues,qualityMessage,markQuality,shiftFor};
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
  if(root)root.DairyAIOfflinePricing=api;
 })(typeof window!=='undefined'?window:null);

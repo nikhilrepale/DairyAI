@@ -13,7 +13,9 @@ function setup(overrides={}){
   ownerLocalQuote:()=>null,ownerSnapshot:async()=>undefined,ownerSnapshotFresh:()=>false,ownerTemporaryReadError:()=>true,
   validCalendarDate:s=>/^\d{4}-\d{2}-\d{2}$/.test(s),setTimeout,clearTimeout,confirm:()=>true,
   milkRequestId:()=> 'request-1234567890',toast(){},ownerKeepFocusedVisible(){},...overrides});
+ require('./v515-fixture-helpers.cjs').attachQuality(c);
  vm.runInContext(source,c);
+ require('./v515-fixture-helpers.cjs').attachQuality(c);
  vm.runInContext("saleUI.scope='d1:u2';saleUI.form=true;",c);
  const body={milkSaleDay:'2026-12-21',milkSaleShift:'morning',milkSaleType:'cow',milkSaleBuyer:'Buyer',milkSaleLitres:'10',milkSaleFat:'3.5',milkSaleSnf:'8.5'};
  for(const [key,val] of Object.entries(body))$('#'+key).value=val;
@@ -22,6 +24,7 @@ function setup(overrides={}){
 test('rapid date changes discard out-of-order snapshots',async()=>{
  const pending=[];
  const {c,$}=setup({api:p=>new Promise(resolve=>pending.push({p,resolve}))});
+ require('./v515-fixture-helpers.cjs').attachQuality(c);
  vm.runInContext("paintMilkSaleHistory=()=>{};paintSaleBuyers=()=>{};",c);
  const first=c.loadMilkSaleHistory();await new Promise(setImmediate);
  $('#milkSaleDay').value='2026-12-20';
@@ -35,6 +38,7 @@ test('rapid date changes discard out-of-order snapshots',async()=>{
 test('offline uses scoped snapshot without network and marks history cached',async()=>{
  let hits=0;
  const {c}=setup({navigator:{onLine:false},ownerSnapshot:async(scope,path)=>{assert.equal(scope,'d1:u2');assert.match(path,/milk-sales/);return {value:{rows:[{id:7}]}}},api:async()=>{hits++;throw Error('unexpected')}});
+ require('./v515-fixture-helpers.cjs').attachQuality(c);
  vm.runInContext("paintMilkSaleHistory=()=>{};paintSaleBuyers=()=>{};",c);
  await c.loadMilkSaleHistory();
  assert.equal(hits,0);assert.equal(vm.runInContext('saleUI.cached',c),true);
@@ -44,6 +48,7 @@ test('today correction uses chart and record version; duplicate submit is suppre
  let release,updates=0,backs=0;
  const {c}=setup({put:(p,b)=>{updates++;assert.equal(p,'/api/v2/milk-sales/19');assert.equal(b.expected_version,3);assert.equal(b.expected_chart_id,8);return new Promise(r=>{release=r;});},post:async(p)=>{assert.match(p,/preview\?sale_id=19/);return {chart_id:8,rate_per_litre:45,amount:450};}});
  c.back=()=>{backs++;};
+ require('./v515-fixture-helpers.cjs').attachQuality(c);
  vm.runInContext("saleUI.all=true;saleUI.edit={id:19,version:3,dispatch_date:'2026-12-21'};milkSaleAll=async()=>back();",c);
  const first=c.milkSaleSave();await Promise.resolve();await Promise.resolve();
  await c.milkSaleSave();
@@ -55,6 +60,7 @@ test('today cancellation sends the expected version and reloads only after ackno
  let release,backs=0;
  const {c}=setup({api:(p,m)=>{assert.equal(p,'/api/v2/milk-sales/5?expected_version=2');assert.equal(m,'DELETE');return new Promise(r=>release=r);}});
  c.back=()=>backs++;
+ require('./v515-fixture-helpers.cjs').attachQuality(c);
  vm.runInContext("saleUI.all=true;saleUI.allRows=[{id:5,version:2,dispatch_date:'2026-12-21'}];milkSaleAll=async()=>back();",c);
  const work=c.milkSaleDeleteRow(5);
  assert.equal(backs,0);release({deleted:true});await work;assert.equal(backs,1);

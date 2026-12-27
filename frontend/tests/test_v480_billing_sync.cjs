@@ -18,6 +18,7 @@ test('billing cutoff: unfinished draft blocks current bill, receipts and future 
 });
 test('a partial draft does not block saving another complete entry; no quality invention',()=>{
  const c=vm.createContext({state:{ledgerStart:'2026-12-21',ledgerEnd:'2026-12-31'},dairyDay:()=>end,navigator:{onLine:true},termUI:{drafts:new Map([[incomplete.key,incomplete],[complete.key,complete]]),errors:new Map(),queued:new Map(),acks:new Map(),locked:[],masterById:new Map([[10,{id:10,center_id:4,code:'1'}],[11,{id:11,center_id:4,code:'1'}]])}});
+ require('./v515-fixture-helpers.cjs').attachQuality(c);
  vm.runInContext(extract('function termRangeLocked','// Match names and rolls locally')+extract('function termEligibleDrafts','function termUpdateShiftProgress'),c);
  assert.deepEqual(plain(c.termEligibleDrafts()),[complete]);assert.equal(c.termDraftComplete(incomplete),false);
  assert.equal(c.termDraftComplete({...complete,litres:'0',record_id:7}),true);
@@ -34,6 +35,7 @@ test('finalize opens the exact blocker and cannot post until it is resolved; che
  let snapshot={queue:[],drafts:[incomplete],archives:[]},scope='owner',calls=[],opened=[],onConfirm=()=>true;
  const state={start:'2026-12-21',end,token:'token',billing:{}};
  const ctx=vm.createContext({state,navigator:{onLine:true},window:{DairyAIOwnerOffline:{pendingSnapshot:async()=>snapshot}},ownerOfflineScope:()=>scope,termUI:{scope:'owner',writes:new Map(),errors:new Map()},t:(a,b)=>b,money:v=>String(v||0),openOwnerPending:async e=>opened.push(e),dairyDay:()=>end,termFor:()=>({start:'2026-12-21',end:'2026-12-31'}),billingNextDate:()=> '2026-12-24',confirm:()=>onConfirm(),post:async(p,b)=>{calls.push([p,b]);return {}},toast(){},go:async()=>{}});
+ require('./v515-fixture-helpers.cjs').attachQuality(ctx);
  vm.runInContext(extract('function ownerPendingForBilling','function ownerPendingLabel')+extract('async function finalizeBills','async function acceptPlatformFees'),ctx);
  await ctx.finalizeBills();assert.deepEqual(opened,[end]);assert.equal(calls.length,0);
  snapshot={queue:[op('2026-12-24','future')],drafts:[],archives:[incomplete]};

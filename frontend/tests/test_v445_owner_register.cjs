@@ -13,6 +13,7 @@ function fixture(){
  const c=vm.createContext({state:{customers:farmers,ledgerStart:'2026-12-11',ledgerEnd:'2026-12-20'},navigator:{onLine:true},
   dairyDay:()=> '2026-12-21',centerLabel:id=>id===1?'Nimbhere':'Kandgaon',termDates:()=>['2026-12-19','2026-12-20'],
   clean:v=>String(v??''),t,DairyAIRegister486:(()=>{const w={};require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname,'../ecosystem/register-v486.js'),'utf8'),{window:w});return w.DairyAIRegister486;})(),v486MilkPending:()=>false,v496WarningLabel:()=>''});
+ require('./v515-fixture-helpers.cjs').attachQuality(c);
  vm.runInContext(extract('function milkDecimal','function quickFarmer')+extract('function workflowVague','function workflowVolumeBlur')+extract('const termUI=','function termUpdateShiftProgress'),c);
  const run=s=>vm.runInContext(s,c);
  run("termUI.day='2026-12-19';termUI.farmer='1';termUI.masterById=new Map(state.customers.map(f=>[f.id,f]));termUI.visible=new Map();");
@@ -59,6 +60,7 @@ test('older date picker reloads the correct term before editing; future dates ca
  const c=vm.createContext({termUI,state,dairyDay:()=> '2026-12-21',validCalendarDate:d=>/^2026-12-\d\d$/.test(d),
   termFor:d=>Number(d.slice(-2))<=10?{start:'2026-12-01',end:'2026-12-10'}:{start:'2026-12-11',end:'2026-12-20'},
   go:x=>calls.push(x),termUpdateNav:()=>{},termLoadSelection:()=>calls.push('load'),$:q=>nodes[q]});
+ require('./v515-fixture-helpers.cjs').attachQuality(c);
  vm.runInContext(extract('function termSelectDay','async function termLedgerPage'),c);
  assert.equal(c.termSelectDay('2026-12-22'),false);
  c.termMove(-1);
@@ -82,6 +84,7 @@ test('switching date disables stale rows immediately, before the asynchronous sn
   $:()=>host,ownerOfflineScope:()=> 'owner',qs:x=>new URLSearchParams(x).toString(),t,
   ownerSnapshot:()=>snapshot,window:{DairyAIOwnerOffline:{queueAndAcks:async()=>null}},
   termUpdateFooter:()=>{},termUpdateShiftProgress:()=>{},document:{activeElement:null}});
+ require('./v515-fixture-helpers.cjs').attachQuality(c);
  vm.runInContext(extract('async function termLoadSelection','function termChooseFarmerOptions'),c);
  const request=c.termLoadSelection();
  assert.equal(termUI.loading,true);assert.equal(termUI.rows.length,0);assert.equal(termUI.visible.size,0);
@@ -99,6 +102,7 @@ test('same-selection refresh does not repaint a field that acquired focus during
   $:()=>host,ownerOfflineScope:()=> 'owner',qs:x=>new URLSearchParams(x).toString(),t,
   ownerSnapshot:()=>snapshot,window:{DairyAIOwnerOffline:{queueAndAcks:async()=>null}},document:doc,
   schedulePendingRefresh:()=>scheduled++});
+ require('./v515-fixture-helpers.cjs').attachQuality(c);
  vm.runInContext(extract('async function termLoadSelection','function termChooseFarmerOptions'),c);
  const request=c.termLoadSelection(true);
  doc.activeElement={matches:q=>q==='#compactTermRows input'};

@@ -420,6 +420,7 @@ def farmer_existing_entry(farmer_id: int, ctx: Manager, collection_date: date,
 
 
 class PrepareIn(BaseModel):
+    quality_policy: Literal[515] | None = Field(None, exclude=True)
     expected_version: int = Field(ge=1)
     quantity_litres: Decimal = Field(gt=0, max_digits=8, decimal_places=1)
     fat: Decimal = Field(gt=0, le=15, max_digits=6, decimal_places=1)
@@ -494,6 +495,17 @@ def _prepare_impl(collection_id: int, body: PrepareIn, ctx: Staff, db: Session,
             if commit: db.commit()
         farmer = prepared[3] if prepared else db.query(Customer).filter_by(id=row.farmer_id,dairy_id=ctx.dairy.id).first()
         return _row(row,farmer,test,valuation)
+    if body.quality_policy == 515:
+        from ..services.entry_quality import validate_entry_quality
+        try:
+            check_chart = (db.query(MilkRateChart).filter_by(id=valuation.rate_chart_id,
+                dairy_id=ctx.dairy.id,purpose='PURCHASE').first() if valuation else
+                RateChartService(db,ctx.dairy.id,ctx.user.id).get_active_chart(row.milk_type,row.collection_date))
+            if check_chart is None:
+                raise RateChartError('Original rate chart missing')
+            validate_entry_quality(check_chart,body.fat,body.snf)
+        except RateChartError as exc:
+            raise HTTPException(422,str(exc)) from exc
     if not changed and row.delivery_state == 'READY' and send:
         notify(db,ctx,row,f'EARNINGS_SENT_V{row.version}','दुधाची नोंद पुष्टी झाली',
                farmer_milk_message(db,ctx.dairy.id,row.farmer_id,row.collection_date,row.shift,row.milk_type,row.quantity_litres,test.fat,test.snf,valuation.rate_per_litre,valuation.amount,valuation.bakshis_withheld,valuation.bakshis_rate))
@@ -671,6 +683,7 @@ def discard_review(collection_id:int,body:DiscardReviewIn,ctx:Manager,db:Session
 
 
 class PendingBatchIn(BaseModel):
+    quality_policy: Literal[515] | None = Field(None, exclude=True)
     entries: dict[int, int] = Field(min_length=1, max_length=100)
 
 
@@ -693,6 +706,20 @@ def pending_confirm(body: PendingBatchIn, ctx: Manager, db: Session = Depends(ge
     for row, farmer, quality, valuation in records:
         if row.version != body.entries[row.id] or any(start <= row.collection_date <= end for start,end in frozen):
             skipped.append(row.id); continue
+        if body.quality_policy == 515 and not (row.pending_review and row.pending_review.get('action') == 'DELETE'):
+            from ..services.entry_quality import validate_entry_quality
+            proposal = row.pending_review or {}
+            fat_value = proposal.get('fat',quality.fat if quality else row.collector_fat)
+            snf_value = proposal.get('snf',quality.snf if quality else row.collector_snf)
+            try:
+                chart = (db.query(MilkRateChart).filter_by(id=valuation.rate_chart_id,
+                    dairy_id=ctx.dairy.id,purpose='PURCHASE').first() if valuation else
+                    service.get_active_chart(row.milk_type,row.collection_date))
+                if chart is None: raise RateChartError('Original rate chart missing')
+                validate_entry_quality(chart,Decimal(str(fat_value)) if fat_value is not None else None,
+                                       Decimal(str(snf_value)) if snf_value is not None else None)
+            except RateChartError:
+                skipped.append(row.id);continue
         if row.pending_review and quality and valuation:
             proposal=row.pending_review
             _prepare_impl(row.id,StoredPrepareIn(expected_version=row.version,
@@ -882,6 +909,7 @@ def scan_to_check(batch_id:int,body:ScanToCheckIn,ctx:Manager,db:Session=Depends
 
 class ManualCreateIn(BaseModel):
     submission_mode: Literal['REVIEW'] | None = None
+    quality_policy: Literal[515] | None = Field(None, exclude=True)
     payload_schema_version: Literal[1, 2] | None = Field(None, exclude=True)
     offline_replay: bool = Field(False, exclude=True)
     # Full-term entry permits a milk type override, as the original term editor did.
@@ -993,6 +1021,12 @@ def _manual_to_check(body, ctx, db, *, commit=True, existing=None, replay_checke
             chart=RateChartService(db,ctx.dairy.id,ctx.user.id).get_active_chart(milk_type,body.collection_date)
         except RateChartError as exc:
             raise HTTPException(422,str(exc)) from exc
+        if body.quality_policy == 515:
+            from ..services.entry_quality import validate_entry_quality
+            try:
+                validate_entry_quality(chart, body.fat, body.snf)
+            except RateChartError as exc:
+                raise HTTPException(422, str(exc)) from exc
         # ManualCreateIn already validates bounds and the versioned input precision.
         # Public PrepareIn is one-decimal for NEW edits, but historical queued
         # measurements may have three decimals. Preserve them without rounding.

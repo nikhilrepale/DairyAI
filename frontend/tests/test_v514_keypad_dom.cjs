@@ -29,6 +29,7 @@ test('combined owner review approves ready sales then sends complete milk; warni
   v514ReadPendingSales:async()=>[good,flagged,incomplete],v510SaleVolume:()=>false,workflowVague:(r,q)=>r.volume_baseline!=null&&Math.abs(q-r.volume_baseline)>=10,
   DairyAIRegister486:{quality:()=>false},t:(_m,en)=>en,pendingPath:()=>'/pending',api:async()=>({rows:milk,next_cursor:null}),
   post:async(p,b)=>{calls.push([p,b]);return {confirmed_ids:[1],skipped_ids:[]};},toast(){},updatePendingBadge(){},schedulePendingRefresh(){}});
+ require('./v515-fixture-helpers.cjs').attachQuality(c);
  vm.runInContext(extract('function v496SaleWarning','let v510SalePrior')+'let v514SalePendingRows=[];'+extract('function v514SaleEligible','async function v514PaintCombinedSales')+extract('async function sendEligibleReview()','// Shared spreadsheet navigation'),c);
  await c.sendEligibleReview();
  assert.equal(calls.length,2);assert.equal(calls[0][0],'/api/v2/milk-sales/50/review');assert.equal(calls[0][1].expected_version,4);

@@ -22,6 +22,7 @@ const ctx=vm.createContext({state,Number,Set,Array,Math,Date,Error,String,consol
  post:async(url,body)=>{posts.push(body);if(body.row_ids.includes(12)){const err=Error('Conflicting record');err.status=409;throw err;}return {queued:body.row_ids.length}},
  api:async()=>sample,go:async(where)=>{destination=where},
 });
+require('./v515-fixture-helpers.cjs').attachQuality(ctx);
 vm.runInContext(segment('function scanCanSelect(r){','function scanReviewRow(r,type){'),ctx);
 vm.runInContext(segment('function readScanField(', 'async function saveScanRow()'),ctx);
 vm.runInContext(segment('async function queueScanCheck(){','async function approveScan(){'),ctx);

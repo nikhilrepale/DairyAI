@@ -261,6 +261,7 @@ def cancel_milk(db,ctx,row,farmer,quality,valuation,reason,commit=True):
     return {'changed':True,'deleted':True,'farmer_notified':sent,'row':None}
 
 class MilkCorrection(BaseModel):
+    quality_policy: int | None = Field(None, exclude=True)
     expected_version: int = Field(ge=1)
     litres: Decimal = Field(ge=0, max_digits=8, decimal_places=1)
     fat: Decimal | None = Field(default=None, gt=0, le=15, max_digits=6, decimal_places=1)
@@ -292,6 +293,16 @@ def correct_milk(collection_id: int, body: MilkCorrection, ctx: OwnerManagerDep,
         collection_id=row.id, dairy_id=ctx.dairy.id).first()
     if row.pending_review and not body.stage_for_review:
         raise HTTPException(409, 'A correction is already awaiting review')
+    if body.quality_policy == 515 and body.litres > 0:
+        from ..services.entry_quality import validate_entry_quality
+        try:
+            chart = (db.query(MilkRateChart).filter_by(id=valuation.rate_chart_id,
+                dairy_id=ctx.dairy.id,purpose='PURCHASE').first() if valuation else
+                RateChartService(db,ctx.dairy.id,ctx.user.id).get_active_chart(row.milk_type,row.collection_date))
+            if chart is None: raise RateChartError('Original rate chart missing')
+            validate_entry_quality(chart,body.fat,body.snf)
+        except RateChartError as exc:
+            raise HTTPException(422,str(exc)) from exc
     if body.stage_for_review and row.delivery_state == 'SENT':
         if not quality or not valuation:
             raise HTTPException(409,'Incomplete pricing record')

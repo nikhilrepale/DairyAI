@@ -28,12 +28,14 @@ test('all review pages are sent in one action, dirty and stale revisions are lef
   $:s=>s.includes('toolbar')?toolbar:s.includes('data-workflow-row')?{querySelector:q=>({value:q.includes('litres')?(s.includes('"2"')?9:8):q.includes('fat')?3.5:8.5}),remove(){}}:null,$$:()=>[],
   workflowVague:(row,qty)=>row.volume_baseline!=null&&Math.abs(qty-row.volume_baseline)>=10,DairyAIRegister486:{quality:()=>false},t:(_m,en)=>en,pendingPath:cursor=>'pending'+(cursor||''),api:async p=>p==='pending'?{rows:all.slice(0,80),next_cursor:80}:{rows:all.slice(80),next_cursor:null},
   post:async(p,b)=>{calls.push(b.entries);return {confirmed_ids:Object.keys(b.entries).map(Number),skipped_ids:[]};},confirm:s=>{confirmText=s;return true;},toast(){},updatePendingBadge(){},schedulePendingRefresh(){reloads++;}});
+ require('./v515-fixture-helpers.cjs').attachQuality(ctx);
  vm.runInContext(extract('async function sendEligibleReview()','// Shared spreadsheet navigation'),ctx);
  await ctx.sendEligibleReview();assert.equal(calls.length,2);assert.ok(!('2' in calls[0])&&!('3' in calls[0]));assert.equal(Object.keys(calls[0]).length+Object.keys(calls[1]).length,86);
  assert.equal(confirmText,'','ready rows send directly, without a second confirmation');assert.equal(reloads,1);assert.equal(toolbar.disabled,false);
 });
 test('sale mobile cards and desktop table use business day, with accessible controls only for today',()=>{
  const ctx=vm.createContext({navigator:{onLine:true},saleUI:{cached:false},state:{lang:'en'},t:(_m,en)=>en,clean:String,dairyDay:()=> '2026-12-23',money:String,btn:(l,a,c,e)=>`<button data-action="${a}" ${e}>${l}</button>`,milkSaleQuantity:String});
+ require('./v515-fixture-helpers.cjs').attachQuality(ctx);
  vm.runInContext(extract('function saleShiftLabel','function saleTotalsMarkup'),ctx);
  const base={buyer:'Buyer',shift:'morning',milk_type:'cow',litres:10,amount:440,fat:3.5,snf:8.5,rate_per_litre:44};
  const html=ctx.saleRecordTable([{...base,id:1,dispatch_date:'2026-12-22'},{...base,id:2,dispatch_date:'2026-12-23'}]);

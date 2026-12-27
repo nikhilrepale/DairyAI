@@ -5,8 +5,10 @@ const rows=new Map(), requests=[]; let mode='ok';
 let clock=Date.now();class Clock extends Date{static now(){return clock}};
 const store={withSyncLock:async(_s,run)=>{await run();return true},queueWrite:async(s,r)=>rows.set(r.id,r),findMilk:async()=>null,enqueueMilk:async(s,r)=>{rows.set(r.id,r);return null},queueList:async()=>[...rows.values()],queueRemove:async(s,id)=>rows.delete(id),queueAcknowledgeMany:async(s,acks)=>acks.forEach(x=>rows.delete(x.operation.id))};
 const ctx=vm.createContext({t:(m,e)=>e,defaultMilkType:()=> 'cow',qs:o=>new URLSearchParams(o).toString(),Date:Clock,setTimeout:(cb,ms)=>{if(ms<1000)cb();return 1},clearTimeout:()=>{},$:()=>null,window:{DairyAIOwnerOffline:store,DairyAISyncPolicy:{batchDelay:()=>0,summarize:()=>({})}},navigator:{onLine:true},state:{token:'t',session:{},customers:[{id:7,center_id:1,code:'1'}]},ownerOfflineScope:()=> 'scope',ownerQueueStatus:async()=>{},toast:()=>{},api:async(p,m,b)=>{requests.push([p,b]);if(mode==='lost')throw Error('network');if(mode==='busy')throw Object.assign(Error('Busy'),{status:503});if(mode==='auth')throw Object.assign(Error('PIN'),{status:401});if(mode==='reject')throw Object.assign(Error('conflict'),{status:409});if(mode==='invalid')return {};return p.endsWith('/manual/batch')?{results:b.entries.map(e=>({client_request_id:e.client_request_id,state:'confirmed',record:{id:1}}))}:p.endsWith('/bulk')?{sales:b.sales.map((_,i)=>({id:i+1}))}:p.endsWith('/sales')?{sale:{id:1}}:{id:1};}});
+require('./v515-fixture-helpers.cjs').attachQuality(ctx);
 vm.runInContext(fs.readFileSync('frontend/ecosystem/sync-policy.js','utf8'),ctx);
 ctx.window.DairyAISyncPolicy={...ctx.window.DairyAISyncPolicy,batchDelay:()=>0};
+require('./v515-fixture-helpers.cjs').attachQuality(ctx);
 vm.runInContext('let ownerSyncRunning=false,ownerFlushPromise=null;const ownerSubmitting=new Set();'+source.slice(source.indexOf('let ownerPaused=null'),source.indexOf("window.addEventListener('online',()=>{scheduleOwnerFlush(")),ctx);
 (async()=>{
  const milk={roll:'1',center_id:1,client_request_id:'milk-1',quantity_litres:'2',fat:'3.5',snf:'8.5',collection_date:'2026-12-01',shift:'morning'};

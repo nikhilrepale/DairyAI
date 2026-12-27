@@ -545,6 +545,41 @@
 .collectorApp .v512-collector-term-nav>button:disabled{opacity:.45}
 .collectorApp #csOpenRegister{margin-top:8px}
 
+/* v515 shared compact date/shift and stable register actions. */
+.collectorApp .controls{display:grid;grid-template-columns:minmax(0,1fr) 82px;gap:5px;align-items:center}
+.collectorApp .controls .v492-day-control{min-width:0;grid-template-columns:28px minmax(0,1fr) 28px}
+.collectorApp .controls .v492-day-control label{min-width:0;margin:0}
+.collectorApp .controls .v492-day-control input{min-width:0;width:100%;font-size:13px}
+.collectorApp .controls .segmented,.collectorApp .v515-cs-shifts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:0;min-width:0}
+.collectorApp :is(.controls [data-shift],.v515-cs-shifts button){height:36px;min-height:36px;min-width:0;border:1px solid #315748;border-radius:6px;background:#315748;padding:0;display:grid;place-items:center}
+.collectorApp :is(.controls [data-shift=morning],.v515-cs-shifts [data-cs-shift=morning]){color:#ffcf5c}
+.collectorApp :is(.controls [data-shift=evening],.v515-cs-shifts [data-cs-shift=evening]){color:#fff}
+.collectorApp :is(.controls [data-shift].active,.v515-cs-shifts button[aria-pressed=true]){background:#176a4b;box-shadow:inset 0 0 0 2px #b1d5bf}
+.collectorApp :is(.controls [data-shift=evening],.v515-cs-shifts [data-cs-shift=evening]) svg{fill:currentColor}
+.collectorApp #csDateFilters{display:grid;grid-template-columns:minmax(0,1fr) 82px;gap:5px;align-items:center}
+.collectorApp #csDateFilters label:has(#csShift){display:none!important}
+.collectorApp #csDateFilters .v515-cs-shifts{grid-column:2;grid-row:1}
+.collectorApp input.v515-invalid{border:1.5px solid #c54a46!important;background:#fff4f1!important;color:#9f2b2d!important}
+.collectorApp .v515-quality-error{color:#a33332!important;background:#fff1ed;border-left:3px solid #c84c46;padding:5px 7px;border-radius:3px;font-size:.78rem;font-weight:600}
+.collectorApp .v511-collector-safe :is(.v511-recent-delete,.v511-delete-head){display:flex!important}
+.collectorApp .v511-collector-safe .v510-collector-row,
+.collectorApp .v511-collector-safe:not(:has(.v486-delete)) .v510-collector-row,
+.collectorApp #csRecent .v511-collector-safe .v510-collector-row,
+.collectorApp #csRecent .v511-collector-safe:not(:has(.v486-delete)) .v510-collector-row{grid-template-columns:29px minmax(0,1fr) 12% 10% 10% 23% 31px!important}
+@media(max-width:720px){
+ .collectorApp .v511-collector-safe .v510-collector-row,
+ .collectorApp .v511-collector-safe:not(:has(.v486-delete)) .v510-collector-row,
+ .collectorApp #csRecent .v511-collector-safe .v510-collector-row,
+ .collectorApp #csRecent .v511-collector-safe:not(:has(.v486-delete)) .v510-collector-row{grid-template-columns:23px minmax(0,1fr) 39px 34px 34px 87px 27px!important}
+ .collectorApp .v511-collector-safe .v511-money{font-size:10px;gap:1px}
+}
+@media(max-width:345px){
+ .collectorApp .v511-collector-safe .v510-collector-row,
+ .collectorApp .v511-collector-safe:not(:has(.v486-delete)) .v510-collector-row,
+ .collectorApp #csRecent .v511-collector-safe .v510-collector-row,
+ .collectorApp #csRecent .v511-collector-safe:not(:has(.v486-delete)) .v510-collector-row{grid-template-columns:21px minmax(0,1fr) 35px 31px 31px 78px 25px!important}
+}
+
 /* v510 ledger rows stay aligned on small phones, even above the keypad. */
 .collectorApp .v510-collector-ledger{border:1px solid #d7e5da;border-radius:5px;overflow:hidden;min-width:0}
 .collectorApp .v510-collector-row,.collectorApp #csRecent .v510-collector-row{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(0,.9fr) minmax(0,.6fr) minmax(0,.6fr) minmax(0,1fr) minmax(0,1.3fr) 23px!important;gap:0;width:100%;align-items:stretch;padding:0;min-height:34px;border:0;border-radius:0;text-align:right;background:white;color:#234c3a;font-size:11px;font-variant-numeric:tabular-nums}

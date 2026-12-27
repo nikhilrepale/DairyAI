@@ -262,20 +262,33 @@
     if (!navigator.storage?.persist) return false;
     return !!(await navigator.storage.persist());
   }
+  // Preserve the entire rejected payload atomically with its removal. Reuse
+  // meta storage to avoid a schema upgrade or deleting any old device data.
+  async function archiveRejected(expected,reason){
+    const database=await open();return new Promise((resolve,reject)=>{
+      const tx=database.transaction(['pending','meta'],'readwrite'),pending=tx.objectStore('pending'),meta=tx.objectStore('meta'),req=pending.get(expected.key);
+      let archived=false;
+      req.onsuccess=()=>{const row=req.result;if(!row||row.scope!==expected.scope||row.client_request_id!==expected.client_request_id||JSON.stringify(row)!==JSON.stringify(expected))return;
+        meta.put({key:'v515-rejected|'+row.scope+'|'+row.client_request_id,scope:row.scope,source:row,reason:String(reason),archived_at:new Date().toISOString()});
+        pending.delete(row.key);archived=true;
+      };
+      tx.oncomplete=()=>resolve(archived);tx.onerror=tx.onabort=()=>reject(tx.error||Error('Recovery write failed'));
+    });
+  }
   async function recoverySnapshot(scope){
     if(!scope)throw Error('Missing account scope');
     const database=await open();
     return new Promise((resolve,reject)=>{
-      const tx=database.transaction(['pending','drafts','feed_pending'],'readonly');
+      const tx=database.transaction(['pending','drafts','feed_pending','meta'],'readonly');
       const prefix=IDBKeyRange.bound(scope+'|',scope+'|\uffff');
       const pending=tx.objectStore('pending').getAll(prefix),drafts=tx.objectStore('drafts').getAll(prefix);
-      const feed=tx.objectStore('feed_pending').getAll();
+      const feed=tx.objectStore('feed_pending').getAll(),archives=tx.objectStore('meta').getAll(IDBKeyRange.bound('v515-rejected|'+scope+'|','v515-rejected|'+scope+'|\uffff'));
       tx.oncomplete=()=>resolve({format:'dairyai-recovery-v1',scope,queue:pending.result,drafts:drafts.result,
-        feed:feed.result.filter(row=>row.scope===scope),exported_at:new Date().toISOString()});
+        feed:feed.result.filter(row=>row.scope===scope),archives:archives.result,exported_at:new Date().toISOString()});
       tx.onerror=tx.onabort=()=>reject(tx.error||Error('Recovery read failed'));
     });
   }
   global.DairyAICollectorOffline = Object.freeze({ open, get, put, remove, scopeId, rowKey, baseKey,
-    saveRows, snapshots, drafts, allDrafts, pending, enqueue, markAttempt, acknowledge, withSyncLock, feedPending, enqueueFeed, removeFeed, exportBackup, recoverySnapshot, askForDurableStorage,
+    saveRows, snapshots, drafts, allDrafts, pending, enqueue, markAttempt, acknowledge, withSyncLock, feedPending, enqueueFeed, removeFeed, exportBackup, archiveRejected, recoverySnapshot, askForDurableStorage,
     snapshotRetentionDays: SNAPSHOT_RETENTION_DAYS });
 })(window);

@@ -32,6 +32,7 @@ Collector = Annotated[TenantContext, Depends(require_v3_roles('COLLECTOR'))]
 
 
 class SyncItem(BaseModel):
+    quality_policy: Literal[515] | None = Field(None, exclude=True)
     payload_schema_version: Literal[1] | None = Field(None, exclude=True)
     client_request_id: UUID
     farmer_id: int = Field(gt=0)
@@ -230,7 +231,19 @@ def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db),
     # For new CREATEs, use conflict-safe multi-row INSERT/RETURNING on both
     # supported DBs. No update/upsert of quantities: the natural key and UUID
     # constraints decide winners. Notifications are inserted only for winners.
-    candidates=[e for e in body.entries if e.operation=='CREATE'
+    from ..services.entry_quality import validate_for_day, REJECTION
+    from ..services.rate_charts import RateChartError
+    invalid_quality = {}
+    for e in body.entries:
+        key = str(e.client_request_id)
+        if e.quality_policy != 515 or key in receipts or key in prior or e.farmer_id not in accessible:
+            continue
+        try:
+            validate_for_day(db, dairy_id, user_id, e.milk_type, e.collection_date,
+                             e.collector_fat, e.collector_snf)
+        except RateChartError as exc:
+            invalid_quality[key] = str(exc)
+    candidates=[e for e in body.entries if e.operation=='CREATE' and str(e.client_request_id) not in invalid_quality
         and e.farmer_id in accessible and str(e.client_request_id) not in receipts
         and str(e.client_request_id) not in prior
         and not any(a<=e.collection_date<=b for a,b in frozen)]
@@ -282,6 +295,8 @@ def save_batch(body: SyncBatch, ctx: Collector, db: Session = Depends(get_db),
                 if item.operation != 'CREATE' or not create_matches(prior[key], item):
                     raise HTTPException(409, 'Request ID belongs to a different operation')
                 value = collection_json(prior[key])
+            elif key in invalid_quality:
+                raise HTTPException(422, invalid_quality[key])
             elif key in bulk_attempted:
                 raise HTTPException(409,'A collection already exists for this farmer and shift')
             else:

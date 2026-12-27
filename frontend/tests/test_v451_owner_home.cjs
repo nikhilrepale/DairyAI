@@ -74,14 +74,14 @@ test('unknown balances do not become zero and whole rupees are not abbreviated',
 });
 
 test('daily margin is signed, and pending values are not fabricated',async()=>{
- const h=harness();await h.c.homePage();assert.match(h.html(),/Sales − purchase difference/);assert.match(h.html(),/v464-margin-negative/);assert.match(h.html(),/2,670\.00/);
- const p=harness({data:{...payload,milk_margin:null,milk_approval_complete:false,pending_prices:1}});await p.c.homePage();assert.match(p.html(),/Sales − purchase difference[\s\S]*?<strong>—/);
+ const h=harness({data:{...payload,outgoing_litres:68,outgoing_amount:0}});await h.c.homePage();assert.match(h.html(),/Milk margin/);assert.match(h.html(),/v464-margin-negative/);assert.match(h.html(),/2,670\.00/);
+ const p=harness({data:{...payload,milk_margin:null,milk_approval_complete:false,pending_prices:1}});await p.c.homePage();assert.match(p.html(),/Milk margin[\s\S]*?Sales pending[\s\S]*?<strong>—/);
 });
 
 test('v514 live totals override approved-only totals; quality stays on milk cards, task counts stay outside',async()=>{
  const data={...payload,incoming_litres:0,incoming_amount:0,outgoing_amount:0,pending_sales_global_count:2,operational:{incoming_litres:10,outgoing_litres:10,incoming_amount:400,outgoing_amount:450,incoming_fat:3.5,incoming_snf:8.5,outgoing_fat:3.6,outgoing_snf:8.6,milk_margin:50,shifts:{morning:{margin:50},evening:{margin:null}}}};
  const h=harness({data});await h.c.homePage();const html=h.html();
- assert.match(html,/Today’s estimated milk margin[\s\S]*?₹50\.00/);assert.match(html,/Morning[\s\S]*?₹50\.00/);
+ assert.match(html,/Milk margin[\s\S]*?₹50\.00/);assert.match(html,/Morning[\s\S]*?₹50\.00/);
  assert.match(html,/Complete review · 5/);assert.match(html,/Sales approvals 2 · Messages pending 3/);
  for(const card of html.match(/<button[^>]*data-page="(?:milk|milkSales)"[\s\S]*?<\/button>/g)){assert.match(card,/FAT/);assert.match(card,/SNF/);assert.doesNotMatch(card,/Messages pending|entries pending|Complete review/);}
 });

@@ -1027,6 +1027,7 @@ def download_settlement_excel(period_id:int, context:OwnerManagerDep, db:Session
                'Cache-Control':'no-store','Pragma':'no-cache','X-Content-Type-Options':'nosniff'})
 
 class MilkSaleIn(BaseModel):
+    quality_policy: Literal[515] | None = Field(None, exclude=True)
     dispatch_date: date
     shift: Literal['morning', 'evening']
     milk_type: Literal['cow', 'buffalo']
@@ -1054,6 +1055,7 @@ class MilkSaleUpdate(MilkSaleIn):
 
 
 class MilkSaleReview(BaseModel):
+    quality_policy: Literal[515] | None = Field(None, exclude=True)
     expected_version: int = Field(ge=1)
     decision: Literal['APPROVED', 'RETURNED']
     note: str = Field(default='', max_length=255)
@@ -1135,6 +1137,9 @@ def _sale_price(db, context, body, existing=None):
                 raise RateChartError('Original sale chart is missing')
         else:
             chart = service.get_active_chart(body.milk_type, body.dispatch_date, 'SALE')
+        if body.quality_policy == 515:
+            from ..services.entry_quality import validate_entry_quality
+            validate_entry_quality(chart, body.fat, body.snf)
         rate, amount = service.calculate(chart, body.litres, body.fat, body.snf)
         if amount > Decimal('9999999999.99'):
             raise RateChartError('Sale amount exceeds the supported limit')
@@ -1317,6 +1322,16 @@ def review_milk_sale(sale_id: int, body: MilkSaleReview, context: OwnerDep, db: 
         raise HTTPException(404, 'Milk sale not found')
     if item.version != body.expected_version or item.approval_status not in ('PENDING','RETURNED'):
         raise HTTPException(409, 'Milk sale changed or already reviewed; refresh')
+    if body.decision == 'APPROVED' and body.quality_policy == 515:
+        from ..models import MilkRateChart
+        from ..services.entry_quality import validate_entry_quality
+        from ..services.rate_charts import RateChartError
+        chart = db.query(MilkRateChart).filter_by(id=item.rate_chart_id,
+            dairy_id=context.dairy.id, purpose='SALE').first() if item.rate_chart_id else None
+        try:
+            validate_entry_quality(chart, item.fat, item.snf)
+        except RateChartError as exc:
+            raise HTTPException(422, str(exc)) from exc
     before = _sale_payload(item)
     item.approval_status = body.decision
     item.approved_by = context.user.id if body.decision == 'APPROVED' else None

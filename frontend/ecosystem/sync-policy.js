@@ -21,6 +21,11 @@
     if(status===401||status===403)return 'auth';
     return !status||status===408||status===425||status===429||status>=500?'retry':'review';
   }
+  // Only positive per-record rejection is evidence of a non-committed invalid reading.
+  // Missing charts, network loss, version and duplicate conflicts are never auto-discarded.
+  function definitiveQualityRejection(out){
+    return out?.state==='invalid'&&Number(out.status_code)===422&&/^(Invalid milk quality: |No exact (?:FAT\/SNF|FAT|SNF) rate entry exists$|No lower (?:FAT\/SNF|FAT|SNF) rate entry is available$|Interpolation value is outside the configured matrix$)/.test(String(out.error||''));
+  }
   function deferred(row,error,now=Date.now()){
     return {...row,next_attempt_at:now+retryDelay(error?.retryAfter,row.retry_count||1),
       retry_exhausted:false,last_error:'',error:null};
@@ -64,5 +69,5 @@
     a.href=url;a.download='DairyAI-'+role+'-pending-'+new Date().toISOString().slice(0,10)+'.json';
     document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
   }
-  window.DairyAISyncPolicy=Object.freeze({...config,summarize,batchDelay,reconnectDelay,retryDelay,classify,deferred,recover,payloadSchemaVersion,supported,wire,ownerWire,isolate422,downloadRecovery});
+  window.DairyAISyncPolicy=Object.freeze({...config,summarize,batchDelay,reconnectDelay,retryDelay,classify,definitiveQualityRejection,deferred,recover,payloadSchemaVersion,supported,wire,ownerWire,isolate422,downloadRecovery});
 })();
