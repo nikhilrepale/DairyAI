@@ -229,6 +229,17 @@ class FeedSaleIn(BaseModel):
     sale_date: date
     idempotency_key: str = Field(min_length=8, max_length=100)
     items: list[FeedSaleItemIn] = Field(min_length=1, max_length=100)
+    payment_mode: Literal["BILL", "CASH", "UPI"] = "BILL"
+    received_amount: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+    auto_notify: bool = False
+
+    @model_validator(mode="after")
+    def validate_payment(self):
+        if self.payment_mode != "BILL" and self.received_amount is None:
+            raise ValueError("Confirm the actual received amount")
+        if self.payment_mode == "BILL" and self.received_amount is not None:
+            raise ValueError("Bill deductions cannot include an instant payment")
+        return self
 
     @model_validator(mode="after")
     def unique_products(self):

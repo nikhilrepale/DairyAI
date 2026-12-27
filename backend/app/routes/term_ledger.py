@@ -9,7 +9,7 @@ Finalized terms cannot be modified here.
 from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import uuid4
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -462,7 +462,7 @@ def _feed_row(sale, item, farmer, product, editable):
             'product':product.product_name,'unit':product.unit,
             'quantity':str(item.quantity),'price':str(item.selling_price),
             'line_total':str(item.line_total),'sale_total':str(sale.total_amount),
-            'editable':editable, 'product_id':product.id, 'notice_state':sale.notice_state,
+            'editable':editable, 'product_id':product.id, 'notice_state':sale.notice_state, 'payment_mode':sale.payment_mode, 'refunded_on':str(sale.refunded_on) if sale.refunded_on else None,
             'voided':sale.voided_at is not None, 'void_reason':sale.void_reason or '', 'sale_item_count':len(sale.items)}
 
 
@@ -529,6 +529,8 @@ def correct_feed(sale_id: int, item_id: int, body: FeedCorrection,
     _must_be_editable(db, ctx.dairy.id, sale.sale_date)
     if sale.voided_at is not None:
         raise HTTPException(409, 'This sale was voided; its accounting effects are reversed')
+    if sale.payment_mode != 'BILL':
+        raise HTTPException(409, 'Paid receipt: record a confirmed refund and enter the corrected sale')
     item = db.query(FeedSaleItem).filter_by(
         id=item_id, sale_id=sale.id, dairy_id=ctx.dairy.id).with_for_update().first()
     if not item:
@@ -605,6 +607,9 @@ class FeedReassignIn(BaseModel):
 
 
 class FeedVoidIn(BaseModel):
+    refund_confirmed: bool = False
+    refund_method: Literal['CASH', 'UPI'] | None = None
+    refunded_on: date | None = None
     expected_farmer_id: int = Field(gt=0)
     expected_sale_total: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
     reason: str = Field(min_length=3, max_length=200)
@@ -672,6 +677,8 @@ def revise_feed_sale(sale_id: int, item_id: int, body: FeedReassignIn,
     _must_be_editable(db, ctx.dairy.id, sale.sale_date)
     if sale.voided_at is not None:
         raise HTTPException(409, 'This feed sale has already been voided')
+    if sale.payment_mode != 'BILL':
+        raise HTTPException(409, 'Paid receipt: record a confirmed refund and enter the corrected sale')
     item = db.query(FeedSaleItem).filter_by(
         id=item_id, sale_id=sale.id, dairy_id=ctx.dairy.id).with_for_update().first()
     if item is None:
@@ -805,7 +812,16 @@ def void_feed_sale(sale_id: int, body: FeedVoidIn, ctx: OwnerDep,
     farmer = db.query(Customer).filter_by(id=sale.customer_id, dairy_id=ctx.dairy.id).first()
     if farmer is None:
         raise HTTPException(409, 'Original farmer record not found')
-    _assert_journal_consistent(db, ctx.dairy.id, sale)
+    if sale.payment_mode == 'BILL':
+        _assert_journal_consistent(db, ctx.dairy.id, sale)
+    else:
+        if ctx.membership.role != 'OWNER' or not body.refund_confirmed or not body.refund_method or not body.refunded_on:
+            raise HTTPException(409, 'Confirm actual refund date and method before cancelling a paid receipt')
+        from ..services.feed_preferences import india_today
+        if not sale.sale_date <= body.refunded_on <= india_today():
+            raise HTTPException(422, 'Invalid refund date')
+        sale.refunded_on = body.refunded_on
+        sale.refund_method = body.refund_method
     items = db.query(FeedSaleItem).filter_by(dairy_id=ctx.dairy.id, sale_id=sale.id).order_by(
         FeedSaleItem.product_id, FeedSaleItem.id).with_for_update().all()
     if not items:
@@ -823,21 +839,24 @@ def void_feed_sale(sale_id: int, body: FeedVoidIn, ctx: OwnerDep,
                              movement_type='adjustment', quantity_delta=_litres(item.quantity),
                              unit_cost=item.purchase_cost, reference_type='feed_sale_item',
                              reference_id=item.id, reason='sale_void', created_by=ctx.user.id))
-    _feed_post(db, ctx, sale, farmer.id, sale.total_amount, f'Sale #{sale.id} voided: {body.reason.strip()}')
+    if sale.payment_mode == 'BILL':
+        _feed_post(db, ctx, sale, farmer.id, sale.total_amount, f'Sale #{sale.id} voided: {body.reason.strip()}')
     sale.voided_at = datetime.now(timezone.utc)
     sale.voided_by = ctx.user.id
     sale.void_reason = body.reason.strip()
     if sale.notice_state == 'SENT':
         _feed_notice(db, ctx, farmer.id, sale.id,
             f'पशुखाद्य विक्री #{sale.id} पूर्णपणे रद्द झाली | दिनांक {sale.sale_date}. '
-            f'रद्द झालेले पशुखाद्य: {details}. ₹{sale.total_amount} ची पूर्वीची देय रक्कम '
-            f'तुमच्या खात्यात परत जमा केली; या विक्रीवरील आता देय ₹0. कारण: {sale.void_reason}', kind='FEED_VOIDED')
+            f'रद्द झालेले पशुखाद्य: {details}. ' +
+            (f'₹{sale.total_amount} ची कपात रद्द.' if sale.payment_mode == 'BILL'
+             else f'₹{sale.total_amount} परत दिले ({sale.refund_method}, {sale.refunded_on}).') +
+            f' देय ₹0. कारण: {sale.void_reason}' , kind='FEED_VOIDED')
     record_audit(db, ctx.dairy.id, ctx.user.id, 'term_feed_sale_voided',
                  'feed_sale', sale.id, {'date': str(sale.sale_date),
                  'farmer_id': farmer.id, 'total': str(sale.total_amount),
                  'items': [{'product_id': i.product_id, 'quantity': str(i.quantity),
                             'line_total': str(i.line_total)} for i in items],
-                 'reason': sale.void_reason, 'stock_restored': True})
+                 'reason': sale.void_reason, 'stock_restored': True, 'refund_method':sale.refund_method, 'refunded_on':str(sale.refunded_on) if sale.refunded_on else None})
     db.commit()
     return {'changed': True, 'voided': True, 'sale_id': sale.id,
             'farmer_notified': sale.notice_state=='SENT', 'amount_reversed': str(sale.total_amount)}

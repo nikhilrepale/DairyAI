@@ -7,6 +7,7 @@
    raw=digits(raw);prior=String(prior??'');
    const quality=kind!=='litres',max=kind==='fat'?15:kind==='snf'?20:Infinity;
    if(raw==='')return '';
+   if(/^\d+\.\d$/.test(prior)&&raw.length===prior.length+1&&raw.startsWith(prior)&&/\d$/.test(raw)&&!inputType.startsWith('delete')&&!inputType.includes('Paste'))raw=prior.slice(0,-1)+raw.slice(-1);
    if(!/^\d+(?:\.\d?)?$/.test(raw)||Number(raw)>max)return prior;
    if(quality&&/^\d$/.test(raw)&&!inputType.startsWith('delete')&&!inputType.includes('Paste')&&!inputType.includes('Replacement'))return raw+'.';
    return raw;
@@ -44,7 +45,7 @@
    document.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Tab')finalize(e.target)},true);
    document.addEventListener('submit',e=>e.target.querySelectorAll('input').forEach(finalize),true);
  }
- root.DairyAIMilkDecimal=Object.freeze({normalize,finish,finalize,display:raw=>{if(raw==null||raw==='')return '—';const value=String(raw);const n=/^\d+\.\d+$/.test(value)?value.replace(/0+$/,'').replace(/\.$/,''):value;return finish(n);},valid:raw=>/^\d+(?:\.\d)?$/.test(String(raw))});
+ root.DairyAIMilkDecimal=Object.freeze({normalize,finish,finalize,kind,display:raw=>{if(raw==null||raw==='')return '—';const value=String(raw);const n=/^\d+\.\d+$/.test(value)?value.replace(/0+$/,'').replace(/\.$/,''):value;return finish(n);},valid:raw=>/^\d+(?:\.\d)?$/.test(String(raw))});
 })(typeof window!=='undefined'?window:globalThis);
 
 /* Shared native-keyboard safety net. This file is loaded on owner, collector,

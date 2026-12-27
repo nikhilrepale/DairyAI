@@ -753,7 +753,7 @@ def notification_entry(notification_id: int, context: EcosystemDep,
                                                  sale_id=sale.id).order_by(FeedSaleItem.id).all()
         return {'notification_id': note.id, 'kind': note.kind,
                 'feed_sale': {'id': sale.id, 'sale_date': sale.sale_date.isoformat(),
-                              'total_amount': str(sale.total_amount),
+                              'total_amount': str(sale.total_amount), 'payment_mode': sale.payment_mode, 'refunded_on':str(sale.refunded_on) if sale.refunded_on else None,
                               'voided': sale.voided_at is not None,
                               'items': [{'product': item.product.product_name,
                                          'quantity': str(item.quantity),

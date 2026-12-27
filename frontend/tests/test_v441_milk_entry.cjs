@@ -19,11 +19,13 @@ test('quality auto decimal, single fractional digit, Devanagari and deliberate e
  assert.equal(f('35','3','insertText',15),'3.5');
  assert.equal(f('10.5','','insertFromPaste',15),'10.5');
 });
-test('amount and per litre rate have separate review columns and estimate is marked',()=>{
+test('amount and per litre rate share one review cell with independent bindings and estimate is marked',()=>{
  assert.match(evaluate("milkPreviewText(40,940,true)"),/<strong>₹940<\/strong><small>₹40\/लि\. · ~<\/small>/);
  assert.equal(evaluate("milkPreviewText(null,null)"),'—');
  assert.match(app,/data-term-price/);
- assert.match(app,/data-review-rate=.*<\/td><td[^>]*milk-money-cell.*data-review-amount=/);
+ const pair=app.slice(app.indexOf('function v511MoneyPair'),app.indexOf('function v510MilkRecent'));
+ assert.match(pair,/data-review-rate/);assert.match(pair,/data-review-amount/);
+ assert.match(app,/milk-money-cell v511-money-cell[^>]*>\$\{v511MoneyPair\(r.rate,r.amount,r.id\)\}/);
 });
 test('keyboard chain, visible milk inputs and save return to roll',()=>{
  assert.match(app,/nextField=\{quickRoll:'quickLitres',quickLitres:'quickFat',quickFat:'quickSnf'\}/);
@@ -31,7 +33,7 @@ test('keyboard chain, visible milk inputs and save return to roll',()=>{
  assert.match(app,/visualViewport\?\.addEventListener\('resize',ownerKeepFocusedVisible\)/);
  assert.match(css,/#shell #quickMilkForm>\.entry-shifts\{[^}]*grid-template-columns:minmax/);
 });
-test('quick entry quality input advancing is event driven and extra digits are ignored',()=>{
+test('quick entry stays on the same field until explicit next',()=>{
  const handlers={};let advanced=0;
  const field={dataset:{},value:'',addEventListener:(name,fn)=>handlers[name]=fn,select:()=>{}};
  context.bindQualityInput(field,15,()=>advanced++);
@@ -39,9 +41,9 @@ test('quick entry quality input advancing is event driven and extra digits are i
  field.value='3';handlers.input({inputType:'insertText'});
  assert.equal(field.value,'3.');
  field.value='3.5';handlers.input({inputType:'insertText'});
- assert.equal(field.value,'3.5');assert.equal(advanced,1);
+ assert.equal(field.value,'3.5');assert.equal(advanced,0);
  field.value='3.55';handlers.input({inputType:'insertText'});
- assert.equal(field.value,'3.5');assert.equal(advanced,1);
+ assert.equal(field.value,'3.5');assert.equal(advanced,0);
 });
 test('previous entry shows the true date, shift and values, not an average',()=>{
  const c=vm.createContext({t:(_mr,en)=>en,milkDecimal:context.milkDecimal});

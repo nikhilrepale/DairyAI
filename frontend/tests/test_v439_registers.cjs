@@ -12,7 +12,7 @@ const row=(over={})=>({item_id:1,farmer_id:20,code:'7',name:'A <Farmer>',date:'2
 
 test('daily feed avoids repeated dates, farmer view shows date, and read-only sales cannot invoke edit',()=>{
  const c=vm.createContext({state:{session:{role:'OWNER'},feedMode:'date'},t,clean,money,pill:x=>x,DairyAIRegister486:(()=>{const w={};require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname,'../ecosystem/register-v486.js'),'utf8'),{window:w});return w.DairyAIRegister486;})()});
- vm.runInContext(extract('function v487FeedRowActions','async function v487DeleteFeed')+extract('function feedQuantity','let feedLedgerSeq'),c);
+ vm.runInContext(extract('function v513PayLabel','function feedQuickMarkup')+extract('function v487FeedRowActions','async function v487DeleteFeed')+extract('function feedQuantity','let feedLedgerSeq'),c);
  const html=c.feedLedgerMarkup([row(),row({item_id:2}),row({item_id:3,date:'2026-12-14',editable:false}),row({item_id:4,date:'2026-12-14',voided:true})]);
  assert.equal((html.match(/class="feed-date-group"/g)||[]).length,0);
  assert.equal((html.match(/data-action="editTermFeed"/g)||[]).length,2);
@@ -27,7 +27,7 @@ test('daily feed avoids repeated dates, farmer view shows date, and read-only sa
 test('stale feed filter responses cannot overwrite the current date/search',async()=>{
  const pending=[],host={isConnected:true,innerHTML:''},counter={textContent:''},more={hidden:false};
  const c=vm.createContext({state:{page:'feed',feedTab:'history',feedMode:'date',feedDay:'2026-12-11',feedStart:'2026-12-11',feedEnd:'2026-12-20',feedQ:'',feedSort:'desc',session:{role:'OWNER'}},t,clean,money,DairyAIRegister486:(()=>{const w={};require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname,'../ecosystem/register-v486.js'),'utf8'),{window:w});return w.DairyAIRegister486;})(),dairyDay:()=> '2026-12-20',v487OwnerFeedRegister:()=>{},v487OwnerFeedQueued:async()=>{},v496Warnings:async()=>[],v496WarningNotice:()=>'',validCalendarDate:day=>/^2026-12-\d{2}$/.test(day),pill:x=>x,qs:x=>new URLSearchParams(x).toString(),api:()=>new Promise(resolve=>pending.push(resolve)),empty:x=>x,$:sel=>sel==='#feedLedgerRows'?host:sel==='#feedLedgerCount'?counter:more});
- vm.runInContext(extract('function v487FeedRowActions','async function v487DeleteFeed')+extract('function feedQuantity','function feedLedgerFilters'),c);
+ vm.runInContext(extract('function v513PayLabel','function feedQuickMarkup')+extract('function v487FeedRowActions','async function v487DeleteFeed')+extract('function feedQuantity','function feedLedgerFilters'),c);
  const first=c.feedLedgerLoad();c.state.feedDay='2026-12-12';
  const second=c.feedLedgerLoad();
  pending[1]({rows:[row({name:'Current'})],next_offset:null});await second;

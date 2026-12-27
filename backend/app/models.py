@@ -378,6 +378,32 @@ class FeedProduct(Base):
         CheckConstraint("average_cost >= 0", name="ck_feed_product_average_cost"),
     )
 
+class FeedDealer(Base):
+    __tablename__ = "feed_dealers"
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey("dairies.id"), nullable=False, index=True)
+    name = Column(String(160), nullable=False)
+    name_key = Column(String(640), nullable=False)
+    opening_balance = Column(Numeric(14, 2), nullable=False, default=0, server_default="0")
+    opening_date = Column(Date, nullable=True)
+    __table_args__ = (UniqueConstraint("dairy_id", "name_key", name="uq_feed_dealer_name"),)
+
+
+class FeedDealerPayment(Base):
+    __tablename__ = "feed_dealer_payments"
+    id = Column(Integer, primary_key=True)
+    dairy_id = Column(Integer, ForeignKey("dairies.id"), nullable=False, index=True)
+    dealer_id = Column(Integer, ForeignKey("feed_dealers.id"), nullable=False, index=True)
+    purchase_id = Column(Integer, ForeignKey("stock_purchases.id"), nullable=True)
+    paid_on = Column(Date, nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)
+    method = Column(String(8), nullable=False)
+    request_key = Column(String(100), nullable=False)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    __table_args__ = (UniqueConstraint("dairy_id", "request_key", name="uq_feed_dealer_payment_request"),
+                      CheckConstraint("amount > 0", name="ck_feed_dealer_payment_positive"))
+
+
 class StockPurchase(Base):
     __tablename__ = "stock_purchases"
     id = Column(Integer, primary_key=True)
@@ -386,6 +412,10 @@ class StockPurchase(Base):
     quantity = Column(Numeric(14, 3), nullable=False)
     purchase_rate = Column(Numeric(12, 2), nullable=False)
     supplier = Column(String(160), nullable=False)
+    dealer_id = Column(Integer, ForeignKey("feed_dealers.id"), nullable=True)
+    voided_at = Column(DateTime(timezone=True), nullable=True)
+    voided_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    void_reason = Column(String(200), nullable=True)
     purchase_date = Column(Date, nullable=False)
     invoice_reference = Column(String(100), default="", nullable=False)
     idempotency_key = Column(String(100), nullable=False)
@@ -408,6 +438,10 @@ class FeedSale(Base):
     payload_hash = Column(String(64), nullable=False)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # Legacy sales and offline requests retain their original deduction semantics.
+    payment_mode = Column(String(8), nullable=False, default="BILL", server_default="BILL")
+    refunded_on = Column(Date, nullable=True)
+    refund_method = Column(String(8), nullable=True)
     # Legacy receipts default to SENT so an upgrade cannot re-send old notices.
     notice_state = Column(String(12), nullable=False, default="SENT", server_default="SENT")
     # A void preserves the original receipt and audit trail. All live reads exclude it.

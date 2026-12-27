@@ -284,3 +284,126 @@ def feed_profit_report(
         "estimated_profit": report["estimated_profit"],
         "product_sales": report["product_sales"],
     }
+
+# v513: dealer purchases and cash journal. Legacy /purchases and /stock/bulk
+# remain compatible with existing clients and offline request hashes.
+from typing import Literal
+from decimal import Decimal
+from ..models import FeedDealer, FeedDealerPayment, StockPurchase
+from ..services import feed_accounts as accounts_service
+from ..security import OwnerDep
+
+
+class DealerIn(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    opening_balance: Decimal = Field(default=Decimal('0'), max_digits=14, decimal_places=2)
+    opening_date: date | None = None
+
+
+class DealerPurchaseIn(BaseModel):
+    dealer_id: int = Field(gt=0)
+    product_id: int = Field(gt=0)
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+    purchase_rate: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    selling_price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    purchase_date: date
+    paid_amount: Decimal = Field(default=Decimal('0'), ge=0, max_digits=14, decimal_places=2)
+    payment_method: Literal['CASH', 'UPI', 'BANK'] | None = None
+    idempotency_key: str = Field(min_length=8, max_length=100)
+
+
+class DealerPaymentIn(BaseModel):
+    paid_on: date
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    method: Literal['CASH', 'UPI', 'BANK']
+    request_key: str = Field(min_length=8, max_length=100)
+
+
+class PurchaseVoidIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=200)
+
+
+@router.get('/dealers')
+def list_dealers(context: OwnerManagerDep, db: Session = Depends(get_db)):
+    return [{'id': d.id, 'name': d.name} for d in db.query(FeedDealer).filter_by(
+        dairy_id=context.dairy.id).order_by(FeedDealer.name).all()]
+
+
+@router.post('/dealers', status_code=201)
+def add_dealer(body: DealerIn, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    from ..services.advance_register import lock_dairy
+    lock_dairy(db, context.dairy.id)
+    try:
+        row = accounts_service.create_dealer(db, context.dairy.id, body.name, body.opening_balance, body.opening_date)
+        result = {'id': row.id, 'name': row.name}
+        _commit(db)
+        return result
+    except FeedInventoryError as exc:
+        db.rollback()
+        _handle(exc)
+
+
+@router.post('/dealer-purchases', status_code=201)
+def dealer_purchase(body: DealerPurchaseIn, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    try:
+        row, created = accounts_service.purchase(db, context.dairy.id, context.user.id, body.model_dump())
+        result = {'id': row.id, 'created': created}
+        _commit(db)
+        return result
+    except FeedInventoryError as exc:
+        db.rollback()
+        _handle(exc)
+
+
+@router.post('/dealers/{dealer_id}/payments', status_code=201)
+def dealer_payment(dealer_id: int, body: DealerPaymentIn, context: OwnerDep, db: Session = Depends(get_db)):
+    try:
+        row = accounts_service.payment(db, context.dairy.id, context.user.id, dealer_id, body.paid_on, body.amount, body.method, body.request_key)
+        result = {'id': row.id}
+        _commit(db)
+        return result
+    except FeedInventoryError as exc:
+        db.rollback()
+        _handle(exc)
+
+
+@router.get('/dealers/{dealer_id}/ledger')
+def dealer_ledger(dealer_id: int, start: date, end: date, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    try:
+        d = accounts_service.dealer(db, context.dairy.id, dealer_id)
+        summary = accounts_service.accounts(db, context.dairy.id, start, end)
+    except FeedInventoryError as exc:
+        _handle(exc)
+    payments = db.query(FeedDealerPayment).filter(FeedDealerPayment.dairy_id==context.dairy.id,
+        FeedDealerPayment.dealer_id==dealer_id, FeedDealerPayment.paid_on.between(start,end)).order_by(
+        FeedDealerPayment.paid_on, FeedDealerPayment.id).all()
+    arrivals = db.query(StockPurchase, FeedProduct.product_name).join(FeedProduct,
+        (FeedProduct.id==StockPurchase.product_id)&(FeedProduct.dairy_id==context.dairy.id)).filter(
+        StockPurchase.dairy_id==context.dairy.id, StockPurchase.dealer_id==dealer_id,
+        StockPurchase.purchase_date.between(start,end)).order_by(StockPurchase.purchase_date, StockPurchase.id).all()
+    return {'dealer': next(x for x in summary['dealers'] if x['id']==d.id),
+            'purchases': [{'id':p.id, 'date':str(p.purchase_date), 'product':name,
+                'amount':str(accounts_service._money(p.quantity*p.purchase_rate)), 'voided':p.voided_at is not None}
+                for p,name in arrivals],
+            'payments': [{'id':p.id, 'date':str(p.paid_on), 'amount':str(p.amount), 'method':p.method,
+                          'purchase_id':p.purchase_id} for p in payments]}
+
+
+@router.post('/purchases/{purchase_id}/void')
+def void_purchase(purchase_id: int, body: PurchaseVoidIn, context: OwnerDep, db: Session = Depends(get_db)):
+    try:
+        row = accounts_service.cancel_purchase(db, context.dairy.id, context.user.id, purchase_id, body.reason.strip())
+        result = {'id': row.id, 'voided': True}
+        _commit(db)
+        return result
+    except FeedInventoryError as exc:
+        db.rollback()
+        _handle(exc)
+
+
+@router.get('/accounts')
+def feed_accounts(start: date, end: date, context: OwnerManagerDep, db: Session = Depends(get_db)):
+    try:
+        return accounts_service.accounts(db, context.dairy.id, start, end)
+    except FeedInventoryError as exc:
+        _handle(exc)

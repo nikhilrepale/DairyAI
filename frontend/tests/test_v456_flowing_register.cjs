@@ -35,12 +35,12 @@ test('term save-next only submits active row; failure does not advance',async()=
 });
 
 test('stock entry validates rates and reuses the same request on response loss',async()=>{
- const fields={stockQuickProduct:'4',stockQuickQty:'5',stockQuickBuy:'80',stockQuickSell:'100',stockQuickDay:'2026-12-22'};
- const nodes=Object.fromEntries(Object.keys(fields).map(k=>[k,{get value(){return fields[k]},set value(v){fields[k]=v},focus(){}}]));nodes.stockQuickPrice={};nodes.stockQuickForm={isConnected:true,elements:Object.values(nodes)};
+ const fields={stockQuickProduct:'4',stockQuickQty:'5',stockQuickBuy:'80',stockQuickSell:'100',stockQuickDay:'2026-12-22',stockQuickDealer:'2',stockQuickPaid:'20',stockQuickMethod:'CASH'};
+ const nodes=Object.fromEntries(Object.keys(fields).map(k=>[k,{get value(){return fields[k]},set value(v){fields[k]=v},focus(){}}]));nodes.stockQuickPrice={};nodes.v513ProductStock={};nodes.stockQuickForm={isConnected:true,elements:Object.values(nodes),reportValidity:()=>true};
  const requests=[];let fail=true,ids=0;
- const c=vm.createContext({state:{products:[{id:4}]},feedQuickUI:{},document:{activeElement:nodes.stockQuickQty},$:sel=>nodes[sel.slice(1)],value:k=>fields[k],t,validCalendarDate:()=>true,dairyDay:()=>fields.stockQuickDay,ownerOfflineScope:()=>'scope',milkRequestId:()=>'req'+(++ids),post:async(p,b)=>{requests.push(b);if(fail)throw Error('connection lost');return {purchases:[{id:10}]};},toast(){},refreshStockQuick(){},refreshProducts:async()=>{},ownerKeepFocusedVisible(){}});
+ const c=vm.createContext({state:{products:[{id:4}]},feedQuickUI:{},document:{activeElement:nodes.stockQuickQty},$:sel=>nodes[sel.slice(1)],value:k=>fields[k],t,validCalendarDate:()=>true,dairyDay:()=>fields.stockQuickDay,ownerOfflineScope:()=>'scope',milkRequestId:()=>'req'+(++ids),post:async(p,b)=>{requests.push(b);if(fail)throw Error('connection lost');return {id:10};},toast(){},refreshStockQuick(){},refreshProducts:async()=>{},feedQuantity:String,feedUnit:String,v513LineTotal:(q,r)=>(Number(q)*Number(r)).toFixed(2),v486TodayCount(){},api(){},ownerKeepFocusedVisible(){}});
  vm.runInContext(extract('async function saveStockQuick','let feedPageSeq'),c);
- fields.stockQuickSell='';await assert.rejects(c.saveStockQuick(),/Check stock and prices/);assert.equal(requests.length,0);
+ fields.stockQuickSell='';await assert.rejects(c.saveStockQuick(),/Check dealer, stock, rates and payment/);assert.equal(requests.length,0);
  fields.stockQuickSell='100';await assert.rejects(c.saveStockQuick(),/connection lost/);assert.equal(fields.stockQuickQty,'5');
- fail=false;await c.saveStockQuick();assert.equal(requests[0].idempotency_key,requests[1].idempotency_key);assert.equal(fields.stockQuickQty,'');assert.equal(fields.stockQuickBuy,'80');assert.equal(fields.stockQuickSell,'100');
+ fail=false;await c.saveStockQuick();assert.equal(requests[0].idempotency_key,requests[1].idempotency_key);assert.equal(fields.stockQuickQty,'');assert.equal(requests[1].dealer_id,2);assert.equal(requests[1].paid_amount,'20');assert.equal(fields.stockQuickPaid,'0');assert.equal(fields.stockQuickBuy,'80');assert.equal(fields.stockQuickSell,'100');
 });

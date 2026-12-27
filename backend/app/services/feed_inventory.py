@@ -26,6 +26,11 @@ class FeedInventoryError(Exception):
 
 
 def payload_fingerprint(payload: dict) -> str:
+    # Preserve hashes of queued/replayed v512 (and older) deduction sales.
+    payload = dict(payload)
+    for k, default in (("payment_mode", "BILL"), ("received_amount", None), ("auto_notify", False)):
+        if payload.get(k) == default:
+            payload.pop(k, None)
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -97,6 +102,7 @@ class FeedInventoryService:
                     quantity=quantity,
                     purchase_rate=rate,
                     supplier=values["supplier"].strip(),
+                    dealer_id=values.get("dealer_id"),
                     purchase_date=values["purchase_date"],
                     invoice_reference=values.get("invoice_reference", "").strip(),
                     idempotency_key=values["idempotency_key"],
@@ -208,7 +214,11 @@ class FeedInventoryService:
                     sale_lines.append((product, quantity, selling_price, cost, line_total))
                     total += line_total
 
+                mode = values.get("payment_mode", "BILL")
+                if mode != "BILL" and values.get("received_amount") != _money(total):
+                    raise FeedInventoryError("Sale price changed or amount received differs; review before saving", 409)
                 sale = FeedSale(
+                    payment_mode=mode,
                     dairy_id=self.dairy_id,
                     customer_id=customer.id,
                     sale_date=values["sale_date"],
@@ -254,7 +264,11 @@ class FeedInventoryService:
                     reference=f"feed-sale-{sale.id}",
                     entry_date=sale.sale_date,
                 )
-                self.db.add(ledger_entry)
+                if mode == "BILL":
+                    self.db.add(ledger_entry)
+                if values.get("auto_notify"):
+                    from .feed_notifications import notify_feed_sale
+                    notify_feed_sale(self.db, sale)
                 self._audit(
                     "feed_sale_created", "feed_sale", sale.id,
                     {"customer_id": customer.id, "total_amount": str(sale.total_amount),
@@ -376,6 +390,8 @@ class FeedInventoryService:
                 "purchase_rate": str(purchase.purchase_rate), "supplier": purchase.supplier,
                 "purchase_date": purchase.purchase_date.isoformat(),
                 "invoice_reference": purchase.invoice_reference,
+                "dealer_id": purchase.dealer_id,
+                "voided": purchase.voided_at is not None,
             }
             for purchase, name, unit in rows
         ]
@@ -515,7 +531,9 @@ class FeedInventoryService:
             "sale_date": sale.sale_date.isoformat(),
             "total_amount": str(sale.total_amount),
             "voided": sale.voided_at is not None,
-            "notice_state": sale.notice_state,
+            "notice_state": sale.notice_state, "payment_mode": sale.payment_mode,
+            "refunded_on": sale.refunded_on.isoformat() if sale.refunded_on else None,
+            "refund_method": sale.refund_method,
             "voided_at": sale.voided_at.isoformat() if sale.voided_at else None,
             "void_reason": sale.void_reason,
             "items": [

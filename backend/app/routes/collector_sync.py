@@ -413,7 +413,7 @@ def shift_progress(ctx: Collector, collection_date: date, shift: Literal['mornin
         feed_by_farmer.setdefault(sale.customer_id, []).append({
             'id': sale.id, 'sale_date': sale.sale_date.isoformat(),
             'created_at': sale.created_at.isoformat() if sale.created_at else None,
-            'total_amount': str(sale.total_amount),
+            'total_amount': str(sale.total_amount), 'payment_mode': sale.payment_mode,
             'voided': sale.voided_at is not None, 'notice_state': sale.notice_state,
             'can_delete': not term_locked and sale.voided_at is None and sale.created_by==ctx.user.id and sale.notice_state=='PENDING',
             'can_request_cancel': not term_locked and sale.voided_at is None and sale.created_by==ctx.user.id and sale.notice_state=='SENT',

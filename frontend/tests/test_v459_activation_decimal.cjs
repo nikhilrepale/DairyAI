@@ -2,7 +2,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),vm=requir
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 test('one decimal entry handles keyboard, paste, Marathi digits and trailing point',()=>{
  const win={};vm.runInNewContext(read('ecosystem/milk-decimal.js'),{window:win});const n=win.DairyAIMilkDecimal;
- assert.equal(n.normalize('4.12','4.1'),'4.1');
+ assert.equal(n.normalize('4.12','4.1'),'4.2');
  assert.equal(n.normalize('23.5','23.'),'23.5');
  assert.equal(n.normalize('३','', 'fat','insertText'),'3.');
  assert.equal(n.normalize('8.5','8.','snf','insertText'),'8.5');

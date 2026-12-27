@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import (AuditLog, BillingPeriod, CenterFarmer, Customer, DairyCenter,
-    FeedSale, MilkDispatch, MilkNoSupply, MilkSupplyRule, MilkSyncReceipt, RegisterMilkUndo,
+    FeedSale, StockPurchase, Advance, AdvanceCashRepayment, MilkDispatch, MilkNoSupply, MilkSupplyRule, MilkSyncReceipt, RegisterMilkUndo,
     ScanBatch, ScanRow, V3MilkCollection, V3MilkQualityTest, V3MilkValuation)
 from ..security import TenantContext, require_v3_roles
 from ..services.audit import record_audit
@@ -77,7 +77,28 @@ def _today_counts(db, ctx, center):
             CenterFarmer.farmer_id==FeedSale.customer_id,CenterFarmer.center_id==center))
     if ctx.membership.role=='COLLECTOR':
         dispatch=dispatch.filter(MilkDispatch.submitted_by==ctx.user.id)
-    return {'milk':milk.count(),'sales':dispatch.distinct().count(),'feed':feed.count()}
+    # Optional purchases/feed/advance cannot have a meaningful roster-based
+    # remaining count. Expose real review/message backlog, rather than guessing.
+    pending_feed = db.query(FeedSale.id).filter(FeedSale.dairy_id==did,
+        FeedSale.voided_at.is_(None),FeedSale.notice_state=='PENDING')
+    pending_sales = db.query(MilkDispatch.id).filter(MilkDispatch.dairy_id==did,
+        MilkDispatch.voided_at.is_(None),MilkDispatch.approval_status.in_(['PENDING','RETURNED']))
+    if center is not None:
+        pending_feed = pending_feed.join(CenterFarmer,and_(CenterFarmer.dairy_id==did,
+            CenterFarmer.farmer_id==FeedSale.customer_id,CenterFarmer.center_id==center))
+        pending_sales = pending_sales.filter(MilkDispatch.center_id==center)
+    if ctx.membership.role=='COLLECTOR':
+        pending_sales = pending_sales.filter(MilkDispatch.submitted_by==ctx.user.id)
+    out = {'milk':milk.count(),'sales':dispatch.distinct().count(),'feed':feed.count(),
+           'feed_pending':pending_feed.distinct().count(),'sales_pending':pending_sales.count()}
+    if ctx.membership.role!='COLLECTOR':
+        out['stock'] = db.query(StockPurchase.id).filter(StockPurchase.dairy_id==did,
+            StockPurchase.voided_at.is_(None), StockPurchase.created_at>=a,StockPurchase.created_at<b).count()
+        out['advance'] = db.query(Advance.id).filter(Advance.dairy_id==did,
+            Advance.created_at>=a,Advance.created_at<b).count()
+        out['repay'] = db.query(AdvanceCashRepayment.id).filter(AdvanceCashRepayment.dairy_id==did,
+            AdvanceCashRepayment.created_at>=a,AdvanceCashRepayment.created_at<b).count()
+    return out
 
 
 @router.get('/pricing-cache')
@@ -466,7 +487,7 @@ def send_feed_receipts(body:FeedNoticeSelection,
                        ctx:Annotated[TenantContext,Depends(require_v3_roles('OWNER'))],
                        db:Session=Depends(get_db)):
     if ctx.membership.role!='OWNER':raise HTTPException(403,'Owner role required')
-    from ..services.feed_notifications import notify_feed
+    from ..services.feed_notifications import notify_feed, feed_payment_description
     query=_feed_period(db,ctx,body.start,body.end,body.farmer_id)
     if body.sale_id is not None:
         query=query.filter(FeedSale.id==body.sale_id)
@@ -483,7 +504,7 @@ def send_feed_receipts(body:FeedNoticeSelection,
         summary=', '.join(f'{item.product.product_name} {item.quantity} {item.product.unit}'
                            for item in sale.items)
         notify_feed(db,ctx,sale.customer_id,sale.id,'FEED_SALE','पशुखाद्य विक्री नोंदली',
-                    f'{sale.sale_date} | पशुखाद्य: {summary} | कपात ₹{sale.total_amount}')
+                    f'{sale.sale_date} | {feed_payment_description(sale)} | पशुखाद्य: {summary}')
         record_audit(db,ctx.dairy.id,ctx.user.id,'feed_receipt_sent','feed_sale',sale.id,
                      {'sale_date':str(sale.sale_date)})
     db.commit()
@@ -544,7 +565,7 @@ def collector_feed_history(ctx:Staff,start:date,end:date,farmer_id:int|None=None
         return {'id':sale.id,'farmer_id':sale.customer_id,'code':sale.customer.code,
                 'name':sale.customer.name,'date':str(sale.sale_date),
                 'request_id':sale.idempotency_key,'created_at':sale.created_at.isoformat(),
-                'total_amount':str(sale.total_amount),'notice_state':sale.notice_state,
+                'total_amount':str(sale.total_amount),'notice_state':sale.notice_state,'payment_mode':sale.payment_mode,
                 'voided':sale.voided_at is not None,
                 'can_delete':own and sale.notice_state=='PENDING',
                 'can_request_cancel':own and sale.notice_state=='SENT',

@@ -22,7 +22,7 @@ test('stock opens with one compact valuation and a four-column register',()=>{
 
 test('daily sale register shows names; farmer mode shows dates without redundant groups',()=>{
  const c=vm.createContext({DairyAIRegister486:(()=>{const w={};require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname,'../ecosystem/register-v486.js'),'utf8'),{window:w});return w.DairyAIRegister486;})(),state:{lang:'en',session:{role:'OWNER'}},t,clean,money});
- vm.runInContext(extract('function v487FeedRowActions','async function v487DeleteFeed')+extract('function feedQuantity','let feedLedgerSeq'),c);
+ vm.runInContext(extract('function v513PayLabel','function feedQuickMarkup')+extract('function v487FeedRowActions','async function v487DeleteFeed')+extract('function feedQuantity','let feedLedgerSeq'),c);
  const row={item_id:1,date:'2026-12-15',name:'Dilip Repale',code:'ROLL-42',product:'Feed',unit:'BAG',quantity:'1.000',line_total:'1220',editable:true};
  const html=c.feedLedgerMarkup([row,{...row,item_id:2,date:'2026-12-14'},{...row,item_id:3,date:'2026-12-14'}]);
  assert.equal((html.match(/class="feed-date-group"/g)||[]).length,0);

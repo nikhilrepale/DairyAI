@@ -1,0 +1,62 @@
+/* Compact register sheet: keyboard is docked at the visible bottom; all
+   underlying content remains scrollable, and no native numeric IME competes. */
+.v513-entry-keypad[hidden]{display:none!important}
+.v513-entry-keypad{position:fixed;z-index:9999;left:0;right:0;bottom:0;background:#e8f0eb;border-top:1px solid #c6d8cb;padding:5px 8px calc(5px + env(safe-area-inset-bottom,0px));color:#183f31;box-shadow:0 -2px 8px #173b2420}
+.v513-key-head{display:flex;align-items:center;justify-content:space-between;height:27px;padding:0 4px;font-size:12px}
+.v513-key-head button{border:0;background:transparent;font-size:22px;min-width:38px;height:26px;line-height:1}
+.v513-key-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;max-width:700px;margin:auto}
+.v513-key-grid button{height:clamp(32px,5.7dvh,48px);min-height:32px;border:1px solid #c7d8cd;border-radius:6px;background:#fff;color:#163d2d;font-size:20px;font-weight:650;padding:0;touch-action:manipulation}
+.v513-key-grid button:is([data-v513-key=up],[data-v513-key=down],[data-v513-key=left],[data-v513-key=right],[data-v513-key=back],[data-v513-key=clear]){background:#d4e7db}
+.v513-key-grid button[data-v513-key=clear]{font-size:14px}
+.v513-key-grid button[data-v513-key=next]{grid-column:span 2;background:#186647;color:white;font-size:15px}
+html.v513-keypad-open{scroll-padding-bottom:var(--v513-keypad-space,235px)}
+html.v513-keypad-open body{padding-bottom:var(--v513-keypad-space,235px)!important}
+html.v513-keypad-open :is(#view,.collectorApp,.v509-feed-workspace){scroll-padding-bottom:var(--v513-keypad-space,235px)}
+html.v513-keypad-open :is(.bottom-nav,.bottomNav,.mobile-nav,.mobileNav,.collectorTabs){visibility:hidden;pointer-events:none}
+html.v513-keypad-open :is(input,select,[data-v513-chooser]){scroll-margin-bottom:var(--v513-keypad-space,235px)}
+[data-v513-chooser]{width:100%;text-align:left;border:1px solid #cbdccf;background:#fff;border-radius:6px;min-height:40px;padding:6px 10px;color:#173f2e}
+[data-v513-chooser]:focus{outline:2px solid #267a56;outline-offset:1px}
+.v513-payment-line,.v513-purchase-identity{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;align-items:end}
+.v513-purchase-identity{grid-template-columns:minmax(0,1fr) auto;align-items:end}
+.v513-purchase-identity>label:last-child{grid-column:1/-1}
+.v513-payment-line>label,.v513-purchase-identity>label{margin:0;min-width:0}
+.v513-pay-info{font-size:12px;color:#466b57;align-self:center;font-weight:600}
+.v513-feed-row{display:grid;grid-template-columns:30px minmax(0,2.3fr) minmax(0,1.4fr) minmax(28px,.8fr) minmax(0,2.1fr) minmax(32px,.9fr);gap:2px;align-items:center;border-bottom:1px solid #dce7df;min-height:34px;font-size:12px;font-variant-numeric:tabular-nums}
+.v513-feed-row>*{min-width:0;padding:3px 2px;overflow-wrap:anywhere}
+.v513-feed-row>span:first-child{padding:0;display:flex;justify-content:center}
+.v513-feed-row .v486-delete{width:28px!important;min-width:28px!important;height:30px!important;min-height:30px!important;padding:3px!important}
+.v513-feed-row .v513-person{padding:3px 2px!important;min-width:0!important;width:100%;text-align:left;background:transparent;color:#173e30;border:0;white-space:normal;line-height:1.2;font-weight:650}
+.v513-feed-row .v513-person:disabled{opacity:1}
+.v513-feed-row .v511-money{display:flex;gap:2px;white-space:nowrap;font-size:11px;align-items:center;justify-content:space-between}
+.v513-feed-head{background:#e1eee4;font-size:10px;font-weight:650;min-height:24px}
+.v513-feed-head svg{width:14px;height:14px}
+.v513-feed-recent .v513-feed-row:nth-child(even){background:#f3f8f4}
+.v513-register-count{font-size:12px;display:flex;justify-content:space-between;color:#24573e;background:#e9f3eb;padding:5px 7px;gap:6px;border-radius:4px}
+#shell :is(#feedQuickForm,#stockQuickForm)>.v513-payment-line,#shell #stockQuickForm>:is(.v513-purchase-identity,#v513StockTop,#v513ProductStock){grid-column:1/-1}
+#shell #stockQuickForm .v509-product-field{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:5px}
+.v513-account-line{display:flex;justify-content:space-between;gap:8px;padding:8px 4px;border-bottom:1px solid #dfe9e1;font-size:14px}
+.v513-account-line b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.v513-accounts-grid{display:grid;gap:12px}
+.v513-accounts-grid section{border:1px solid #dbe6dd;border-radius:7px;padding:8px}
+.v513-accounts-grid h3{margin:0 0 3px;font-size:15px;color:#24573e}
+.v513-dealer-head{display:flex;justify-content:space-between;align-items:center;margin:12px 0 5px}
+.v513-dealer-link{background:none;border:0;color:#185e41;font-weight:bold;text-align:left;padding:3px}
+@media(min-width:721px){.v513-accounts-grid{grid-template-columns:1fr 1fr}.v513-feed-row{font-size:14px}.v513-feed-row .v511-money{font-size:14px}}
+@media(max-width:720px){html.v513-keypad-open #view{overflow:visible}html.v513-keypad-open .v509-feed-header{display:none}html.v513-keypad-open .v513-feed-recent .v512-age-2{display:none}html.v513-keypad-open .v509-picker .v500-product-chips button{min-height:32px!important}.v513-feed-row{font-size:11px}.v513-payment-line{gap:5px}}
+@media(max-width:720px),(pointer:coarse){.v513-legacy-keypad{display:none!important}}
+.v513-feed-pay{grid-column:1/-1;display:flex;gap:8px;align-items:center}
+.v513-feed-pay select{flex:1;min-width:0}
+.v513-count-link{border:0;background:transparent;color:inherit;font:inherit;font-weight:600;padding:0;text-align:right}
+html.v513-keypad-open .v513-count-link{min-height:28px}
+#shell #stockQuickForm>#v513StockCount{grid-column:1/-1}
+.v513-purchase-identity>.field:last-child{grid-column:1/-1}
+.v513-payment-line>.field,.v513-purchase-identity>.field{margin:0;min-width:0}
+@media(min-width:1000px){#shell #stockQuickForm.v513-stock-form,#shell #feedQuickForm{grid-template-columns:repeat(2,minmax(0,1fr));width:100%}#shell #stockQuickForm .v509-stock-fields{grid-column:1/-1}}
+
+/* Same five-column keyboard for the term sheet; retain its own scroll/row editor. */
+.v504-grid-host .v486-keypad.v513-grid-keypad{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.v504-grid-host .v513-grid-keypad button{height:clamp(32px,5.7dvh,48px);min-height:32px;border:1px solid #c7d8cd;border-radius:6px;background:#fff;color:#163d2d;font-size:20px;font-weight:650;padding:0;touch-action:manipulation}
+.v504-grid-host .v513-grid-keypad button:is([data-key486="↑"],[data-key486="↓"],[data-key486="←"],[data-key486="→"],[data-key486="⌫"],[data-key486="clear"]){background:#d4e7db}
+.v504-grid-host .v513-grid-keypad button[data-key486="clear"]{font-size:14px}
+.v504-grid-host .v513-grid-keypad button[data-key486="next"]{grid-column:span 2;background:#186647;color:white;font-size:15px}
+.v504-grid-host .v513-grid-keypad button:disabled{opacity:.35}
