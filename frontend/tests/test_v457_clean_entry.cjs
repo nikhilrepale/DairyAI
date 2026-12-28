@@ -25,7 +25,7 @@ test('owner queue and drafts are visible; conflicts, re-login and read errors st
  const box=element(),billing=element(),c=vm.createContext({$:id=>id==='#ownerSyncStatus'?box:billing,state:{end:'2026-12-23'},t:(m,e)=>e,ownerOfflineScope:()=> 'scope',ownerSyncPaused:()=>paused,window:{DairyAIOwnerOffline:{pendingSnapshot:async()=>{if(storageError)throw Error('disk');return {queue:rows,drafts,archives:[]}}}},navigator:{onLine:true},v479Button:label=>({textContent:label})});
  vm.runInContext(extract('function ownerPendingForBilling','function ownerPendingIdentity'),c);
  const base={id:'a',path:'/api/v3/owner/workflow/manual',body:{roll:'1',collection_date:'2026-12-22'}};
- rows=[base];await c.ownerQueueStatus();assert.equal(box.hidden,false);assert.match(box.children[0].textContent,/Awaiting sync: 1/);
+ rows=[base];await c.ownerQueueStatus();assert.equal(box.hidden,false);assert.match(box.children[0].textContent,/Pending: 1/);
  drafts=[{date:'2026-12-22',litres:'10',fat:'',snf:''}];rows=[];await c.ownerQueueStatus();assert.match(billing.children[0].textContent,/Drafts: 1/);
  drafts=[];rows=[base,{...base,id:'b',error:'conflict'},{...base,id:'c',error:'retry',retry_exhausted:true}];await c.ownerQueueStatus();assert.equal(box.dataset.syncCritical,'true');
  rows=[base];paused=true;await c.ownerQueueStatus();assert.equal(box.children[1].textContent,'Enter PIN');

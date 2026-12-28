@@ -185,6 +185,8 @@
       request.onsuccess = () => request.result.forEach(key => store.delete(key));
       const ackPrefix='ack|'+scope+'|',acks=store.getAllKeys(IDBKeyRange.bound(ackPrefix,ackPrefix+'\uffff'));
       acks.onsuccess=()=>acks.result.forEach(key=>store.delete(key));
+      const pp='progress-ack|'+scope+'|',pr=store.getAllKeys(IDBKeyRange.bound(pp,pp+'\uffff'));pr.onsuccess=()=>pr.result.forEach(key=>store.delete(key));
+      const dp='progress-deleted|'+scope+'|',dr=store.getAllKeys(IDBKeyRange.bound(dp,dp+'\uffff'));dr.onsuccess=()=>dr.result.forEach(key=>store.delete(key));
       const knownPrefix='milk-known|'+scope+'|',known=store.getAllKeys(IDBKeyRange.bound(knownPrefix,knownPrefix+'\uffff'));
       known.onsuccess=()=>known.result.forEach(key=>store.delete(key));
       transaction.oncomplete = () => resolve();
@@ -376,22 +378,35 @@
       for(const {operation,record} of acknowledgements){
         // Do not retain retry metadata or unnecessary payload fields.
         store.put({key:prefix+operation.id,operation:{id:operation.id,body:operation.body},record,savedAt:Date.now()});
+        if(operation.path?.endsWith('/manual')||operation.body?.collection_date&&operation.body?.milk_type)store.put({key:'progress-ack|'+scope+'|'+operation.body.collection_date+'|'+operation.id,operation:{id:operation.id,body:operation.body},record,savedAt:Date.now()});
         if(record?.id&&milkIdentity({...operation.body,...record}))store.put({key:'milk-known|'+scope+'|'+milkIdentity({...operation.body,...record}),entry:record.state==='CANCELLED'||record.cancelled?null:{...operation.body,...record},savedAt:Date.now()});
         store.delete('outbox|'+scope+'|'+operation.id);
       }
+      const progressPrefix='progress-ack|'+scope+'|',progressReq=store.getAll(IDBKeyRange.bound(progressPrefix,progressPrefix+'\uffff'));
+      progressReq.onsuccess=()=>progressReq.result.sort((a,b)=>b.savedAt-a.savedAt).filter((r,i)=>i>=5000||r.savedAt<Date.now()-7*86400000).forEach(r=>store.delete(r.key));
       const req=store.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));
       req.onsuccess=()=>req.result.sort((a,b)=>b.savedAt-a.savedAt).slice(3000).forEach(r=>store.delete(r.key));
       tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error||Error('Acknowledgement write failed'));
     });
   }
-  async function queueAndAcks(scope){
-    const database=await db(),ackPrefix='ack|'+scope+'|',queuePrefix='outbox|'+scope+'|';
+  async function queueAndAcks(scope,progress=false,day){
+    const database=await db(),ackPrefix=(progress?'progress-ack|':'ack|')+scope+'|'+(progress&&day?day+'|':''),queuePrefix='outbox|'+scope+'|';
     return new Promise((resolve,reject)=>{
       const tx=database.transaction(STORE,'readonly'),store=tx.objectStore(STORE);
       const acks=store.getAll(IDBKeyRange.bound(ackPrefix,ackPrefix+'\uffff'));
       const queue=store.getAll(IDBKeyRange.bound(queuePrefix,queuePrefix+'\uffff'));
-      tx.oncomplete=()=>resolve({receipts:acks.result,queue:queue.result.sort((a,b)=>a.at-b.at)});
+      const dp='progress-deleted|'+scope+'|',deletes=progress?store.getAll(IDBKeyRange.bound(dp,dp+'\uffff')):null;
+      tx.oncomplete=()=>resolve({receipts:acks.result,queue:queue.result.sort((a,b)=>a.at-b.at),...(deletes?{deletes:deletes.result}:{})});
       tx.onabort=tx.onerror=()=>reject(tx.error);
+    });
+  }
+  async function progressDelete(scope,id,version){
+    const database=await db(),prefix='progress-deleted|'+scope+'|';
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);
+      store.put({key:prefix+id,deleted_id:Number(id),version:Number(version),savedAt:Date.now()});
+      const old=store.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));old.onsuccess=()=>old.result.filter(r=>r.savedAt<Date.now()-7*86400000).forEach(r=>store.delete(r.key));
+      tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error);
     });
   }
   async function ackRetire(scope,ids){
@@ -494,5 +509,5 @@
   async function askForDurableStorage(){
     return navigator.storage?.persist ? !!(await navigator.storage.persist()) : false;
   }
-  window.DairyAIOwnerOffline = Object.freeze({get, getSnapshot, revision, put, affectsRead, invalidateWrite, invalidateFinancial, queueAcknowledgeMany, queueAndAcks, ackRetire, getSession, putSession, clearScope, clearSession, queueWrite, enqueueFeed, enqueueMilk, findMilk, rememberMilk, forgetMilkById, queueList, queueRemove, draftWrite, draftList, withSyncLock, pendingSnapshot, archivePending, retryPending, restoreDraft, recoverySnapshot, askForDurableStorage});
+  window.DairyAIOwnerOffline = Object.freeze({get, getSnapshot, revision, put, affectsRead, invalidateWrite, invalidateFinancial, queueAcknowledgeMany, queueAndAcks, progressDelete, ackRetire, getSession, putSession, clearScope, clearSession, queueWrite, enqueueFeed, enqueueMilk, findMilk, rememberMilk, forgetMilkById, queueList, queueRemove, draftWrite, draftList, withSyncLock, pendingSnapshot, archivePending, retryPending, restoreDraft, recoverySnapshot, askForDurableStorage});
 })();

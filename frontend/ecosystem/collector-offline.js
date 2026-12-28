@@ -192,7 +192,7 @@
   async function acknowledge(scope, pending, row) {
     const database = await open();
     return new Promise((resolve, reject) => {
-      const tx = database.transaction(['pending','snapshots'], 'readwrite');
+      const tx = database.transaction(['pending','snapshots','meta'], 'readwrite');
       const queue = tx.objectStore('pending'), snapshots = tx.objectStore('snapshots');
       const req = queue.get(pending.key); let removed = false;
       req.onsuccess = () => {
@@ -203,12 +203,30 @@
           // A replay can return an old acknowledgement; don't regress a newer cache.
           if (!existing.result || Number(existing.result.version||0) < Number(row.version||0) || (Number(existing.result.version||0) === Number(row.version||0) && existing.result.editable!==false && existing.result.status!=='PRICED'))
             snapshots.put({key,...cleanRow(row), acknowledged_request_id:pending.client_request_id});
+          const meta=tx.objectStore('meta'),prefix='progress-ack:'+scope+'|';
+          meta.put({key:prefix+pending.collection_date+'|'+pending.client_request_id,body:pending,record:{...row,id:row.collection_id,farmer_id:pending.farmer_id},savedAt:Date.now()});
+          const old=meta.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));old.onsuccess=()=>old.result.sort((a,b)=>b.savedAt-a.savedAt).filter((r,i)=>i>=5000||r.savedAt<Date.now()-7*86400000).forEach(r=>meta.delete(r.key));
           queue.delete(pending.key); removed = true;
         };
       };
       tx.oncomplete = () => resolve(removed);
       tx.onerror = tx.onabort = () => reject(tx.error || Error('Acknowledgement could not be stored'));
     });
+  }
+  async function progressChanges(scope,day) {
+    const database=await open();
+    return new Promise((resolve,reject)=>{
+      const tx=database.transaction(['pending','meta'],'readonly'),prefix='progress-ack:'+scope+'|'+(day?day+'|':'');
+      const queue=tx.objectStore('pending').getAll(),acks=tx.objectStore('meta').getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+      const dp='progress-deleted:'+scope+'|',deletes=tx.objectStore('meta').getAll(IDBKeyRange.bound(dp,dp+'\uffff'));
+      tx.oncomplete=()=>resolve({queue:queue.result.filter(r=>r.scope===scope),receipts:acks.result,deletes:deletes.result});
+      tx.onabort=tx.onerror=()=>reject(tx.error||Error('Progress read failed'));
+    });
+  }
+  async function progressDelete(scope,id,version){
+    const prefix='progress-deleted:'+scope+'|';
+    await put('meta',{key:prefix+id,deleted_id:Number(id),version:Number(version),savedAt:Date.now()});
+    const old=await getPrefix('meta',prefix);for(const r of old)if(r.savedAt<Date.now()-7*86400000)await remove('meta',r.key);
   }
   // Used only on browsers without Web Locks. Lease is renewed before each batch.
   async function lease(scope, owner, release=false) {
@@ -295,6 +313,6 @@
     });
   }
   global.DairyAICollectorOffline = Object.freeze({ open, get, put, remove, scopeId, rowKey, baseKey,
-    saveRows, snapshots, drafts, allDrafts, pending, enqueue, markAttempt, acknowledge, withSyncLock, feedPending, enqueueFeed, enqueueNewFeed, removeFeed, exportBackup, archiveRejected, recoverySnapshot, askForDurableStorage,
+    saveRows, snapshots, progressChanges, progressDelete, drafts, allDrafts, pending, enqueue, markAttempt, acknowledge, withSyncLock, feedPending, enqueueFeed, enqueueNewFeed, removeFeed, exportBackup, archiveRejected, recoverySnapshot, askForDurableStorage,
     snapshotRetentionDays: SNAPSHOT_RETENTION_DAYS });
 })(window);

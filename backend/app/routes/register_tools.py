@@ -125,7 +125,7 @@ def _expected(rule, shift):
 def progress(ctx: Staff, start: date, end: date, shift: Shift | None=None,
              center_id: int | None=Query(None,ge=1), farmer_id: int | None=Query(None,ge=1),
              offset: int=Query(0,ge=0), limit: int=Query(100,ge=1,le=250),
-             db: Session=Depends(get_db)):
+             db: Session=Depends(get_db), projection: bool=False):
     if start>end or (end-start).days>34:
         raise HTTPException(422,'Choose a maximum of 35 days')
     center=_scope(db,ctx,center_id)
@@ -160,6 +160,8 @@ def progress(ctx: Staff, start: date, end: date, shift: Shift | None=None,
         BillingPeriod.dairy_id==did,BillingPeriod.status=='FINALIZED',
         BillingPeriod.start_date<=end,BillingPeriod.end_date>=start).all()
     missing=[]; skipped_slots=[]; completed=0; skipped=0; expected=0
+    expected_slots=[]
+    project=projection and start==end
     last=min(end,india_today())
     day=start
     while day<=last:
@@ -170,6 +172,7 @@ def progress(ctx: Staff, start: date, end: date, shift: Shift | None=None,
                     if not _expected(rule,sh):continue
                     expected+=1
                     key=(f.id,day,sh)
+                    if project: expected_slots.append({'farmer_id':f.id,'name':f.name,'code':f.code,'center_id':cid,'date':day.isoformat(),'shift':sh})
                     if key in milk: completed+=1
                     elif key in no_milk:
                         skipped+=1
@@ -197,12 +200,25 @@ def progress(ctx: Staff, start: date, end: date, shift: Shift | None=None,
     v3_count,v3_litres=v3.one()
     old_count,old_litres=legacy.one()
     counts = _today_counts(db,ctx,center if ctx.membership.role=='COLLECTOR' else None)
-    return {'today':india_today().isoformat(),'today_count':counts['milk'],'today_counts':counts,
+    result={'today':india_today().isoformat(),'today_count':counts['milk'],'today_counts':counts,
             'entry_count':v3_count+old_count,'total_litres':round(float(v3_litres)+float(old_litres),3),
             'expected':expected,'completed':completed,'no_milk':skipped,
             'remaining':len(missing),'missing':missing[offset:offset+limit],
             'skipped_slots':skipped_slots[offset:offset+limit],
             'next_offset':offset+limit if offset+limit<max(len(missing),len(skipped_slots)) else None}
+    if project:
+        records=[{'source':'v3','id':r.id,'farmer_id':r.farmer_id,'date':r.collection_date.isoformat(),
+                  'shift':r.shift,'milk_type':r.milk_type,'center_id':r.center_id,
+                  'litres':float(r.quantity_litres),'version':r.version,'request_id':r.client_request_id}
+                 for r in v3.with_entities(V3MilkCollection).all()]
+        records.extend({'source':'legacy','id':r.id,'farmer_id':r.customer_id,'date':r.collection_date.isoformat(),
+                        'shift':r.session,'milk_type':r.milk_type,'litres':float(r.quantity or 0)}
+                       for r in legacy.with_entities(ScanRow).all())
+        result['projection']={'records':records,'expected_slots':expected_slots,
+                              'filled_slots':[{'farmer_id':fid,'date':d.isoformat(),'shift':sh}
+                                              for fid,d,sh in milk],
+                              'skipped_slots':skipped_slots}
+    return result
 
 
 class SupplyIn(BaseModel):

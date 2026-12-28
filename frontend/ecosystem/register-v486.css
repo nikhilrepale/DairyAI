@@ -282,3 +282,12 @@
 .v486-progress.v523-progress-total>*{min-width:0;padding-inline:5px}
 .v486-progress.v523-progress-total b{white-space:nowrap;font-size:clamp(.78rem,3.5vw,1rem)}
 @media(max-width:480px){.v486-progress.v523-progress-total>*{display:flex;flex-direction:column;align-items:flex-start;gap:1px}.v486-progress.v523-progress-total b{font-size:.9rem}}
+
+/* v524: shared recognisable calendar and farmer symbols. */
+.v524-filter-icon{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;margin-inline-end:5px}
+#v498CollectorSync:empty{display:none!important}
+#v509CollectorFeedNav[hidden],#v509CollectorModes[hidden]{display:none!important}
+#v509CollectorModes{display:flex;gap:5px}
+#v509CollectorModes button{flex:1;min-width:0;white-space:normal}
+
+#v500CollectorFeedBack[hidden]{display:none!important}

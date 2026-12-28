@@ -17,7 +17,7 @@ test('date boxes: both modules show only elapsed days; date opens day, receipt e
  try{
   const paths=[];w.api=async url=>{paths.push(url);return {rows:[{date:DAY,count:2,amount:'700'}],count:2,total:'700',receipts:[{receipt:'receipt-a',dealer_name:'A',total:'600',paid:'200',due:'400',credit:'0',count:2},{receipt:'receipt-b',dealer_name:'A',total:'100',paid:'0',due:'100',credit:'0',count:1}]};};
   w.eval(extract('function v517FeedSymbol(','function v509PurchaseHistory()'));
-  assert.deepEqual([...w.v509FeedHome().matchAll(/data-value="([^"]+)"/g)].map(x=>x[1]),['sales','purchaseHub']);
+  assert.deepEqual([...w.v509FeedHome().matchAll(/data-value="([^"]+)"/g)].map(x=>x[1]),['saleHub','purchaseHub']);
   for(const kind of ['sale','purchase']){
    $('#view').innerHTML=w.v517CalendarMarkup(kind);await w.v517BindCalendar(kind);
    assert.equal(doc.querySelectorAll('[data-v517-day]').length,7);assert.equal($('[data-v517-day="2026-12-28"]'),null);assert.ok($('[data-v517-term="1"]').disabled);

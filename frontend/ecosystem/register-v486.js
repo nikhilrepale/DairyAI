@@ -19,12 +19,101 @@ function undo(result,api,refresh,notify){
  document.body.append(node);const remove=()=>node.remove();const timer=setTimeout(remove,(result.undo_seconds||15)*1000);
  node.querySelector('button').onclick=async()=>{clearTimeout(timer);node.querySelector('button').disabled=true;try{await api('/api/v3/register/milk/undo/'+result.undo_token,'POST');await refresh();notify('नोंद परत मिळाली');}catch(e){notify(e.message,true);}finally{remove();}};
 }
+// A complete, single-day server roster is the baseline, never a guessed
+// farmer count. Pending and acknowledged mutations are read together from IDB.
+const progressCache=new Map(), progressTTL=45000;
+const slotKey=r=>[r.farmer_id,r.date||r.collection_date,r.shift].join('|');
+const recordKey=r=>slotKey(r)+'|'+(r.milk_type||'');
+function projectProgress(base,changes,params,at=0){
+ const projection=base.projection;
+ if(!projection)return base;
+ let records=projection.records.map(r=>({...r}));
+ const originalSlots=new Set(records.map(slotKey));
+ const elsewhere=new Set(projection.filled_slots.map(slotKey).filter(k=>!originalSlots.has(k)));
+ const inScope=r=>String(r.date||r.collection_date)===params.start&&(!params.shift||r.shift===params.shift)&&(!params.farmer_id||Number(r.farmer_id)===Number(params.farmer_id))&&(!params.center_id||Number(r.center_id)===Number(params.center_id));
+ const apply=(body,record,request,ack)=>{
+  if(!body||(!body.expected_farmer_id&&!body.farmer_id)||!body.collection_date||!body.milk_type)return;
+  const r={...body,...record,source:'v3',farmer_id:record?.farmer_id||body.expected_farmer_id||body.farmer_id,date:record?.date||body.collection_date,shift:record?.shift||body.shift,milk_type:record?.milk_type||body.milk_type,center_id:record?.center_id??body.center_id,litres:record?.litres??record?.quantity_litres??body.quantity_litres,request_id:request,id:record?.id||body.collection_id};
+  if(!inScope(r)||!Number.isFinite(Number(r.litres))||Number(r.litres)<=0)return;
+  const idx=records.findIndex(x=>x.source==='v3'&&((r.id&&Number(x.id)===Number(r.id))||x.request_id===request||recordKey(x)===recordKey(r)));
+  if(idx>=0){
+   const existing=records[idx];
+   if(ack&&r.id&&Number(existing.id)===Number(r.id)&&Number(r.version||0)>Number(existing.version||0))records[idx]=r;
+   else if(!ack&&body.operation==='CORRECT'&&r.id&&Number(existing.id)===Number(r.id)&&Number(body.expected_version)===Number(existing.version))records[idx]={...existing,litres:r.litres};
+   return;
+  }
+  // A legacy slot with no type still blocks a speculative duplicate.
+  if(records.some(x=>x.source==='legacy'&&slotKey(x)===slotKey(r)&&(!x.milk_type||x.milk_type===r.milk_type)))return;
+  if(body.operation==='CORRECT'&&!ack)return;
+  records.push(r);
+ };
+ for(const a of [...(changes?.receipts||[])].sort((a,b)=>a.savedAt-b.savedAt)){
+  if(a.savedAt<at||!a.record?.id||a.record.state==='CANCELLED'||a.record.cancelled)continue;
+  apply(a.operation?.body||a.body,a.record,a.operation?.id||a.body?.client_request_id,true);
+ }
+ for(const q of changes?.queue||[]){
+  if(q.status==='REVIEW'||q.error&&!q.retry_exhausted||q.cancelled)continue;
+  apply(q.body||q,null,q.id||q.client_request_id,false);
+ }
+ // A successful delete must remove the row from a cached snapshot even
+ // if connectivity drops before the next refresh. A higher version from
+ // an undo/replacement is authoritative and bypasses the old tombstone.
+ const deletes=(changes?.deletes||[]).filter(d=>d.savedAt>=at);
+ records=records.filter(r=>r.source!=='v3'||!deletes.some(d=>Number(d.deleted_id)===Number(r.id)&&Number(r.version||0)<=Number(d.version)));
+ const filled=new Set([...elsewhere,...records.map(slotKey)]),skipped=new Set(projection.skipped_slots.map(slotKey));
+ const missing=[],skippedSlots=[];let completed=0;
+ for(const r of projection.expected_slots){const k=slotKey(r);if(filled.has(k))completed++;else if(skipped.has(k))skippedSlots.push(r);else missing.push(r);}
+ return {...base,entry_count:records.length,total_litres:Math.round(records.reduce((n,r)=>n+Number(r.litres||0),0)*1000)/1000,completed,remaining:missing.length,no_milk:skippedSlots.length,missing,skipped_slots:skippedSlots,next_offset:null};
+}
+function invalidateProgress(scope){
+ for(const [key,entry] of progressCache)if(key.startsWith(scope+'|')){entry.invalid=true;entry.lastAttempt=0;}
+}
+function progressPage(data,params){
+ const offset=Number(params.offset||0),limit=Number(params.limit||100);
+ return {...data,missing:data.missing.slice(offset,offset+limit),skipped_slots:data.skipped_slots.slice(offset,offset+limit),next_offset:offset+limit<Math.max(data.missing.length,data.skipped_slots.length)?offset+limit:null};
+}
+async function localProgress(host,options,params,current){
+ const local=options.local,key=local.scope+'|'+qs({...params,offset:undefined,projection:true});
+ let entry=progressCache.get(key);
+ if(!entry){if(progressCache.size>=96)progressCache.delete(progressCache.keys().next().value);entry={};progressCache.set(key,entry);entry.loading=Promise.resolve(local.read(key)).then(v=>{if(v?.data?.projection)entry.saved=v;}).catch(()=>{});}
+ await entry.loading;
+ const paint=async()=>{
+  if(!current())return;
+  if(!entry.saved){paintProgress(host,{entry_count:'—',remaining:'—',total_litres:null,missing:[],skipped_slots:[]},params,options,false);return;}
+  let changes;try{changes=await local.changes();}catch{changes=null;}
+  if(!current())return;
+  const data=projectProgress(entry.saved.data,changes,params,entry.saved.at);
+  paintProgress(host,progressPage(data,params),params,{...options,localData:data},true);
+ };
+ await paint();
+ if(!current())return;
+ // No fetch is caused by each new local row. Coalesce cold/aged reads,
+ // and refresh in the background when the register remains open.
+ const refresh=async()=>{
+  if(entry.inflight)return entry.inflight;
+  const at=Date.now();entry.invalid=false;entry.lastAttempt=at;
+  entry.inflight=Promise.resolve(options.api('/api/v3/register/progress?'+qs({...params,projection:true}))).then(data=>{
+   if(!data?.projection)throw Error('Projection unavailable');
+   entry.saved={at,data};return Promise.resolve(local.write(key,entry.saved)).catch(()=>{});
+  }).catch(()=>{entry.invalid=true;}).finally(()=>{entry.inflight=null;});
+  return entry.inflight;
+ };
+ if((entry.invalid||!entry.saved||Date.now()-entry.saved.at>=progressTTL)&&(!entry.lastAttempt||Date.now()-entry.lastAttempt>=5000||entry.inflight)){await refresh();await paint();}
+ if(!current())return;
+ clearTimeout(host._v524ProgressTimer);
+ host._v524ProgressTimer=setTimeout(()=>{if(current())progress(host,options);},progressTTL);
+}
+function paintProgress(host,data,params,options,known=true){
+ host.innerHTML='<div><span>नोंदी</span><b>'+(data.entry_count??data.today_count??'—')+'</b></div><button type="button" '+(known?'':'disabled')+'><span>बाकी</span><b>'+data.remaining+(known?' ›':'')+'</b></button><div><span>एकूण लि.</span><b>'+(data.total_litres==null?'—':Number(data.total_litres).toLocaleString('en-IN',{minimumFractionDigits:1,maximumFractionDigits:1}))+'</b></div>';
+ host.classList.add('v523-progress-total');host.querySelector('button').onclick=()=>{if(known)missing(data,params,options);};
+}
 async function progress(host,options){
  if(!host)return;
  const generation=(host._v486seq||0)+1;host._v486seq=generation;
  const current=()=>host.isConnected&&host._v486seq===generation;
  const params={...options.params,limit:100};
- const scopeKey=qs(params);host.classList.add('v486-progress');if(!host.children.length||host._v523ProgressScope!==scopeKey)host.textContent='नोंदी मोजत आहे…';
+ const scopeKey=qs(params);host.classList.add('v486-progress');
+ if(options.local&&params.start===params.end){clearTimeout(host._v524ProgressTimer);return localProgress(host,options,params,current);}if(!host.children.length||host._v523ProgressScope!==scopeKey)host.textContent='नोंदी मोजत आहे…';
  try{
   const data=await options.api('/api/v3/register/progress?'+qs(params));if(!current())return;host._v523ProgressScope=scopeKey;
   host.innerHTML='<div><span>नोंदी</span><b>'+(data.entry_count??data.today_count)+'</b></div><button type="button"><span>बाकी</span><b>'+data.remaining+' ›</b></button><div><span>एकूण लि.</span><b>'+(data.total_litres==null?'—':Number(data.total_litres).toLocaleString('en-IN',{minimumFractionDigits:1,maximumFractionDigits:1}))+'</b></div>';host.classList.add('v523-progress-total');
@@ -44,7 +133,8 @@ function missing(first,params,options){
      b.disabled=true;
      if(b.dataset.skip!=null||b.dataset.unskip!=null){const marked=b.dataset.skip!=null,r=marked?data.missing[Number(b.dataset.skip)]:data.skipped_slots[Number(b.dataset.unskip)];await options.api('/api/v3/register/no-milk','POST',{farmer_id:r.farmer_id,date:r.date,shift:r.shift,marked});options.refresh?.();}
      if(b.hasAttribute('data-more'))params.offset=data.next_offset;if(b.hasAttribute('data-first'))params.offset=0;
-     paint(await options.api('/api/v3/register/progress?'+qs(params)));
+     if(options.localData&&!b.hasAttribute('data-skip')&&!b.hasAttribute('data-unskip'))paint(progressPage(options.localData,params));
+     else{if(options.local){invalidateProgress(options.local.scope);options.refresh?.();options.localData=null;}paint(await options.api('/api/v3/register/progress?'+qs(params)));}
     }catch(ex){options.notify(ex.message,true);b.disabled=false;}
    };
  };paint(first);
@@ -369,5 +459,5 @@ function buyerPicker(field,opt){
 }
 
 function lineTotal(q,rate){return (Number((BigInt(Math.round(Number(q)*1000))*BigInt(Math.round(Number(rate)*100))+500n)/1000n)/100).toFixed(2);}
-global.DairyAIRegister486={lineTotal,buyerPicker,esc,qs,uid,quality,warning,undo,progress,grid,qualityDigits,batch,advise,feedRegister,icon,productChoices,rankedProducts,rollMatches};
+global.DairyAIRegister486={lineTotal,buyerPicker,esc,qs,uid,quality,warning,undo,progress,projectProgress,invalidateProgress,grid,qualityDigits,batch,advise,feedRegister,icon,productChoices,rankedProducts,rollMatches};
 })(window);

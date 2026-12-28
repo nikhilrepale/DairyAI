@@ -79,6 +79,21 @@ class RegisterToolsTest(unittest.TestCase):
         self.assertEqual(self.progress()['total_litres'], 0)
         self.assertEqual(self.db.query(V3Notification).count(), 0)
 
+    def test_daily_projection_contains_complete_roster_even_with_paged_response(self):
+        self.milk()
+        result = reg.progress(self.ctx, self.day, self.day, shift='morning',
+                              center_id=1, farmer_id=None, offset=0, limit=1,
+                              db=self.db, projection=True)
+        p = result['projection']
+        self.assertEqual(len(p['expected_slots']), 2)
+        self.assertEqual(len(p['records']), 1)
+        self.assertEqual(p['records'][0]['request_id'], 'fixture')
+        self.assertEqual(p['records'][0]['litres'], 5)
+        self.assertEqual(result['entry_count'], len(p['records']))
+        self.assertEqual(result['remaining'], 1)
+        self.assertEqual(len(p['filled_slots']), 1)
+        self.assertEqual(self.db.query(V3Notification).count(), 0)
+
     def test_delete_undo_does_not_send(self):
         ident = self.milk()
         self.assertEqual(self.progress()['completed'], 1)
