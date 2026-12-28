@@ -68,3 +68,20 @@ test('durable owner progress receipts survive billing receipt retirement, reload
  await after.progressDelete(scope,22,1);
  assert.equal((await after.queueAndAcks(scope,true,day)).deletes[0].deleted_id,22);
 });
+
+test('v525: five completed days, cross-shift reactivation, local delete and centre isolation',()=>{
+ const {dom,R}=setup();
+ try{
+  const prior={...slot(1),date:'2026-12-23',source:'v3',id:101,milk_type:'cow',litres:5,version:1};
+  const stale={...slot(2),date:'2026-12-22',source:'v3',id:102,milk_type:'cow',litres:9,version:1};
+  const snap={projection:{records:[],expected_slots:[slot(1),slot(3),slot(5)],filled_slots:[],skipped_slots:[slot(5)],scheduled_slots:[1,2,3,4,5].map(slot),grace_farmer_ids:[3],supply_records:[prior,stale],all_skipped_slots:[slot(5)]}};
+  let out=R.projectProgress(snap,{},params,10);assert.equal(out.expected,3);assert.deepEqual(Array.from(out.missing,r=>r.farmer_id),[1,3]);
+  const returning={id:'return',body:{...body(2),shift:'evening'}};
+  out=R.projectProgress(snap,{queue:[returning,{id:'wrong',body:{...body(4),center_id:99}}]},params,10);
+  assert.equal(out.entry_count,0);assert.equal(out.expected,4);assert.deepEqual(Array.from(out.missing,r=>r.farmer_id),[1,2,3]);
+  out=R.projectProgress(snap,{deletes:[{deleted_id:101,version:1,savedAt:20}]},params,10);
+  assert.deepEqual(Array.from(out.missing,r=>r.farmer_id),[3]);
+  out=R.projectProgress(snap,{receipts:[{savedAt:20,operation:{id:'prior',body:{...body(4),collection_date:'2026-12-24'}},record:{id:104,version:1,litres:7}}]},params,10);
+  assert.deepEqual(Array.from(out.missing,r=>r.farmer_id),[1,3,4]);
+ }finally{dom.window.close();}
+});

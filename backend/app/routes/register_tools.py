@@ -144,15 +144,28 @@ def progress(ctx: Staff, start: date, end: date, shift: Shift | None=None,
         MilkSupplyRule.dairy_id==did,MilkSupplyRule.farmer_id.in_(ids),
         MilkSupplyRule.effective_from<=end).order_by(MilkSupplyRule.effective_from.desc()):
         rules.setdefault(r.farmer_id,[]).append(r)
-    milk={(fid,d,s) for fid,d,s in db.query(V3MilkCollection.farmer_id,
-        V3MilkCollection.collection_date,V3MilkCollection.shift).filter(
+    # Advisory eligibility only: never mutate customer status or financial rows.
+    lookback=start-timedelta(days=5)
+    v3_supply=db.query(V3MilkCollection).filter(
         V3MilkCollection.dairy_id==did,V3MilkCollection.farmer_id.in_(ids),
-        V3MilkCollection.collection_date.between(start,end),
-        V3MilkCollection.state.in_(['RECEIVED','PRICED'])).all()}
-    milk.update((fid,d,s) for fid,d,s in db.query(ScanRow.customer_id,
-        ScanRow.collection_date,ScanRow.session).join(ScanBatch,ScanBatch.id==ScanRow.batch_id).filter(
-        ScanRow.dairy_id==did,ScanRow.customer_id.in_(ids),ScanRow.collection_date.between(start,end),
-        ScanRow.approved.is_(True),ScanBatch.kind.in_(['milk','MILK_REGISTER'])).all())
+        V3MilkCollection.collection_date.between(lookback,end),
+        V3MilkCollection.state.in_(['RECEIVED','PRICED'])).all()
+    legacy_supply=db.query(ScanRow).join(ScanBatch,ScanBatch.id==ScanRow.batch_id).filter(
+        ScanRow.dairy_id==did,ScanRow.customer_id.in_(ids),ScanRow.collection_date.between(lookback,end),
+        ScanRow.approved.is_(True),ScanBatch.kind.in_(['milk','MILK_REGISTER'])).all()
+    milk={(r.farmer_id,r.collection_date,r.shift) for r in v3_supply if r.quantity_litres>0}
+    milk.update((r.customer_id,r.collection_date,r.session) for r in legacy_supply if r.quantity and r.quantity>0)
+    supply_days={}
+    for fid,d,sh in milk:
+        supply_days.setdefault(fid,set()).add(d)
+    def grace(f,day):
+        created=f.created_at
+        if created is None:return False
+        if isinstance(created,datetime):
+            created=(created if created.tzinfo else created.replace(tzinfo=timezone.utc)).astimezone(ZoneInfo('Asia/Kolkata')).date()
+        return created>day-timedelta(days=5)
+    def supplying(f,day):
+        return grace(f,day) or any(day-timedelta(days=5)<=d<=day for d in supply_days.get(f.id,()))
     no_milk={(r.farmer_id,r.collection_date,r.shift) for r in db.query(MilkNoSupply).filter(
         MilkNoSupply.dairy_id==did,MilkNoSupply.farmer_id.in_(ids),
         MilkNoSupply.collection_date.between(start,end)).all()}
@@ -160,7 +173,7 @@ def progress(ctx: Staff, start: date, end: date, shift: Shift | None=None,
         BillingPeriod.dairy_id==did,BillingPeriod.status=='FINALIZED',
         BillingPeriod.start_date<=end,BillingPeriod.end_date>=start).all()
     missing=[]; skipped_slots=[]; completed=0; skipped=0; expected=0
-    expected_slots=[]
+    expected_slots=[]; scheduled_slots=[]; all_skipped_slots=[]; grace_farmer_ids=[]
     project=projection and start==end
     last=min(end,india_today())
     day=start
@@ -170,9 +183,15 @@ def progress(ctx: Staff, start: date, end: date, shift: Shift | None=None,
                 for f,cid in farmers:
                     rule=next((r for r in rules.get(f.id,[]) if r.effective_from<=day),None)
                     if not _expected(rule,sh):continue
-                    expected+=1
                     key=(f.id,day,sh)
-                    if project: expected_slots.append({'farmer_id':f.id,'name':f.name,'code':f.code,'center_id':cid,'date':day.isoformat(),'shift':sh})
+                    slot={'farmer_id':f.id,'name':f.name,'code':f.code,'center_id':cid,'date':day.isoformat(),'shift':sh}
+                    if project:
+                        scheduled_slots.append(slot)
+                        if key in no_milk:all_skipped_slots.append(slot)
+                        if grace(f,day):grace_farmer_ids.append(f.id)
+                    if not supplying(f,day) and key not in no_milk:continue
+                    expected+=1
+                    if project: expected_slots.append(slot)
                     if key in milk: completed+=1
                     elif key in no_milk:
                         skipped+=1
@@ -216,8 +235,19 @@ def progress(ctx: Staff, start: date, end: date, shift: Shift | None=None,
                        for r in legacy.with_entities(ScanRow).all())
         result['projection']={'records':records,'expected_slots':expected_slots,
                               'filled_slots':[{'farmer_id':fid,'date':d.isoformat(),'shift':sh}
-                                              for fid,d,sh in milk],
-                              'skipped_slots':skipped_slots}
+                                              for fid,d,sh in milk if start<=d<=end],
+                              'skipped_slots':skipped_slots,
+                              'scheduled_slots':scheduled_slots,
+                              'grace_farmer_ids':list(set(grace_farmer_ids)),
+                              'all_skipped_slots':all_skipped_slots,
+                              'supply_records':[
+                                  {'source':'v3','id':r.id,'farmer_id':r.farmer_id,'date':r.collection_date.isoformat(),
+                                   'shift':r.shift,'milk_type':r.milk_type,'center_id':r.center_id,
+                                   'litres':float(r.quantity_litres),'version':r.version,'request_id':r.client_request_id}
+                                  for r in v3_supply]+[
+                                  {'source':'legacy','id':r.id,'farmer_id':r.customer_id,'date':r.collection_date.isoformat(),
+                                   'shift':r.session,'milk_type':r.milk_type,'litres':float(r.quantity or 0)}
+                                  for r in legacy_supply]}
     return result
 
 
@@ -502,8 +532,11 @@ class FeedNoticeSelection(BaseModel):
     sale_id: int | None = Field(default=None, gt=0)
 
 
-def _feed_period(db, ctx, start, end, farmer_id=None):
-    if start > end or (end-start).days > 34 or end > india_today():
+def _feed_period(db, ctx, start, end, farmer_id=None, all_history=False):
+    if all_history:
+        if farmer_id is None:raise HTTPException(422,"Select a farmer")
+        start=date(1900,1,1)
+    if start > end or (not all_history and (end-start).days > 34) or end > india_today():
         raise HTTPException(422, 'Choose a past or current range of 1–35 days')
     center = _scope(db, ctx)
     query = db.query(FeedSale).filter(FeedSale.dairy_id==ctx.dairy.id,
@@ -597,13 +630,15 @@ def feed_register_summary(ctx: Staff, start: date, end: date,
 def collector_feed_history(ctx:Staff,start:date,end:date,farmer_id:int|None=None,
                            limit:int=Query(80,ge=1,le=100),
                            offset:int=Query(0,ge=0,le=10000),include_voided:bool=False,
-                           db:Session=Depends(get_db)):
+                           db:Session=Depends(get_db),all_history:bool=False):
     from sqlalchemy.orm import selectinload
     from ..models import FeedSaleItem
     if ctx.membership.role!='COLLECTOR':
         raise HTTPException(403,'Collector role required')
-    query=_feed_period(db,ctx,start,end,farmer_id)
+    query=_feed_period(db,ctx,start,end,farmer_id,all_history)
+    if all_history:start=date(1900,1,1)
     if not include_voided:query=query.filter(FeedSale.voided_at.is_(None))
+    count,total=query.filter(FeedSale.voided_at.is_(None)).with_entities(func.count(FeedSale.id),func.coalesce(func.sum(FeedSale.total_amount),0)).one()
     rows=query.options(selectinload(FeedSale.customer),selectinload(FeedSale.items).selectinload(
         FeedSaleItem.product)).order_by(FeedSale.sale_date.desc(),FeedSale.id.desc()).offset(offset).limit(limit+1).all()
     locked=db.query(BillingPeriod.start_date,BillingPeriod.end_date).filter(
@@ -622,7 +657,7 @@ def collector_feed_history(ctx:Staff,start:date,end:date,farmer_id:int|None=None
                 'items':[{'product_id':i.product_id,'product_name':i.product.product_name,'quantity':str(i.quantity),
                           'unit':i.product.unit,'price':str(i.selling_price)} for i in sale.items]}
     return {'rows':[payload(s) for s in rows[:limit]],
-            'next_offset':offset+limit if len(rows)>limit else None}
+            'next_offset':offset+limit if len(rows)>limit else None,'count':count,'total':str(total)}
 
 
 class DeleteFeedReceipt(BaseModel):

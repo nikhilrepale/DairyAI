@@ -185,7 +185,7 @@ def _retry_pdf(builder):
 
 
 def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
-    from .bill_presentation import calendar_days, display_date, dec, period_label, short_number
+    from .bill_presentation import calendar_days, display_date, dec, period_label
     from reportlab.lib.styles import ParagraphStyle
     from .bill_presentation import farmer_bill
     b = farmer_bill(entry['snapshot'])
@@ -209,8 +209,7 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
     def val(value, places=3):
         if value is None or value == '':
             return '—'
-        out = short_number(value)
-        return _number(value) if places == 2 else out if '.' in out else out+'.0'
+        return _number(value,1)
     def line_table(rows, widths, extra=None):
         return _table(rows, widths, extra=[
             ('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),
@@ -234,7 +233,7 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
         def display(field):
             value=item.get(field)
             if field=='rate' and value not in (None,''):
-                return _number(value)
+                return _number(value,1)
             if field in ('fat','snf') and value not in (None,''):
                 return _number(value,1)
             return val(value,3 if field=='litres' else 2)
@@ -292,17 +291,17 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
     data=[[_label('तपशील',head),_label('जमा / कपात ₹',head),_label('येणे बाकी ₹',head)]]
     def signed(value):
         value = dec(value)
-        return ('+' if value > 0 else '−') + _number(abs(value)) if value else '—'
+        return ('+' if value > 0 else '−') + _number(abs(value),1) if value else '—'
     for label, amount in breakdown['credits']:
         if dec(amount):
             data.append([_label(label,body),_label(signed(amount),cell),_label('—',due_cell)])
     for row in breakdown['finance_deductions']:
         if dec(row['recovered']) or dec(row['outstanding']):
             data.append([_label(row['label'],body),_label(signed(-dec(row['recovered'])),red_cell),
-                         _label(_number(row['outstanding']) if dec(row['outstanding']) else '—',due_cell)])
+                         _label(_number(row['outstanding'],1) if dec(row['outstanding']) else '—',due_cell)])
     data.append([_label('एकूण देय / बाकी',green_text),
-                 _label(_number(max(Decimal(0),dec(breakdown['payable']))),cell),
-                 _label(_number(breakdown['total_outstanding']),due_cell)])
+                 _label(_number(max(Decimal(0),dec(breakdown['payable'])),1),cell),
+                 _label(_number(breakdown['total_outstanding'],1),due_cell)])
     finance = line_table(data,[summary_width*.46,summary_width*.27,summary_width*.27],[
         ('BACKGROUND',(0,0),(1,0),_PALE),('BACKGROUND',(2,0),(2,-1),due_bg),
         ('GRID',(0,0),(-1,-1),.35,colors.HexColor('#bacdc0')),
@@ -329,7 +328,7 @@ def _bill_slip(dairy, entry, s, width, compact, dense=False, side_by_side=True):
             day = (display_date(day)[:5] if multiline or str(day)[:7]!=str(entry['start'])[:7] else str(day)[-2:]) if day else '—'
             quantity = item.get('quantity')
             qty = '—' if quantity is None else val(quantity)+' '+({'BAG':'पोते','KG':'किलो'}.get(item.get('unit'),item.get('unit','')))
-            feed_data.append([_label(day,head),_label(item['product'],body),_label(qty,body),_label(_number(item['amount']),cell)])
+            feed_data.append([_label(day,head),_label(item['product'],body),_label(qty,body),_label(_number(item['amount'],1),cell)])
         feed_table = Table(feed_data,colWidths=[width*.11,width*.45,width*.20,width*.24],repeatRows=1,hAlign='LEFT')
         feed_table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),_PALE),
             ('LEFTPADDING',(0,0),(-1,-1),2),('RIGHTPADDING',(0,0),(-1,-1),2),

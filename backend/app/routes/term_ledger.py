@@ -26,6 +26,7 @@ from ..models import (
 )
 from ..security import OwnerManagerDep, OwnerDep
 from ..services.audit import record_audit
+from ..services.platform_remittance import india_today
 from ..services.bill_presentation import farmer_milk_line
 from ..services.rate_charts import RateChartError, RateChartService
 from .ecosystem import notify
@@ -485,10 +486,13 @@ def feed_ledger(ctx: OwnerManagerDep, start: date, end: date,
                 offset: int = Query(0, ge=0, le=10000),
                 farmer_id: int | None = None,
                 include_voided: bool = False,
-                db: Session = Depends(get_db)):
-    _validate_dates(start, end)
-    query = db.query(FeedSale, FeedSaleItem, Customer, FeedProduct).options(
-        selectinload(FeedSale.items)).join(
+                db: Session = Depends(get_db), all_history: bool = False):
+    if all_history:
+        if farmer_id is None:raise HTTPException(422,"Select a farmer")
+        start=date(1900,1,1)
+        if end>india_today():raise HTTPException(422,"Choose a past or current date")
+    else:_validate_dates(start, end)
+    query = db.query(FeedSale, FeedSaleItem, Customer, FeedProduct).join(
         FeedSaleItem, and_(FeedSaleItem.sale_id == FeedSale.id,
                            FeedSaleItem.dairy_id == ctx.dairy.id)
     ).join(Customer, and_(Customer.id == FeedSale.customer_id,
@@ -505,9 +509,10 @@ def feed_ledger(ctx: OwnerManagerDep, start: date, end: date,
         needle = f"%{q.strip().lower()}%"
         query = query.filter(or_(func.lower(Customer.name).like(needle),
                                  func.lower(Customer.code).like(needle)))
+    row_count, total = query.with_entities(func.count(FeedSaleItem.id),func.coalesce(func.sum(FeedSaleItem.line_total),0)).filter(FeedSale.voided_at.is_(None)).one()
     pending_count = query.filter(FeedSale.notice_state=='PENDING', FeedSale.voided_at.is_(None)).with_entities(FeedSale.id).distinct().count()
     order = FeedSale.sale_date.asc() if sort == 'asc' else FeedSale.sale_date.desc()
-    rows = query.order_by(order, FeedSale.id.desc(), FeedSaleItem.id).offset(offset).limit(limit+1).all()
+    rows = query.options(selectinload(FeedSale.items)).order_by(order, FeedSale.id.desc(), FeedSaleItem.id).offset(offset).limit(limit+1).all()
     locked = [(a,b) for a,b in db.query(BillingPeriod.start_date,BillingPeriod.end_date).filter(
         BillingPeriod.dairy_id == ctx.dairy.id, BillingPeriod.status == 'FINALIZED',
         BillingPeriod.end_date >= start, BillingPeriod.start_date <= end).all()]
@@ -518,7 +523,7 @@ def feed_ledger(ctx: OwnerManagerDep, start: date, end: date,
     return {'rows': [{**_feed_row(s,i,f,p,s.voided_at is None and not any(a<=s.sale_date<=b for a,b in locked)),
                      'cancellation_requested':str(s.id) in requests and s.voided_at is None}
                      for s,i,f,p in rows[:limit]],
-            'next_offset':offset+limit if len(rows)>limit else None, 'pending_count':pending_count}
+            'next_offset':offset+limit if len(rows)>limit else None, 'pending_count':pending_count,'count':row_count,'total':str(total)}
 
 
 class FeedCorrection(BaseModel):

@@ -213,11 +213,12 @@
       tx.onerror = tx.onabort = () => reject(tx.error || Error('Acknowledgement could not be stored'));
     });
   }
-  async function progressChanges(scope,day) {
+  async function progressChanges(scope,day,lookback=0) {
+    const prior=day&&lookback?new Date(Date.parse(day+"T12:00:00Z")-lookback*86400000).toISOString().slice(0,10):day;
     const database=await open();
     return new Promise((resolve,reject)=>{
       const tx=database.transaction(['pending','meta'],'readonly'),prefix='progress-ack:'+scope+'|'+(day?day+'|':'');
-      const queue=tx.objectStore('pending').getAll(),acks=tx.objectStore('meta').getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+      const queue=tx.objectStore('pending').getAll(),acks=tx.objectStore('meta').getAll(IDBKeyRange.bound(prior?'progress-ack:'+scope+'|'+prior+'|':prefix,prefix+'\uffff'));
       const dp='progress-deleted:'+scope+'|',deletes=tx.objectStore('meta').getAll(IDBKeyRange.bound(dp,dp+'\uffff'));
       tx.oncomplete=()=>resolve({queue:queue.result.filter(r=>r.scope===scope),receipts:acks.result,deletes:deletes.result});
       tx.onabort=tx.onerror=()=>reject(tx.error||Error('Progress read failed'));

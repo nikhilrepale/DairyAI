@@ -1,6 +1,6 @@
 """Register-only regression checks. Runs against disposable SQLite, not the dairy DB."""
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace as NS
 
@@ -61,6 +61,26 @@ class RegisterToolsTest(unittest.TestCase):
         reg.set_no_milk(reg.NoMilkIn(farmer_id=1, date=self.day, shift='morning', marked=False), self.ctx, self.db)
         self.assertEqual(self.progress()['remaining'], 1)
         self.assertTrue(self.db.get(Customer, 2).active)
+
+    def test_five_completed_days_and_reactivation_do_not_change_farmer_status(self):
+        for farmer in self.db.query(Customer).all():
+            farmer.created_at=datetime.now(timezone.utc)-timedelta(days=30)
+        self.db.commit()
+        ident=self.milk()
+        milk=self.db.get(V3MilkCollection,ident)
+        milk.collection_date=self.day-timedelta(days=5)
+        self.db.commit()
+        self.assertEqual([r['farmer_id'] for r in self.progress()['missing']],[1])
+        milk.collection_date=self.day-timedelta(days=6)
+        self.db.commit()
+        self.assertEqual(self.progress()['remaining'],0)
+        milk.collection_date=self.day
+        milk.shift='evening'
+        self.db.commit()
+        self.assertEqual([r['farmer_id'] for r in self.progress()['missing']],[1])
+        self.assertTrue(self.db.get(Customer,1).active)
+        self.assertTrue(self.db.get(Customer,2).active)
+        self.assertEqual(self.db.query(V3Notification).count(),0)
 
     def test_scoped_litres_before_message_and_after_delete(self):
         ident = self.milk()

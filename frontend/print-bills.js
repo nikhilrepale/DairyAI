@@ -4,8 +4,8 @@
  'use strict';
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const safeNum=value=>{const n=Number(value??0);return Number.isFinite(n)?n:0;};
- const fmt=value=>new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}).format(safeNum(value));
- const litres=value=>new Intl.NumberFormat('en-IN',{maximumFractionDigits:3}).format(safeNum(value));
+ const fmt=value=>new Intl.NumberFormat('en-IN',{minimumFractionDigits:1,maximumFractionDigits:1}).format(safeNum(value));
+ const litres=value=>new Intl.NumberFormat('en-IN',{maximumFractionDigits:1}).format(safeNum(value));
  const currency=value=>'₹'+fmt(value);
  const line=(label,value,sign='')=>`<div class="sumrow"><span>${esc(label)}</span><b>${sign}${currency(value)}</b></div>`;
  function billHtml(b,dairy,start,end){

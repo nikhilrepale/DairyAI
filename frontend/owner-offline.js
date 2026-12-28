@@ -389,11 +389,12 @@
       tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error||Error('Acknowledgement write failed'));
     });
   }
-  async function queueAndAcks(scope,progress=false,day){
+  async function queueAndAcks(scope,progress=false,day,lookback=0){
+    const prior=day&&lookback?new Date(Date.parse(day+"T12:00:00Z")-lookback*86400000).toISOString().slice(0,10):day;
     const database=await db(),ackPrefix=(progress?'progress-ack|':'ack|')+scope+'|'+(progress&&day?day+'|':''),queuePrefix='outbox|'+scope+'|';
     return new Promise((resolve,reject)=>{
       const tx=database.transaction(STORE,'readonly'),store=tx.objectStore(STORE);
-      const acks=store.getAll(IDBKeyRange.bound(ackPrefix,ackPrefix+'\uffff'));
+      const acks=store.getAll(IDBKeyRange.bound(progress&&prior?'progress-ack|'+scope+'|'+prior+'|':ackPrefix,ackPrefix+'\uffff'));
       const queue=store.getAll(IDBKeyRange.bound(queuePrefix,queuePrefix+'\uffff'));
       const dp='progress-deleted|'+scope+'|',deletes=progress?store.getAll(IDBKeyRange.bound(dp,dp+'\uffff')):null;
       tx.oncomplete=()=>resolve({receipts:acks.result,queue:queue.result.sort((a,b)=>a.at-b.at),...(deletes?{deletes:deletes.result}:{})});

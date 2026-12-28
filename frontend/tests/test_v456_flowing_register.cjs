@@ -7,7 +7,7 @@ const t=(_mr,en)=>en;
 test('same roll is resolved only within the selected centre',()=>{
  const fields={feedQuickRoll:'१',feedQuickCentre:'2'};
  const customers=[{id:1,code:'1',center_id:1},{id:2,code:'1',center_id:2}];
- const c=vm.createContext({state:{customers},value:k=>fields[k]});
+ const c=vm.createContext({feedQuickUI:{},state:{customers},value:k=>fields[k]});
  vm.runInContext(extract('function feedQuickFarmer','async function refreshFeedQuick'),c);
  assert.equal(c.feedQuickFarmer().id,2);fields.feedQuickCentre='';assert.equal(c.feedQuickFarmer(),null);
  fields.feedQuickCentre='1';assert.equal(c.feedQuickFarmer().id,1);

@@ -291,3 +291,10 @@
 #v509CollectorModes button{flex:1;min-width:0;white-space:normal}
 
 #v500CollectorFeedBack[hidden]{display:none!important}
+
+/* v525 date and register affordances: shared with collector. */
+.v500-date-nav{grid-template-columns:44px minmax(0,1fr) 44px}
+.v500-date-nav>button{min-height:44px;min-width:44px}
+.v500-date-nav>b,.v500-date-nav>strong{white-space:nowrap;min-width:0}
+.v525-register-button{display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;min-height:44px}
+.v525-register-button svg{width:20px;height:20px}

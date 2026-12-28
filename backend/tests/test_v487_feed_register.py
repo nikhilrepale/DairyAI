@@ -9,7 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.models import (Base, Dairy, DairyCenter, CenterCollector, CenterFarmer,
-                        Customer, FeedProduct, FeedSale, LedgerEntry,
+                        Customer, FeedProduct, FeedSale, FeedSaleItem, LedgerEntry,
                         V3Notification, V3OutboxEvent)
 from app.routes import register_tools as reg
 from app.routes.feed_inventory import create_feed_sale
@@ -92,6 +92,27 @@ class FeedRegisterTest(unittest.TestCase):
         with self.assertRaises(HTTPException) as sent:
             reg.delete_pending_feed(other['sale']['id'],body,self.owner,self.db)
         self.assertEqual(sent.exception.status_code,409)
+
+    def test_all_farmer_history_uses_stored_totals_and_keeps_center_scope(self):
+        old=FeedSale(dairy_id=1,customer_id=1,sale_date=self.day-timedelta(days=90),
+                     total_amount=Decimal('400.01'),idempotency_key='history-old',
+                     payload_hash='legacy',created_by=1)
+        old.items=[FeedSaleItem(dairy_id=1,product_id=1,quantity=Decimal('2'),
+                               selling_price=Decimal('200.00'),purchase_cost=Decimal('100'),
+                               line_total=Decimal('400.01'))]
+        self.db.add(old)
+        self.db.commit()
+        current=feed_ledger(self.owner,self.day,self.day,q='',farmer_id=1,sort='desc',limit=80,offset=0,db=self.db)
+        self.assertEqual(current['rows'],[])
+        full=feed_ledger(self.owner,self.day,self.day,q='',farmer_id=1,sort='desc',limit=80,offset=0,db=self.db,all_history=True)
+        self.assertEqual(full['count'],1)
+        self.assertEqual(Decimal(full['total']),Decimal('400.01'))
+        self.assertEqual(self.history(farmer_id=1,all_history=True)['rows'][0]['id'],old.id)
+        with self.assertRaises(HTTPException):
+            self.history(farmer_id=2,all_history=True)
+        with self.assertRaises(HTTPException):
+            self.history(all_history=True)
+        self.assertEqual(self.db.query(V3Notification).count(),0)
 
     def test_batch_history_scope_and_old_sales(self):
         old=FeedSale(dairy_id=1,customer_id=1,sale_date=self.day,
