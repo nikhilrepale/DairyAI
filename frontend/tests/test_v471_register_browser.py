@@ -68,6 +68,9 @@ def main():
         page.route('http://localhost:8765/**',route)
         page.add_init_script("sessionStorage.setItem('dairyai-collector-token','fixture');localStorage.setItem('dairyai-install-choice-v463-collector','later')")
         page.goto('http://localhost:8765/collector/')
+        page.locator('#v498CollectorHome').wait_for()
+        page.locator('#v498CollectorHome [data-collector-view=milk-hub]').click()
+        page.locator('#v527MilkHub [data-collector-view=milk]').click()
         page.locator('#farmerSearch').wait_for()
         page.wait_for_function("document.querySelector('#recent .v471-single-row')")
         assert page.locator('#rows input').count()==0
@@ -89,14 +92,16 @@ def main():
           return actual.version===4 && actual.editable===false && actual.amount==='340' && !(await store.get('pending',k));
         }''')
 
-        page.locator('[data-collector-view=farmers]').click()
-        assert page.locator('.v471-directory-row').count()==7
-        page.locator('#directoryPager [data-step="1"]').click()
-        assert page.locator('.v471-directory-row').count()==7
+        page.locator('.v498-collector-nav [data-collector-view=home]').click()
+        page.locator('#v498CollectorHome [data-collector-view=farmers]').click()
+        assert page.locator('.v471-directory-row').count()==len(farmers)
+        assert page.locator('#directoryPager').is_hidden()
         page.locator('#directorySearch').fill('1')
         assert page.locator('.v471-directory-row').count()==1
         assert page.locator('.v471-directory-row>b').inner_text()=='1'
-        page.locator('[data-collector-view=milk]').click()
+        page.locator('.v498-collector-nav [data-collector-view=home]').click()
+        page.locator('#v498CollectorHome [data-collector-view=milk-hub]').click()
+        page.locator('#v527MilkHub [data-collector-view=milk]').click()
         page.locator('#farmerSearch').fill('1')
         page.locator('#farmerSearch').press('Enter')
         page.locator('.v471-readonly').wait_for()
@@ -119,7 +124,7 @@ def main():
         page.locator('[data-snf]').press('Enter')
         page.wait_for_function("document.querySelector('#farmerSearch').value === ''")
         assert page.locator('#recent .v471-single-row:not(.v471-register-head)').count()==2
-        page.locator('[data-collector-view=today]').click()
+        page.locator('.v498-collector-nav [data-collector-view=today]').click()
         page.locator('#todaySearch').fill('1')
         page.wait_for_function("document.querySelectorAll('#todayRecords .v471-single-row:not(.v471-register-head)').length===1")
         assert page.locator('#todayRecords [data-edit-today]').count()==0

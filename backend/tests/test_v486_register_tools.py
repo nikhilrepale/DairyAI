@@ -50,6 +50,24 @@ class RegisterToolsTest(unittest.TestCase):
         self.db.commit()
         return row.id
 
+    def test_v527_home_shift_totals_scope_and_opt_in(self):
+        self.milk()
+        self.db.add(CenterCollector(dairy_id=1,center_id=1,user_id=1))
+        self.db.add(DairyCenter(id=2,dairy_id=1,name='Other',code='C2'))
+        self.db.add(Customer(id=3,dairy_id=1,center_id=2,code='3',name='Other'))
+        self.db.add(CenterFarmer(dairy_id=1,center_id=2,farmer_id=3))
+        for center,farmer,qty,key in [(1,2,7,'v527-evening'),(2,3,99,'v527-other')]:
+            self.db.add(V3MilkCollection(dairy_id=1,center_id=center,farmer_id=farmer,
+                collector_id=1,collection_date=self.day,shift='evening',milk_type='cow',
+                quantity_litres=Decimal(qty),client_request_id=key,state='RECEIVED',delivery_state='CHECK',version=1))
+        self.db.commit()
+        self.ctx.membership.role='COLLECTOR'
+        out=reg.progress(self.ctx,self.day,self.day,shift='morning',center_id=None,farmer_id=None,
+                         offset=0,limit=1,db=self.db,home_shifts=True)
+        self.assertEqual(out['shift_totals'],{'morning':{'entries':1,'litres':5.0},
+                                             'evening':{'entries':1,'litres':7.0}})
+        self.assertNotIn('shift_totals',self.progress())
+
     def test_progress_supply_and_no_milk(self):
         self.assertEqual(self.progress()['remaining'], 2)
         reg.set_supply(2, reg.SupplyIn(effective_from=self.day, status='LEFT'), self.ctx, self.db)

@@ -171,3 +171,23 @@ def test_purchase_activation_routes_notify_once_and_dashboard_has_overview(fx,mo
     assert D(dashboard['advance_summary']['outstanding'])==0
     assert dashboard['benchmark']['fat']=='3.5'
     assert dashboard['benchmark']['snf']=='8.5'
+
+
+def test_v527_current_term_and_today_are_independent_of_historical_range(fx, monkeypatch):
+    db, ctx, farmer = fx
+    monkeypatch.setattr('app.services.farmer_overview.india_today', lambda: YEND)
+    v3(db, ctx, farmer, day=date(2026,12,1), litres='10')
+    v3(db, ctx, farmer, day=YEND, litres='15')
+    other=Customer(dairy_id=ctx.dairy.id,code='99',name='Other farmer')
+    db.add(other);db.flush()
+    v3(db, ctx, other, day=YEND, litres='60')
+    db.commit()
+    fc=farmer_context(db,ctx,farmer)
+    dashboard=farmer_dashboard(fc,date(2026,12,1),date(2026,12,10),db)
+    assert D(dashboard['summary']['litres'])==10
+    assert dashboard['current_term_summary']['start']=='2026-12-21'
+    assert dashboard['current_term_summary']['end']=='2026-12-31'
+    assert D(dashboard['current_term_summary']['litres'])==15
+    assert len(dashboard['today_rows'])==1
+    assert D(dashboard['today_rows'][0]['litres'])==15
+    assert dashboard['today_rows'][0]['farmer_id']==farmer.id

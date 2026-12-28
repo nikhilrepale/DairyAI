@@ -583,7 +583,8 @@ def publish_kapat(dairy_id:int,body:KapatApproval,admin:PlatformDep,db:Session=D
     initial=pending(db,dairy_id)
     result,operations,retirement=kapat_preview(db,dairy_id,body,include_plan=True)
     if result['digest']!=body.digest:fail('Preview the current setup again',409)
-    if not body.owner_confirmed or not body.approval_note.strip():fail('Record the owner approval before publishing')
+    if not body.approval_note.strip():fail('Record the administrator approval note')
+    if not initial and not body.owner_confirmed:fail('Record the owner approval before publishing')
     migration=result.get('migration')
     if (retirement or body.replace_legacy_bonus or result.get('preserved_anamat') or (migration and (migration['counts'].get('bonus_changed') or migration['disabled_existing'] or migration['dairy_rate_changes']))) and not body.migration_changes_confirmed:
         fail('Confirm the changes from the existing farmer rules before activating',409)
@@ -605,7 +606,7 @@ def publish_kapat(dairy_id:int,body:KapatApproval,admin:PlatformDep,db:Session=D
             'chart_id':body.chart_id,'approval_note':body.approval_note.strip(),'effective_from':str(effective)}
     db.add(access)
     record_audit(db,dairy_id,admin.id,'KAPAT_PUBLISH','dairy',dairy_id,
-        {'version_id':row.id,'effective_from':str(effective),'definition':row.definition,'approval_note':row.approval_note,'migration':result.get('migration'),'retirement':result['retirement'],'replace_legacy_bonus':body.replace_legacy_bonus,'owner_confirmed':body.owner_confirmed,'setup_confirmed':bool(initial and body.setup_confirmed),'chart_id':body.chart_id})
+        {'version_id':row.id,'effective_from':str(effective),'definition':row.definition,'approval_note':row.approval_note,'migration':result.get('migration'),'retirement':result['retirement'],'replace_legacy_bonus':body.replace_legacy_bonus,'owner_confirmed':body.owner_confirmed,'initial_admin_approved':bool(initial and body.setup_confirmed),'setup_confirmed':bool(initial and body.setup_confirmed),'chart_id':body.chart_id})
     db.commit()
     return kapat_state(db,dairy_id)
 

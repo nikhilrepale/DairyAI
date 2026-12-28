@@ -628,6 +628,45 @@
 .collectorApp.has-selection .selectedFarmerHeader .farmer-identity{display:none}
 .collectorApp .v513-feed-row.v512-age-1{background:#f2f7f3;color:#496652}
 
+/* v527: compact centre overview and one consistent register hierarchy. */
+.collectorApp .v527-collector-day{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
+.collectorApp .v527-collector-day h2{margin:0;font-size:17px}
+.collectorApp .v527-collector-day .v498-sync-summary{margin:0;padding:5px 8px;border-radius:8px;min-height:0;font-size:11px}
+.collectorApp .v527-collector-day .v498-sync-summary:empty{display:none}
+.v527-collector-shifts,.v527-task-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 12px}
+.v527-collector-shifts>div{display:grid;align-content:start;gap:5px;background:#e8f2ea;border:1px solid #d7e6d9;padding:11px;border-radius:10px;min-width:0}
+.v527-collector-shifts>div>span{display:flex;align-items:center;gap:5px;font-weight:700;color:#244e38}
+.v527-collector-shifts svg{width:19px;height:19px}
+.v527-collector-shifts strong{font-size:clamp(18px,5vw,24px);color:#16563b}
+.v527-collector-shifts small{font-size:12px;color:#64796b}
+.collectorApp .v527-task{min-width:0;min-height:115px;margin:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:7px;padding:12px}
+.collectorApp .v527-task>.v498-task-icon{grid-column:1;grid-row:1;width:37px;height:37px;border-radius:9px;background:#e5f0e8;color:#175d40}
+.collectorApp .v527-task>span:nth-child(2){grid-column:1/-1;grid-row:2;gap:4px}
+.collectorApp .v527-task>span:last-child{grid-column:2;grid-row:1;align-self:center;font-size:21px}
+.collectorApp .v527-task strong{font-size:clamp(14px,3.9vw,18px);line-height:1.35}
+.collectorApp .v527-task b,.collectorApp .v527-task small{font-size:12px;overflow-wrap:anywhere}
+.collectorApp .v527-task:focus-visible,.collectorApp #collectorBack:focus-visible{outline:2px solid #287e55;outline-offset:2px}
+.collectorApp .v527-task:active{background:#eaf3ec}
+.collectorApp .v527-hub{margin:6px 0}
+.collectorApp #collectorBack{display:grid;place-items:center;min-width:44px;min-height:44px}
+.collectorApp #collectorBack[hidden]{display:none}
+.collectorApp .v492-register-back,.collectorApp.v492-day-register .v492-register-back,#collectorSaleBack,.collectorApp .backToFarmers,.collectorApp .v471-readonly [data-close-farmer]{display:none!important}
+.collectorApp .selectedFarmerHeader{min-height:0;padding:0;margin:0;justify-content:flex-end}
+.collectorApp .selectedFarmerHeader .rstatus:empty{display:none}
+.collectorApp .searchbar:has(#v525SelectedName:not([hidden])) #farmerSearch{flex:0 1 76px;width:76px;min-width:58px}
+.collectorApp :is(#recent,#csRecent) .v510-collector-head{display:none}
+.collectorApp :is(#recent,#csRecent) .v510-collector-ledger{overflow:hidden;max-height:148px;display:flex;flex-direction:column;justify-content:flex-end}
+.collectorApp :is(#recent,#csRecent) .v510-collector-row{flex-shrink:0;min-height:36px}
+.collectorApp :is(#recent,#csRecent) .v512-age-3{opacity:.48}
+.collectorApp :is(#recent,#csRecent) .v512-age-2{opacity:.76}
+html.v513-keypad-open .collectorApp :is(#recent,#csRecent) .v510-collector-ledger {max-height:94px}
+html.v513-keypad-open .collectorApp .v510-collector-row.v512-age-3{display:none}
+html.v513-keypad-open .collectorApp :is(.saveFarmer,#csSave){display:none}
+.collectorApp #directoryRows{max-height:none}
+@media(min-width:760px){.collectorApp .v527-task-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.collectorApp .v527-task{min-height:132px;padding:16px;grid-template-columns:42px minmax(0,1fr) auto;align-items:center}.collectorApp .v527-task>.v498-task-icon{grid-column:1;grid-row:1}.collectorApp .v527-task>span:nth-child(2){grid-column:2;grid-row:1}.collectorApp .v527-task>span:last-child{grid-column:3;grid-row:1}}
+.collectorApp .v512-collector-sale-sheet .v527-sale-delete{width:30px;padding:2px;text-align:center}
+.collectorApp .v527-sale-delete .v486-delete{position:static;display:inline-grid;place-items:center;width:27px;height:30px;padding:3px}
+
 /* v510 ledger rows stay aligned on small phones, even above the keypad. */
 .collectorApp .v510-collector-ledger{border:1px solid #d7e5da;border-radius:5px;overflow:hidden;min-width:0}
 .collectorApp .v510-collector-row,.collectorApp #csRecent .v510-collector-row{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(0,.9fr) minmax(0,.6fr) minmax(0,.6fr) minmax(0,1fr) minmax(0,1.3fr) 23px!important;gap:0;width:100%;align-items:stretch;padding:0;min-height:34px;border:0;border-radius:0;text-align:right;background:white;color:#234c3a;font-size:11px;font-variant-numeric:tabular-nums}

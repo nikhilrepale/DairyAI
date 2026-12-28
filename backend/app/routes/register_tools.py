@@ -125,7 +125,7 @@ def _expected(rule, shift):
 def progress(ctx: Staff, start: date, end: date, shift: Shift | None=None,
              center_id: int | None=Query(None,ge=1), farmer_id: int | None=Query(None,ge=1),
              offset: int=Query(0,ge=0), limit: int=Query(100,ge=1,le=250),
-             db: Session=Depends(get_db), projection: bool=False):
+             db: Session=Depends(get_db), projection: bool=False, home_shifts: bool=False):
     if start>end or (end-start).days>34:
         raise HTTPException(422,'Choose a maximum of 35 days')
     center=_scope(db,ctx,center_id)
@@ -213,6 +213,17 @@ def progress(ctx: Staff, start: date, end: date, shift: Shift | None=None,
     if farmer_id is not None:
         v3=v3.filter(V3MilkCollection.farmer_id==farmer_id)
         legacy=legacy.filter(ScanRow.customer_id==farmer_id)
+    shift_totals = None
+    if home_shifts and ctx.membership.role == 'COLLECTOR' and start == end and farmer_id is None and not project:
+        shift_totals = {sh: {'entries': 0, 'litres': 0.0} for sh in ('morning','evening')}
+        for query, model, shift_col, quantity in ((v3,V3MilkCollection,V3MilkCollection.shift,V3MilkCollection.quantity_litres),
+                                                 (legacy,ScanRow,ScanRow.session,ScanRow.quantity)):
+            for sh, count, litres in query.with_entities(shift_col,func.count(model.id),func.coalesce(func.sum(quantity),0)).group_by(shift_col):
+                if sh in shift_totals:
+                    shift_totals[sh]['entries'] += count
+                    shift_totals[sh]['litres'] += float(litres)
+        for total in shift_totals.values():
+            total['litres'] = round(total['litres'],3)
     if shift:
         v3=v3.filter(V3MilkCollection.shift==shift)
         legacy=legacy.filter(ScanRow.session==shift)
@@ -225,6 +236,8 @@ def progress(ctx: Staff, start: date, end: date, shift: Shift | None=None,
             'remaining':len(missing),'missing':missing[offset:offset+limit],
             'skipped_slots':skipped_slots[offset:offset+limit],
             'next_offset':offset+limit if offset+limit<max(len(missing),len(skipped_slots)) else None}
+    if shift_totals is not None:
+        result['shift_totals'] = shift_totals
     if project:
         records=[{'source':'v3','id':r.id,'farmer_id':r.farmer_id,'date':r.collection_date.isoformat(),
                   'shift':r.shift,'milk_type':r.milk_type,'center_id':r.center_id,

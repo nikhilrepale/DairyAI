@@ -739,6 +739,9 @@ async function init(){
  if(!state.token){$('#shell').hidden=true;$('#auth').hidden=false;if(window.DairyAIActivation&&await window.DairyAIActivation.check($('#auth'),'owner',authPage))return;authPage();return;}
  try{state.session=await api('/api/auth/me');}
  catch(e){
+   if(window.DairyAIActivation?.isPendingBilling(e)){
+     $('#shell').hidden=true;$('#auth').hidden=false;window.DairyAIActivation.pendingBilling($('#auth'),'owner',init,async()=>{await window.DairyAISession?.logout();state.token='';storageForget(sessionStorage,'dairyai_token');storageForget(sessionStorage,'dairyai-v3-token');authPage();});return;
+   }
    if(e.status===401||e.status===403){state.token='';storageForget(sessionStorage,'dairyai_token');storageForget(sessionStorage,'dairyai-v3-token');}
    authPage();const node=$('#ownerLoginError');if(node){node.textContent=(e.status===401||e.status===403)?
      'सत्र संपले आहे किंवा खात्यास परवानगी नाही. पुन्हा लॉगिन करा.':

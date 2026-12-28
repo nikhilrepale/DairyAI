@@ -516,3 +516,49 @@ button.v498-rate-card {width:100%;text-align:left;font:inherit;cursor:pointer}
 .v506-rate-table td.current {background:#c5e6d0;font-weight:800}
 .v506-fixed {font-size:28px;color:#174e36;font-weight:700;padding:16px 0}
 .dairyai-sheet-row strong {white-space:pre-line}
+
+/* v527: one farmer navigation header, independent term and finance summaries. */
+body[data-view="farmer"] .farmer-app {max-width:860px}
+body[data-view="farmer"] .farmer-content {touch-action:auto}
+body[data-view="farmer"] .farmer-bottom-nav {max-width:860px;grid-template-columns:repeat(4,minmax(0,1fr))!important}
+body[data-view="farmer"] .farmer-topbar {gap:9px}
+.v527-farmer-back {display:grid;place-items:center;flex:0 0 44px;min-height:44px;border:0;border-radius:10px;background:transparent;color:inherit}
+.v527-farmer-back[hidden]{display:none}
+.v527-term {margin:10px 0!important;padding:15px!important}
+.v527-term .farmer-hero-heading {flex-wrap:wrap;gap:5px;margin-bottom:10px}
+.v527-term .farmer-hero-heading small {font-size:12px;font-weight:400}
+.v527-term .v498-annual-grid strong{font-size:clamp(17px,5vw,25px)}
+body[data-view="farmer"] .farmer-shifts {margin:8px 0 0;gap:8px}
+body[data-view="farmer"] .farmer-shift {min-width:0;gap:4px;padding:12px;min-height:108px}
+.v527-rate-card {display:flex!important;align-items:center;gap:8px!important;padding:11px!important;margin:9px 0!important;min-height:58px;text-align:left}
+.v527-rate-card>span:nth-child(2){display:grid;flex:1;min-width:0;gap:3px}
+.v527-rate-card>b {flex:0 0 auto;font-size:14px;white-space:nowrap}
+.v527-card-icon{display:grid;place-items:center;flex:0 0 36px;height:36px;border-radius:9px;background:#e5f1e8;color:#206745}
+.v527-finance-grid,.v527-home-links {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:9px 0}
+.v527-finance-grid>button:only-child {grid-column:1/-1}
+.v527-finance-card {border:1px solid #dce8de;background:#fff;color:#204d38;border-radius:13px;padding:12px 10px;text-align:left;display:grid;align-content:start;gap:6px;min-width:0}
+.v527-finance-card>span {display:flex;align-items:center;gap:5px;font-size:13px;font-weight:750}
+.v527-finance-card>span>b{margin-left:auto}
+.v527-finance-card>span svg{flex-shrink:0;width:19px;height:19px}
+.v527-finance-card>strong {font-size:clamp(18px,5vw,24px);overflow-wrap:anywhere}
+.v527-finance-card>small {font-size:11px;line-height:1.45;color:#5a7063}
+.v527-finance-card .v498-annual-grid {display:grid;grid-template-columns:1fr;gap:6px}
+.v527-finance-card .v498-annual-grid>div+div{border:0;padding:0}
+.v527-finance-card .v498-annual-grid strong{font-size:16px}
+.v527-finance-card .farmer-helper{margin:0;font-size:10px}
+.v527-home-links .farmer-menu-row{margin:0!important;padding:10px!important;min-width:0;gap:5px;font-size:13px}
+.v527-home-links .farmer-menu-row span:first-child{display:flex;align-items:center;gap:5px;min-width:0}
+.v527-home-links svg{flex:0 0 20px;width:20px;height:20px}
+.v527-final-payable {display:grid;gap:4px;padding:12px 15px;background:#e5f2e9;border:1px solid #cbded1;border-radius:10px;margin:10px 0;color:#164b35}
+.v527-final-payable strong {font-size:clamp(23px,6vw,33px);font-variant-numeric:tabular-nums}
+.v527-final-payable small,.v527-final-payable span {font-size:13px;line-height:1.5}
+.v506-rate-table {max-height:min(58dvh,520px);overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;border:1px solid #d1e1d5}
+.v506-rate-table table {width:max-content;min-width:100%;table-layout:auto;border-collapse:separate;border-spacing:0}
+.v506-rate-table td,.v506-rate-table th {min-width:64px;padding:8px 9px;border-width:0 1px 1px 0}
+.v506-rate-table thead th {position:sticky;top:0;z-index:2}
+.v506-rate-table tbody th {position:sticky;left:0;z-index:1}
+.v506-rate-table thead th:first-child {left:0;z-index:3}
+.v527-advance-breakdown {margin-top:12px}
+.v527-advance-breakdown>summary {padding:10px 0;font-weight:700;cursor:pointer}
+@media(max-width:360px){.v527-home-links{grid-template-columns:1fr}.v527-rate-card{gap:5px!important}.v527-card-icon{flex-basis:29px;width:29px;height:29px}.v527-rate-card>b{font-size:12px}}
+@media(prefers-reduced-motion:reduce){.v527-finance-card,.v527-rate-card{transition:none!important}}

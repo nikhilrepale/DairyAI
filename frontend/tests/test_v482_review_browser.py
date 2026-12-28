@@ -126,8 +126,9 @@ def main():
             page.goto('http://localhost:8765/'+role+'/')
             return page
         col=open('collector')
-        col.locator('#farmerSearch').wait_for()
-        col.locator('[data-collector-view=sales]').click()
+        col.locator('#v498CollectorHome').wait_for()
+        col.locator('#v498CollectorHome [data-collector-view=sales-hub]').click()
+        col.locator('#v527SalesHub [data-collector-view=sales]').click()
         col.locator('#csBuyer').fill('Buyer')
         col.locator('#csLitres').fill('10')
         col.locator('#csFat').fill('3.5')

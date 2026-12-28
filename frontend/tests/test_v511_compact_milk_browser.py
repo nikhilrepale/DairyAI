@@ -249,7 +249,7 @@ def collector():
         p.route('http://localhost:8765/**',route)
         p.add_init_script("sessionStorage.setItem('dairyai_token','fixture');sessionStorage.setItem('dairyai-collector-token','fixture');localStorage.setItem('dairyai-install-choice-v463-collector','later');")
         p.goto('http://localhost:8765/collector/')
-        p.locator('#v498CollectorHome [data-collector-view=milk]').click()
+        p.locator('#v498CollectorHome [data-collector-view=milk-hub]').click();p.locator('#v527MilkHub [data-collector-view=milk]').click()
         p.locator('#recent .v510-collector-row:not(.v510-collector-head)').first.wait_for()
         for w in (320,360,390,412,1280):
             p.set_viewport_size({'width':w,'height':844})
@@ -263,7 +263,7 @@ def collector():
         p.wait_for_function("document.querySelectorAll('#recent .v486-delete').length===0")
         assert deleted==[540],deleted
         assert p.locator('#recent .v510-tick.sent').count()==1
-        p.locator('.v498-collector-nav [data-collector-view=home]').click();p.locator('#v498CollectorHome [data-collector-view=sales]').click()
+        p.locator('.v498-collector-nav [data-collector-view=home]').click();p.locator('#v498CollectorHome [data-collector-view=sales-hub]').click();p.locator('#v527SalesHub [data-collector-view=sales]').click()
         p.wait_for_function("document.getElementById('csBuyer').value.length>0")
         p.locator('#collectorSaleForm .v512-buyer-picker button').last.click()
         p.locator('.v512-buyer-dialog input').fill('तिसरे केंद्र')

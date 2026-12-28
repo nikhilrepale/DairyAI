@@ -12,7 +12,7 @@ function screen(dairies,selected){
   const container={innerHTML:''};
   const advanced={hidden:false};
   const staff={innerHTML:'',scrollIntoView(){}};
-  const feeTab={disabled:false};
+  const feeTab={disabled:false,click(){}};
   const button={disabled:false};
   const feedback={hidden:true,textContent:'',className:''};
   const handlers={};

@@ -120,7 +120,8 @@ def test_deduction_overrides_use_real_settlement_and_do_not_mutate_loan(fx513, m
     assert D(actual['feed_amount'])==0 and D(actual['advance_principal'])==250
     assert db.get(Advance,loan.id).outstanding==1000 and db.get(Advance,loan.id).installment==100
 
-def test_v523_invite_precheck_recovers_only_audited_initial_setup(fx513):
+@pytest.mark.parametrize("approved_by_admin", [False, True])
+def test_v523_invite_precheck_recovers_only_audited_initial_setup(fx513, approved_by_admin):
     from app.models import DairyRuleAccess, DairyKapatVersion, MilkRateChart
     from app.services.kapat import pending, require_ready
     from app.services.audit import record_audit
@@ -141,7 +142,7 @@ def test_v523_invite_precheck_recovers_only_audited_initial_setup(fx513):
     db.rollback()
     assert pending(db,1)
     record_audit(db,1,1,'KAPAT_PUBLISH','dairy',1,{'version_id':row.id,
-        'approval_note':row.approval_note,'chart_id':chart.id,'setup_confirmed':True,'owner_confirmed':True})
+        'approval_note':row.approval_note,'chart_id':chart.id,'setup_confirmed':True,'owner_confirmed':not approved_by_admin,'initial_admin_approved':approved_by_admin})
     db.commit()
     require_ready(db,1,1)
     db.commit()

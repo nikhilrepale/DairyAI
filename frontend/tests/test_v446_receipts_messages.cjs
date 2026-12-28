@@ -7,7 +7,7 @@ const source=fs.readFileSync(path.join(__dirname,'../ecosystem/app.js'),'utf8');
 function fixture(){
   const ctx=vm.createContext({DairyAIBillLayout:require('../ecosystem/bill-layout.js'),state:{seenIds:new Set(),session:{dairy:'चाचणी'},profile:{name:'दिलीप'}},currency:v=>'₹'+Number(v).toFixed(2),esc:v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')});
   const cut=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
-  vm.runInContext(cut('  const inboxRecent','  async function downloadProtectedPdf')+'\n'+cut('  function compactMetric','  function latestFinalizedFarmerBill'),ctx);
+  vm.runInContext(cut('  const inboxRecent','  async function downloadProtectedPdf')+'\n'+cut('  const marathiNumberWords','  function latestFinalizedFarmerBill'),ctx);
   return ctx;
 }
 test('V447 messages: category tabs preserve corrections and per-category unread counts',()=>{

@@ -36,8 +36,7 @@
       $('staffDairyTitle').textContent=`${data.dairy_name} · ${data.dairy_code}`;
       $('ownerCount').textContent=String(data.owners.length);$('collectorCount').textContent=String(data.collectors.length);
       fillGroup('ownerInviteRows',data.owners);fillGroup('collectorInviteRows',data.collectors);
-      const setup=$('staffSetupPending');if(setup){setup.hidden=!data.setup_pending;$('staffRepairSetup').hidden=!data.setup_repairable;const status=$('staffSetupMessage');if(status)status.textContent=data.setup_repairable?'आधीची मंजुरी सापडली. लिंक पाठवताना ती आपोआप पुनर्संचयित होईल.':'डेअरी सेटअपची अंतिम मंजुरी बाकी आहे. खरेदी दरपत्रक निवडा, नमुना बिल तपासा आणि बिलिंग सेटअप मंजूर करा.';if(data.setup_pending&&!data.setup_repairable){rootButtons();}}
-      function rootButtons(){document.querySelectorAll('#platformStaff .staff-send').forEach(b=>{b.disabled=true;b.title='कपात नियम व खरेदी दर मंजूर करा';});}
+      const setup=$('staffSetupPending');if(setup){setup.hidden=!data.setup_pending;$('staffRepairSetup').hidden=!data.setup_repairable;const status=$('staffSetupMessage');if(status)status.textContent=data.setup_repairable?'आधीची मंजुरी सापडली. लिंक पाठवताना ती पुनर्संचयित होईल.':'निमंत्रण आता पाठवू शकता. दूध नोंदी व बिलिंग सुरू करण्यासाठी प्रत्यक्ष दरपत्रक आणि सेटअप मंजूर करा.';}
     }catch(ex){if(number===seq)notice('यादी उघडता आली नाही: '+ex.message,true)}
   }
   async function editPhone(user){

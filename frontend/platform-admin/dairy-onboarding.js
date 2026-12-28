@@ -70,7 +70,7 @@
         catch(error){feedback.className='onboard-feedback bad';feedback.textContent=error.message;button.disabled=false;return;}
         try{
           await onCreated(saved.dairy?.id||selected);
-          if(saved.setup_required){document.querySelector('[data-admin-tab=rules]')?.click();show(`${successText} आधी कपात व बिलिंग सेटअप मंजूर करा.`);}else{show(`${successText} आता मालकाच्या नावापुढील “WhatsApp लिंक पाठवा” दाबा.`);document.getElementById('platformStaff')?.scrollIntoView({behavior:'smooth',block:'start'});}
+          document.querySelector('[data-admin-tab=people]')?.click();show(`${successText} आता WhatsApp लिंक पाठवा.${saved.setup_required?' दूध नोंदी सुरू करण्यापूर्वी प्रत्यक्ष दरपत्रक व बिलिंग सेटअप मंजूर करा.':''}`);document.getElementById('platformStaff')?.scrollIntoView({behavior:'smooth',block:'start'});
         }catch(error){
           // The POST committed successfully. Never encourage a duplicate POST.
           show(`${successText} यादी लोड झाली नाही; पान Refresh करा. ${error.message}`,true);

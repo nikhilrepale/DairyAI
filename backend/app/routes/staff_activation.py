@@ -144,8 +144,10 @@ def issue_staff_invite(dairy_id: int, user_id: int, actor_id: int,
                        response: Response, db: Session, required_role: str | None = None):
     response.headers['Cache-Control'] = 'no-store'
     member, user = member_for(db, dairy_id, user_id, lock=True, role=required_role)
-    from ..services.kapat import require_ready
-    require_ready(db,dairy_id,actor_id)
+    # Invitations are identity setup, not permission to post financial data.
+    from ..services.kapat import pending, onboarding_repair_evidence, repair_onboarding
+    if pending(db,dairy_id) and onboarding_repair_evidence(db,dairy_id):
+        repair_onboarding(db,dairy_id,actor_id)
     dairy = db.query(Dairy).filter_by(id=dairy_id, active=True).first()
     if not dairy:
         raise HTTPException(404, 'Dairy not found')
@@ -245,8 +247,8 @@ def activate_invite_row(body, invite, response, db):
     dairy = db.get(Dairy, invite.dairy_id)
     if not dairy or not dairy.active:
         raise HTTPException(410, 'Dairy inactive')
-    from ..services.kapat import require_ready
-    require_ready(db,dairy.id)
+    # A new staff member may redeem the one-time invitation before rates
+    # are published. Operational APIs still enforce billing readiness.
     if body.pin != body.confirm_pin:
         raise HTTPException(422, 'PIN confirmation does not match')
     if invite.role == 'OWNER' and len(body.pin) != 4:

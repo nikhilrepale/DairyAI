@@ -119,7 +119,7 @@ def onboarding_repair_evidence(db, did):
             continue
         known=(config.get('version_id')==version.id and config.get('chart_id') and
             config.get('approved_by')==version.approved_by and config.get('approval_note')==version.approval_note)
-        explicit=details.get('setup_confirmed') is True and details.get('owner_confirmed') is True and details.get('chart_id')
+        explicit=details.get('setup_confirmed') is True and (details.get('owner_confirmed') is True or details.get('initial_admin_approved') is True) and details.get('chart_id')
         chart_id=config.get('chart_id') if known else details.get('chart_id') if explicit else None
         # Older onboarding publishes did not log the chart id; only recover
         # when that dairy's unique audited setup chart matches the approval date.

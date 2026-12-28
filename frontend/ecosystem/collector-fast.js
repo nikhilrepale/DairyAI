@@ -19,6 +19,8 @@
  const qualityFmt=v=>v==null||v===''?'—':String(v).includes('.')?(String(v).replace(/0+$/,'').replace(/\.$/,'.0')):String(v)+'.0';
  const fmt=(v,places=3)=>v==null||v===''?'—':Number.isFinite(Number(v))?Number(v).toFixed(places).replace(/\.?0+$/,''):'—';
  const pageSize=7;
+ const v527Icon=name=>'<svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="/icons/ui.svg#'+name+'"/></svg>';
+ function v527Task(view,icon,label,sub,count=''){return `<button type="button" class="v498-collector-card v527-task" data-collector-view="${view}"><span class="v498-task-icon">${v527Icon(icon)}</span><span><strong>${label}</strong>${count?'<b id="v498Count-'+count+'"></b>':''}<small>${sub}</small></span><span aria-hidden="true">›</span></button>`;}
  const sample=[{id:11,code:'101',name:'गणेश पाटील',milk_category:'COW1',litres:'8.500',collection_id:11,version:1,status:'RECEIVED'},{id:12,code:'102',name:'सुनिता शिंदे',milk_category:'COW2',litres:'7.000',collection_id:12,version:1,status:'RECEIVED'},{id:13,code:'103',name:'विठ्ठल जाधव',milk_category:'BUFFALO',litres:null,collection_id:null,version:null,status:'EMPTY'},{id:14,code:'104',name:'मंगला कदम',milk_category:'COW1',litres:'6.500',collection_id:14,version:1,status:'RECEIVED'},{id:15,code:'105',name:'राहुल मोरे',milk_category:'COW2',litres:null,collection_id:null,version:null,status:'EMPTY'}];
  async function api(path,method='GET',body,signal){
    if(navigator.onLine===false)throw Object.assign(Error('इंटरनेट उपलब्ध नाही. फोनवरील नोंदी सुरक्षित आहेत.'),{offline:true});
@@ -169,15 +171,16 @@
    };
  }
  function shell(){root.innerHTML=`<div class="collectorApp">
-  <header class="mobileHead"><button type="button" id="collectorBack" aria-label="मागे">‹</button><div><strong id="collectorTitle">दूध नोंद</strong><div id="centerLabel" class="centerLabel">${esc(state.center?.name||'केंद्र')}</div></div><button type="button" id="advancedToggle" class="collectorMore" aria-label="अधिक पर्याय" aria-expanded="false">⋯</button></header>
+  <header class="mobileHead"><button type="button" id="collectorBack" aria-label="मागे">${v527Icon("back")}</button><div><strong id="collectorTitle">दूध नोंद</strong><div id="centerLabel" class="centerLabel">${esc(state.center?.name||'केंद्र')}</div></div><button type="button" id="advancedToggle" class="collectorMore" aria-label="अधिक पर्याय" aria-expanded="false">⋯</button></header>
   <main class="collectorMain">
     <section id="v498CollectorHome" class="v498-collector-home" hidden>
-      <h2 id="v498CollectorDay"></h2><small>आजचे काम</small>
-      <div class="v498-sync-summary" id="v498CollectorSync" role="status"></div>
-      ${[['milk','milk-in','दूध खरेदी','दूध नोंदवही'],['sales','truck','दूध विक्री','विक्री व सर्व नोंदी'],['feed','feed','पशुखाद्य','विक्री नोंदवही']].map(([view,icon,label,sub])=>`<button type="button" class="v498-collector-card" data-collector-view="${view}"><span class="v498-task-icon"><svg viewBox="0 0 24 24" width="27" height="27" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="/icons/ui.svg#${icon}"/></svg></span><span><strong>${label}</strong><b id="v498Count-${view}"></b><small>${sub}</small></span><span aria-hidden="true">›</span></button>`).join('')}
-      <button type="button" class="v498-collector-card v498-list-link" data-collector-view="farmers"><span><strong>शेतकरी यादी</strong></span><span aria-hidden="true">›</span></button>
+      <div class="v527-collector-day"><h2 id="v498CollectorDay"></h2><div class="v498-sync-summary" id="v498CollectorSync" role="status"></div></div>
+      <div class="v527-collector-shifts">${['morning','evening'].map(sh=>`<div><span>${v527Icon(sh==='morning'?'sun':'moon')} ${sh==='morning'?'सकाळ':'संध्याकाळ'}</span><strong id="v527Shift-${sh}">—</strong><small id="v527ShiftCount-${sh}"></small></div>`).join('')}</div>
+      <div class="v527-task-grid">${v527Task('milk-hub','milk-in','दूध खरेदी','दूध नोंदवही','milk')}${v527Task('sales-hub','milk-out','दूध विक्री','विक्री व सर्व नोंदी','sales')}${v527Task('feed','feed','पशुखाद्य विक्री','विक्री नोंदवही','feed')}${v527Task('today','register-table','सर्व नोंदी','दूध व पशुखाद्य')}${v527Task('farmers','users','शेतकरी यादी','शोधा व लिंक पाठवा')}</div>
       <small id="v498CollectorCountStatus" role="status"></small>
     </section>
+    <section id="v527MilkHub" class="v527-hub" hidden><div class="v527-task-grid">${v527Task('milk','register-pen','दूध नोंदी','नोंदवही उघडा')}${v527Task('today','register-table','सर्व नोंदी','दिनांक / शेतकरी')}</div></section>
+    <section id="v527SalesHub" class="v527-hub" hidden><div class="v527-task-grid">${v527Task('sales','register-pen','विक्री नोंदी','नोंदवही उघडा')}${v527Task('sales-history','register-table','सर्व नोंदी','टर्म / खरेदीदार')}</div></section>
     <div class="collectorTabs" role="tablist" aria-label="दैनिक काम"><button type="button" data-collector-view="milk" role="tab" class="active" aria-selected="true"><svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#milk"/></svg> <span>दूध नोंदी</span></button><button type="button" data-collector-view="feed" role="tab" aria-selected="false"><svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#feed"/></svg> <span>पशुखाद्य विक्री</span></button><button type="button" data-collector-view="today" role="tab" aria-selected="false"><svg class="dairy-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#reports"/></svg> <span>सर्व नोंदी</span><span id="pendingTabCount" aria-label="फोनवर प्रलंबित नोंदी" hidden></span></button><button type="button" data-collector-view="farmers" role="tab" aria-selected="false">शेतकरी</button><button type="button" data-collector-view="sales" role="tab" aria-selected="false">दूध विक्री</button></div>
     <div class="controls"><div class="v492-day-control"><button type="button" id="collectorPrevDay" aria-label="मागील तारीख">‹</button><label aria-label="तारीख"><input id="collectDate" type="date" value="${state.date}"></label><button type="button" id="collectorNextDay" aria-label="पुढील तारीख">›</button></div><div class="segmented"><button type="button" aria-label="सकाळ" title="सकाळ" aria-pressed="${state.shift==='morning'}" data-shift="morning" class="${state.shift==='morning'?'active':''}"><svg class="dairy-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#sun"/></svg></button><button type="button" aria-label="संध्याकाळ" title="संध्याकाळ" aria-pressed="${state.shift==='evening'}" data-shift="evening" class="${state.shift==='evening'?'active':''}"><svg class="dairy-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="/icons/ui.svg#moon"/></svg></button></div></div>
     <div id="flash" class="flash" role="status" aria-live="polite" hidden></div>
@@ -189,7 +192,7 @@
 
     </section>
     <section id="todayPanel" hidden><div class="todayHeader"><h2>सर्व नोंदी</h2><button type="button" id="todayRefresh" class="outline" aria-label="नोंदी पुन्हा लोड करा">↻</button></div>
-      <div class="todayFilters"><button type="button" id="historyByDay" class="active"><svg class="v524-filter-icon" viewBox="0 0 24 24"><use href="/icons/ui.svg#calendar"/></svg>दिनांकानुसार</button><button type="button" id="historyByFarmer"><svg class="v524-filter-icon" viewBox="0 0 24 24"><use href="/icons/ui.svg#users"/></svg>शेतकऱ्यानुसार</button></div><div id="v471FarmerHistory" hidden><div class="v471-history-range"><input id="collectorHistoryStart" type="date" aria-label="पासून"><input id="collectorHistoryEnd" type="date" aria-label="पर्यंत"></div><div class="v504-collector-identity"><input id="collectorHistoryRoll" type="search" inputmode="numeric" autocomplete="off" placeholder="रोल" enterkeyhint="search" aria-label="रोल नंबर"><b id="v504CollectorName"></b></div><div id="collectorHistoryChoices"></div><div id="v486FarmerProgress"></div><button type="button" id="collectorFarmerRegisterBack" class="outline" hidden>‹ शेतकरी निवडा</button><div id="collectorFarmerHistoryRows"></div><div id="collectorFarmerHistoryPager" class="v471-pager"></div></div><div id="v471DayHistory"><div id="v486DayProgress"></div><button id="v487OpenMilkRegister" type="button" class="outline v487-open-register">＋ नोंदवही उघडा</button><div id="todayTotals" class="todayTotals" aria-live="polite"></div>
+      <div class="todayFilters"><button type="button" id="historyByDay" class="active"><svg class="v524-filter-icon" viewBox="0 0 24 24"><use href="/icons/ui.svg#calendar"/></svg>दिनांकानुसार</button><button type="button" id="historyByFarmer"><svg class="v524-filter-icon" viewBox="0 0 24 24"><use href="/icons/ui.svg#users"/></svg>शेतकऱ्यानुसार</button></div><div id="v471FarmerHistory" hidden><div class="v471-history-range"><input id="collectorHistoryStart" type="date" aria-label="पासून"><input id="collectorHistoryEnd" type="date" aria-label="पर्यंत"></div><div class="v504-collector-identity"><input id="collectorHistoryRoll" type="search" inputmode="numeric" autocomplete="off" placeholder="रोल" enterkeyhint="search" aria-label="रोल नंबर"><b id="v504CollectorName"></b></div><div id="collectorHistoryChoices"></div><div id="v486FarmerProgress"></div><button type="button" id="collectorFarmerRegisterBack" class="outline" hidden>‹ शेतकरी निवडा</button><div id="collectorFarmerHistoryRows"></div><div id="collectorFarmerHistoryPager" class="v471-pager"></div></div><div id="v471DayHistory"><div id="v486DayProgress"></div><button id="v487OpenMilkRegister" type="button" class="outline v487-open-register">${v527Icon("register-pen")} नोंदवही उघडा</button><div id="todayTotals" class="todayTotals" aria-live="polite"></div>
       <div class="todayFilters" aria-label="व्यवहार प्रकार"><button type="button" data-today-filter="all">सर्व</button><button type="button" data-today-filter="milk" class="active">दूध</button><button type="button" data-today-filter="feed">पशुखाद्य</button></div>
       <label class="todaySearch"><span>शोधा</span><input id="todaySearch" placeholder="रोल / नाव" inputmode="search" autocomplete="off"></label>
       <div id="todayRecords" class="todayRecords"></div><div id="historyPager" class="v471-pager"></div></div>
@@ -199,7 +202,7 @@
       <div class="v492-subtabs"><button type="button" id="csQuickTab" aria-selected="true">विक्री नोंदी</button><button type="button" id="csAllTab" aria-selected="false">सर्व नोंदी</button></div>
       <div class="todayHeader"><h2>दूध विक्री / संकलन</h2><button type="button" id="collectorSaleBack" class="outline" aria-label="मागे">‹ मागे</button></div>
       <div class="v482-sale-grid v492-sale-filters" id="csDateFilters"><div class="v492-day-control"><button id="csPrevDay" type="button" aria-label="मागील तारीख">‹</button><label>तारीख<input type="date" id="csDay" form="collectorSaleForm" required value="${state.date}"></label><button id="csNextDay" type="button" aria-label="पुढील तारीख">›</button></div><label>पाळी<select id="csShift" form="collectorSaleForm"><option value="morning">सकाळ</option><option value="evening">संध्याकाळ</option></select></label><div class="v515-cs-shifts">${['morning','evening'].map(sh=>'<button type="button" data-cs-shift="'+sh+'" aria-label="'+(sh==='morning'?'सकाळ':'संध्याकाळ')+'" title="'+(sh==='morning'?'सकाळ':'संध्याकाळ')+'" aria-pressed="'+(state.shift===sh)+'"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><use href="/icons/ui.svg#'+(sh==='morning'?'sun':'moon')+'"/></svg></button>').join('')}</div></div>
-      <div id="v512CollectorSaleTerm" hidden><div class="v512-collector-term-nav"><button type="button" id="csTermPrev">‹</button><b id="csTermLabel"></b><button type="button" id="csTermNext">›</button></div><div class="v512-collector-term-modes"><button type="button" id="csTermByBuyer">खरेदीदारानुसार</button><button type="button" id="csTermByDate"><svg class="v524-filter-icon" viewBox="0 0 24 24"><use href="/icons/ui.svg#calendar"/></svg>दिनांकानुसार</button></div><label id="csTermBuyerLabel"><input id="csTermBuyer" readonly placeholder="खरेदीदार निवडा"></label></div><div id="v486CollectorSaleCount" class="v486-simple-count"></div><div id="csRecent"></div><button id="csOpenRegister" class="outline v487-open-register" type="button" hidden>＋ नोंदवही उघडा</button><form id="collectorSaleForm" autocomplete="off" class="v482-collector-sale">
+      <div id="v512CollectorSaleTerm" hidden><div class="v512-collector-term-nav"><button type="button" id="csTermPrev">‹</button><b id="csTermLabel"></b><button type="button" id="csTermNext">›</button></div><div class="v512-collector-term-modes"><button type="button" id="csTermByBuyer">खरेदीदारानुसार</button><button type="button" id="csTermByDate"><svg class="v524-filter-icon" viewBox="0 0 24 24"><use href="/icons/ui.svg#calendar"/></svg>दिनांकानुसार</button></div><label id="csTermBuyerLabel"><input id="csTermBuyer" readonly placeholder="खरेदीदार निवडा"></label></div><div id="v486CollectorSaleCount" class="v486-simple-count"></div><div id="csRecent"></div><button id="csOpenRegister" class="outline v487-open-register" type="button" hidden>${v527Icon("register-pen")} नोंदवही उघडा</button><form id="collectorSaleForm" autocomplete="off" class="v482-collector-sale">
         <label>खरेदीदार<input id="csBuyer" readonly maxlength="160" autocomplete="off" placeholder="खरेदीदार निवडा"></label><datalist id="csBuyers"></datalist>
         <label>दूध प्रकार<select id="csType"><option value="cow">गाय</option><option value="buffalo">म्हैस</option></select></label>
         <div class="v482-sale-grid v482-quality-grid"><label>लिटर<input id="csLitres" required inputmode="decimal" autocomplete="off"></label><label>FAT<input id="csFat" required inputmode="decimal" autocomplete="off"></label><label>SNF<input id="csSnf" required inputmode="decimal" autocomplete="off"></label></div>
@@ -225,14 +228,19 @@
  document.querySelectorAll('[data-collector-view]').forEach(b=>b.onclick=()=>setCollectorView(b.dataset.collectorView));
  $('#v498CollectorProfile').onclick=()=>{const host=$('#advancedTools');host.hidden=!host.hidden;$('#advancedToggle').setAttribute('aria-expanded',String(!host.hidden));if(!host.hidden)host.scrollIntoView({block:'nearest'});};
  $('#collectorBack').onclick=()=>{
-  if(state.view==='milk'&&state.v492DayRegister){if(state.active>=0){resetRoll();return;}closeDayRegister();return;}
+  if(!$('#dialog')?.hidden){closeOverlay();return;}
+  if(state.view==='milk'&&state.v492DayRegister){if(state.active>=0){if(!canDiscard())return;resetRoll();return;}closeDayRegister();return;}
   if(state.view==='today'&&state.historyMode&&state.historyFarmer){closeFarmerRegister();return;}
   if(state.view==='feed'&&v487Feed.tab!=='landing'&&!document.querySelector('.v487-feed-editor [data-save]:disabled')){if(v487Feed.tab==='quick'&&v487Feed.registerOpen){if(!v525CollectorDiscard())return;const c=v487Feed.context;v487Feed.registerOpen=false;v487Feed.context=null;if(c){v487Feed.tab=c.parent;v487Feed.mode=c.mode;v487Feed.day=c.day;v487Feed.detail=c.detail;}}else if(v487Feed.tab==='history'&&v487Feed.mode==='farmer'&&v487Feed.detail){v487Feed.detail=false;}else{v487Feed.tab='landing';v487Feed.detail=false;v487Feed.registerOpen=false;v487Feed.context=null;}void v487OpenCollectorFeed('back');return;}
   if(state.view==='sales'&&collectorSale.edit){cancelCollectorSaleEdit();return;}
-  if(state.view==='sales'&&collectorSale.registerOpen){collectorSale.registerOpen=false;paintSaleTab('back');return;}
+  if(state.view==='sales'&&collectorSale.registerOpen){if(collectorSale.request&&!confirm('प्रलंबित विनंती तपासल्याशिवाय बाहेर पडायचे?'))return;collectorSale.registerOpen=false;paintSaleTab('back');return;}
   if(document.querySelector('.v486-batch [data-save]:disabled'))return;
   if(state.returnToHistory&&state.view==='milk'){state.returnToHistory=false;setCollectorView('today','back');return;}
-  if(state.view==='milk'&&state.active>=0){resetRoll();return;}
+  if(state.view==='milk'&&state.active>=0){if(!canDiscard())return;resetRoll();return;}
+  if(state.view==='sales'&&collectorSale.request&&!confirm('प्रलंबित विनंती तपासल्याशिवाय बाहेर पडायचे?'))return;
+  const parent=state.v527Parent;
+  if((state.view==='milk'||state.view==='today')&&parent==='milk-hub'){setCollectorView('milk-hub','back');return;}
+  if(state.view==='sales'&&parent==='sales-hub'){setCollectorView('sales-hub','back');return;}
   setCollectorView('home','back');
  };
  bindCollectorSales();v486BindCollectorSales();
@@ -334,6 +342,7 @@
      if(state.cacheAvailable)store.askForDurableStorage().catch(()=>{});
      void syncAllQueues();
    }catch(e){
+     if(window.DairyAIActivation?.isPendingBilling(e)){window.DairyAIActivation.pendingBilling(root,'collector',start,async()=>{await window.DairyAISession?.logout();state.token=null;sessionStorage.removeItem('dairyai-collector-token');login();});return;}
      if(e.status===401||e.status===403){window.DairyAISession?.clear();state.token=null;sessionStorage.removeItem('dairyai-collector-token');sessionStorage.removeItem('dairyai-v312-approved-scope');login(e.status===401?'सत्र संपले. PIN टाकून पुन्हा लॉगिन करा.':e.message);return;}
      const approved=verified ? (cached && verified.user_id===cached.user_id && verified.dairy_id===cached.dairy_id)
        : (cached && store.scopeId(cached)===sessionStorage.getItem('dairyai-v312-approved-scope'));
@@ -390,36 +399,37 @@
  // Use the centre directory on every keystroke; no network search or history fetch.
  async function loadLocalSearch(append=false){
    if(!state.directory.length)return;
-   const sequence=++state.localSearchSeq;
+   const sequence=++state.localSearchSeq,scope=state.scope,key=state.date+'|'+state.shift;
    const selected=state.rows[state.active]?.id;
    if(!append)state.offlineOffset=0;
    const term=state.term.toLocaleLowerCase(),filtered=state.directory.filter(f=>matches(f,term));
    const offset=state.offlineOffset;
    const candidates=filtered.slice(offset,offset+50);
    state.offlineOffset+=candidates.length;state.cursor=state.offlineOffset<filtered.length?'local:'+state.offlineOffset:null;
-   let snapshot=[];
-   if(state.cacheAvailable&&state.scope){try{snapshot=await store.snapshots(state.scope,state.date,state.shift);await refreshLocal()}catch(error){state.storageError=error.message;}}
-   if(sequence!==state.localSearchSeq)return;
+   let snapshot=[],cacheRead=!state.cacheAvailable;
+   if(state.cacheAvailable&&state.scope){try{snapshot=await store.snapshots(state.scope,state.date,state.shift);await refreshLocal();cacheRead=true;}catch(error){state.storageError=error.message;}}
+   if(sequence!==state.localSearchSeq||scope!==state.scope||key!==state.date+'|'+state.shift)return;
    state.historySnapshots=snapshot;state.historySnapshotKey=state.date+'|'+state.shift;const byId=new Map(snapshot.map(r=>[r.id,r]));
    const progress=new Map((state.todayKey===state.date+'|'+state.shift?state.todayProgress?.farmers||[]:[]).map(f=>[f.farmer_id,f]));
    const rows=candidates.map(f=>{
-     const day=progress.get(f.id),entry=day?.entries?.find(e=>e.milk_type===(f.milk_category==='BUFFALO'?'buffalo':'cow'))||day?.entries?.[0];
+     const day=progress.get(f.id),remote=day?.entries?.find(e=>e.milk_type===(f.milk_category==='BUFFALO'?'buffalo':'cow'))||day?.entries?.[0],cached=byId.get(f.id);
+     const entry=remote&&!(cached?.collection_id===remote.id&&(Number(cached.version)>Number(remote.version)||(Number(cached.version)===Number(remote.version)&&cached.editable===false&&remote.editable!==false)))?remote:null;
      return {...f,...byId.get(f.id),...(entry?{
        collection_id:entry.id,version:entry.version,status:entry.status,litres:entry.litres,
        collector_fat:entry.collector_fat??byId.get(f.id)?.collector_fat,
        collector_snf:entry.collector_snf??byId.get(f.id)?.collector_snf,editable:entry.editable,fat:entry.fat,snf:entry.snf,rate:entry.rate,amount:entry.amount,milk_type:entry.milk_type
      }:{}),...(state.todayKey===state.date+'|'+state.shift&&state.todayProgress?.locked?{editable:false}:{})};
    });
-   if(sequence!==state.localSearchSeq)return;
+   if(sequence!==state.localSearchSeq||scope!==state.scope||key!==state.date+'|'+state.shift)return;
    const merged=overlaySaved(rows);
    state.rowsKey=state.date+'|'+state.shift;state.rows=append?[...state.rows,...merged.filter(f=>!state.rows.some(r=>r.id===f.id))]:merged;
    if(!append)state.active=state.rows.findIndex(r=>r.id===selected);
-   renderRows();
+   renderRows();return cacheRead;
  }
  async function refreshToday(force=false){
    if(!state.scope&&!demo)return;
    v486CollectorProgress();
-   const key=state.date+'|'+state.shift;
+   const key=state.date+'|'+state.shift,scope=state.scope;
    if(state.todayBusy){if(force)state.todayRefreshPending=true;return;}
    if(demo){state.todayProgress={farmers:state.directory.map(f=>({farmer_id:f.id,code:f.code,name:f.name,entries:sample.filter(r=>r.id===f.id&&r.collection_id).map(r=>({id:r.collection_id,litres:r.litres,status:r.status,version:r.version,milk_type:'cow',editable:true}))}))};state.todayKey=key;renderToday();return;}
    if(!navigator.onLine||!state.token||state.authRequired){renderToday();return;}
@@ -427,8 +437,8 @@
    state.todayBusy=true;
    try{
      const result=await api('/api/v3/collector/shift/progress?'+new URLSearchParams({collection_date:state.date,shift:state.shift}));
-     if(key!==state.date+'|'+state.shift)return;
-     state.todayProgress=result;state.todayKey=key;state.todayError='';
+     if(scope!==state.scope||key!==state.date+'|'+state.shift)return;
+     state.todayProgress=result;state.todayKey=key;state.v527ProgressScope=scope;state.todayError='';
      // Store center-scoped authoritative status and values for this date/shift.
      if(state.cacheAvailable){const directory=new Map(state.directory.map(f=>[f.id,f]));const cached=result.farmers.map(f=>{const known=directory.get(f.farmer_id)||{},e=f.entries.find(x=>x.milk_type===(known.milk_category==='BUFFALO'?'buffalo':'cow'))||f.entries[0];return {...known,id:f.farmer_id,code:f.code,name:f.name,collection_id:e?.id,version:e?.version,status:e?.status,litres:e?.litres,collector_fat:e?.collector_fat,collector_snf:e?.collector_snf,fat:e?.fat,snf:e?.snf,rate:e?.rate,amount:e?.amount,created_at:e?.created_at,milk_type:e?.milk_type,editable:!result.locked&&(!e||e.editable)};});try{await store.saveRows(state.scope,result.date,result.shift,cached);}catch(error){state.storageError=error.message;}}
      if(key===state.date+'|'+state.shift){renderToday();renderRecent();}
@@ -549,13 +559,13 @@
    const host=$('#recent');if(!host)return;
    const rows=buildTodayGroups().flatMap(g=>[...g.milk.values()].filter(e=>e.state!=='draft').map(e=>({g,e}))).sort((a,b)=>(Date.parse(b.e.created_at||'')||0)-(Date.parse(a.e.created_at||'')||0)||Number(b.e.id||0)-Number(a.e.id||0)).slice(0,4).reverse();
    host.hidden=false;
-   host.innerHTML=(rows.length?'<div class="v510-collector-ledger v511-collector-safe v518-recent"><div class="v510-collector-row v510-collector-head"><span class="v511-delete-head" aria-label="नोंद हटवा">'+DairyAIRegister486.icon('trash')+'</span><b>रोल · शेतकरी</b><span>लि.</span><span>FAT</span><span>SNF</span><span class="v511-money-head">'+v512CollectorMoneyHead()+'</span><span>✓</span></div>'+rows.map(({g,e},i)=>{
+   host.innerHTML=(rows.length?'<div class="v510-collector-ledger v511-collector-safe v518-recent">'+rows.map(({g,e},i)=>{
      const quote=e.rate==null?collectorPricing?.quote({farmer_id:g.id,collection_date:state.date,milk_type:e.milk_type,quantity:e.litres,fat:e.fat,snf:e.snf}):null;
      const deletable=e.delivery_state!=='SENT'?v486CollectorDeleteButton(g,e):'';
      return '<div class="v510-collector-row v512-age-'+(rows.length-1-i)+'" data-v510-milk="'+i+'" title="'+esc(g.name)+'"><span class="v511-recent-delete">'+deletable+'</span><button type="button" class="v511-collector-person" data-v510-milk="'+i+'" aria-label="'+esc(g.name)+'">'+esc(g.code)+' · '+esc(v510CollectorShort(g.name))+'</button><span>'+qualityFmt(e.litres)+'</span><span>'+qualityFmt(e.fat)+'</span><span>'+qualityFmt(e.snf)+'</span>'+v512CollectorMoneyPair(e.rate??quote?.rate_per_litre,e.amount??quote?.amount)+v510CollectorStatus(e)+'</div>';
    }).join('')+'</div>':'<small class="v487-empty-recent">अद्याप नोंदी नाहीत</small>');
    const scope=state.scope,day=state.date,shift=state.shift;
-   host.onclick=event=>{const b=event.target.closest('[data-v510-milk]'),item=b&&rows[Number(b.dataset.v510Milk)];if(!item||scope!==state.scope||day!==state.date||shift!==state.shift)return;const {g,e}=item;
+   host.onclick=event=>{if(event.target.closest('.v486-delete'))return;const b=event.target.closest('[data-v510-milk]'),item=b&&rows[Number(b.dataset.v510Milk)];if(!item||scope!==state.scope||day!==state.date||shift!==state.shift)return;const {g,e}=item;
     overlay('<header><strong>'+esc(g.code)+' · '+esc(g.name)+'</strong><button type="button" data-close>×</button></header><p>'+esc(qualityFmt(e.litres))+' लि. · FAT '+esc(qualityFmt(e.fat))+' · SNF '+esc(qualityFmt(e.snf))+'</p><p>दर '+(e.rate==null?'—':'₹'+Number(e.rate).toFixed(2))+' · रक्कम '+(e.amount==null?'—':'₹'+Number(e.amount).toFixed(2))+'</p>'+(e.editable&&e.state!=='review'?'<button type="button" class="saveBtn" id="v510CollectorEdit">दुरुस्ती</button>':'')+v486CollectorDeleteButton(g,e));
     $('#v510CollectorEdit')?.addEventListener('click',()=>{closeOverlay();void editFromToday(g.id,e.milk_type);});
    };
@@ -580,17 +590,25 @@
    const rows=state.directory.filter(f=>matches(f,$('#directorySearch')?.value)).sort((a,b)=>String(a.code).localeCompare(String(b.code),undefined,{numeric:true}));
    state.directoryPage=Math.min(state.directoryPage||0,Math.max(0,Math.ceil(rows.length/pageSize)-1));
    $('#farmerCount').textContent=rows.length+' शेतकरी';
-   host.innerHTML=rows.slice(state.directoryPage*pageSize,(state.directoryPage+1)*pageSize).map(f=>`<div class="v471-directory-row"><b>${esc(f.code)}</b><span><strong>${esc(f.name)}</strong><small>${esc(f.village||state.center?.name||'')}</small></span><button type="button" data-directory-share="${f.id}" aria-label="WhatsApp लिंक · ${esc(f.name)}">➤</button></div>`).join('')||'<p class="empty">शेतकरी सापडला नाही.</p>';
-   pager('#directoryPager',state.directoryPage,rows.length,p=>{state.directoryPage=p;renderDirectory()});
+   host.innerHTML=rows.map(f=>`<div class="v471-directory-row"><b>${esc(f.code)}</b><span><strong>${esc(f.name)}</strong><small>${esc(f.village||state.center?.name||'')}</small></span><button type="button" data-directory-share="${f.id}" aria-label="WhatsApp लिंक · ${esc(f.name)}">➤</button></div>`).join('')||'<p class="empty">शेतकरी सापडला नाही.</p>';
+   $('#directoryPager').innerHTML='';$('#directoryPager').hidden=true;
  }
  async function pickRoll(id=null,milkType=null){
    const matchesNow=state.directory.filter(f=>matches(f,state.term));
    const chosen=id!=null?state.directory.find(f=>f.id===id):matchesNow.length===1?matchesNow[0]:null;
    if(!chosen)return notification('योग्य रोल नंबर किंवा नाव निवडा',true);
    state.term=String(chosen.code);$('#farmerSearch').value=state.term;
-   if(navigator.onLine&&state.token&&!demo)await load();else await loadLocalSearch();
+   const scope=state.scope,key=state.date+'|'+state.shift,query=state.term;
+   const progress=state.v527ProgressScope===scope&&(state.todayKey===key||(state.todayProgress?.date===state.date&&state.todayProgress?.shift===state.shift&&Number(state.todayProgress?.center_id)===Number(state.center?.id)))?state.todayProgress:null;
+   const known=progress?.farmers?.find(f=>Number(f.farmer_id)===Number(chosen.id));
+   // Only a complete centre/shift snapshot may bypass a server read. Specific
+   // milk types and ambiguous entries retain the original authoritative lookup.
+   const trusted=state.cacheAvailable&&!!scope&&!state.authRequired&&known&&Array.isArray(known.entries)&&known.entries.length<=1&&!milkType;
+   if(trusted||!navigator.onLine||demo){++state.requestSeq;state.searchAbort?.abort();state.loading=false;const read=await loadLocalSearch();if(trusted&&!read&&navigator.onLine&&state.token&&scope===state.scope&&key===state.date+'|'+state.shift&&query===state.term)await load();}
+   else if(state.token)await load();else await loadLocalSearch();
+   if(scope!==state.scope||key!==state.date+'|'+state.shift||query!==state.term||state.view!=='milk')return;
    const found=state.rows.filter(f=>f.id===chosen.id);
-   if(!milkType&&found.length>1)return notification('दूध प्रकार निवडण्यासाठी सर्व नोंदी उघडा',true);
+   if(!milkType&&(found.length>1||known?.entries?.length>1))return notification('दूध प्रकार निवडण्यासाठी सर्व नोंदी उघडा',true);
    const i=state.rows.findIndex(f=>f.id===chosen.id&&(!milkType||(f.milk_type||(f.milk_category==='BUFFALO'?'buffalo':'cow'))===milkType));
    if(i<0)return notification('शेतकरी उपलब्ध नाही',true);
    state.active=i;state.col=1;const row=state.rows[i],pending=pendingFor(row)||state.draftMap.get(row.id);if(pending&&pending.milk_type&&row.milk_type&&pending.milk_type!==row.milk_type){row.localState='review';}renderRows();if(canEdit(row))focusGrid(i,1);
@@ -658,7 +676,7 @@
  }
  function renderRows(){
    const list=state.view==='feed'?$('#feedRows'):$('#rows');if(!list)return;
-   if(state.view==='home'){updateStats();return;}
+   if(['home','milk-hub','sales-hub'].includes(state.view)){updateStats();return;}
    if(state.view==='today'){renderToday();return;}
    if(state.view==='farmers'){renderDirectory();return;}
    if(state.view==='feed')return;
@@ -694,7 +712,7 @@
    updateTotal();updateSelected();updateStats();renderToday();if(state.active>=0)paintCollectorQuickRate(state.active);
  }
  function paintStatus(i){const node=$('#rs-'+i),row=state.rows[i];if(node&&row){const [label,kind]=localLabel(row);node.textContent=row.error?'⚠ '+row.error:label;node.title=row.error||label;node.className='rstatus '+(row.error?'err':kind);}}
- function updateSelected(){const r=state.rows[state.active];$('#selectedLabel').textContent=r?`रोल ${r.code} · ${r.name}`:'रोल निवडा';const name=$('#v525SelectedName');if(name){name.hidden=!r;name.textContent=r?.name||'';name.title=r?.name||'';}$('.collectorApp')?.classList.toggle('has-selection',!!r);document.querySelectorAll('.rrow').forEach((n,i)=>n.classList.toggle('on',Number(n.dataset.row)===state.active))}
+ function updateSelected(){const r=state.rows[state.active];$('#selectedLabel').textContent=r?`रोल ${r.code} · ${r.name}`:'रोल निवडा';const name=$('#v525SelectedName');if(name){const exact=state.directory.filter(f=>state.term&&matches(f,state.term));const chosen=r||(exact.length===1?exact[0]:null);name.hidden=!chosen;name.textContent=chosen?.name||'';name.title=chosen?.name||'';}$('.collectorApp')?.classList.toggle('has-selection',!!r);document.querySelectorAll('.rrow').forEach((n,i)=>n.classList.toggle('on',Number(n.dataset.row)===state.active))}
  function canDiscard(){return state.cacheAvailable || !state.rows.some(r=>r.dirty) || window.confirm('फोनवर जतन न झालेल्या नोंदी रद्द करायच्या?')}
  function updateOnline(){const el=$('.online');if(el&&!demo){el.textContent='DairyAI';el.classList.remove('offline');}updateStats();}
  function updateTotal(){const num=state.rows.reduce((s,r)=>s+Number(r.draft??r.litres??0),0);$('#total').textContent=`दाखवलेले: ${qualityFmt(num.toFixed(3))} L`}
@@ -955,7 +973,7 @@
  function csTerm(day){const d=new Date(day+'T12:00:00Z'),n=d.getUTCDate(),y=d.getUTCFullYear(),m=d.getUTCMonth(),first=n<=10?1:n<=20?11:21,last=n<=10?10:n<=20?20:new Date(Date.UTC(y,m+1,0)).getUTCDate();return {start:new Date(Date.UTC(y,m,first)).toISOString().slice(0,10),end:new Date(Date.UTC(y,m,last)).toISOString().slice(0,10)};}
  function csTermStep(delta){if(collectorSale.busy||collectorSale.edit)return;const range=csTerm($('#csDay').value),d=new Date((delta<0?range.start:range.end)+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+delta);const next=d.toISOString().slice(0,10);if(next>now())return;$('#csDay').value=next;paintSaleTab();void loadCollectorSales();}
  function csTermMode(mode){if(collectorSale.busy||collectorSale.edit)return;collectorSale.termMode=mode;paintSaleTab();paintCollectorTermRows();}
- function paintCollectorTermRows(){const host=$('#csRecords');if(!host||collectorSale.tab!=='all')return;const byBuyer=collectorSale.termMode!=='date',field=$('#csTermBuyer'),names=[...new Set([...collectorSale.buyers,...collectorSale.rows.map(r=>r.buyer)].filter(Boolean))];if(!field.value&&names.length)field.value=names[0];field._v512BuyerPaint?.();const rows=collectorSale.rows.filter(r=>!byBuyer||String(r.buyer||'').trim().toLowerCase()===field.value.trim().toLowerCase()).sort((a,b)=>a.dispatch_date.localeCompare(b.dispatch_date)||a.id-b.id);host.innerHTML=rows.length?'<table class="v512-collector-sale-sheet"><thead><tr><th>दि.</th><th>पाळी</th>'+(byBuyer?'':'<th>खरेदीदार</th>')+'<th>लि.</th><th>FAT</th><th>SNF</th><th>'+v512CollectorMoneyHead()+'</th><th>✓</th></tr></thead><tbody>'+rows.map(r=>'<tr tabindex="0" data-cs-term-row="'+r.id+'" class="'+(collectorSale.edit?.id===r.id?'selected':'')+'"><td>'+esc(r.dispatch_date.slice(8)+'/'+r.dispatch_date.slice(5,7))+'</td><td>'+ (r.shift==='morning'?'सका.':r.shift==='evening'?'संध्या.':'—')+'<small>'+(r.milk_type==='cow'?'गाय':r.milk_type==='buffalo'?'म्हैस':'—')+'</small></td>'+(byBuyer?'':'<td>'+esc(v510CollectorShort(r.buyer))+'</td>')+'<td>'+qualityFmt(r.litres)+'</td><td>'+qualityFmt(r.fat)+'</td><td>'+qualityFmt(r.snf)+'</td><td>'+v512CollectorMoneyPair(r.rate_per_litre,r.amount)+'</td><td>'+v510CollectorStatus(r,true)+'</td></tr>').join('')+'</tbody></table>':'<small>या टर्ममध्ये विक्री नाही</small>';host.querySelectorAll('[data-cs-term-row]').forEach(tr=>{const select=()=>{const r=rows.find(x=>Number(x.id)===Number(tr.dataset.csTermRow));if(!r||collectorSale.busy||collectorSale.edit||r.term_locked||!['PENDING','RETURNED'].includes(r.approval_status))return;editCollectorSale(r);paintCollectorTermRows();$('#collectorSaleForm').scrollIntoView({block:'nearest'});};tr.onclick=select;tr.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();select();}};});}
+ function paintCollectorTermRows(){const host=$('#csRecords');if(!host||collectorSale.tab!=='all')return;const byBuyer=collectorSale.termMode!=='date',field=$('#csTermBuyer'),names=[...new Set([...collectorSale.buyers,...collectorSale.rows.map(r=>r.buyer)].filter(Boolean))];if(!field.value&&names.length)field.value=names[0];field._v512BuyerPaint?.();const rows=collectorSale.rows.filter(r=>!byBuyer||String(r.buyer||'').trim().toLowerCase()===field.value.trim().toLowerCase()).sort((a,b)=>a.dispatch_date.localeCompare(b.dispatch_date)||a.id-b.id);host.innerHTML=rows.length?'<table class="v512-collector-sale-sheet"><thead><tr><th class="v527-sale-delete" aria-label="नोंद हटवा">'+DairyAIRegister486.icon('trash')+'</th><th>दि.</th><th>पाळी</th>'+(byBuyer?'':'<th>खरेदीदार</th>')+'<th>लि.</th><th>FAT</th><th>SNF</th><th>'+v512CollectorMoneyHead()+'</th><th>✓</th></tr></thead><tbody>'+rows.map(r=>'<tr tabindex="0" data-cs-term-row="'+r.id+'" class="'+(collectorSale.edit?.id===r.id?'selected':'')+'"><td class="v527-sale-delete">'+(['PENDING','RETURNED'].includes(r.approval_status)&&!r.term_locked&&navigator.onLine!==false?'<button type="button" class="v486-delete" data-cs-delete="'+Number(r.id)+'" aria-label="नोंद रद्द करा">'+DairyAIRegister486.icon('trash')+'</button>':'')+'</td><td>'+esc(r.dispatch_date.slice(8)+'/'+r.dispatch_date.slice(5,7))+'</td><td>'+ (r.shift==='morning'?'सका.':r.shift==='evening'?'संध्या.':'—')+'<small>'+(r.milk_type==='cow'?'गाय':r.milk_type==='buffalo'?'म्हैस':'—')+'</small></td>'+(byBuyer?'':'<td>'+esc(v510CollectorShort(r.buyer))+'</td>')+'<td>'+qualityFmt(r.litres)+'</td><td>'+qualityFmt(r.fat)+'</td><td>'+qualityFmt(r.snf)+'</td><td>'+v512CollectorMoneyPair(r.rate_per_litre,r.amount)+'</td><td>'+v510CollectorStatus(r,true)+'</td></tr>').join('')+'</tbody></table>':'<small>या टर्ममध्ये विक्री नाही</small>';host.querySelectorAll('[data-cs-term-row]').forEach(tr=>{const select=()=>{const r=rows.find(x=>Number(x.id)===Number(tr.dataset.csTermRow));if(!r||collectorSale.busy||collectorSale.edit||r.term_locked||!['PENDING','RETURNED'].includes(r.approval_status))return;editCollectorSale(r);paintCollectorTermRows();$('#collectorSaleForm').scrollIntoView({block:'nearest'});};tr.onclick=e=>{if(!e.target.closest('[data-cs-delete]'))select();};tr.onkeydown=e=>{if(e.key==='Enter'&&!e.target.closest('[data-cs-delete]')){e.preventDefault();select();}};});}
 
  const saleStateLabel=r=>r.approval_status==='APPROVED'?'मंजूर':r.approval_status==='RETURNED'?'दुरुस्तीसाठी परत':'तपासणी बाकी';
  function csBody(){
@@ -970,7 +988,7 @@
    collectorSale.termMode='buyer';
    DairyAIRegister486.buyerPicker($('#csTermBuyer'),{names:()=>[...collectorSale.buyers,...collectorSale.rows.map(r=>r.buyer)],busy:()=>collectorSale.busy||!!collectorSale.edit});$('#csTermBuyer').oninput=paintCollectorTermRows;$('#csTermPrev').onclick=()=>csTermStep(-1);$('#csTermNext').onclick=()=>csTermStep(1);$('#csTermByBuyer').onclick=()=>csTermMode('buyer');$('#csTermByDate').onclick=()=>csTermMode('date');
    $('#csQuickTab').onclick=()=>setSaleTab('quick');$('#csAllTab').onclick=()=>setSaleTab('all');
-   $('#csOpenRegister').onclick=()=>{collectorSale.registerOpen=true;paintSaleTab();$('#csBuyer').focus();};
+   $('#csOpenRegister').onclick=()=>{collectorSale.registerOpen=true;paintSaleTab('forward');$('#csBuyer').focus();};
    $('#csPrevDay').onclick=()=>stepSaleDay(-1);$('#csNextDay').onclick=()=>stepSaleDay(1);
    paintSaleTab();
    $('#collectorSaleBack').onclick=()=>{if(collectorSale.edit)cancelCollectorSaleEdit();else if(collectorSale.registerOpen){collectorSale.registerOpen=false;paintSaleTab();}else setCollectorView('home');};
@@ -978,7 +996,7 @@
    $('#csDay').max=now();$('#csDay').onchange=()=>{if(!$('#csDay').value||$('#csDay').value>now())$('#csDay').value=now();const opened=!$('#collectorSaleForm').hidden;paintSaleTab();if(opened)$('#collectorSaleForm').hidden=false;void loadCollectorSales();};
    $('#csShift').onchange=()=>{paintCollectorSaleShift();void loadCollectorSales();};document.querySelectorAll('[data-cs-shift]').forEach(b=>b.onclick=()=>{if(collectorSale.busy||collectorSale.edit)return;$('#csShift').value=b.dataset.csShift;$('#csShift').dispatchEvent(new Event('change',{bubbles:true}));});
    $('#collectorSaleForm').onsubmit=e=>{e.preventDefault();void submitCollectorSale();};
-   window.DairyAIEntryKeys?.bind($('#collectorSaleForm'),{fields:()=>['#csDay','#csShift','#csBuyer','#csType','#csLitres','#csFat','#csSnf'].map($),validate:el=>el.id==='csBuyer'?!!el.value.trim():el.reportValidity(),save:()=>$('#collectorSaleForm').requestSubmit()});
+   window.DairyAIEntryKeys?.bind($('#collectorSaleForm'),{fields:()=>['#csBuyer','#csType','#csLitres','#csFat','#csSnf'].map($),validate:el=>el.id==='csBuyer'?!!el.value.trim():el.reportValidity(),save:()=>$('#collectorSaleForm').requestSubmit()});
    for(const [id,max,next] of [['csFat',15,'csSnf'],['csSnf',20,null]]){
      const el=$('#'+id);
      el.addEventListener('blur',()=>window.DairyAIMilkDecimal?.finalize(el));
@@ -988,7 +1006,7 @@
      const recent=e.target.closest('[data-v509-recent-sale]');if(recent){const row=collectorSale.rows.find(r=>Number(r.id)===Number(recent.dataset.v509RecentSale));if(!row)return;overlay('<header><strong>'+esc(row.buyer)+'</strong><button type="button" data-close>×</button></header><p>'+esc(qualityFmt(row.litres))+' लि. · ₹'+esc(fmt(row.amount,2))+'</p>'+(['PENDING','RETURNED'].includes(row.approval_status)?'<button type="button" class="saveBtn" id="v509MilkEdit">दुरुस्ती</button><button type="button" class="outline" id="v509MilkDelete">रद्द करा</button>':''));$('#v509MilkEdit')?.addEventListener('click',()=>{closeOverlay();editCollectorSale(row);});$('#v509MilkDelete')?.addEventListener('click',()=>{closeOverlay();void deleteCollectorSale(row);});return;}
      const edit=e.target.closest('[data-cs-edit]'),del=e.target.closest('[data-cs-delete]');
      const row=collectorSale.rows.find(r=>Number(r.id)===Number((edit||del)?.dataset[edit?'csEdit':'csDelete']));if(!row||collectorSale.busy)return;
-     if(edit)editCollectorSale(row);else if(del)void deleteCollectorSale(row);
+     if(edit)editCollectorSale(row);else if(del&&confirm('ही विक्री रद्द करायची?'))void deleteCollectorSale(row);
    };
  }
  function paintCollectorSaleQuality(){const form=$('#collectorSaleForm');if(!form||form.hidden)return;const body=csBody(),issues=collectorQualityIssues({...body,purpose:'SALE'},collectorSale.edit?{chart_id:collectorSale.edit.rate_chart_id??collectorSale.edit.chart_id}:undefined);
@@ -999,12 +1017,12 @@
  function paintSaleTab(){
    const direction=arguments[0];
    paintCollectorSaleShift();paintCollectorSaleQuality();
-   const quick=collectorSale.tab==='quick',edit=!!collectorSale.edit;
+   const quick=collectorSale.tab==='quick',edit=!!collectorSale.edit,register=quick||edit||collectorSale.registerOpen;
    for(const [id,active] of [['csQuickTab',quick],['csAllTab',!quick]])$('#'+id).setAttribute('aria-selected',String(active));
-   $('#csRecent').hidden=!quick;$('#csRecords').hidden=quick;$('#v486SaleBatch').hidden=true;
-   $('#v512CollectorSaleTerm').hidden=quick;const range=csTerm($('#csDay').value);$('#csTermLabel').textContent=range.start.split('-').reverse().join('/')+' – '+range.end.split('-').reverse().join('/');$('#csTermNext').disabled=edit||range.end>=now();$('#csTermPrev').disabled=edit;$('#csTermByBuyer').classList.toggle('active',collectorSale.termMode!=='date');$('#csTermByDate').classList.toggle('active',collectorSale.termMode==='date');$('#csTermBuyerLabel').hidden=collectorSale.termMode==='date';$('#csTermBuyer').disabled=edit;$('#csTermBuyer')._v512BuyerPaint?.();
-   const form=$('#collectorSaleForm'),filters=$('#csDateFilters');if(!quick){$('#csRecords').after(form);form.after($('#csOpenRegister'));form.prepend?.(filters);}else{$('#v512CollectorSaleTerm').before(filters);$('#v486SaleBatch').before(form);}filters.hidden=!quick&&!edit&&!collectorSale.registerOpen;$('#v486CollectorSaleCount').hidden=!quick;
-   $('#csOpenRegister').hidden=quick||edit||collectorSale.registerOpen;$('#collectorSaleForm').hidden=!quick&&!edit&&!collectorSale.registerOpen;
+   $('#csRecent').hidden=!register;$('#csRecords').hidden=register;$('#v486SaleBatch').hidden=true;
+   $('#v512CollectorSaleTerm').hidden=register;const range=csTerm($('#csDay').value);$('#csTermLabel').textContent=range.start.split('-').reverse().join('/')+' – '+range.end.split('-').reverse().join('/');$('#csTermNext').disabled=edit||range.end>=now();$('#csTermPrev').disabled=edit;$('#csTermByBuyer').classList.toggle('active',collectorSale.termMode!=='date');$('#csTermByDate').classList.toggle('active',collectorSale.termMode==='date');$('#csTermBuyerLabel').hidden=collectorSale.termMode==='date';$('#csTermBuyer').disabled=edit;$('#csTermBuyer')._v512BuyerPaint?.();
+   const form=$('#collectorSaleForm'),filters=$('#csDateFilters');if(!quick){$('#csRecords').after(form);$('#csRecords').before($('#csOpenRegister'));form.prepend?.(filters);form.before($('#csRecent'));}else{$('#v512CollectorSaleTerm').before(filters);$('#v486SaleBatch').before(form);}filters.hidden=!quick&&!edit&&!collectorSale.registerOpen;$('#v486CollectorSaleCount').hidden=!register;
+   $('#csOpenRegister').hidden=register;$('#collectorSaleForm').hidden=!quick&&!edit&&!collectorSale.registerOpen;
    $('#csDay').readOnly=quick||edit;$('#csPrevDay').hidden=quick||edit;$('#csNextDay').hidden=quick||edit;
    $('#csPrevDay').disabled=edit;$('#csNextDay').disabled=edit||$('#csDay').value>=now();
    if(typeof v521CollectorMotion==='function'&&state.view==='sales')v521CollectorMotion(direction);
@@ -1035,7 +1053,7 @@
      const render=r=>`<div class="v486-row-wrap"><${['PENDING','RETURNED'].includes(r.approval_status)?'button type="button" data-cs-edit="'+Number(r.id)+'"':'div'} class="v471-single-row ${DairyAIRegister486.quality('fat',r.fat)||DairyAIRegister486.quality('snf',r.snf)?'v486-amber':''}"><strong>${esc(r.buyer)}<small class="v492-sale-state">${saleStateLabel(r)}</small></strong><span>${qualityFmt(r.litres)}</span><span>${qualityFmt(r.fat)}</span><span>${qualityFmt(r.snf)}</span><span>${fmt(r.rate_per_litre,2)}</span><b>₹${fmt(r.amount,2)}</b></${['PENDING','RETURNED'].includes(r.approval_status)?'button':'div'}>${['PENDING','RETURNED'].includes(r.approval_status)?`<button type="button" class="v486-delete" data-cs-delete="${Number(r.id)}" aria-label="नोंद रद्द करा">${DairyAIRegister486.icon('trash')}</button>`:''}</div>`;
      const heading=registerHead().replace('रोल · शेतकरी','खरेदीदार');
      if(collectorSale.tab==='all')paintCollectorTermRows();else host.innerHTML=collectorSale.rows.length?heading+collectorSale.rows.map(render).join(''):'<p>नोंदी नाहीत</p>';
-     $('#csRecent').innerHTML=(collectorSale.rows.length?'<div class="v510-collector-ledger v511-collector-safe v518-recent"><div class="v510-collector-row v510-collector-head"><span class="v511-delete-head" aria-label="नोंद हटवा">'+DairyAIRegister486.icon('trash')+'</span><b>खरेदीदार</b><span>लि.</span><span>FAT</span><span>SNF</span><span class="v511-money-head">'+v512CollectorMoneyHead()+'</span><span>✓</span></div>'+[...collectorSale.rows].sort((a,b)=>Number(b.id)-Number(a.id)).slice(0,4).reverse().map((r,i,a)=>'<div class="v509-collector-recent v509-milk-recent v510-collector-row '+'v512-age-'+(a.length-1-i)+'"><span class="v511-recent-delete">'+(['PENDING','RETURNED'].includes(r.approval_status)&&!r.term_locked&&navigator.onLine!==false?'<button type="button" class="v486-delete" data-cs-delete="'+Number(r.id)+'" aria-label="नोंद रद्द करा">'+DairyAIRegister486.icon('trash')+'</button>':'')+'</span><button type="button" class="v511-collector-person" data-v509-recent-sale="'+Number(r.id)+'" title="'+esc(r.buyer)+'">'+esc(r.buyer)+'</button><span>'+esc(qualityFmt(r.litres))+'</span><span>'+esc(qualityFmt(r.fat))+'</span><span>'+esc(qualityFmt(r.snf))+'</span>'+v512CollectorMoneyPair(r.rate_per_litre,r.amount)+v510CollectorStatus(r,true)+'</div>').join('')+'</div>':'<small>नोंदी नाहीत</small>');
+     const recentRows=collectorSale.rows.filter(r=>r.shift===shift&&String(r.dispatch_date||day)===day);$('#csRecent').innerHTML=(recentRows.length?'<div class="v510-collector-ledger v511-collector-safe v518-recent">'+[...recentRows].sort((a,b)=>Number(b.id)-Number(a.id)).slice(0,4).reverse().map((r,i,a)=>'<div class="v509-collector-recent v509-milk-recent v510-collector-row '+'v512-age-'+(a.length-1-i)+'"><span class="v511-recent-delete">'+(['PENDING','RETURNED'].includes(r.approval_status)&&!r.term_locked&&navigator.onLine!==false?'<button type="button" class="v486-delete" data-cs-delete="'+Number(r.id)+'" aria-label="नोंद रद्द करा">'+DairyAIRegister486.icon('trash')+'</button>':'')+'</span><button type="button" class="v511-collector-person" data-v509-recent-sale="'+Number(r.id)+'" title="'+esc(r.buyer)+'">'+esc(r.buyer)+'</button><span>'+esc(qualityFmt(r.litres))+'</span><span>'+esc(qualityFmt(r.fat))+'</span><span>'+esc(qualityFmt(r.snf))+'</span>'+v512CollectorMoneyPair(r.rate_per_litre,r.amount)+v510CollectorStatus(r,true)+'</div>').join('')+'</div>':'<small>नोंदी नाहीत</small>');
 
    }catch(e){if(current()){host.textContent=e.message||'नोंदी उपलब्ध नाहीत';$('#csRecent').textContent=host.textContent;}}
  }
@@ -1043,7 +1061,7 @@
    if(collectorSale.request&&!confirm('प्रलंबित विनंतीऐवजी ही नोंद उघडायची?'))return;
    collectorSale.edit=row;collectorSale.request=null;paintSaleTab();
    for(const [id,key] of [['csDay','dispatch_date'],['csShift','shift'],['csBuyer','buyer'],['csType','milk_type'],['csLitres','litres'],['csFat','fat'],['csSnf','snf']])$('#'+id).value=String(row[key]??'');
-   $('#csDay').readOnly=true;$('#csCancelEdit').hidden=false;$('#csDeleteEdit').hidden=false;$('#csSave').textContent='दुरुस्ती तपासणीसाठी जतन करा';$('#csBuyer')._v512BuyerPaint?.();$('#csLitres').focus();
+   $('#csDay').readOnly=true;$('#csCancelEdit').hidden=false;$('#csDeleteEdit').hidden=false;$('#csSave').textContent='दुरुस्ती तपासणीसाठी जतन करा';$('#csBuyer')._v512BuyerPaint?.();paintSaleTab();void loadCollectorSales();$('#csLitres').focus();
  }
  function cancelCollectorSaleEdit(){
    if(collectorSale.busy)return;
@@ -1070,10 +1088,10 @@
      for(const id of ['csLitres','csFat','csSnf'])$('#'+id).value='';
      saved=true;paintSaleTab();void loadCollectorSales();void collectorSaleBuyers();
    }catch(e){if(form.isConnected&&scope===state.scope)csMessage(e.message||'जतन झाले नाही. पुन्हा तपासा.',true);}
-   finally{collectorSale.busy=false;if(form.isConnected){controls.forEach(b=>b.disabled=false);paintSaleTab();if(saved&&!form.hidden)$('#csLitres').focus();}}
+   finally{collectorSale.busy=false;if(form.isConnected){controls.forEach(b=>b.disabled=false);paintSaleTab();if(saved&&!form.hidden)$('#csBuyer').focus();}}
  }
  async function deleteCollectorSale(row){
-   if(collectorSale.busy||!['PENDING','RETURNED'].includes(row.approval_status))return;
+   if(collectorSale.busy||row.term_locked||!['PENDING','RETURNED'].includes(row.approval_status))return;
    const scope=state.scope;collectorSale.busy=true;
    try{await api(salePath+'/'+row.id+'?expected_version='+row.version,'DELETE');if(scope===state.scope){if(collectorSale.edit?.id===row.id){collectorSale.busy=false;cancelCollectorSaleEdit();}csMessage('नोंद रद्द झाली');void loadCollectorSales();}}
    catch(e){if(scope===state.scope)csMessage(e.message,true);}finally{collectorSale.busy=false;}
@@ -1090,15 +1108,16 @@
        const node=$('#v498Count-'+view);node.textContent=counts[key]==null?'':('आज '+counts[key]+' नोंदी');
        if(view==='milk'&&data?.remaining!=null)node.textContent+=(node.textContent?' · ':'')+'बाकी '+data.remaining+(shift==='morning'?' (सकाळ)':' (संध्याकाळ)');
      }
+     for(const sh of ['morning','evening']){const item=data?.shift_totals?.[sh];$('#v527Shift-'+sh).textContent=item?qualityFmt(item.litres)+' लि.':'—';$('#v527ShiftCount-'+sh).textContent=item?item.entries+' नोंदी':'';}
      status.textContent=cached?'फोनवर जतन केलेली मोजणी':data?'':'मोजणी उपलब्ध नाही';
    }
-   if(demo){paint({today_counts:{milk:3,sales:2,feed:4},remaining:2});return;}
+   if(demo){paint({today_counts:{milk:3,sales:2,feed:4},remaining:2,shift_totals:{morning:{entries:3,litres:22},evening:{entries:2,litres:16}}});return;}
    const key='v498-home:'+scope;
    paint(null);
    try{
      if(state.cacheAvailable){const saved=await store.get('meta',key);if(saved?.data&&saved.day===day&&saved.shift===shift)paint(saved.data,true);}
      if(!navigator.onLine||!state.token||state.authRequired)return;
-     const data=await api('/api/v3/register/progress?'+new URLSearchParams({start:day,end:day,shift,limit:1}));
+     const data=await api('/api/v3/register/progress?'+new URLSearchParams({start:day,end:day,shift,limit:1,home_shifts:1}));
      paint(data);
      if(state.cacheAvailable&&scope===state.scope){
        // One reusable current-day record per scope; previous day is not claimed as today.
@@ -1107,31 +1126,37 @@
    }catch(error){if(current()&&!$('#v498Count-milk').textContent)status.textContent='मोजणी उपलब्ध नाही';}
  }
  function v521CollectorMotion(direction){
-   const view=state.view,host=$('.collectorApp'),target=$({home:'#v498CollectorHome',milk:'#milkPanel',today:'#todayPanel',feed:'#feedPanel',farmers:'#farmerPanel',sales:'#collectorSalePanel'}[view]||'#v498CollectorHome');
+   const view=state.view,host=$('.collectorApp'),target=$({home:'#v498CollectorHome','milk-hub':'#v527MilkHub','sales-hub':'#v527SalesHub',milk:'#milkPanel',today:'#todayPanel',feed:'#feedPanel',farmers:'#farmerPanel',sales:'#collectorSalePanel'}[view]||'#v498CollectorHome');
    let key=view;if(view==='feed')key+=':'+v487Feed.tab+(v487Feed.tab==='history'&&v487Feed.detail?':detail':'')+(v487Feed.registerOpen?':register':'');if(view==='sales')key+=':'+collectorSale.tab+(collectorSale.registerOpen?':register':'');if(view==='milk'&&state.v492DayRegister)key+=':register';if(view==='today'&&state.historyMode)key+=':farmer'+(state.historyFarmer?':detail':'');
    window.DairyAINavigationMotion?.enter(host,key,direction,target);
  }
  function setCollectorView(view){
    const direction=arguments[1];
-   window.DairyAIEntryKeys?.installBack(()=>$('#collectorBack')?.click(),()=>!!state.scope,()=>state.view!=='home');
+   window.DairyAIEntryKeys?.installBack(()=>$('#collectorBack')?.click(),()=>!!state.scope||demo,()=>state.view!=='home'||!$('#dialog')?.hidden);
    if(collectorSale.busy||document.querySelector('.v486-batch [data-save]:disabled,.v487-feed-editor [data-save]:disabled'))return;
    if(state.savingEntry||state.feedSaving||!canDiscard())return;
-   if(state.view==='home'&&['milk','sales'].includes(view)&&state.date===now()){state.shift=currentShift();document.querySelectorAll('[data-shift]').forEach(b=>{b.classList.toggle('active',b.dataset.shift===state.shift);b.setAttribute('aria-pressed',String(b.dataset.shift===state.shift));});if($('#csShift'))$('#csShift').value=state.shift;}
-   if(view==='feed'&&state.view!=='feed'){v487Feed.tab='landing';v487Feed.detail=false;v487Feed.registerOpen=false;v487Feed.context=null;v487Feed.day=v487FeedToday();}state.view=['home','milk','today','feed','farmers','sales'].includes(view)?view:'home';state.active=-1;
-   $('#v498CollectorHome').hidden=state.view!=='home';$('#collectorBack').hidden=state.view==='home';
-   $('.collectorTabs').hidden=!['milk','today','farmers'].includes(state.view);
+   const previous=state.view;
+   if(view==='sales-history'){collectorSale.tab='all';collectorSale.registerOpen=false;view='sales';}
+   else if(view==='sales'&&previous==='sales-hub'){collectorSale.tab='quick';collectorSale.registerOpen=false;}
+   if(previous==='milk-hub'&&['milk','today'].includes(view))state.v527Parent='milk-hub';
+   else if(previous==='sales-hub'&&view==='sales')state.v527Parent='sales-hub';
+   else if(view==='home'||view.endsWith('-hub'))state.v527Parent=null;
+   if((previous==='home'||previous==='milk-hub'||previous==='sales-hub')&&['milk','sales'].includes(view)&&state.date===now()){state.shift=currentShift();document.querySelectorAll('[data-shift]').forEach(b=>{b.classList.toggle('active',b.dataset.shift===state.shift);b.setAttribute('aria-pressed',String(b.dataset.shift===state.shift));});if($('#csShift'))$('#csShift').value=state.shift;}
+   if(view==='feed'&&state.view!=='feed'){v487Feed.tab='landing';v487Feed.detail=false;v487Feed.registerOpen=false;v487Feed.context=null;v487Feed.day=v487FeedToday();}state.view=['home','milk-hub','sales-hub','milk','today','feed','farmers','sales'].includes(view)?view:'home';state.active=-1;
+   $('#v498CollectorHome').hidden=state.view!=='home';$('#v527MilkHub').hidden=state.view!=='milk-hub';$('#v527SalesHub').hidden=state.view!=='sales-hub';$('#collectorBack').hidden=state.view==='home';
+   $('.collectorTabs').hidden=!!state.v527Parent||!['milk','today','farmers'].includes(state.view);
    $('.collectorApp')?.classList.toggle('v498-home-view',state.view==='home');
    $('.collectorApp')?.classList.remove('has-selection');
    if(state.view==='home'){state.returnToHistory=false;state.v492DayRegister=false;void v498CollectorHome();}
    document.querySelectorAll('[data-collector-view]').forEach(b=>{const active=b.dataset.collectorView===state.view;b.classList.toggle('active',active);b.setAttribute('aria-selected',String(active));});
-   $('#milkPanel').hidden=state.view!=='milk';$('#todayPanel').hidden=state.view!=='today';$('#feedPanel').hidden=state.view!=='feed';$('#farmerPanel').hidden=state.view!=='farmers';$('#collectorSalePanel').hidden=state.view!=='sales';$('.controls').hidden=['home','farmers','sales','feed'].includes(state.view)||(state.view==='today'&&state.historyMode);$('#collectorTitle').textContent={home:'मुख्यपृष्ठ',milk:'दूध खरेदी',feed:'पशुखाद्य विक्री',today:'दूध खरेदी',farmers:'शेतकरी',sales:'दूध विक्री'}[state.view];
+   $('#milkPanel').hidden=state.view!=='milk';$('#todayPanel').hidden=state.view!=='today';$('#feedPanel').hidden=state.view!=='feed';$('#farmerPanel').hidden=state.view!=='farmers';$('#collectorSalePanel').hidden=state.view!=='sales';$('.controls').hidden=['home','milk-hub','sales-hub','farmers','sales','feed'].includes(state.view)||(state.view==='today'&&state.historyMode);$('#collectorTitle').textContent={home:'मुख्यपृष्ठ','milk-hub':'दूध खरेदी','sales-hub':'दूध विक्री',milk:'दूध खरेदी',feed:'पशुखाद्य विक्री',today:'दूध खरेदी',farmers:'शेतकरी',sales:'दूध विक्री'}[state.view];
    if(state.view!=='milk')state.v492DayRegister=false;
    $('.collectorApp')?.classList.toggle('v492-day-register',state.view==='milk'&&!!state.v492DayRegister);updateCollectorDay();
    $('.collectorApp')?.classList.toggle('feed-view',state.view==='feed');$('.collectorApp')?.classList.toggle('today-view',state.view==='today');
    $('.collectorApp')?.classList.remove('show-keypad');$('.collectorApp')?.classList.toggle('sales-view',state.view==='sales');renderRows();
    if(state.view==='sales'){if(collectorSale.tab==='quick'&&!collectorSale.edit)$('#csDay').value=now();paintSaleTab(direction);void loadCollectorSales();void collectorSaleBuyers();}
    if(state.view==='feed'){void v487OpenCollectorFeed(direction);}
-   if(state.view==='milk'||state.view==='today'){v486CollectorProgress();if(state.view==='milk')void refreshToday(true);}
+   if(state.view==='milk'||state.view==='today'){v486CollectorProgress();if(state.view==='milk')void refreshToday();}
    if(state.view==='today'){historyMode(!!state.historyMode);renderToday();void refreshToday(true)}
    if(typeof v521CollectorMotion==='function')v521CollectorMotion(direction);
  }

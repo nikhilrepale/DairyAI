@@ -174,5 +174,12 @@
      main.innerHTML=card(r,'लिंक तपासा',names[r],'<p role="alert"></p><button type="button" id="d459Retry">पुन्हा प्रयत्न करा</button>');showError(main.querySelector('[role=alert]'),e);main.querySelector('#d459Retry').onclick=()=>invitation(r,invite);
    }
  }
- window.DairyAIActivation=Object.freeze({standalone,check,codeForm,pinForm,invitation,api,save,suppressCollectorInstall,collectorInstallSuppressed:()=>collectorInstallSuppressed});
+ // Authentication succeeded; this is a configuration hold, not a bad PIN.
+ function isPendingBilling(error){return error?.status===409&&String(error.message||'').includes('Dairy setup is pending');}
+ function pendingBilling(host,r,retry,signout){
+   host.innerHTML=card(r,'खाते सुरू झाले आहे','', '<p>डेअरीचे दरपत्रक व बिलिंग सेटअप मंजूर झाल्यावर नोंदी सुरू करता येतील. नवीन PIN किंवा निमंत्रण आवश्यक नाही.</p><button type="button" id="d526SetupRetry">पुन्हा तपासा</button><button type="button" id="d526SetupLogout" class="outline">बाहेर पडा</button>');
+   const b=host.querySelector('#d526SetupRetry');b.onclick=async()=>{if(b.disabled)return;b.disabled=true;try{await retry();}finally{if(b.isConnected)b.disabled=false;}};
+   host.querySelector('#d526SetupLogout').onclick=signout;
+ }
+ window.DairyAIActivation=Object.freeze({isPendingBilling,pendingBilling,standalone,check,codeForm,pinForm,invitation,api,save,suppressCollectorInstall,collectorInstallSuppressed:()=>collectorInstallSuppressed});
 })();

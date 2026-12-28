@@ -972,12 +972,22 @@ def farmer_dashboard(context: EcosystemDep, start: date, end: date, db: Session 
     from ..services.rate_notices import current_benchmark
     today = india_today()
     profile = farmer_self_profile(context, db)
+    from calendar import monthrange
+    term_start = today.replace(day=1 if today.day <= 10 else 11 if today.day <= 20 else 21)
+    term_end = today.replace(day=10 if today.day <= 10 else 20 if today.day <= 20 else monthrange(today.year, today.month)[1])
+    collections = list_collections(context=context, start=start, end=end, limit=500, cursor=None, db=db)
+    summary = farmer_summary(context, start, end, db)
+    today_rows = ([r for r in collections['rows'] if str(r['collection_date']) == str(today)]
+                  if start <= today <= end and not collections.get('next_cursor') else
+                  list_collections(context=context, start=today, end=today, limit=500, cursor=None, db=db)['rows'])
     return {
+        'current_term_summary': summary if (start, end) == (term_start, term_end) else farmer_summary(context, term_start, term_end, db),
+        'today_rows': today_rows,
         'annual': annual_summary(db, context.dairy.id, farmer_id, today.year, today=today),
         'advance_summary': advance_summary(db, context.dairy.id, farmer_id),
         'benchmark': current_benchmark(db, context.dairy.id, farmer_id, profile['milk_category'], today),
-        'collections': list_collections(context=context, start=start, end=end, limit=500, cursor=None, db=db),
-        'summary': farmer_summary(context, start, end, db),
+        'collections': collections,
+        'summary': summary,
         'profile': profile,
         'finance': finance,
         'finalized_bills': finalized_bills,
