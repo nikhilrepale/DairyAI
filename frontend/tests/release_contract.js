@@ -12,6 +12,10 @@ for(const page of pages){
   assert.ok(versions.length,page+' missing versioned assets');
   assert.ok(versions.every(v=>v===release),page+' contains mismatched asset release');
 }
+// Production startup also checks the owner HTML meta marker; catch stale meta in Node CI.
+const ownerMeta=read('frontend/index.html').match(/name="dairyai-release" content="v(\d+)(?:-|")/);
+assert.ok(ownerMeta,'Owner page missing release meta marker');
+assert.equal(ownerMeta[1],release,'Owner HTML release meta does not match runtime release');
 for(const page of pages.slice(0,3))assert.ok(read('frontend/'+page).includes('/pwa-update.js?v='+release),page+' missing PWA release marker');
 function asset(name){return new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\?v='+release+'(?=["&-])')}
 module.exports={release,asset};
