@@ -605,7 +605,7 @@ def publish_kapat(dairy_id:int,body:KapatApproval,admin:PlatformDep,db:Session=D
             'chart_id':body.chart_id,'approval_note':body.approval_note.strip(),'effective_from':str(effective)}
     db.add(access)
     record_audit(db,dairy_id,admin.id,'KAPAT_PUBLISH','dairy',dairy_id,
-        {'version_id':row.id,'effective_from':str(effective),'definition':row.definition,'approval_note':row.approval_note,'migration':result.get('migration'),'retirement':result['retirement'],'replace_legacy_bonus':body.replace_legacy_bonus})
+        {'version_id':row.id,'effective_from':str(effective),'definition':row.definition,'approval_note':row.approval_note,'migration':result.get('migration'),'retirement':result['retirement'],'replace_legacy_bonus':body.replace_legacy_bonus,'owner_confirmed':body.owner_confirmed,'setup_confirmed':bool(initial and body.setup_confirmed),'chart_id':body.chart_id})
     db.commit()
     return kapat_state(db,dairy_id)
 

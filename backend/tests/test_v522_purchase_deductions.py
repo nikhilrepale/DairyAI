@@ -119,3 +119,31 @@ def test_deduction_overrides_use_real_settlement_and_do_not_mutate_loan(fx513, m
     actual=SettlementService(db,1).customer_preview(db.get(Customer,1),DAY,end)
     assert D(actual['feed_amount'])==0 and D(actual['advance_principal'])==250
     assert db.get(Advance,loan.id).outstanding==1000 and db.get(Advance,loan.id).installment==100
+
+def test_v523_invite_precheck_recovers_only_audited_initial_setup(fx513):
+    from app.models import DairyRuleAccess, DairyKapatVersion, MilkRateChart
+    from app.services.kapat import pending, require_ready
+    from app.services.audit import record_audit
+    db=fx513
+    row=DairyKapatVersion(dairy_id=1,approved_by=1,effective_from=DAY,
+                         approval_note='Initial owner approval',definition={'enabled':[]})
+    chart=MilkRateChart(dairy_id=1,version=1,name='Purchase',milk_type='cow',
+                       purpose='PURCHASE',chart_type='FIXED_RATE',status='ACTIVE',
+                       effective_from=DAY,fixed_rate=D(40),created_by=1)
+    db.add_all([row,chart]);db.flush()
+    db.add(DairyRuleAccess(dairy_id=1,onboarding={'ready':False}))
+    db.commit()
+    record_audit(db,1,1,'KAPAT_PUBLISH','dairy',1,{'version_id':row.id,
+        'approval_note':row.approval_note,'chart_id':chart.id,'setup_confirmed':False,'owner_confirmed':True})
+    db.commit()
+    with pytest.raises(HTTPException):
+        require_ready(db,1,1)
+    db.rollback()
+    assert pending(db,1)
+    record_audit(db,1,1,'KAPAT_PUBLISH','dairy',1,{'version_id':row.id,
+        'approval_note':row.approval_note,'chart_id':chart.id,'setup_confirmed':True,'owner_confirmed':True})
+    db.commit()
+    require_ready(db,1,1)
+    db.commit()
+    assert not pending(db,1)
+    assert db.query(DairyKapatVersion).count()==1

@@ -145,7 +145,7 @@ def issue_staff_invite(dairy_id: int, user_id: int, actor_id: int,
     response.headers['Cache-Control'] = 'no-store'
     member, user = member_for(db, dairy_id, user_id, lock=True, role=required_role)
     from ..services.kapat import require_ready
-    require_ready(db,dairy_id)
+    require_ready(db,dairy_id,actor_id)
     dairy = db.query(Dairy).filter_by(id=dairy_id, active=True).first()
     if not dairy:
         raise HTTPException(404, 'Dairy not found')

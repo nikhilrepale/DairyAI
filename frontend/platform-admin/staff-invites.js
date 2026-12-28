@@ -36,7 +36,7 @@
       $('staffDairyTitle').textContent=`${data.dairy_name} · ${data.dairy_code}`;
       $('ownerCount').textContent=String(data.owners.length);$('collectorCount').textContent=String(data.collectors.length);
       fillGroup('ownerInviteRows',data.owners);fillGroup('collectorInviteRows',data.collectors);
-      const setup=$('staffSetupPending');if(setup){setup.hidden=!data.setup_pending;$('staffRepairSetup').hidden=!data.setup_repairable;if(data.setup_pending){rootButtons();}}
+      const setup=$('staffSetupPending');if(setup){setup.hidden=!data.setup_pending;$('staffRepairSetup').hidden=!data.setup_repairable;const status=$('staffSetupMessage');if(status)status.textContent=data.setup_repairable?'आधीची मंजुरी सापडली. लिंक पाठवताना ती आपोआप पुनर्संचयित होईल.':'डेअरी सेटअपची अंतिम मंजुरी बाकी आहे. खरेदी दरपत्रक निवडा, नमुना बिल तपासा आणि बिलिंग सेटअप मंजूर करा.';if(data.setup_pending&&!data.setup_repairable){rootButtons();}}
       function rootButtons(){document.querySelectorAll('#platformStaff .staff-send').forEach(b=>{b.disabled=true;b.title='कपात नियम व खरेदी दर मंजूर करा';});}
     }catch(ex){if(number===seq)notice('यादी उघडता आली नाही: '+ex.message,true)}
   }
@@ -73,7 +73,7 @@
     current=dairyId;seq++;const root=$('platformStaff');if(!root)return;
     root.innerHTML=`<div class="staff-head"><div><h2>मालक व संकलक · WhatsApp निमंत्रणे</h2><p class="hint" id="staffDairyTitle">निवडलेली डेअरी</p></div><button type="button" class="secondary" id="staffRefresh">↻ यादी ताजी करा</button></div>
       <p class="hint">नोंदणीकृत मालक किंवा संकलकासमोरचे बटण दाबा. WhatsApp लिंक उघडून फक्त नवीन PIN तयार करावा लागतो. OTP किंवा अतिरिक्त कोड नाही.</p>
-      <div id="staffSetupPending" class="hint" hidden>डेअरी सेटअपची अंतिम मंजुरी बाकी आहे. खरेदी दरपत्रक व कपात नियम तपासून मंजूर करा. <button class="secondary" id="staffOpenRules" type="button">कपात नियम उघडा</button> <button class="secondary" id="staffRepairSetup" type="button" hidden>आधीची मंजुरी पुनर्संचयित करा</button></div><div id="staffInviteNotice" class="hint" role="status" aria-live="polite" hidden></div>
+      <div id="staffSetupPending" class="hint" hidden><span id="staffSetupMessage">डेअरी सेटअपची अंतिम मंजुरी बाकी आहे.</span> <button class="secondary" id="staffOpenRules" type="button">कपात नियम उघडा</button> <button class="secondary" id="staffRepairSetup" type="button" hidden>आधीची मंजुरी पुनर्संचयित करा</button></div><div id="staffInviteNotice" class="hint" role="status" aria-live="polite" hidden></div>
       <section class="staff-group"><h3>डेअरी मालक <span class="staff-count" id="ownerCount">—</span></h3><div id="ownerInviteRows">लोड होत आहे…</div></section>
       <section class="staff-group"><h3>दूध संकलक <span class="staff-count" id="collectorCount">—</span></h3><div id="collectorInviteRows">लोड होत आहे…</div></section>
       <section id="staffShare" class="staff-share" hidden></section>`;

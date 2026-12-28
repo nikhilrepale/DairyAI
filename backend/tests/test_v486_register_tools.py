@@ -62,6 +62,23 @@ class RegisterToolsTest(unittest.TestCase):
         self.assertEqual(self.progress()['remaining'], 1)
         self.assertTrue(self.db.get(Customer, 2).active)
 
+    def test_scoped_litres_before_message_and_after_delete(self):
+        ident = self.milk()
+        current = self.progress()
+        self.assertEqual(current['entry_count'], 1)
+        self.assertEqual(current['total_litres'], 5.0)
+        self.db.add(CenterCollector(dairy_id=1,center_id=1,user_id=1))
+        self.db.commit()
+        collector=NS(dairy=NS(id=1),user=NS(id=1),membership=NS(role='COLLECTOR'))
+        scoped=reg.progress(collector,self.day,self.day,shift='morning',center_id=None,farmer_id=None,offset=0,limit=100,db=self.db)
+        self.assertEqual((scoped['entry_count'],scoped['total_litres']),(1,5.0))
+        evening = reg.progress(self.ctx, self.day, self.day, shift='evening',
+                               center_id=1, farmer_id=None, offset=0, limit=100, db=self.db)
+        self.assertEqual((evening['entry_count'], evening['total_litres']), (0, 0))
+        reg.delete_pending_milk(ident, self.ctx, expected_version=1, db=self.db)
+        self.assertEqual(self.progress()['total_litres'], 0)
+        self.assertEqual(self.db.query(V3Notification).count(), 0)
+
     def test_delete_undo_does_not_send(self):
         ident = self.milk()
         self.assertEqual(self.progress()['completed'], 1)

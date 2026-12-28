@@ -24,10 +24,10 @@ async function progress(host,options){
  const generation=(host._v486seq||0)+1;host._v486seq=generation;
  const current=()=>host.isConnected&&host._v486seq===generation;
  const params={...options.params,limit:100};
- host.classList.add('v486-progress');host.textContent='नोंदी मोजत आहे…';
+ const scopeKey=qs(params);host.classList.add('v486-progress');if(!host.children.length||host._v523ProgressScope!==scopeKey)host.textContent='नोंदी मोजत आहे…';
  try{
-  const data=await options.api('/api/v3/register/progress?'+qs(params));if(!current())return;
-  host.innerHTML='<div><span>नोंदी</span><b>'+data.today_count+'</b></div><button type="button"><span>बाकी</span><b>'+data.remaining+' ›</b></button>';
+  const data=await options.api('/api/v3/register/progress?'+qs(params));if(!current())return;host._v523ProgressScope=scopeKey;
+  host.innerHTML='<div><span>नोंदी</span><b>'+(data.entry_count??data.today_count)+'</b></div><button type="button"><span>बाकी</span><b>'+data.remaining+' ›</b></button><div><span>एकूण लि.</span><b>'+(data.total_litres==null?'—':Number(data.total_litres).toLocaleString('en-IN',{minimumFractionDigits:1,maximumFractionDigits:1}))+'</b></div>';host.classList.add('v523-progress-total');
   host.querySelector('button').onclick=()=>missing(data,params,options);
  }catch(e){if(current())host.textContent='नोंद मोजणीसाठी इंटरनेट आवश्यक';}
 }
@@ -221,10 +221,12 @@ function rankedProducts(products){
 // request is needed to choose an item. The ranking is frozen for this mounted form.
 function productChoices(select,products,say=((mr)=>mr),options={}){
  if(!select||select._v500Choices)return;select._v500Choices=true;
- const list=rankedProducts(products.filter(p=>p.active!==false)),top=list.slice(0,3),name=p=>String(p.name||p.product_name||'');
+ const name=p=>String(p.name||p.product_name||'');
  const unit=p=>say(({BAG:'गोणी',KG:'किलो',TON:'टन',LITRE:'लि.'})[p.unit]||p.unit,p.unit);
  const rate=p=>options.purchase?p.purchase_price:(p.selling_price??p.price);
  const available=p=>p.available_quantity??p.available??p.stock_quantity;
+ const allowed=p=>p.active!==false&&(!options.filter||options.filter(p))&&(!options.keyboard||options.purchase||available(p)==null||Number(available(p))>0);
+ let list=rankedProducts(products.filter(allowed)),top=list.slice(0,3);
  const host=document.createElement('div');host.className='v500-products v509-picker'+(options.keyboard?' v514-keyboard-product':'');select.insertAdjacentElement('afterend',host);select.hidden=true;select.tabIndex=-1;
  const card=(p,detail=false)=>'<button type="button" data-product="'+esc(p.id)+'" aria-pressed="false"><strong>'+esc(name(p))+'</strong>'+(detail?'<small>'+esc(rate(p)==null?'—':money(rate(p))+' / '+unit(p))+'</small>'+(available(p)!=null?'<small class="'+(p.low_stock||Number(available(p))<=0?'v509-low-stock':'')+'">'+say('साठा','Stock')+' '+esc(number(available(p))+' '+unit(p))+'</small>':''):'')+'</button>';
  host.innerHTML='<div class="v509-picker-heading"><span>'+say('पशुखाद्य','Feed')+'</span><button type="button" data-more-products aria-expanded="false" '+(list.length<=3&&!options.newProduct?'hidden':'')+'>▦ '+say('सर्व खाद्य','All products')+'</button></div><div class="v500-product-chips">'+top.map(p=>card(p)).join('')+'</div><small class="v500-product-selected" role="status"></small><dialog class="v509-catalog-dialog" aria-label="'+say('पशुखाद्य निवडा','Choose feed')+'"><div class="v509-catalog"><div class="v509-catalog-head"><strong>'+say('पशुखाद्य निवडा','Choose feed')+'</strong><button type="button" data-close-product aria-label="'+say('बंद करा','Close')+'">×</button></div><input type="search" class="v509-product-search" placeholder="'+say('नाव शोधा','Search by name')+'" aria-label="'+say('पशुखाद्य शोधा','Search feed')+'"><div class="v509-catalog-results"></div>'+(options.newProduct?'<button type="button" data-new-product class="v509-catalog-new">＋ '+say('नवीन खाद्य','New product')+'</button>':'')+'</div></dialog>';
@@ -247,14 +249,17 @@ function productChoices(select,products,say=((mr)=>mr),options={}){
  const picker=document.createElement('button');picker.type='button';picker.dataset.v513Chooser='';picker.dataset.v513Label=say('पशुखाद्य','Feed');picker._v513Select=select;
  picker.setAttribute('aria-label',say('पशुखाद्य निवडा (वर / खाली)','Choose feed (up / down)'));
  host.insertBefore(picker,host.querySelector('.v500-product-chips'));
+ const meta=document.createElement('small');meta.className='v523-product-meta';if(options.compactMeta){host.classList.add('v523-compact-product');picker.after(meta);}
  const show=()=>{const p=list.find(p=>String(p.id)===select.value),qty=p?available(p):null,pr=p?rate(p):null;const compactRate=pr==null?'—':'₹'+Number(pr).toLocaleString('en-IN',{maximumFractionDigits:1});
  picker.classList.add('v518-product-choice');
  picker.innerHTML='<span class="v518-product-name">'+esc(p?name(p):say('पशुखाद्य निवडा','Choose feed'))+' <small aria-hidden="true">↕</small></span><span class="v518-product-meta">'+(qty==null?'':('<span title="'+say('उपलब्ध साठा','Available stock')+'">'+esc(number(qty))+' '+esc(unit(p))+'</span>'))+(pr==null?'':('<b title="'+say('प्रति एकक दर','Rate per unit')+'">'+esc(compactRate)+'/'+esc(unit(p))+'</b>'))+'</span>';
+ if(options.compactMeta){const detail=picker.querySelector('.v518-product-meta');meta.replaceChildren(...detail.childNodes);detail.remove();meta.hidden=!p;}
  picker.setAttribute('aria-label',say('पशुखाद्य निवडा (वर / खाली)','Choose feed (up / down)')+(p?' · '+name(p)+' · '+say('साठा','Stock')+' '+(qty??'—')+' · '+compactRate:''));};
- select._v518UpdateProducts=fresh=>{if(!Array.isArray(fresh))return;for(const p of list){const next=fresh.find(x=>Number(x.id)===Number(p.id));if(next)Object.assign(p,next);}paint();show();};
+ select._v523RefreshCandidates=(auto=true)=>{const prev=select.value;list=rankedProducts(products.filter(allowed));top=list.slice(0,3);select.replaceChildren(new Option(say('खाद्य निवडा','Choose feed'),''),...list.map(p=>new Option(name(p),String(p.id))));select.value=list.some(p=>String(p.id)===prev)?prev:(auto?String(list[0]?.id??''):'');paint();show();if(dialog.open)filter();};
+ select._v518UpdateProducts=fresh=>{if(!Array.isArray(fresh))return;products=fresh;const prev=select.value,qty=options.quantity||select.closest('[data-v487-row]')?.querySelector('[data-field=quantity]');select._v523RefreshCandidates(!qty?.value);if(prev!==select.value)select.dispatchEvent(new Event('change',{bubbles:true}));};
  select._v513Focus=()=>{picker.focus({preventScroll:true});};
  select._v513Step=delta=>{if(select.disabled||!list.length)return;const idx=list.findIndex(p=>String(p.id)===select.value),p=list[Math.max(0,Math.min(list.length-1,idx+delta))];select.value=String(p.id);select.dispatchEvent(new Event('change',{bubbles:true}));show();};
- picker.addEventListener('click',e=>{e.stopPropagation();picker.focus();});select.addEventListener('change',show);show();
+ picker.addEventListener('click',e=>{e.stopPropagation();picker.focus();});select.addEventListener('change',show);select._v523RefreshCandidates(!(options.quantity||select.closest('[data-v487-row]')?.querySelector('[data-field=quantity]'))?.value);
  }
  select.addEventListener('change',paint);paint();
 }

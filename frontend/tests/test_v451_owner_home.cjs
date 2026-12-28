@@ -30,7 +30,7 @@ test('four clickable cards, mixed quantities, and action-only alerts',async()=>{
  assert.match(html,/data-action="v514CombinedReview"[\s\S]*?3<\/b>/);
  assert.match(html,/data-action="homeFeedStock"[\s\S]*?1<\/b>/);
  assert.match(app,/homeFeedStock:\(\)=>go\('feed',\{feedTab:'stock'\}\)/);
- assert.match(app,/page==='feed'&&options\.feedTab==='stock'\)state\.feedTab='stock'/);
+ assert.match(app,/page==='feed'&&options\.feedTab\)state\.feedTab=options\.feedTab/);
  assert.equal(h.calls.length,1);assert.doesNotMatch(html,/businessToday|Business report/);
 });
 test('zero sales is real zero and zero alerts leave no empty panel',async()=>{

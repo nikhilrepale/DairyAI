@@ -69,7 +69,7 @@ test('Cattle Feed opens independent purchase, sales and stock workspaces', () =>
   const source = read('frontend/app.js');
   assert.match(source, /feedTab:'landing'/);
   assert.match(source, /page==='feed'&&state\.page!=='feed'\)\{state\.feedTab='landing'/);
-  assert.match(source, /feedTab:el=>\{[^\n]*state\.feedTab=el\.dataset\.value/);
+  assert.match(source, /feedTab:el=>\{[^\n]*go\(\x27feed\x27,\{feedTab:next\}\)/);
   assert.match(source, /stock:'purchaseHub'/);
   assert.match(source, /\['purchaseHub',v517FeedSymbol\('purchase'\),t\('खरेदी व साठा'/);
 });

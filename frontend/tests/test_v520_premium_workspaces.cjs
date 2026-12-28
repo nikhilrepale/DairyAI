@@ -28,6 +28,7 @@ function setup(mobile=false){
   if(path.includes('/history?'))return {receipts:[card(1,'8000','2000'),card(2,'40000','30000')],total:'48000'};
   throw Error('Unexpected API '+path);
  },post:async(path,body)=>{writes.push({path,body});if(failPayment)throw Object.assign(Error('Offline'),{status:503});const id=Number(path.split('/')[4]);const x=dealers[id-1];x.paid=String(Number(x.paid)+Number(body.amount));x.balance=String(Number(x.balance)-Number(body.amount));return {id:1};}});
+ w.v523FeedRead=(path)=>w.api(path);
  // Include only actual view constructors and bindings; production storage/write logic is unchanged.
  w.eval(extract('function v517FeedSymbol(','function v517FeedRange('));
  w.eval(extract('function v520PurchaseHub(','function v509StockDetail('));
@@ -96,7 +97,7 @@ test('real feed route handlers open the hub, register, history and supplier deta
   w.eval(extract('function ownerPageBack()','async function rulesPage()'));
   const action=app.slice(app.indexOf(' feedTab:el=>'),app.indexOf('\n v509AddFeedDay:',app.indexOf(' feedTab:el=>'))).trim().replace(/,$/,'');
   w.eval('window.navigateFeed=({'+action+'}).feedTab;');
-  w.go=()=>w.feedPage();w.state.feedTab='landing';w.state.feedMode='date';await w.feedPage();
+  w.go=(_page,opt={})=>{if(opt.feedTab)w.state.feedTab=opt.feedTab;return w.feedPage(opt.motion);};w.state.feedTab='landing';w.state.feedMode='date';await w.feedPage();
   w.navigateFeed($('[data-value=purchaseHub]'));await pause();
   assert.equal(w.state.feedTab,'purchaseHub');assert.equal(doc.querySelectorAll('.v520-hub-card').length,4);
   w.navigateFeed($('.v520-hero-action'));await pause();assert.equal(w.state.feedTab,'purchaseSetup');assert.ok($('#v521PurchaseSetup'));

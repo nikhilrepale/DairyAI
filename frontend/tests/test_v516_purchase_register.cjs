@@ -27,6 +27,7 @@ const fixture=mobile=>{
    if(p.endsWith('/payments')){if(!r.payments.some(x=>x.request_key===b.request_key))r.payments.push({...b,id:r.payments.length+1});totals(r);if(failPayment){failPayment=false;throw Error('connection lost');}return JSON.parse(JSON.stringify(r));}
    throw Error('unexpected post '+p);
   }});
+ w.v523FeedRead=(path)=>w.api(path);
  w.HTMLElement.prototype.scrollIntoView=function(){};
  w.eval(asset('milk-decimal.js'));w.eval(asset('register-v486.js'));w.eval(asset('entry-keypad.js'));
  const declaration=name=>app.split(/\r?\n/).find(line=>line.startsWith('const '+name+'='));

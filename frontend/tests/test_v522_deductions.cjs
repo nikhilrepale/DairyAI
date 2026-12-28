@@ -46,3 +46,27 @@ test('v522 draft Excel: accounting columns distinguished, four arrow navigation,
   key(first,'ArrowRight');assert.equal(d.activeElement.textContent,'₹50');key(d.activeElement,'ArrowDown');assert.equal(d.activeElement.textContent,'₹60');key(d.activeElement,'Enter');assert.equal(selected,2);
  }finally{dom.window.close();}
 });
+
+for(const mobile of [true,false])test('v523 deduction grid with actual shared keypad: up/down same column, left/right same row, live totals',async()=>{
+ const dom=new JSDOM('<main id="view"></main>',{url:'https://fixture.invalid',runScripts:'outside-only',pretendToBeVisual:true});
+ const w=dom.window,d=w.document,$=s=>d.querySelector(s);
+ w.scrollBy=()=>{};w.matchMedia=()=>({matches:mobile});
+ const keys=['feed_old','feed_new','feed_recovered','feed_remaining','advance_open','advance_recovered','advance_remaining','anamat','interest','payable'];
+ const rows=[1,2,3].map(i=>({customer_id:i,code:i,name:'Farmer '+i,center_name:'Centre',feed_old:0,feed_new:100,feed_recovered:100,feed_remaining:0,advance_open:1000,advance_recovered:200,advance_remaining:800,anamat:10,interest:0,payable:700,feed_limit:null,advance_limit:null}));
+ const result=body=>{const rr=rows.map(r=>{const c=body?.changes?.find(x=>x.customer_id===r.customer_id);if(!c)return r;const feed=c.feed==null?100:Number(c.feed);return {...r,feed_recovered:feed,feed_remaining:100-feed};});return{revision:1,rows:rr,totals:Object.fromEntries(keys.map(k=>[k,rr.reduce((n,r)=>n+r[k],0)]))};};
+ Object.assign(w,{$,state:{page:'billing',billingSubview:'deductions',start:'2026-12-21',end:'2026-12-31'},settlementLoad:1,ownerOfflineScope:()=>'test',t:(_m,en)=>en,qs:o=>new URLSearchParams(o),clean:String,money:n=>'₹'+Number(n),compactTermLabel:r=>r.start,toast(){},run:f=>f(),confirm:()=>false,api:async(_path,_method,body)=>result(body)});
+ try{
+  w.eval(fs.readFileSync(require.resolve('../ecosystem/entry-keypad.js'),'utf8'));w.eval('let v522DeductionGuard=null;'+fn);
+  await w.v522DeductionPage(1,'test',w.state.start,w.state.end);
+  const cells=[...d.querySelectorAll('[data-v522-deduct]')];assert.equal(cells.length,6);assert.equal(d.querySelectorAll('thead th').length,11);
+  const press=k=>mobile?w.DairyAIEntryKeys.press(k):d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown',{key:{up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight',next:'Enter'}[k],bubbles:true,cancelable:true}));
+  cells[0].focus();assert.equal(d.querySelectorAll('.v513-entry-keypad:not([hidden])').length,mobile?1:0);
+  if(mobile){assert.equal(cells[0].inputMode,'none');assert.equal(cells[0].readOnly,true);w.DairyAIEntryKeys.press('clear');w.DairyAIEntryKeys.press('0');}
+  else{cells[0].value='0';cells[0].dispatchEvent(new w.Event('input',{bubbles:true}));}
+  press('right');assert.equal(d.activeElement,cells[1]);press('down');assert.equal(d.activeElement,cells[3]);press('left');assert.equal(d.activeElement,cells[2]);press('up');assert.equal(d.activeElement,cells[0]);press('next');assert.equal(d.activeElement,cells[2]);
+  await wait(240);
+  assert.equal($('[data-v523-deduct-total="feed_recovered"]').textContent,'₹200');
+  assert.equal($('[data-v523-deduct-total="advance_recovered"]').textContent,'₹600');
+  assert.equal($('[data-v523-deduct-total="anamat"]').textContent,'₹30');
+ }finally{dom.window.close();}
+});

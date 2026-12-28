@@ -276,3 +276,9 @@
 @media(max-width:720px){.v512-buyer-dialog{position:fixed;inset:auto 0 0;margin:0;width:100%;max-width:100%;border-radius:12px 12px 0 0;box-sizing:border-box}}
 
 .v512-buyer-picker.select-only{grid-template-columns:32px minmax(0,1fr) 32px}
+
+/* The collector and owner share the same three scoped progress values. */
+.v486-progress.v523-progress-total{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.v486-progress.v523-progress-total>*{min-width:0;padding-inline:5px}
+.v486-progress.v523-progress-total b{white-space:nowrap;font-size:clamp(.78rem,3.5vw,1rem)}
+@media(max-width:480px){.v486-progress.v523-progress-total>*{display:flex;flex-direction:column;align-items:flex-start;gap:1px}.v486-progress.v523-progress-total b{font-size:.9rem}}

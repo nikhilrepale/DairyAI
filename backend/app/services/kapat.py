@@ -104,17 +104,37 @@ def onboarding_repair_evidence(db, did):
     from ..models import AuditLog, MilkRateChart
     access = db.get(DairyRuleAccess,did)
     config = access.onboarding if access and access.onboarding else {}
-    if config.get('ready') or not config.get('version_id') or not config.get('chart_id'):
+    if config.get('ready') or not config:
         return None
-    version = db.query(DairyKapatVersion).filter_by(dairy_id=did,id=config['version_id']).first()
-    chart = db.query(MilkRateChart).filter_by(dairy_id=did,id=config['chart_id'],purpose='PURCHASE').first()
-    if not version or not chart or chart.status not in ('ACTIVE','RETIRED') or not version.approval_note.strip():
-        return None
-    if config.get('approved_by') != version.approved_by or config.get('approval_note') != version.approval_note:
-        return None
-    for event in db.query(AuditLog).filter_by(dairy_id=did,action='KAPAT_PUBLISH',entity_type='dairy',entity_id=str(did)):
-        if event.details.get('version_id') == version.id and event.details.get('approval_note') == version.approval_note and event.user_id == version.approved_by:
-            return config
+    # A previously recorded complete approval is sufficient only if the
+    # original published version, actor and chart are still verifiable.
+    events=db.query(AuditLog).filter_by(dairy_id=did,action='KAPAT_PUBLISH',
+        entity_type='dairy',entity_id=str(did)).order_by(AuditLog.id.desc()).all()
+    for event in events:
+        details=event.details or {}
+        if not details.get('version_id'):
+            continue
+        version=db.query(DairyKapatVersion).filter_by(dairy_id=did,id=details['version_id']).first()
+        if not version or not version.approval_note.strip() or event.user_id!=version.approved_by or details.get('approval_note')!=version.approval_note:
+            continue
+        known=(config.get('version_id')==version.id and config.get('chart_id') and
+            config.get('approved_by')==version.approved_by and config.get('approval_note')==version.approval_note)
+        explicit=details.get('setup_confirmed') is True and details.get('owner_confirmed') is True and details.get('chart_id')
+        chart_id=config.get('chart_id') if known else details.get('chart_id') if explicit else None
+        # Older onboarding publishes did not log the chart id; only recover
+        # when that dairy's unique audited setup chart matches the approval date.
+        if not chart_id and not config.get('version_id'):
+            setup_charts=db.query(MilkRateChart).filter_by(dairy_id=did,purpose='PURCHASE',effective_from=version.effective_from).all()
+            audited={str(a.entity_id) for a in db.query(AuditLog).filter_by(dairy_id=did,action='KAPAT_ONBOARDING_CHART',entity_type='milk_rate_chart').all() if a.user_id==event.user_id and a.id<event.id}
+            candidates=[c for c in setup_charts if str(c.id) in audited and c.status in ('ACTIVE','RETIRED')]
+            if len(candidates)==1 and not details.get('setup_confirmed') is False:
+                chart_id=candidates[0].id
+        if not chart_id:
+            continue
+        chart=db.query(MilkRateChart).filter_by(dairy_id=did,id=chart_id,purpose='PURCHASE').first()
+        if chart and chart.status in ('ACTIVE','RETIRED'):
+            return {**config,'version_id':version.id,'chart_id':chart.id,'approved_by':version.approved_by,
+                    'approval_note':version.approval_note,'effective_from':str(version.effective_from)}
     return None
 
 
@@ -133,7 +153,9 @@ def repair_onboarding(db,did,actor):
     return True
 
 
-def require_ready(db, did):
+def require_ready(db, did, actor=None):
+    if pending(db,did) and actor is not None and onboarding_repair_evidence(db,did):
+        repair_onboarding(db,did,actor)
     if pending(db,did):
         raise HTTPException(409,'Dairy setup is pending. Ask the platform administrator to approve billing configuration.')
 

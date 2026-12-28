@@ -3161,6 +3161,7 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell .v511-money .v511-rate{font-size:.84em;font-weight:500}
 #shell .v511-money .v511-amount{font-size:1em;font-weight:750}
 #shell .v518-summary input[type=date]{min-width:0;width:100%;max-width:160px;padding:4px;font-size:.82rem;min-height:34px}
+#shell .v517-feed-heading[hidden]{display:none!important}
 #shell .v517-feed-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #shell .v519-purchase-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:6px 0}
 #shell .v519-purchase-nav button{padding:7px 4px;min-width:0;white-space:normal}
@@ -3233,8 +3234,6 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell :is(.v520-hub-card,.v520-dealer-card,.v520-hero-action,.v519-receipt-card,.v509-feed-card,.v520-detail-actions button,.v519-history-mode button):focus-visible{outline:2px solid #23865b;outline-offset:2px;box-shadow:0 0 0 4px #c8e6d1}
 #shell .v520-dealer-card:focus{border-color:#26865d;box-shadow:0 0 0 3px #c7e4d0}
 @media(hover:hover){#shell :is(.v520-hub-card,.v520-dealer-card,.v519-receipt-card,.v509-feed-card):hover{border-color:#91c3a5;box-shadow:0 6px 17px #174d3320}#shell .v520-hero-action:hover{background:#fff}}
-#shell .v520-enter{animation:v520-enter .2s ease-out}
-@keyframes v520-enter{from{opacity:.72;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
 @media(min-width:1000px){
  #shell .v520-account-layout.is-open{grid-template-columns:minmax(225px,.85fr) minmax(0,1.3fr)}
  #shell .v520-account-layout.is-open .v520-dealer-cards{grid-template-columns:minmax(0,1fr)}
@@ -3273,7 +3272,7 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 @media(min-width:721px){#shell :is(#quickMilkForm,#milkSaleForm,.v510-review-filters,.v482-review-head) .v515-dayline,#shell .v515-dayline{grid-template-columns:minmax(180px,280px) 104px!important;justify-content:space-between}}
 @media(max-width:355px){#shell .v515-dayline>.v510-day-header{grid-template-columns:23px minmax(0,1fr) 23px;gap:2px}#shell .v520-hero{flex-wrap:wrap}}
 /* Respect low-motion preferences and keep focus/editing loops free of animation. */
-@media(prefers-reduced-motion:reduce){#shell .v520-enter{animation:none}#shell :is(.v520-hub-card,.v520-dealer-card,.v520-hero-action,.v519-receipt-card,.v509-feed-card,.v520-detail-actions button,.v519-history-mode button,.navbutton,.v520-dealer-filter){transition:none}}
+@media(prefers-reduced-motion:reduce){#shell :is(.v520-hub-card,.v520-dealer-card,.v520-hero-action,.v519-receipt-card,.v509-feed-card,.v520-detail-actions button,.v519-history-mode button,.navbutton,.v520-dealer-filter){transition:none}}
 
 /* v521 — four purchase destinations, compact fixed-width-safe mobile grid.
    Keep selectors scoped: the milk, feed-sale and billing registers are unchanged. */
@@ -3401,16 +3400,7 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 @media(max-width:720px){
  #shell .v499-payment-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
  #shell .v499-payment-cards .v495-card-open{min-height:96px;padding:10px}
- #shell .v522-deduction-scroll{max-height:none;overflow:visible;border:0}
- #shell .v522-deduction-table,#shell .v522-deduction-table tbody,#shell .v522-deduction-table tfoot{display:block}
- #shell .v522-deduction-table thead{display:none}
- #shell .v522-deduction-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:7px;border:1px solid #dce7df;border-radius:9px;margin-bottom:7px}
- #shell .v522-deduction-table tr[hidden]{display:none}
- #shell .v522-deduction-table tr>th{grid-column:1/-1}
- #shell .v522-deduction-table td{white-space:normal;text-align:left;padding:5px;border:0}
- #shell .v522-deduction-table td:before{content:attr(data-label);display:block;color:#586e60;font-size:11px}
- #shell .v522-deduction-table input{width:100%;text-align:left}
- #shell .v522-deduction-table tfoot{position:static}
+
 }
 #shell .v509-feed-home{width:100%;max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}
 #shell .v509-feed-card{display:flex;flex-direction:column;align-items:flex-start;position:relative;gap:8px;min-width:0}
@@ -3419,7 +3409,42 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell .v509-feed-card{display:flex!important}
 #shell .v509-feed-card>span:first-child{width:52px;flex:none}
 #shell .v522-actual{display:block;color:#597264;font-size:11px;margin-top:3px}
-@keyframes v520-enter{from{transform:translateY(4px)}to{transform:translateY(0)}}
+
+/* v523: same spreadsheet on both devices; retain the surrounding panel layout. */
+#shell .v523-deduction-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0}
+#shell .v523-deduction-totals>div{background:#e7f1e9;padding:8px;border-radius:7px;min-width:0}
+#shell .v523-deduction-totals small,#shell .v523-deduction-totals b{display:block;overflow-wrap:anywhere}
+#shell .v522-deduction-scroll{max-width:100%;max-height:65dvh;overscroll-behavior:contain}
+#shell .v522-deduction-table{min-width:1000px}
+#shell .v522-deduction-table :is(th,td){border-right:1px solid #d1dfd4;border-bottom:1px solid #d1dfd4}
+#shell .v522-deduction-table tbody th{position:sticky;left:0;background:#fff;z-index:1;white-space:normal;min-width:145px;max-width:180px}
+#shell .v522-deduction-table tbody tr:nth-child(even) th{background:#f2f7f2}
+#shell .v522-deduction-table thead th:first-child,#shell .v522-deduction-table tfoot th:first-child{position:sticky;left:0;z-index:3;background:#e2efe5}
+#shell .v522-deduction-table td.v523-deduction-edit{background:#eaf4ec}
+#shell .v522-deduction-table tr[hidden]{display:none}
+#shell .v522-deduction-table input:focus{outline:2px solid #166a49;background:#fff;outline-offset:-1px}
+#shell :is(.v504-grid-host,.v502-payment-scroll) :is(th,td){border-right:1px solid #d7e3d9;border-bottom:1px solid #d7e3d9}
+#shell .v521-register-identity{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:6px;background:transparent;padding:0}
+#shell .v521-register-identity>span{display:flex;flex-direction:column;gap:1px;background:#e7f1e9;padding:7px 9px;border-radius:7px;min-width:0}
+#shell .v521-register-identity>span b{font-size:.94rem}
+#shell #stockQuickForm .v516-choice-field{align-items:start}
+#shell #stockQuickForm .v516-choice-field>.v516-new{align-self:start;margin-top:22px;min-width:26px}
+#shell #stockQuickForm .v523-compact-product .v509-picker-heading{display:none}
+#shell #stockQuickForm .v523-compact-product{min-width:0;width:100%}
+#shell #stockQuickForm .v523-compact-product .v518-product-choice{width:100%;min-width:0;max-width:100%;padding:7px 9px}
+#shell #stockQuickForm .v523-product-meta{display:flex;gap:9px;justify-content:space-between;padding:3px 4px;color:#476957;font-size:11px;white-space:nowrap}
+#shell #stockQuickForm .v523-product-meta[hidden]{display:none}
+.v486-progress.v523-progress-total{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.v486-progress.v523-progress-total>*{min-width:0;padding-inline:6px}
+.v486-progress.v523-progress-total b{white-space:nowrap;font-size:clamp(.8rem,3.5vw,1rem)}
+@media(max-width:720px){
+ #shell .v522-deduction-table{min-width:920px;font-size:12px}
+ #shell .v522-deduction-table tbody th{min-width:115px;max-width:130px}
+ #shell .v522-deduction-table input{width:78px}
+ #shell .v523-deduction-totals>div{padding:6px}
+ #shell .v523-deduction-totals b{font-size:.86rem}
+ .v513-keypad-open #shell .v522-deduction-scroll{max-height:min(65dvh,var(--v523-sheet-room,max(112px,calc(100dvh - var(--v513-keypad-space,240px) - 200px))))}
+}
 
 /* v510 compact milk ledgers: shared column positions, no wrap on numbers. */
 #shell .v510-ledger{width:100%;min-width:0;border:1px solid #d7e5da;border-radius:6px;overflow:hidden}

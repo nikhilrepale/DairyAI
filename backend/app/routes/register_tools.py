@@ -177,8 +177,28 @@ def progress(ctx: Staff, start: date, end: date, shift: Shift | None=None,
                     else: missing.append({'farmer_id':f.id,'name':f.name,'code':f.code,
                                           'center_id':cid,'date':day.isoformat(),'shift':sh})
         day+=timedelta(days=1)
+    # Real persisted quantities, including received (not yet priced or messaged) milk.
+    # Keep the legacy today_count contract for other consumers.
+    v3=db.query(func.count(V3MilkCollection.id),func.coalesce(func.sum(V3MilkCollection.quantity_litres),0)).filter(
+        V3MilkCollection.dairy_id==did,V3MilkCollection.collection_date.between(start,end),
+        V3MilkCollection.state.in_(['RECEIVED','PRICED']))
+    legacy=db.query(func.count(ScanRow.id),func.coalesce(func.sum(ScanRow.quantity),0)).join(ScanBatch,ScanBatch.id==ScanRow.batch_id).filter(
+        ScanRow.dairy_id==did,ScanRow.collection_date.between(start,end),ScanRow.approved.is_(True),
+        ScanBatch.kind.in_(['milk','MILK_REGISTER']))
+    if center is not None:
+        v3=v3.filter(V3MilkCollection.center_id==center)
+        legacy=legacy.filter(ScanRow.customer_id.in_(db.query(CenterFarmer.farmer_id).filter_by(dairy_id=did,center_id=center)))
+    if farmer_id is not None:
+        v3=v3.filter(V3MilkCollection.farmer_id==farmer_id)
+        legacy=legacy.filter(ScanRow.customer_id==farmer_id)
+    if shift:
+        v3=v3.filter(V3MilkCollection.shift==shift)
+        legacy=legacy.filter(ScanRow.session==shift)
+    v3_count,v3_litres=v3.one()
+    old_count,old_litres=legacy.one()
     counts = _today_counts(db,ctx,center if ctx.membership.role=='COLLECTOR' else None)
     return {'today':india_today().isoformat(),'today_count':counts['milk'],'today_counts':counts,
+            'entry_count':v3_count+old_count,'total_litres':round(float(v3_litres)+float(old_litres),3),
             'expected':expected,'completed':completed,'no_milk':skipped,
             'remaining':len(missing),'missing':missing[offset:offset+limit],
             'skipped_slots':skipped_slots[offset:offset+limit],
