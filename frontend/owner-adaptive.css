@@ -3179,6 +3179,102 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 .v519-dealer-figures b{font-size:1.15rem;margin-top:3px;font-variant-numeric:tabular-nums}
 #shell #v519DealerLedger{width:100%;margin-top:12px}
 
+/* v520 Premium: only navigation, feed summaries and scoped selection states.
+   Compact register spacing, recent rows, keypad and bill layouts are untouched. */
+#shell .v520-purchase-hub{display:grid;gap:14px;min-width:0}
+#shell .v520-hero{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:24px;border-radius:16px;background:linear-gradient(115deg,#103c2e,#1c6649);color:#fff;box-shadow:0 8px 22px #164c3526}
+#shell .v520-hero::before{content:"";position:absolute;z-index:-1;width:220px;height:220px;right:16%;top:-110px;border:1px solid #ffffff26;border-radius:50%;box-shadow:0 0 0 24px #ffffff09,0 0 0 48px #ffffff06;pointer-events:none}
+#shell .v520-hero>div{min-width:0}
+#shell .v520-hero small{display:block;color:#d2eddd;font-size:.78rem}
+#shell .v520-hero strong{display:block;font-size:clamp(1.5rem,3vw,2rem);line-height:1.35;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#shell .v520-hero-action{display:flex;align-items:center;justify-content:center;gap:8px;flex:0 1 auto;min-width:0;min-height:44px;padding:10px 15px;border:1px solid #cce9d5;border-radius:10px;background:#e5f5e7;color:#124931;text-align:center;font-weight:750}
+#shell .v520-hero-action svg{flex:none;width:24px;height:24px}
+#shell .v520-hub-cards,#shell .v520-dealer-cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));min-width:0}
+#shell .v520-hub-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+#shell :is(.v520-hub-card,.v520-dealer-card){width:100%;min-width:0;min-height:0;display:flex;flex-direction:column;align-items:stretch;gap:12px;text-align:left;padding:16px;border:1px solid #dbe7dd;background:#fff;border-radius:14px;color:#214737;box-shadow:0 3px 12px #244b3210}
+#shell .v520-card-header{display:flex;gap:9px;align-items:center;min-width:0;font-size:1rem}
+#shell .v520-card-header b{flex:1;min-width:0;overflow-wrap:anywhere}
+#shell .v520-card-icon{width:38px;height:38px;display:grid;place-items:center;flex:none;border-radius:10px;background:linear-gradient(145deg,#daf0e1,#edf8ee);border:1px solid #cfe7d6;color:#1c714e}
+#shell .v520-card-icon svg{width:21px;height:21px}
+#shell .v520-chevron{font-size:1.35rem;color:#6f927f;line-height:1;flex:none}
+#shell .v520-card-value{font-size:1.35rem;font-weight:800;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#shell .v520-card-footer{display:flex;align-items:center;justify-content:space-between;gap:6px;border-top:1px solid #e6ede7;padding-top:8px;color:#506c5d;font-size:.78rem;overflow-wrap:anywhere}
+#shell .v520-card-footer b{font-variant-numeric:tabular-nums;color:#22513a;text-align:right}
+#shell .v520-account-total{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#e4f1e7;color:#235941;border-radius:9px;padding:10px 12px;margin:9px 0 12px;font-size:.86rem}
+#shell .v520-account-total b{font-size:1.05rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;text-align:right}
+#shell .v520-dealer-metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-width:0}
+#shell .v520-dealer-metrics>span{min-width:0}
+#shell .v520-dealer-metrics>span+span{padding-left:9px;border-left:1px solid #e1ebe3}
+#shell .v520-dealer-metrics small{display:block;color:#5a7063;font-size:.75rem}
+#shell .v520-dealer-metrics strong{display:block;font-size:1.12rem;line-height:1.5;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#shell .v520-paid{color:#087047}
+#shell .v520-due{color:#9a541a}
+#shell .v520-dealer-card[aria-expanded=true]{border-color:#2b8a60;background:#f1f9f2;box-shadow:0 0 0 2px #c6e3d0}
+#shell .v520-dealer-detail[hidden],#shell .v520-dealer-detail [hidden]{display:none!important}
+#shell .v520-account-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start;min-width:0}
+#shell .v520-dealer-detail{min-width:0;padding:14px;background:#fff;border:1px solid #dbe7dd;border-radius:13px;box-shadow:0 3px 12px #244b320a}
+#shell .v520-detail-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#shell .v520-detail-head h3{margin:0;color:#1e4e39;font-size:1.05rem;overflow-wrap:anywhere}
+#shell .v520-detail-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#shell .v520-detail-actions button{display:flex;align-items:center;gap:5px;min-height:40px;padding:7px 12px}
+#shell .v520-detail-actions button svg{width:18px;height:18px}
+#shell .v520-detail-actions button[aria-pressed=true]{background:#176a4b;border-color:#176a4b;color:#fff}
+#shell #v520DealerRecords .tablewrap{min-width:0;max-width:100%}
+#shell #v520DealerRecords table{width:100%;min-width:0;table-layout:fixed}
+#shell #v520DealerRecords td,#shell #v520DealerRecords th{white-space:normal;overflow-wrap:anywhere;padding:5px}
+#shell #v513DealerPayForm{display:grid;gap:8px}
+#shell .v520-dealer-filter{border:1px solid #dbe7dd;padding:8px;border-radius:10px;background:#f8fbf8;transition:border-color .14s ease,box-shadow .14s ease,background-color .14s ease}
+#shell .v520-dealer-filter>.field{margin:0}
+#shell .v520-dealer-filter:focus-within{border-color:#24875d;background:#eff9f1;box-shadow:0 0 0 3px #c7e7d2}
+#shell .v520-dealer-filter:focus-within label{color:#176a4b;font-weight:750}
+#shell .v519-history-mode button[aria-pressed=true]{box-shadow:0 1px 5px #1a513629;border-color:#a7cfb6}
+#shell .v519-receipt-card{border-radius:12px;padding:12px;box-shadow:0 2px 9px #2749320b}
+#shell :is(.v520-hub-card,.v520-dealer-card,.v520-hero-action,.v519-receipt-card,.v509-feed-card,.v520-detail-actions button,.v519-history-mode button,.navbutton){transition:background-color .16s ease,border-color .16s ease,box-shadow .16s ease,color .16s ease}
+#shell :is(.v520-hub-card,.v520-dealer-card,.v520-hero-action,.v519-receipt-card,.v509-feed-card,.v520-detail-actions button,.v519-history-mode button):focus-visible{outline:2px solid #23865b;outline-offset:2px;box-shadow:0 0 0 4px #c8e6d1}
+#shell .v520-dealer-card:focus{border-color:#26865d;box-shadow:0 0 0 3px #c7e4d0}
+@media(hover:hover){#shell :is(.v520-hub-card,.v520-dealer-card,.v519-receipt-card,.v509-feed-card):hover{border-color:#91c3a5;box-shadow:0 6px 17px #174d3320}#shell .v520-hero-action:hover{background:#fff}}
+#shell .v520-enter{animation:v520-enter .2s ease-out}
+@keyframes v520-enter{from{opacity:.72;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+@media(min-width:1000px){
+ #shell .v520-account-layout.is-open{grid-template-columns:minmax(225px,.85fr) minmax(0,1.3fr)}
+ #shell .v520-account-layout.is-open .v520-dealer-cards{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:720px){
+ #shell .v520-purchase-hub{gap:10px}
+ #shell .v520-hero{padding:13px 12px;gap:8px;border-radius:12px}
+ #shell .v520-hero-action{padding:8px;gap:4px;font-size:.8rem}
+ #shell .v520-hero-action svg{width:20px;height:20px}
+ #shell .v520-hub-cards,#shell .v520-dealer-cards{grid-template-columns:minmax(0,1fr);gap:8px}
+ #shell :is(.v520-hub-card,.v520-dealer-card){padding:11px;gap:6px;border-radius:11px}
+ #shell .v520-card-icon{width:32px;height:32px}
+ #shell .v520-card-value{font-size:1.22rem}
+ #shell .v520-card-footer{padding-top:5px}
+ #shell .v520-account-layout.is-open>.v520-dealer-cards{display:none}
+ #shell .v520-dealer-detail{padding:9px;border-radius:9px}
+ #shell .v520-account-total{padding:8px;font-size:.76rem}
+ #shell .v520-detail-head h3{font-size:1rem}
+ #shell #v520DealerRecords :is(td,th){font-size:.74rem;padding:4px 3px}
+}
+/* Explicit single-row placement overrides earlier register-specific grid rules.
+   The shift controls must never inherit the legacy three-column shift layout. */
+#shell :is(#quickMilkForm,#milkSaleForm,.v510-review-filters,.v482-review-head) .v515-dayline,
+#shell .v515-dayline{display:grid;grid-template-columns:minmax(0,1fr) 88px!important;gap:5px;align-items:center}
+#shell :is(#quickMilkForm,#milkSaleForm,.v510-review-filters,.v482-review-head) .v515-dayline>.v510-day-header,
+#shell .v515-dayline>.v510-day-header{grid-column:1!important;grid-row:1!important;display:grid;grid-template-columns:28px minmax(0,1fr) 28px;align-items:center;gap:4px;min-width:0;width:100%}
+#shell :is(#quickMilkForm,#milkSaleForm,.v510-review-filters,.v482-review-head) .v515-dayline>:is(.entry-shifts,.v515-review-shifts),
+#shell .v515-dayline>:is(.entry-shifts,.v515-review-shifts){grid-column:2!important;grid-row:1!important;display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;grid-auto-flow:column;align-items:center;min-width:0;width:100%;gap:4px;margin:0!important}
+#shell .v515-dayline .entry-shifts input[type=hidden]{display:none!important}
+#shell .v515-dayline :is(.chip,.v515-shift-button){height:36px!important;min-height:36px!important;width:100%;min-width:0!important;margin:0!important;padding:0!important;display:grid;place-items:center;border-radius:8px;border:1px solid #cbd8cf;background:#eaf1eb;box-shadow:none}
+#shell .v515-dayline :is([data-value=morning],[data-shift-value=morning]) .v515-shift-icon{color:#edb637}
+#shell .v515-dayline :is([data-value=evening],[data-shift-value=evening]){background:#39574a;color:#fff;border-color:#39574a}
+#shell .v515-dayline :is([data-value=morning],[data-shift-value=morning])[aria-pressed=true]{background:#e1f1e6;border:2px solid #237d56;box-shadow:0 0 0 1px #b9d9c3}
+#shell .v515-dayline :is([data-value=evening],[data-shift-value=evening])[aria-pressed=true]{background:#164532;border:2px solid #164532;box-shadow:0 0 0 1px #a1c9ae}
+#shell .v515-dayline .v510-day-header input{min-width:0;width:100%;padding-inline:3px}
+@media(min-width:721px){#shell :is(#quickMilkForm,#milkSaleForm,.v510-review-filters,.v482-review-head) .v515-dayline,#shell .v515-dayline{grid-template-columns:minmax(180px,280px) 104px!important;justify-content:space-between}}
+@media(max-width:355px){#shell .v515-dayline>.v510-day-header{grid-template-columns:23px minmax(0,1fr) 23px;gap:2px}#shell .v520-hero{flex-wrap:wrap}}
+/* Respect low-motion preferences and keep focus/editing loops free of animation. */
+@media(prefers-reduced-motion:reduce){#shell .v520-enter{animation:none}#shell :is(.v520-hub-card,.v520-dealer-card,.v520-hero-action,.v519-receipt-card,.v509-feed-card,.v520-detail-actions button,.v519-history-mode button,.navbutton,.v520-dealer-filter){transition:none}}
+
 /* v510 compact milk ledgers: shared column positions, no wrap on numbers. */
 #shell .v510-ledger{width:100%;min-width:0;border:1px solid #d7e5da;border-radius:6px;overflow:hidden}
 #shell .v510-ledger-row{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,1fr) minmax(0,1.45fr) minmax(22px,.45fr);align-items:stretch;gap:0;width:100%;border:0;border-radius:0;padding:0;text-align:right;background:white;color:#234c3a;font-size:12px;min-height:38px;line-height:1.25}

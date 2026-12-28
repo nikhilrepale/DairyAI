@@ -93,7 +93,8 @@ def main():
             page.locator('#v500FeedHistoryBack').click()
             page.locator('.v509-feed-header [data-value=sales]').click()
             page.locator('.v509-feed-header [data-value=landing]').click()
-            page.locator('.v509-feed-card[data-value=purchase]').click()
+            page.locator('.v509-feed-card[data-value=purchaseHub]').click()
+            page.locator('.v520-hero-action[data-value=purchase]').click()
             page.locator('#stockQuickForm .v500-product-chips').wait_for()
             assert page.locator('#stockQuickForm .v500-product-chips [data-product]').all_text_contents()==['High','Medium','Common']
             page.evaluate("async()=>{await go('milkSales');saleUI.day='2026-12-25';await milkSaleCheck()}")

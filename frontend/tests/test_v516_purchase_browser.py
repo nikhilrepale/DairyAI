@@ -35,7 +35,7 @@ def exercise(browser, mobile):
     def route(r):
         path = urlsplit(r.request.url).path
         if path.endswith("/version"):
-            return r.fulfill(json={"release": "519", "pwa_release": "519", "schema_ready": True})
+            return r.fulfill(json={"release": "520", "pwa_release": "520", "schema_ready": True})
         if path == "/api/feed/products":
             return r.fulfill(json=PRODUCTS)
         if path.endswith("/purchase-register/calendar"):
@@ -74,7 +74,7 @@ def exercise(browser, mobile):
         output = os.getenv("DAIRYAI_SCREENSHOTS")
         if output:
             Path(output).mkdir(parents=True, exist_ok=True)
-            page.screenshot(path=str(Path(output)/f"v519-{stage}-{'mobile' if mobile else 'laptop'}.png"))
+            page.screenshot(path=str(Path(output)/f"v520-{stage}-{'mobile' if mobile else 'laptop'}.png"))
 
     def key(name):
         if mobile:
@@ -89,7 +89,8 @@ def exercise(browser, mobile):
           localStorage.setItem('dairyai-install-choice-v463-owner','later');""")
         page.goto("http://localhost:8765/owner/")
         page.locator('.v451-home-card[data-page="feed"]').click()
-        page.locator('[data-action=feedTab][data-value=purchase]').click()
+        page.locator('[data-action=feedTab][data-value=purchaseHub]').click()
+        page.locator('.v520-hero-action[data-value=purchase]').click()
         page.locator("#stockQuickForm").wait_for()
         assert page.locator(".v517-date-box").count() == 0
         page.locator("#stockQuickDealer + .v514-choice").click()
@@ -141,4 +142,4 @@ if __name__ == "__main__":
         for mobile in (True, False):
             exercise(browser, mobile)
         browser.close()
-    print("v519 actual mobile and laptop purchase workflows passed")
+    print("v520 actual mobile and laptop purchase workflows passed")
