@@ -11,13 +11,13 @@ const directory={complete:true,branches:[{bank_name:'ICICI Bank',branch_name:'Sa
 function field(value=''){return {value,isConnected:true,listeners:{},addEventListener(k,f){this.listeners[k]=f},setAttribute(){}}}
 const tick=()=>new Promise(r=>setImmediate(r));
 
-test('stock opens with one compact valuation and a four-column register',()=>{
- const c=vm.createContext({DairyAIRegister486:(()=>{const w={};require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname,'../ecosystem/register-v486.js'),'utf8'),{window:w});return w.DairyAIRegister486;})(),state:{lang:'en'},t,clean,money,num:x=>x,btn:(s,a)=>'<button data-action="'+a+'">'+s+'</button>',table:(cols,rows)=>'<table>'+cols.join('|')+rows+'</table>'});
+test('stock opens with one compact valuation and actionable product cards',()=>{
+ const c=vm.createContext({DairyAIRegister486:(()=>{const w={};require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname,'../ecosystem/register-v486.js'),'utf8'),{window:w});return w.DairyAIRegister486;})(),state:{lang:'en'},dairyNavIcon:()=>'<svg></svg>',t,clean,money,num:x=>x,btn:(s,a)=>'<button data-action="'+a+'">'+s+'</button>',table:(cols,rows)=>'<table>'+cols.join('|')+rows+'</table>'});
  vm.runInContext(extract('function v519FeedMoney','function v511MoneyPair')+extract('function feedQuantity','function feedLedgerMarkup')+extract('function feedStockMarkup','async function feedPage'),c);
- const html=c.feedStockMarkup({total_inventory_value:72000,low_stock_alerts:[],products:[{product_name:'Kandi',product_code:'INTERNAL-CODE',available_quantity:36,unit:'BAG',purchase_price:1200,selling_price:1220}]});
- assert.match(html,/Stock value/);assert.match(html,/₹72000/);assert.match(html,/Kandi/);
+ const html=c.feedStockMarkup({total_inventory_value:72000,low_stock_alerts:[],products:[{id:1,stock_value:43200,product_name:'Kandi',product_code:'INTERNAL-CODE',available_quantity:36,unit:'BAG',purchase_price:1200,selling_price:1220}]});
+ assert.match(html,/Available stock value/);assert.match(html,/₹72,000/);assert.match(html,/Kandi/);
  assert.doesNotMatch(html,/INTERNAL-CODE|Average cost|class="stats"|Low stock/);
- assert.match(html,/Product\|Available\|Buy ₹\|Sell ₹/);assert.match(html,/₹1,200/);assert.match(html,/₹1,220/);
+ assert.match(html,/data-action="v509StockDetail" data-id="1"/);assert.match(html,/Buy rate/);assert.match(html,/Sell rate/);assert.match(html,/₹43,200/);assert.match(html,/₹1,200/);assert.match(html,/₹1,220/);
 });
 
 test('daily sale register shows names; farmer mode shows dates without redundant groups',()=>{

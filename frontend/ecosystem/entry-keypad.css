@@ -120,3 +120,9 @@ html.v513-keypad-open .v513-count-link{min-height:28px}
 .v519-duplicate button{margin-inline-start:5px}
 .v518-product-meta{white-space:nowrap;gap:5px}
 .v518-product-meta b{font-variant-numeric:tabular-nums}
+
+/* Only active routes slide. Keep the viewport stable and leave the docked
+   register keyboard and app navigation outside the animated content. */
+@supports(overflow-x:clip){
+ #shell .workspace:has(>#view[data-dai-navigation-motion]),.collectorApp:has([data-dai-navigation-motion]){overflow-x:clip}
+}

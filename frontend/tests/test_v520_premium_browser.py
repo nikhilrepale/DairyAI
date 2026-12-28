@@ -15,6 +15,12 @@ def exercise(browser, width, height, mobile):
                                   service_workers="block")
     page = context.new_page()
     payments = []
+    page.add_init_script("""window.__navEvents=[];new MutationObserver(records=>{
+      for(const record of records)if(record.target.id==='view'){
+        const direction=record.target.getAttribute('data-dai-navigation-motion');
+        if(direction)window.__navEvents.push(direction);
+      }
+    }).observe(document,{subtree:true,attributes:true,attributeFilter:['data-dai-navigation-motion']});""")
     dealers = [
         dict(id=1,name="Mundada Traders",purchases="148000",paid="4000",balance="144000",opening_balance="0"),
         dict(id=2,name="Patil Traders",purchases="40000",paid="30000",balance="10000",opening_balance="0"),
@@ -24,11 +30,11 @@ def exercise(browser, width, height, mobile):
     def route(r):
         path = urlsplit(r.request.url).path
         if path.endswith("/version"):
-            return r.fulfill(json={"release":"520","pwa_release":"520","schema_ready":True})
+            return r.fulfill(json={"release":"521","pwa_release":"521","schema_ready":True})
         if path=="/api/feed/accounts":
             return r.fulfill(json={"purchase_total":"188000","dealer_due":str(sum(int(d["balance"]) for d in dealers)),"dealers":dealers})
         if path=="/api/feed/dashboard":
-            return r.fulfill(json={"total_inventory_value":"114800","products":[],"low_stock_alerts":[]})
+            return r.fulfill(json={"total_inventory_value":"114800","products":[dict(id=1,product_name="Hira",available_quantity="23",unit="BAG",purchase_price="1600",selling_price="1680",stock_value="36800"),dict(id=2,product_name="Kandi",available_quantity="65",unit="BAG",purchase_price="1200",selling_price="1220",stock_value="78000")],"low_stock_alerts":[]})
         if path.endswith("/purchase-register/calendar"):
             return r.fulfill(json={"count":3,"total":"188000","rows":[]})
         if path=="/api/feed/dealers":
@@ -67,17 +73,19 @@ def exercise(browser, width, height, mobile):
         page.locator('.v509-feed-card[data-value=purchaseHub]').click()
         cards=page.locator(".v520-hub-card")
         cards.first.wait_for()
-        assert cards.count()==3
+        assert cards.count()==4
+        assert abs(cards.nth(0).bounding_box()["y"]-cards.nth(1).bounding_box()["y"])<2
+        assert cards.nth(1).bounding_box()["x"]>cards.first.bounding_box()["x"]
         page.wait_for_function("document.querySelector('#v520HubTotal')?.textContent.includes('1,88,000')")
         fit("purchase-hub")
+        page.wait_for_function("window.__navEvents.includes('forward')")
         if not mobile:
             cards.first.focus()
             page.keyboard.press("ArrowRight")
             assert cards.nth(1).evaluate("e=>e===document.activeElement")
-            page.keyboard.press("ArrowLeft")
             page.keyboard.press("Enter")
         else:
-            cards.first.click()
+            cards.nth(1).click()
         page.locator('[data-v519-purchase-mode=dealer]').click()
         filterbox=page.locator("#v519HistoryDealerSelect")
         filterbox.wait_for()
@@ -87,7 +95,9 @@ def exercise(browser, width, height, mobile):
         if not mobile:
             page.locator(".v519-receipt-card").first.focus()
         fit("dealer-history")
+        old_back_count=page.evaluate("window.__navEvents.filter(x=>x==='back').length")
         back()
+        page.wait_for_function("(n)=>window.__navEvents.filter(x=>x==='back').length>n",arg=old_back_count)
         page.locator(".v520-hub-card[data-value=accounts]").click()
         cardlist=page.locator("[data-v520-dealer]")
         cardlist.first.wait_for()
@@ -117,6 +127,11 @@ def exercise(browser, width, height, mobile):
         back()  # return to the supplier list, not the module landing
         cardlist.first.wait_for(state="visible")
         assert page.locator("#v520DealerDetail").is_hidden()
+        back()
+        page.locator('.v520-hub-card[data-value=stock]').click()
+        page.locator(".v521-stock-card").first.wait_for()
+        assert page.locator(".v521-stock-card").count()==2
+        fit("stock-cards")
         # Date and morning/evening must really share one physical row.
         page.evaluate("go('milk',{entry:true})")
         line=page.locator("#quickMilkForm .v515-dayline")

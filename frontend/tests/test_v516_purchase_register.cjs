@@ -30,7 +30,7 @@ const fixture=mobile=>{
  w.HTMLElement.prototype.scrollIntoView=function(){};
  w.eval(asset('milk-decimal.js'));w.eval(asset('register-v486.js'));w.eval(asset('entry-keypad.js'));
  const declaration=name=>app.split(/\r?\n/).find(line=>line.startsWith('const '+name+'='));
- w.eval(['clean','money','input','select'].map(declaration).join('\n')+'\n'+extract('function v513LineTotal','function v513PayLabel')+extract('function v514ReceiptKey','function feedQuickScope')+extract('function v516PurchaseKey','function v500FeedHistory'));
+ w.eval(['clean','money','input','select'].map(declaration).join('\n')+'\n'+extract('function v513LineTotal','function v513PayLabel')+extract('function v514ReceiptKey','function feedQuickScope')+extract('function v516PurchaseKey','function v500FeedHistory')+extract('function v517DraftDay','function v517CalendarMarkup')+extract('function v521PurchaseSetupMarkup','function v509PurchaseHistory'));
  const press=key=>mobile?w.DairyAIEntryKeys.press(key):d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown',{key:({down:'ArrowDown',up:'ArrowUp',right:'ArrowRight',left:'ArrowLeft',next:'Enter'})[key],bubbles:true,cancelable:true}));
  const fill=(selector,value)=>{const el=$(selector);el.focus();el.value=value;el.dispatchEvent(new w.Event('input',{bubbles:true}));};
  const change=(selector,value)=>{const el=$(selector);el.value=value;el.dispatchEvent(new w.Event('change',{bubbles:true}));};
@@ -87,5 +87,51 @@ test('v517 retained v516 mixed dealer draft stays grouped; exact request survive
   w.v516PatchPurchase({rows,stage:'review'});render();
   assert.equal(f.d.querySelectorAll('.v516-group').length,2);assert.equal($('#v517ReviewDay'),null);
   await w.v516ConfirmPurchase();await wait();assert.equal(calls[0][1].lines.length,2);assert.equal(w.v516Purchase().refs.length,2);
+ }finally{f.dom.window.close();}
+});
+
+for(const mobile of [true,false])test('v521 '+(mobile?'mobile':'laptop')+' selects date and dealer before the register, then retains the original draft context',async()=>{
+ const f=fixture(mobile),{w,d,$,calls,errors,press,fill,change,wait,render}=f;
+ try{
+  const originalApi=w.api;
+  Object.assign(w,{dairyNavIcon:()=>'<svg></svg>',qs:o=>new URLSearchParams(o),
+   api:async path=>path.includes('/purchase-register/day?')?{receipts:[]}:originalApi(path),
+   go(){if(w.state.feedTab==='purchase'){render();const prod=$('#stockQuickProduct');prod?._v513Focus?.();}}
+  });
+  const setup=()=>{w.state.feedTab='purchaseSetup';$('#view').innerHTML=w.v521PurchaseSetupMarkup();w.v521BindPurchaseSetup();};
+  setup();
+  assert.equal($('#stockQuickForm'),null);
+  assert.equal(d.querySelectorAll('#v521PurchaseSetup .v514-choice').length,0);
+  const date=$('#v521PurchaseDate'),dealer=$('#v521PurchaseDealer');
+  if(mobile){date.value='2026-12-25';dealer.value='2';$('#v521OpenRegister').click();}
+  else{
+   date.focus();press('up');assert.equal(date.value,'2026-12-25');press('next');assert.equal(d.activeElement,dealer);
+   press('down');press('down');assert.equal(dealer.value,'2');press('next');
+  }
+  await wait();
+  assert.equal(w.state.feedTab,'purchase');assert.equal($('#stockQuickDay').value,'2026-12-25');assert.equal($('#stockQuickDealer').value,'2');
+  assert.ok($('.v521-register-identity').textContent.includes('Patil Traders'));
+  assert.equal($('#stockQuickDealer').closest('.v517-purchase-header').hidden,true);
+  assert.equal(w.v516Purchase().input.dealer_id,2);
+  assert.ok($('#v521ChangeContext'));assert.equal(calls.length,0);
+  change('#stockQuickProduct','1');press('next');fill('#stockQuickQty','5');press('next');press('next');press('down');
+  assert.equal(w.v516Purchase().rows.length,1);assert.equal(w.v516Purchase().rows[0].dealer_id,2);assert.equal(w.v516Purchase().rows[0].purchase_date,'2026-12-25');
+  assert.equal($('#v521ChangeContext'),null);
+  assert.equal(d.querySelectorAll('.v513-entry-keypad:not([hidden])').length,mobile?1:0);
+  setup();assert.ok($('#v521ResumePurchase'));assert.equal($('#v521PurchaseDealer'),null);assert.match($('.v521-draft-info').textContent,/Patil Traders/);
+  $('#v521ResumePurchase').click();await wait();assert.equal(w.v516Purchase().rows[0].dealer_id,2);
+  assert.equal($('#stockQuickDay').value,'2026-12-25');assert.equal(calls.length,0);assert.equal(errors.length,0);
+ }finally{f.dom.window.close();}
+});
+
+test('v521 existing dealer/date is detected before register opening; choosing another dealer is permitted',async()=>{
+ const f=fixture(false),{w,$,calls,wait,render}=f;
+ try{
+  Object.assign(w,{dairyNavIcon:()=>'<svg></svg>',qs:o=>new URLSearchParams(o),api:async()=>({receipts:[{dealer_id:1,receipt:'existing',voided:false}]}),go(){if(w.state.feedTab==='purchase')render();}});
+  w.state.feedTab='purchaseSetup';$('#view').innerHTML=w.v521PurchaseSetupMarkup();w.v521BindPurchaseSetup();
+  $('#v521PurchaseDealer').value='1';$('#v521OpenRegister').click();await wait();
+  assert.equal(w.state.feedTab,'purchaseSetup');assert.match($('#v521SetupStatus').textContent,/already recorded/);assert.equal(w.v516Purchase().rows.length,0);assert.equal(calls.length,0);
+  $('#v521PurchaseDealer').value='2';$('#v521PurchaseDealer').dispatchEvent(new w.Event('change',{bubbles:true}));assert.equal($('#v521SetupStatus').hidden,true);
+  $('#v521OpenRegister').click();await wait();assert.equal(w.state.feedTab,'purchase');assert.equal(w.v516Purchase().input.dealer_id,2);
  }finally{f.dom.window.close();}
 });

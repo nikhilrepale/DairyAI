@@ -35,7 +35,7 @@ def exercise(browser, mobile):
     def route(r):
         path = urlsplit(r.request.url).path
         if path.endswith("/version"):
-            return r.fulfill(json={"release": "520", "pwa_release": "520", "schema_ready": True})
+            return r.fulfill(json={"release": "521", "pwa_release": "521", "schema_ready": True})
         if path == "/api/feed/products":
             return r.fulfill(json=PRODUCTS)
         if path.endswith("/purchase-register/calendar"):
@@ -90,11 +90,20 @@ def exercise(browser, mobile):
         page.goto("http://localhost:8765/owner/")
         page.locator('.v451-home-card[data-page="feed"]').click()
         page.locator('[data-action=feedTab][data-value=purchaseHub]').click()
-        page.locator('.v520-hero-action[data-value=purchase]').click()
-        page.locator("#stockQuickForm").wait_for()
+        page.locator('.v520-hero-action[data-value=purchaseSetup]').click()
+        page.locator("#v521PurchaseSetup").wait_for()
         assert page.locator(".v517-date-box").count() == 0
-        page.locator("#stockQuickDealer + .v514-choice").click()
-        key("down"); key("next")
+        if mobile:
+            page.locator("#v521PurchaseDealer").select_option("1")
+            page.locator("#v521OpenRegister").click()
+        else:
+            page.locator("#v521PurchaseDate").focus()
+            page.keyboard.press("Enter")
+            page.keyboard.press("ArrowDown")
+            page.keyboard.press("Enter")
+        page.locator("#stockQuickForm").wait_for()
+        assert page.locator(".v521-register-identity").is_visible()
+        assert page.locator("#stockQuickDealer").is_hidden()
         assert page.locator("#stockQuickDealer").input_value() == "1"
         for index in range(2):
             if index:

@@ -1,0 +1,38 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs');
+const {JSDOM}=require('jsdom');
+const asset=fs.readFileSync(require.resolve('../ecosystem/entry-keypad.js'),'utf8');
+const app=fs.readFileSync(require.resolve('../app.js'),'utf8');
+const collector=fs.readFileSync(require.resolve('../ecosystem/collector-fast.js'),'utf8');
+const css=fs.readFileSync(require.resolve('../owner-adaptive.css'),'utf8');
+test('directional route slides do not clone inputs, change focus, or animate data refresh',()=>{
+ const dom=new JSDOM('<main id="view"><input id="entry" value="4.2"></main><main id="collector"><section id="pane"></section></main>',{url:'https://fixture.invalid',runScripts:'outside-only',pretendToBeVisual:true});
+ const w=dom.window,d=w.document,view=d.querySelector('#view'),input=d.querySelector('#entry'),pane=d.querySelector('#pane'),host=d.querySelector('#collector');
+ let reduced=false,mobile=true;const animations=[];
+ w.matchMedia=q=>({matches:q.includes('reduced-motion')?reduced:mobile});
+ w.Element.prototype.animate=function(frames,opts){const a={frames,opts,el:this,cancelled:false,cancel(){this.cancelled=true;this.oncancel?.();},finish(){this.onfinish?.();}};animations.push(a);return a;};
+ w.eval(asset);const m=w.DairyAINavigationMotion;
+ input.focus();
+ assert.equal(m.enter(view,'home'),false);assert.equal(m.enter(view,'feed:purchaseHub'),true);
+ assert.match(animations[0].frames[0].transform,/translateX\([1-9]/);
+ assert.equal(view.dataset.daiNavigationMotion,'forward');
+ assert.equal(m.enter(view,'feed:purchaseHub'),false);
+ assert.equal(m.enter(view,'feed:purchaseSetup'),true);assert.equal(animations[0].cancelled,true);
+ assert.equal(m.enter(view,'feed:purchaseHub'),true);assert.match(animations.at(-1).frames[0].transform,/translateX\(-/);
+ assert.equal(view.dataset.daiNavigationMotion,'back');animations.at(-1).finish();assert.equal(view.dataset.daiNavigationMotion,undefined);
+ assert.equal(d.activeElement,input);assert.equal(d.querySelector('#entry'),input);assert.equal(input.value,'4.2');
+ assert.equal(m.enter(view,'feed:purchaseSetup','back'),true);assert.match(animations.at(-1).frames[0].transform,/translateX\(-/);
+ reduced=true;const count=animations.length;assert.equal(m.enter(view,'home','back'),false);assert.equal(animations.length,count);assert.equal(view.dataset.daiNavigationMotion,undefined);
+ reduced=false;mobile=false;assert.equal(m.enter(host,'home',null,pane),false);assert.equal(m.enter(host,'feed:quick',null,pane),true);
+ assert.equal(animations.at(-1).el,pane);assert.equal(animations.at(-1).frames[0].transform,'translateX(48px)');
+ m.reset(host);assert.equal(pane.dataset.daiNavigationMotion,undefined);assert.equal(m.enter(host,'home',null,pane),false);
+ pane.animate=()=>{throw Error('Unsupported WebView animation');};assert.equal(m.enter(host,'milk','forward',pane),false);assert.equal(pane.dataset.daiNavigationMotion,undefined);
+ dom.window.close();
+});
+test('production owner/collector use semantic route transitions; mobile hub keeps 2 columns',()=>{
+ assert.match(app,/function v521OwnerRouteKey\(\)/);assert.match(app,/feedPage\(options.motion\)/);assert.match(app,/v521EnterOwnerRoute\(options.motion\)/);
+ assert.match(app,/purchase:'purchaseSetup',purchaseSetup:'purchaseHub'/);
+ assert.match(collector,/DairyAINavigationMotion\?\.enter\(host,key,direction,target\)/);
+ assert.match(collector,/v487OpenCollectorFeed\('back'\)/);
+ assert.match(css,/@media\(max-width:720px\)\{\s*#shell \.v521-purchase-hub \.v520-hub-cards\{gap:8px;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+});

@@ -3275,6 +3275,84 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 /* Respect low-motion preferences and keep focus/editing loops free of animation. */
 @media(prefers-reduced-motion:reduce){#shell .v520-enter{animation:none}#shell :is(.v520-hub-card,.v520-dealer-card,.v520-hero-action,.v519-receipt-card,.v509-feed-card,.v520-detail-actions button,.v519-history-mode button,.navbutton,.v520-dealer-filter){transition:none}}
 
+/* v521 — four purchase destinations, compact fixed-width-safe mobile grid.
+   Keep selectors scoped: the milk, feed-sale and billing registers are unchanged. */
+#shell .v521-hub-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0;color:#214b38}
+#shell .v521-hub-heading small{white-space:normal;text-align:right}
+#shell .v521-purchase-hub .v520-hub-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#shell .v521-purchase-hub .v520-hub-card{position:relative;justify-content:flex-start;gap:5px;min-width:0;min-height:158px;padding:15px;overflow:hidden;isolation:isolate}
+#shell .v521-purchase-hub .v520-card-header{margin-bottom:6px}
+#shell .v521-purchase-hub .v520-card-value{font-size:clamp(1.12rem,3.6vw,1.65rem);line-height:1.3;letter-spacing:-.015em}
+#shell .v521-card-caption{font-size:.78rem;line-height:1.4;overflow-wrap:anywhere;color:#637e6d}
+#shell .v521-card-lines{display:grid;gap:5px;margin-top:auto;padding-top:8px;border-top:1px solid #e0ebe1;min-width:0;font-size:.76rem;color:#577465;text-align:left}
+#shell .v521-card-lines>span,#shell .v521-preview-lines>span{display:flex;justify-content:space-between;align-items:baseline;gap:5px;min-width:0}
+#shell .v521-card-lines b{font-size:inherit;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;color:#245740}
+#shell .v521-card-lines small{min-width:0;font-size:inherit;line-height:1.35}
+#shell .v521-card-lines>.v521-preview-lines{display:grid;gap:5px}
+#shell .v521-preview-lines>span>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#shell .v521-purchase-hub .v521-entry-card{background:linear-gradient(145deg,#104231,#237453);color:#fff;border-color:#246c4e;text-align:left;box-shadow:0 5px 16px #174d3329}
+#shell .v521-entry-card::after{content:"";position:absolute;top:-68px;right:-50px;width:185px;height:185px;border:1px solid #ffffff22;border-radius:50%;box-shadow:0 0 0 23px #ffffff09,0 0 0 46px #ffffff05;z-index:-1;pointer-events:none}
+#shell .v521-entry-card :is(.v521-card-caption,.v521-card-lines,.v521-card-lines b,.v521-card-lines small,.v520-chevron){color:#e2f4e8}
+#shell .v521-entry-card .v521-card-lines{border-color:#ffffff35}
+#shell .v521-entry-card .v520-card-icon{background:#ffffff20;color:#e4f7ea;border-color:#ffffff2c}
+#shell .v521-purchase-hub .v520-hub-card:active,#shell .v521-stock-card:active{transform:scale(.985)}
+#shell .v521-purchase-hub .v520-hub-card:focus-visible,#shell .v521-stock-card:focus-visible{outline:2px solid #218257;outline-offset:2px;box-shadow:0 0 0 4px #c7e8d3}
+@media(hover:hover){#shell .v521-purchase-hub .v521-entry-card:hover{background:linear-gradient(145deg,#154e39,#29835e);border-color:#3e9470}#shell .v521-stock-card:hover{border-color:#83bba0;box-shadow:0 6px 16px #174d3320}}
+#shell .v521-setup{display:grid;gap:14px;max-width:780px;min-width:0}
+#shell .v521-setup-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);gap:12px;align-items:end}
+#shell .v521-setup-fields .field{margin:0;min-width:0}
+#shell .v521-setup-fields :is(input,select){width:100%;min-width:0;margin:0;min-height:46px}
+#shell .v521-setup-dealer{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:end;gap:6px;min-width:0}
+#shell .v521-new-dealer{height:46px;min-width:44px;padding:7px}
+#shell .v521-draft-info{display:grid;gap:4px;padding:12px;border:1px solid #d8e6da;border-radius:10px;background:#eef6ee;color:#25573d}
+#shell .v521-setup .btn.primary{justify-self:end;min-width:180px}
+#shell .v521-register-identity{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 3px;padding:7px 10px;background:#edf5ed;color:#23513c;border:1px solid #dbe8df;border-radius:8px;min-width:0}
+#shell .v521-register-identity>span{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 12px;min-width:0}
+#shell .v521-register-identity b{overflow-wrap:anywhere;min-width:0}
+#shell .v521-register-identity small{white-space:nowrap}
+#shell .v521-register-identity button{flex:none}
+#shell .v521-stock-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;background:linear-gradient(145deg,#103f30,#206b4b);color:#fff;border-radius:12px;padding:15px 16px;margin-bottom:12px;min-width:0}
+#shell .v521-stock-summary>div{display:grid;gap:3px;min-width:0}
+#shell .v521-stock-summary>div:last-child{text-align:right}
+#shell .v521-stock-summary small{color:#d3eddd;font-size:.78rem}
+#shell .v521-stock-summary strong{font-size:clamp(1.3rem,3.5vw,1.8rem);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#shell .v521-stock-summary .feed-stock-warning{color:#ffdf8b}
+#shell .v521-stock-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;min-width:0}
+#shell .v521-stock-card{appearance:none;display:grid;gap:9px;min-width:0;text-align:left;color:#214737;background:#fff;border:1px solid #dbe7dd;border-radius:12px;padding:13px;box-shadow:0 3px 10px #244b3210;transition:border-color .15s,box-shadow .15s,transform .12s}
+#shell .v521-stock-name{display:flex;align-items:center;gap:8px;min-width:0}
+#shell .v521-stock-name>b{flex:1;min-width:0;overflow-wrap:anywhere}
+#shell .v521-stock-qty{font-size:1.55rem;font-variant-numeric:tabular-nums;color:#195f43;line-height:1.3}
+#shell .v521-stock-qty small{font-size:.8rem;font-weight:600}
+#shell .v521-stock-rates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;background:#f0f6f0;border-radius:8px;padding:8px}
+#shell .v521-stock-rates>span{display:grid;gap:3px;min-width:0}
+#shell .v521-stock-rates>span+span{border-left:1px solid #d9e7db;padding-left:9px}
+#shell .v521-stock-rates b,#shell .v521-stock-value b{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#shell .v521-stock-value{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #e1ebe2;padding-top:7px}
+@media(max-width:720px){
+ #shell .v521-purchase-hub .v520-hub-cards{gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #shell .v521-purchase-hub .v520-hub-card{padding:10px;gap:5px;min-height:144px;border-radius:11px}
+ #shell .v521-purchase-hub .v520-card-header{gap:5px;font-size:.87rem;margin-bottom:3px;align-items:center}
+ #shell .v521-purchase-hub .v520-card-icon{width:29px;height:29px;border-radius:8px}
+ #shell .v521-purchase-hub .v520-card-icon svg{width:18px;height:18px}
+ #shell .v521-purchase-hub .v520-chevron{font-size:1.05rem}
+ #shell .v521-purchase-hub .v520-card-value{font-size:clamp(1rem,4.4vw,1.28rem)}
+ #shell .v521-card-caption,#shell .v521-card-lines{font-size:.7rem}
+ #shell .v521-card-lines{gap:4px;padding-top:6px}
+ #shell .v521-setup{gap:10px;padding:11px}
+ #shell .v521-setup-fields{grid-template-columns:minmax(0,1fr);gap:10px}
+ #shell .v521-setup .btn.primary{width:100%;justify-self:stretch}
+ #shell .v521-stock-summary{padding:12px}
+ #shell .v521-stock-grid{grid-template-columns:minmax(0,1fr)}
+ #shell .v521-stock-card{padding:11px;gap:6px}
+}
+@media(max-width:355px){
+ #shell .v521-purchase-hub .v520-hub-card{padding:8px;min-height:140px}
+ #shell .v521-purchase-hub .v520-card-header{font-size:.81rem;gap:4px}
+ #shell .v521-purchase-hub .v520-card-icon{width:26px;height:26px}
+ #shell .v521-purchase-hub .v520-chevron{display:none}
+}
+@media(prefers-reduced-motion:reduce){#shell .v521-stock-card,#shell .v521-purchase-hub .v520-hub-card{transition:none}}
+
 /* v510 compact milk ledgers: shared column positions, no wrap on numbers. */
 #shell .v510-ledger{width:100%;min-width:0;border:1px solid #d7e5da;border-radius:6px;overflow:hidden}
 #shell .v510-ledger-row{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,1fr) minmax(0,1.45fr) minmax(22px,.45fr);align-items:stretch;gap:0;width:100%;border:0;border-radius:0;padding:0;text-align:right;background:white;color:#234c3a;font-size:12px;min-height:38px;line-height:1.25}

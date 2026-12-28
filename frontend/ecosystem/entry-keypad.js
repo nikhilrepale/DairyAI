@@ -194,5 +194,32 @@ function installBack(handler,eligible,canMove){
  });}
  arm();
 }
+// Semantic page motion: no DOM clones, detached inputs, history changes or
+// artificial delays. A route identity changes only for an actual navigation.
+// Keeping animation separate from writing prevents register repaint flicker.
+const navMotion=new WeakMap();
+function enterRoute(host,key,direction,target=host){
+ if(!host||!target||!key)return false;
+ let rec=navMotion.get(host);
+ if(!rec){navMotion.set(host,{key,trail:[],animation:null});return false;}
+ if(rec.key===key)return false;
+ const previous=rec.trail.lastIndexOf(key);
+ const back=direction==='back'||(direction!=='forward'&&previous>=0);
+ if(previous>=0)rec.trail.splice(previous);else rec.trail.push(rec.key);
+ if(rec.trail.length>32)rec.trail.shift();
+ rec.key=key;if(rec.animation){rec.target?.removeAttribute('data-dai-navigation-motion');try{rec.animation.cancel();}catch{}rec.animation=null;}
+ if(root.matchMedia?.('(prefers-reduced-motion: reduce)').matches||typeof target.animate!=='function')return false;
+ // WAAPI transforms are compositor-only. Never modify focus, scroll offsets,
+ // pointer events, visibility, layout or the native/device back stack.
+ const distance=mobile()?Math.min(76,(target.clientWidth||360)*.22):48;
+ let animation;try{animation=target.animate([{transform:'translateX('+(back?-distance:distance)+'px)',opacity:.78},{transform:'translateX(0)',opacity:1}],{duration:190,easing:'cubic-bezier(.2,.75,.25,1)',fill:'none'});}catch{return false;}
+ rec.animation=animation;rec.target=target;target.setAttribute('data-dai-navigation-motion',back?'back':'forward');
+ // A superseded animation must not clear the current transition marker.
+ animation.onfinish=()=>{if(rec.animation===animation){rec.animation=null;target.removeAttribute('data-dai-navigation-motion');}};
+ animation.oncancel=()=>{if(rec.animation===animation){rec.animation=null;target.removeAttribute('data-dai-navigation-motion');}};
+ return true;
+}
+function resetRoute(host){const rec=host&&navMotion.get(host);rec?.target?.removeAttribute('data-dai-navigation-motion');try{rec?.animation?.cancel();}catch{}if(host)navMotion.delete(host);}
+root.DairyAINavigationMotion=Object.freeze({enter:enterRoute,reset:resetRoute});
 root.DairyAIEntryKeys=Object.freeze({bind,press,close,open,setRollSearch,installBack});
 })(typeof window!=='undefined'?window:globalThis);
