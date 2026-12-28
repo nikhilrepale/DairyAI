@@ -212,7 +212,7 @@ function enterRoute(host,key,direction,target=host){
  // WAAPI transforms are compositor-only. Never modify focus, scroll offsets,
  // pointer events, visibility, layout or the native/device back stack.
  const distance=mobile()?Math.min(76,(target.clientWidth||360)*.22):48;
- let animation;try{animation=target.animate([{transform:'translateX('+(back?-distance:distance)+'px)',opacity:.78},{transform:'translateX(0)',opacity:1}],{duration:190,easing:'cubic-bezier(.2,.75,.25,1)',fill:'none'});}catch{return false;}
+ let animation;try{animation=target.animate([{transform:'translateX('+(back?-distance:distance)+'px)',opacity:1},{transform:'translateX(0)',opacity:1}],{duration:190,easing:'cubic-bezier(.2,.75,.25,1)',fill:'none'});}catch{return false;}
  rec.animation=animation;rec.target=target;target.setAttribute('data-dai-navigation-motion',back?'back':'forward');
  // A superseded animation must not clear the current transition marker.
  animation.onfinish=()=>{if(rec.animation===animation){rec.animation=null;target.removeAttribute('data-dai-navigation-motion');}};

@@ -106,9 +106,18 @@ def staff_directory(dairy_id: int, admin: PlatformDep, db: Session = Depends(get
                        'phone': user.phone or '', 'role': membership.role,
                        'center_id': assignments.get(user.id), 'activation': status,
                        'expires_at': inv.expires_at.isoformat() if status == 'PENDING' else None})
-    return {'dairy_id': dairy.id, 'dairy_name': dairy.name, 'dairy_code': dairy.dairy_code,
+    from ..services.kapat import pending, onboarding_repair_evidence
+    return {'setup_repairable': bool(onboarding_repair_evidence(db,dairy.id)), 'setup_pending': pending(db, dairy.id), 'dairy_id': dairy.id, 'dairy_name': dairy.name, 'dairy_code': dairy.dairy_code,
             'owners': [x for x in result if x['role'] == 'OWNER'],
             'collectors': [x for x in result if x['role'] == 'COLLECTOR']}
+
+
+@admin_router.post('/dairies/{dairy_id}/staff/repair-setup')
+def repair_staff_setup(dairy_id: int, admin: PlatformDep, db: Session = Depends(get_db)):
+    from ..services.kapat import repair_onboarding
+    changed=repair_onboarding(db,dairy_id,admin.id)
+    db.commit()
+    return {'setup_pending':False,'changed':changed}
 
 
 @admin_router.put('/dairies/{dairy_id}/staff/{user_id}/phone')

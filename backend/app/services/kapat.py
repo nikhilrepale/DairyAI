@@ -97,6 +97,42 @@ def pending(db, did):
     return bool(row and row.onboarding and not row.onboarding.get('ready'))
 
 
+def onboarding_repair_evidence(db, did):
+    """A stale flag can be repaired only from the original explicit approval.
+    An active rate chart alone or an ordinary saved draft is never approval.
+    """
+    from ..models import AuditLog, MilkRateChart
+    access = db.get(DairyRuleAccess,did)
+    config = access.onboarding if access and access.onboarding else {}
+    if config.get('ready') or not config.get('version_id') or not config.get('chart_id'):
+        return None
+    version = db.query(DairyKapatVersion).filter_by(dairy_id=did,id=config['version_id']).first()
+    chart = db.query(MilkRateChart).filter_by(dairy_id=did,id=config['chart_id'],purpose='PURCHASE').first()
+    if not version or not chart or chart.status not in ('ACTIVE','RETIRED') or not version.approval_note.strip():
+        return None
+    if config.get('approved_by') != version.approved_by or config.get('approval_note') != version.approval_note:
+        return None
+    for event in db.query(AuditLog).filter_by(dairy_id=did,action='KAPAT_PUBLISH',entity_type='dairy',entity_id=str(did)):
+        if event.details.get('version_id') == version.id and event.details.get('approval_note') == version.approval_note and event.user_id == version.approved_by:
+            return config
+    return None
+
+
+def repair_onboarding(db,did,actor):
+    from .feed_inventory import lock_feed_writes
+    from .audit import record_audit
+    lock_feed_writes(db,did)
+    if not pending(db,did):
+        return False
+    config = onboarding_repair_evidence(db,did)
+    if not config:
+        raise HTTPException(409,'No verified previous setup approval. Complete billing setup and publish it.')
+    db.get(DairyRuleAccess,did).onboarding={**config,'ready':True}
+    record_audit(db,did,actor,'KAPAT_ONBOARDING_REPAIR','dairy',did,{'version_id':config['version_id'],'chart_id':config['chart_id']})
+    db.flush()
+    return True
+
+
 def require_ready(db, did):
     if pending(db,did):
         raise HTTPException(409,'Dairy setup is pending. Ask the platform administrator to approve billing configuration.')

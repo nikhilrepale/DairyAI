@@ -126,6 +126,9 @@ def receipt_summary(db, did, receipt):
 
 
 def confirm_batch(db, did, uid, values):
+    values = dict(values)
+    if values.get("payment") is None:
+        values.pop("payment", None)
     _write_lock(db, did)
     key = "v516batch-" + _token(values["idempotency_key"])
     fingerprint = payload_fingerprint(values)
@@ -150,6 +153,15 @@ def confirm_batch(db, did, uid, values):
             raise FeedInventoryError("या व्यापाऱ्याची खरेदी या दिवशी आधीच नोंदली आहे", 409)
         if len({line["product_id"] for line in lines}) != len(lines):
             raise FeedInventoryError("Combine repeated products for the same dealer and date", 422)
+    initial = values.get("payment")
+    if initial:
+        if len(groups) != 1:
+            raise FeedInventoryError("Payment requires one dealer and date", 422)
+        day = next(iter(groups))[1]
+        valid_day(initial["paid_on"])
+        total = sum((_money(r["quantity"]*r["purchase_rate"]) for r in rows), ZERO)
+        if initial["paid_on"] < day or not ZERO < initial["amount"] <= total:
+            raise FeedInventoryError("Check payment date and amount", 422)
     # Lock all products in stable order before inserting; no partial batch.
     service = FeedInventoryService(db, did, uid)
     for product_id in sorted({row["product_id"] for row in rows}):
@@ -165,6 +177,8 @@ def confirm_batch(db, did, uid, values):
         line = {k: row[k] for k in ("product_id", "quantity", "purchase_rate", "selling_price")}
         _new_line(db, did, uid, group, line, receipt + "-" + str(positions[group_id]))
         positions[group_id] += 1
+    if initial:
+        pay_receipt(db, did, uid, receipts[0], {**initial, "request_key": key+"-initial-payment"})
     record_audit(db, did, uid, "feed_purchase_register_batch", "purchase_batch", key,
                  {"fingerprint": fingerprint, "receipts": receipts})
     db.flush()
@@ -201,6 +215,10 @@ def reverse_purchase(db, did, uid, row, reason):
 
 
 def correct_receipt(db, did, uid, receipt, values):
+    values = dict(values)
+    additions = values.get("additions") or []
+    if not additions:
+        values.pop("additions", None)
     _write_lock(db, did)
     key = "v516correction-" + _token(values["idempotency_key"])
     fingerprint = payload_fingerprint({"receipt": receipt, **values})
@@ -214,7 +232,7 @@ def correct_receipt(db, did, uid, receipt, values):
     active = {r.id: r for r in rows if r.voided_at is None}
     changes = values["changes"]
     ids = [c["id"] for c in changes]
-    if len(ids) != len(set(ids)) or not ids or any(i not in active for i in ids):
+    if len(ids) != len(set(ids)) or not (ids or additions) or any(i not in active for i in ids):
         raise FeedInventoryError("Purchase changed; reload the receipt", 409)
     future_products = [r.product_id for i, r in active.items() if i not in ids]
     products = set(r.product_id for r in active.values())
@@ -227,6 +245,13 @@ def correct_receipt(db, did, uid, receipt, values):
                 raise FeedInventoryError("Check quantity and rates", 422)
             future_products.append(line["product_id"])
             products.add(line["product_id"])
+    for line in additions:
+        if line["quantity"] <= 0 or line["purchase_rate"] < 0 or line["selling_price"] < 0:
+            raise FeedInventoryError("Check quantity and rates", 422)
+        future_products.append(line["product_id"])
+        products.add(line["product_id"])
+    if len(future_products) > 100:
+        raise FeedInventoryError("Maximum 100 purchase rows", 422)
     if len(future_products) != len(set(future_products)):
         raise FeedInventoryError("Combine repeated products on this receipt", 422)
     dealer(db, did, rows[0].dealer_id, lock=True)
@@ -243,6 +268,8 @@ def correct_receipt(db, did, uid, receipt, values):
     for pos, c in enumerate(changes):
         if c["line"]:
             _new_line(db, did, uid, group, c["line"], key + "-" + str(pos))
+    for pos, line in enumerate(additions):
+        _new_line(db, did, uid, group, line, key + "-add-" + str(pos))
     record_audit(db, did, uid, "feed_purchase_register_correction", "purchase_receipt", key,
                  {"fingerprint": fingerprint, "receipt": receipt, "replaced": ids})
     db.flush()
@@ -386,3 +413,35 @@ def purchase_calendar(db, did, start, end, *, detail=False, dealer_id=None, allo
     if detail:
         result["receipts"] = receipts
     return result
+
+
+def correct_payment(db, did, uid, receipt, values):
+    """Correct the existing payment, never insert a second financial posting."""
+    _write_lock(db, did)
+    key = "v522payment-" + _token(values["request_key"])
+    fingerprint = payload_fingerprint({"receipt": receipt, **values})
+    old = _journal(db, did, "feed_receipt_payment_correction", key)
+    if old:
+        _same_request(old, fingerprint)
+        return receipt_summary(db, did, receipt)
+    rows = _rows(db, did, receipt, lock=True)
+    p = db.query(FeedDealerPayment).filter(FeedDealerPayment.dairy_id==did,
+        FeedDealerPayment.dealer_id==rows[0].dealer_id,
+        FeedDealerPayment.purchase_id.in_([r.id for r in rows]),
+        FeedDealerPayment.id==values["payment_id"]).with_for_update().first()
+    if not p:
+        raise FeedInventoryError("Payment not found", 404)
+    before = {"paid_on":p.paid_on, "amount":p.amount, "method":p.method}
+    if before != values["expected"]:
+        raise FeedInventoryError("Payment changed elsewhere; reload", 409)
+    valid_day(values["paid_on"])
+    due = Decimal(receipt_summary(db,did,receipt)["due"])
+    if values["paid_on"] < rows[0].purchase_date or not ZERO < values["amount"] <= due+p.amount:
+        raise FeedInventoryError("Check payment date and amount", 422)
+    p.amount, p.method, p.paid_on = _money(values["amount"]), values["method"], values["paid_on"]
+    record_audit(db,did,uid,"feed_receipt_payment_correction","dealer_payment",key,
+        {"fingerprint":fingerprint,"payment_id":p.id,"receipt":receipt,
+         "before":{k:str(v) for k,v in before.items()},
+         "after":{k:str(values[k]) for k in before}})
+    db.flush()
+    return receipt_summary(db,did,receipt)

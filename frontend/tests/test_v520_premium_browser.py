@@ -30,7 +30,7 @@ def exercise(browser, width, height, mobile):
     def route(r):
         path = urlsplit(r.request.url).path
         if path.endswith("/version"):
-            return r.fulfill(json={"release":"521","pwa_release":"521","schema_ready":True})
+            return r.fulfill(json={"release":"522","pwa_release":"522","schema_ready":True})
         if path=="/api/feed/accounts":
             return r.fulfill(json={"purchase_total":"188000","dealer_due":str(sum(int(d["balance"]) for d in dealers)),"dealers":dealers})
         if path=="/api/feed/dashboard":

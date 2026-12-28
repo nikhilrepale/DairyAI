@@ -35,7 +35,7 @@ def exercise(browser, mobile):
     def route(r):
         path = urlsplit(r.request.url).path
         if path.endswith("/version"):
-            return r.fulfill(json={"release": "521", "pwa_release": "521", "schema_ready": True})
+            return r.fulfill(json={"release": "522", "pwa_release": "522", "schema_ready": True})
         if path == "/api/feed/products":
             return r.fulfill(json=PRODUCTS)
         if path.endswith("/purchase-register/calendar"):
@@ -50,7 +50,7 @@ def exercise(browser, mobile):
             requests.append(body)
             lines = [dict(x, id=i+1, editable=True, product_name=next(p["product_name"] for p in PRODUCTS if p["id"] == x["product_id"]), unit="BAG")
                      for i, x in enumerate(body["lines"])]
-            receipt.update(receipt="fixture-receipt", dealer_id=1, dealer_name=DEALERS[0]["name"], purchase_date=lines[0]["purchase_date"], lines=lines, payments=[])
+            receipt.update(receipt="fixture-receipt", dealer_id=1, dealer_name=DEALERS[0]["name"], purchase_date=lines[0]["purchase_date"], lines=lines, payments=[dict(body["payment"], id=1)] if body.get("payment") else [])
             totals()
             return r.fulfill(json={"receipts": [copy.deepcopy(receipt)]})
         if path.endswith("/purchase-register/receipts/fixture-receipt"):
@@ -125,16 +125,21 @@ def exercise(browser, mobile):
         fill_register(rows.first.locator('input[data-v516-cell=quantity]'), "6")
         rows.nth(1).locator("[data-v516-remove]").click()
         assert rows.count() == 1
+        fill_register(page.locator("#v522InitialAmount"), "1000")
         screenshot("review")
         page.locator("#v516Confirm").click()
+        page.locator('.v520-hero-action[data-value=purchaseSetup]').wait_for()
+        assert receipt["paid"] == "1000.0"
+        page.locator('[data-value=purchaseHistory]').click()
+        page.locator(".v519-receipt-card").first.click()
         page.locator("#v516PaymentStage").wait_for()
         assert len(requests) == 1 and requests[0]["lines"][0]["quantity"] == "6"
         page.locator('#v516ConfirmedRows input[data-v516-cell=quantity]').fill("5")
         page.locator("#v516SaveCorrections").click()
         page.locator("#v516PaymentForm").wait_for()
-        fill_register(page.locator("#stockQuickPaid"), "2000")
+        fill_register(page.locator("#stockQuickPaid"), "1000")
         page.locator("#v516PaymentForm button[type=submit]").click()
-        page.wait_for_function("document.querySelector('.v516-payment-log')?.textContent.includes('2,000')")
+        page.wait_for_function("document.querySelector('.v516-payment-log')?.textContent.includes('1,000')")
         assert receipt["paid"] == "2000.0" and receipt["due"] == "4000.0"
         screenshot("payment")
         page.locator("#v516Finish").click()
@@ -151,4 +156,4 @@ if __name__ == "__main__":
         for mobile in (True, False):
             exercise(browser, mobile)
         browser.close()
-    print("v520 actual mobile and laptop purchase workflows passed")
+    print("v522 actual mobile and laptop purchase workflows passed")

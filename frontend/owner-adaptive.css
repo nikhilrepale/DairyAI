@@ -3353,6 +3353,74 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 }
 @media(prefers-reduced-motion:reduce){#shell .v521-stock-card,#shell .v521-purchase-hub .v520-hub-card{transition:none}}
 
+/* v522: equal-weight navigation, compact term worksheet, no faded transitions. */
+#shell .v521-purchase-hub .v521-entry-card,
+#shell .v521-purchase-hub .v521-entry-card:hover{background:#fff;color:#174c36;border-color:#d5e4da;box-shadow:0 2px 8px #174d330a}
+#shell .v521-entry-card::after{display:none}
+#shell .v521-entry-card :is(.v521-card-caption,.v521-card-lines,.v521-card-lines b,.v521-card-lines small,.v520-chevron){color:#285c45}
+#shell .v521-entry-card .v521-card-lines{border-color:#e1ebe3}
+#shell .v521-entry-card .v520-card-icon{background:#e6f1e8;color:#226345;border-color:#dceddf}
+#shell .v499-card-pdf,#shell .v499-card-pdf .v495-card-open,#shell .v499-card-pdf .v495-card-open strong{background:#fff;color:#174c36;border-color:#d5e4da}
+#shell .v499-card-pdf .v495-card-open small{color:#597264}
+#shell .v499-payment-cards{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+#shell .v499-payment-cards .v495-card-open{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:8px;min-height:110px;padding:14px;text-align:left;position:relative}
+#shell .v499-payment-cards .v495-card-open>span:last-child{position:absolute;right:12px;top:18px}
+#shell .v499-payment-cards .v495-doc-icon{background:#e6f2e9;color:#206044}
+#shell .v514-home-task{grid-column:1/-1;margin-block:0}
+#shell .v483-home>.v451-home-grid{width:100%;max-width:none;grid-column:1/-1}
+#shell .v522-review-payment{border-top:1px solid #d9e8dc;margin-top:10px;padding-top:9px}
+#shell .v522-review-payment .v516-pay-fields{grid-template-columns:1fr 1fr}
+#shell .v522-add-stock{padding:8px;border-top:1px solid #d9e8dc}
+#shell .v522-add-stock summary{cursor:pointer;color:#1c6547;font-weight:600;padding:6px 0}
+#shell .v522-added-line{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:5px 0}
+#shell .v522-section-title{display:block;padding:7px 0;color:#244a37}
+#shell .v516-payment-log span{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+#shell .v522-deductions{width:100%;max-width:none}
+#shell .v522-deduction-head,.v522-deduction-tools{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+#shell .v522-deduction-head h2{margin:0}
+#shell .v522-deduction-tools input{max-width:190px}
+#shell .v522-deduction-tools [role=status]{font-size:.82rem;color:#526b5d;flex:1}
+#shell .v522-deduction-scroll{overflow:auto;max-height:70dvh;margin-top:10px;border:1px solid #d8e4da;border-radius:10px}
+#shell .v522-deduction-table{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;font-size:13px}
+#shell .v522-deduction-table :is(th,td){padding:7px 6px;border-bottom:1px solid #e3ebe4;text-align:right;white-space:nowrap}
+#shell .v522-deduction-table th:first-child{text-align:left;min-width:145px}
+#shell .v522-deduction-table thead th{position:sticky;top:0;background:#e2efe5;z-index:2;white-space:normal}
+#shell .v522-deduction-table tbody tr:nth-child(even){background:#f2f7f2}
+#shell .v522-deduction-table tbody th small{display:block;color:#64796a;font-weight:400}
+#shell .v522-deduction-table input{width:92px;min-width:65px;padding:6px;text-align:right;background:#fff;border:1px solid #a5c9b1;border-radius:4px}
+#shell .v522-deduction-table input:focus{outline:2px solid #1d7650;outline-offset:1px}
+#shell .v522-deduction-table tfoot{position:sticky;bottom:0;background:#dcece0;color:#164631;font-weight:700;z-index:2}
+#shell .v522-excel-totals{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+#shell .v522-excel-totals span{flex:1;min-width:105px;background:#e8f2e9;border-radius:6px;padding:6px 8px}
+#shell .v522-excel-totals small,#shell .v522-excel-totals b{display:block}
+@media(min-width:1000px){
+ #shell .v483-home>.v451-home-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #shell .v509-feed-card{min-height:175px;align-items:center;justify-content:center}
+ #shell .v509-feed-card svg{width:44px;height:44px}
+}
+@media(max-width:720px){
+ #shell .v499-payment-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #shell .v499-payment-cards .v495-card-open{min-height:96px;padding:10px}
+ #shell .v522-deduction-scroll{max-height:none;overflow:visible;border:0}
+ #shell .v522-deduction-table,#shell .v522-deduction-table tbody,#shell .v522-deduction-table tfoot{display:block}
+ #shell .v522-deduction-table thead{display:none}
+ #shell .v522-deduction-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:7px;border:1px solid #dce7df;border-radius:9px;margin-bottom:7px}
+ #shell .v522-deduction-table tr[hidden]{display:none}
+ #shell .v522-deduction-table tr>th{grid-column:1/-1}
+ #shell .v522-deduction-table td{white-space:normal;text-align:left;padding:5px;border:0}
+ #shell .v522-deduction-table td:before{content:attr(data-label);display:block;color:#586e60;font-size:11px}
+ #shell .v522-deduction-table input{width:100%;text-align:left}
+ #shell .v522-deduction-table tfoot{position:static}
+}
+#shell .v509-feed-home{width:100%;max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}
+#shell .v509-feed-card{display:flex;flex-direction:column;align-items:flex-start;position:relative;gap:8px;min-width:0}
+#shell .v509-feed-card>span:last-child{position:absolute;top:14px;right:14px}
+@media(max-width:720px){#shell .v509-feed-card{padding:10px;min-height:112px}#shell .v509-feed-card small{white-space:normal;font-size:.75rem}}
+#shell .v509-feed-card{display:flex!important}
+#shell .v509-feed-card>span:first-child{width:52px;flex:none}
+#shell .v522-actual{display:block;color:#597264;font-size:11px;margin-top:3px}
+@keyframes v520-enter{from{transform:translateY(4px)}to{transform:translateY(0)}}
+
 /* v510 compact milk ledgers: shared column positions, no wrap on numbers. */
 #shell .v510-ledger{width:100%;min-width:0;border:1px solid #d7e5da;border-radius:6px;overflow:hidden}
 #shell .v510-ledger-row{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,1fr) minmax(0,1.45fr) minmax(22px,.45fr);align-items:stretch;gap:0;width:100%;border:0;border-radius:0;padding:0;text-align:right;background:white;color:#234c3a;font-size:12px;min-height:38px;line-height:1.25}

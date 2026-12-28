@@ -476,6 +476,37 @@ def _bill_reconciles(item):
          'outstanding_detail_difference','recovery_detail_difference')))
 
 
+class TermRecoveryChange(BaseModel):
+    customer_id: int = Field(gt=0)
+    feed: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
+    advance: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2)
+
+class TermRecoveryRequest(DateRange):
+    revision: int = Field(ge=0)
+    changes: list[TermRecoveryChange] = Field(default_factory=list, max_length=2000)
+
+def _term_recovery_request(body, context, db, save):
+    from ..services.term_deductions import preview
+    changes = {r.customer_id:{'feed':str(r.feed) if r.feed is not None else None,
+            'advance':str(r.advance) if r.advance is not None else None} for r in body.changes}
+    if len(changes)!=len(body.changes):
+        raise HTTPException(422,'Duplicate farmer in deduction changes')
+    return preview(db,context.dairy.id,body.start,body.end,changes,body.revision,save,context.user.id)
+
+@router.get('/billing/deductions')
+def term_recovery(start:date, end:date, context:OwnerDep, db:Session=Depends(get_db)):
+    from ..services.term_deductions import preview
+    return preview(db,context.dairy.id,start,end)
+
+@router.post('/billing/deductions/preview')
+def preview_term_recovery(body:TermRecoveryRequest, context:OwnerDep, db:Session=Depends(get_db)):
+    return _term_recovery_request(body,context,db,False)
+
+@router.put('/billing/deductions')
+def save_term_recovery(body:TermRecoveryRequest, context:OwnerDep, db:Session=Depends(get_db)):
+    return _term_recovery_request(body,context,db,True)
+
+
 @router.get('/billing/preview')
 def bill_preview(context:OwnerManagerDep,start:date=Query(...),end:date=Query(...),db:Session=Depends(get_db),summary:bool=False, compact:bool=False):
     DateRange(start=start,end=end)

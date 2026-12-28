@@ -104,3 +104,12 @@
 .v502-payment-scroll{overscroll-behavior-x:contain;overscroll-behavior-y:auto;max-height:min(68dvh,740px)}
 .v502-payment-grid .v502-payee:focus-visible{outline:2px solid #17674a;outline-offset:-2px;border-radius:2px}
 .v502-payment-grid td:focus-within{background:#e1efe5}
+
+/* v522: accounting columns stay visible on laptops; bank-only columns are opt-in. */
+@media(min-width:721px){
+ .v522-draft-review:not(.v504-expanded) col.v522-review-cell{display:table-column}
+ .v522-draft-review:not(.v504-expanded) .v504-extra-cell.v522-review-cell{display:table-cell}
+ .v522-draft-review:not(.v504-expanded) .v502-payment-grid{width:max(100%,calc(var(--v504-roll) + var(--v504-name) + var(--v504-amount) + var(--v522-review-width,0px)))}
+ .v522-draft-review:not(.v504-expanded) col.v502-name{width:var(--v504-name)}
+}
+.v522-draft-review td:focus{outline:2px solid #1e7650;outline-offset:-2px;background:#e5f2e9}

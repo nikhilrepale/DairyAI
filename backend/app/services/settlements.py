@@ -48,6 +48,8 @@ class SettlementService:
         self._segment_cache = {}
         self._dairy_name = None
         self._rule_books = {}
+        self._deduction_limits = {}
+        self._deduction_proposals = {}
         from .kapat import KapatBook
         self._kapat = KapatBook(db,dairy_id)
 
@@ -258,6 +260,18 @@ class SettlementService:
                     interest=cash(interest_basis*annual/100*effective_days/basis)
             planned.append({'advance_id':adv.id,'installment':str(installment),
                             'interest':str(interest),'opening_principal':str(cash(adv.outstanding))})
+        # Explicit caps apply to both prior and current obligations. They never
+        # mutate the permanent loan installment or the opening debt.
+        from .term_deductions import read_limits, boost_installments
+        if start not in self._deduction_limits:
+            self._deduction_limits[start] = read_limits(self.db,self.dairy_id,start)[0]
+        proposed = self._deduction_proposals.get(customer.id,
+            self._deduction_limits[start].get(customer.id, {}))
+        limits = {category: cash(proposed[key]) for key, category in
+            (('feed','feed'),('advance','advance_principal')) if proposed.get(key) is not None}
+        advance_allowed = not early and (managed is None or managed.has('advance'))
+        if advance_allowed and 'advance_principal' in limits:
+            boost_installments(planned, prior, limits['advance_principal'])
         # Recover only the unpaid lots from the latest finalized snapshot.
         opening_carry = sum((cash(lot['amount']) for lot in previous_lots(prior)), ZERO)
         management_deduction = cash(policy.management_deduction) if policy and term_litres > ZERO and not early else ZERO
@@ -316,7 +330,7 @@ class SettlementService:
         current.update({k:v['amount'] for k,v in custom.deductions.items()})
         try:
             recovery = allocate(total_earnings-bakshis_held, current, prior, planned, self.recovery_priority(), end,
-                                dynamic=custom.deductions)
+                                dynamic=custom.deductions, limits=limits)
         except ValueError as exc:
             raise SettlementIssue('RECOVERY_REVIEW', customer, self._center_name(customer.center_id), str(exc)) from exc
         repayments = recovery['repayments']
@@ -341,7 +355,7 @@ class SettlementService:
             AnamatEntry.dairy_id == self.dairy_id, AnamatEntry.customer_id == customer.id, AnamatEntry.entry_date <= end).scalar()
         if distribution:
             # Do not let a distribution finance its own savings deposit.
-            without_distribution = allocate(total_earnings-distribution-bakshis_held, current, prior, planned, self.recovery_priority(), end, dynamic=custom.deductions)
+            without_distribution = allocate(total_earnings-distribution-bakshis_held, current, prior, planned, self.recovery_priority(), end, dynamic=custom.deductions, limits=limits)
             funded = max(ZERO, cash(accumulated) + cash(without_distribution['categories']['anamat']['recovered']))
             if distribution > funded:
                 raise SettlementIssue('ANAMAT_SHORTFALL', customer, self._center_name(customer.center_id),
@@ -390,6 +404,7 @@ class SettlementService:
             'advance_outstanding':str(cash(advance_outstanding_after)),
             'repayments':repayments,'anamat_balance':str(cash(dec(accumulated)+anamat_collected-distribution)),
             'recovery':recovery,'outstanding_total':recovery['total_outstanding'],
+            'term_deduction_limits':proposed,'term_advance_override_allowed':advance_allowed,
             'rate_difference_recovered':str(recovered('rate_difference')),
             'opening_carry_forward':str(opening_carry),
             **additional,

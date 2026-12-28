@@ -473,7 +473,14 @@ class PurchaseRegisterLine(DealerReceiptLine):
     purchase_date: date
 
 
+class PurchaseRegisterInitialPayment(BaseModel):
+    paid_on: date
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    method: Literal['CASH', 'UPI', 'BANK']
+
+
 class PurchaseRegisterBatchIn(BaseModel):
+    payment: PurchaseRegisterInitialPayment | None = None
     lines: list[PurchaseRegisterLine] = Field(min_length=1, max_length=100)
     idempotency_key: str = Field(min_length=8, max_length=100)
 
@@ -485,13 +492,16 @@ class PurchaseRegisterCorrection(BaseModel):
 
 
 class PurchaseRegisterCorrectionsIn(BaseModel):
-    changes: list[PurchaseRegisterCorrection] = Field(min_length=1, max_length=100)
+    changes: list[PurchaseRegisterCorrection] = Field(default_factory=list, max_length=100)
+    additions: list[DealerReceiptLine] = Field(default_factory=list, max_length=100)
     idempotency_key: str = Field(min_length=8, max_length=100)
 
 
 @router.post('/purchase-register/batches', status_code=201)
 def confirm_purchase_register(body: PurchaseRegisterBatchIn, context: OwnerManagerDep, db: Session = Depends(get_db)):
     try:
+        if body.payment is not None and context.membership.role != "OWNER":
+            raise FeedInventoryError("Only the owner can record dealer payments", 403)
         result = purchase_register.confirm_batch(db, context.dairy.id, context.user.id, body.model_dump())
         _commit(db)
         return result
@@ -560,6 +570,22 @@ def correct_purchase_register(receipt: str, body: PurchaseRegisterCorrectionsIn,
 def pay_purchase_register(receipt: str, body: DealerPaymentIn, context: OwnerDep, db: Session = Depends(get_db)):
     try:
         result = purchase_register.pay_receipt(db, context.dairy.id, context.user.id, receipt, body.model_dump())
+        _commit(db)
+        return result
+    except FeedInventoryError as exc:
+        db.rollback()
+        _handle(exc)
+
+
+class PurchasePaymentCorrection(DealerPaymentIn):
+    payment_id: int = Field(gt=0)
+    expected: PurchaseRegisterInitialPayment
+
+
+@router.post('/purchase-register/receipts/{receipt}/payment-corrections')
+def correct_purchase_payment(receipt: str, body: PurchasePaymentCorrection, context: OwnerDep, db: Session = Depends(get_db)):
+    try:
+        result = purchase_register.correct_payment(db, context.dairy.id, context.user.id, receipt, body.model_dump())
         _commit(db)
         return result
     except FeedInventoryError as exc:

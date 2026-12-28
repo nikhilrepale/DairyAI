@@ -18,13 +18,13 @@ const fixture=mobile=>{
   api:async p=>JSON.parse(JSON.stringify(receipts[p.split('/').at(-1)])),post:async(p,b)=>{
    calls.push([p,JSON.parse(JSON.stringify(b))]);
    if(p.endsWith('/batches')){
-    const gs=w.v516Groups(b.lines),rs=gs.map((g,i)=>{const ref='receipt-'+i;return receipts[ref]||(receipts[ref]=receipt(ref,g));});
+    const gs=w.v516Groups(b.lines),rs=gs.map((g,i)=>{const ref='receipt-'+i;if(!receipts[ref]){receipts[ref]=receipt(ref,g);if(b.payment){receipts[ref].payments.push({...b.payment,id:1,request_key:'initial'});totals(receipts[ref]);}}return receipts[ref];});
     if(failBatch){failBatch=false;throw Error('connection lost');}return {receipts:JSON.parse(JSON.stringify(rs))};
    }
    if(p.endsWith('/dealer-receipts')){receipts.legacy=receipt('legacy',b.lines.map(x=>({...x,dealer_id:b.dealer_id,purchase_date:b.purchase_date})));receipts.legacy.payments=[{amount:b.paid_amount,paid_on:b.purchase_date,method:b.payment_method}];totals(receipts.legacy);return {receipt:'legacy'};}
    const ref=p.split('/').at(-2),r=receipts[ref];
    if(p.endsWith('/corrections')){for(const c of b.changes){const row=r.lines.find(x=>x.id===c.id);if(c.delete)r.lines=r.lines.filter(x=>x.id!==c.id);else Object.assign(row,c.line);}return JSON.parse(JSON.stringify(totals(r)));}
-   if(p.endsWith('/payments')){if(!r.payments.some(x=>x.request_key===b.request_key))r.payments.push({...b,id:1});totals(r);if(failPayment){failPayment=false;throw Error('connection lost');}return JSON.parse(JSON.stringify(r));}
+   if(p.endsWith('/payments')){if(!r.payments.some(x=>x.request_key===b.request_key))r.payments.push({...b,id:r.payments.length+1});totals(r);if(failPayment){failPayment=false;throw Error('connection lost');}return JSON.parse(JSON.stringify(r));}
    throw Error('unexpected post '+p);
   }});
  w.HTMLElement.prototype.scrollIntoView=function(){};
@@ -38,7 +38,7 @@ const fixture=mobile=>{
  const render=()=>{$('#view').innerHTML=w.stockQuickMarkup();w.bindStockQuick();};
  return {dom,w,d,$,calls,errors,receipts,press,fill,change,wait,render,failBatch:()=>failBatch=true,failPayment:()=>failPayment=true};
 };
-for(const mobile of [true,false])test('v517 '+(mobile?'mobile':'laptop')+' purchase register: arrow entry, durable draft, left delete, inline edits, separate payment and exact retries',async()=>{
+for(const mobile of [true,false])test('v522 '+(mobile?'mobile':'laptop')+' purchase register: arrow entry, durable draft, left delete, one-step payment and exact retries',async()=>{
  const f=fixture(mobile),{w,d,$,calls,errors,press,fill,change,wait,render}=f;
  try{
   render();assert.equal($('#stockQuickPaid'),null);assert.equal($('#stockQuickMethod'),null);
@@ -56,9 +56,9 @@ for(const mobile of [true,false])test('v517 '+(mobile?'mobile':'laptop')+' purch
   $('#v516Review').click();assert.equal(d.querySelectorAll('.v516-group').length,1);assert.equal($('#stockQuickPaid'),null);const first=$('.v516-edit-sheet tbody tr');assert.ok(first.cells[0].querySelector('[data-v516-remove]'));assert.ok(first.cells[2].querySelector('input'));assert.equal(first.querySelectorAll('button:not(.v514-choice)').length,1);
   fill('.v516-edit-sheet tbody tr:first-child input[data-v516-cell="quantity"]','6');assert.equal(w.v516Purchase().rows[0].quantity,'6');assert.match(first.textContent,/7,?200/);
   $('.v516-edit-sheet tbody tr:nth-child(2) [data-v516-remove]').click();assert.equal(w.v516Purchase().rows.length,2);
-  f.failBatch();await assert.rejects(w.v516ConfirmPurchase(),/connection lost/);assert.ok(w.v516Purchase().pending);assert.equal(d.querySelectorAll('[data-v516-cell]').length,0);
-  w.feedQuickUI.purchase516=w.v516LoadPurchase('one');render();await w.v516ConfirmPurchase();await wait();assert.deepEqual(calls[0],calls[1]);assert.equal(w.v516Purchase().rows.length,0);assert.ok($('#stockQuickPaid'));assert.equal($('#v516PaymentStage').querySelectorAll('.v516-edit-sheet tbody tr').length,2);
-  fill('#stockQuickPaid','2000');f.failPayment();await assert.rejects(w.v516SavePayment(f.receipts['receipt-0']),/connection lost/);assert.ok(w.v516Purchase().operation);await w.v516RunOperation();await wait();assert.deepEqual(calls[2],calls[3]);assert.equal(f.receipts['receipt-0'].paid,'2000');
+  fill('#v522InitialAmount','1000');f.failBatch();await assert.rejects(w.v516ConfirmPurchase(),/connection lost/);assert.ok(w.v516Purchase().pending);assert.equal(d.querySelectorAll('[data-v516-cell]').length,0);
+  w.feedQuickUI.purchase516=w.v516LoadPurchase('one');render();await w.v516ConfirmPurchase();await wait();assert.deepEqual(calls[0],calls[1]);assert.equal(w.v516Purchase().rows.length,0);assert.equal(w.state.feedTab,'purchaseHub');assert.equal(f.receipts['receipt-0'].paid,'1000');assert.equal(calls[0][1].payment.amount,'1000');await w.v516OpenReceipt('receipt-0');render();await wait();assert.ok($('#stockQuickPaid'));assert.equal($('#v516PaymentStage').querySelectorAll('.v516-edit-sheet tbody tr').length,2);
+  fill('#stockQuickPaid','1000');f.failPayment();await assert.rejects(w.v516SavePayment(f.receipts['receipt-0']),/connection lost/);assert.ok(w.v516Purchase().operation);await w.v516RunOperation();await wait();assert.deepEqual(calls[2],calls[3]);assert.equal(f.receipts['receipt-0'].paid,'2000');
   fill('#v516ConfirmedRows input[data-v516-cell="quantity"]','5');assert.ok($('#v516SaveCorrections'));assert.ok($('#v516PaymentForm').hidden);await w.v516SaveCorrections(f.receipts['receipt-0']);await wait();assert.equal(f.receipts['receipt-0'].total,'8800');assert.equal(f.receipts['receipt-0'].paid,'2000');
   $('#v516ConfirmedRows td:first-child [data-v516-remove]').click();assert.ok($('#v516SaveCorrections'));await w.v516SaveCorrections(f.receipts['receipt-0']);await wait();assert.equal(f.receipts['receipt-0'].due,'800');
   $('#v516Finish').click();await wait();assert.equal(w.v516Purchase().stage,'entry');assert.equal(w.state.feedTab,'purchaseHistory');assert.equal(errors.length,0);

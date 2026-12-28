@@ -49,7 +49,7 @@ def previous_lots(snapshot):
     return []
 
 
-def allocate(earnings, current, previous, advances, priority, end, *, dynamic=None):
+def allocate(earnings, current, previous, advances, priority, end, *, dynamic=None, limits=None):
     """Return precise per-category recoveries, closing lots and real loan repayments.
 
     current: {category: due}; advances: planned instalments/current interest per loan.
@@ -59,6 +59,9 @@ def allocate(earnings, current, previous, advances, priority, end, *, dynamic=No
     order = priority_order(priority)
     old = previous_lots(previous)
     dynamic = dict(dynamic or {})
+    caps = {key: cash(value) for key, value in (limits or {}).items() if value is not None}
+    if any(value < ZERO for value in caps.values()):
+        raise ValueError("Negative recovery limit")
     # Carry lots survive a disabled/relabelled rule. Keep their frozen identity.
     for lot in old:
         cat = lot['category']
@@ -103,7 +106,9 @@ def allocate(earnings, current, previous, advances, priority, end, *, dynamic=No
         amount = cash(lot['amount'])
         if amount < ZERO:
             raise ValueError('Negative outstanding deduction')
-        recovered = min(amount, available)
+        recovered = min(amount, available, caps.get(category, available))
+        if category in caps:
+            caps[category] -= recovered
         remaining = amount - recovered
         available -= recovered
         prefix = 'old' if lot['previous'] else 'new'
