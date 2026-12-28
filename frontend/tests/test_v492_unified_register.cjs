@@ -41,9 +41,9 @@ test('collector sale entry and history retain shared register and permission bou
  ctx.paintSaleTab();assert.equal($('#csRecent').hidden,false);assert.equal($('#csRecords').hidden,true);
  assert.equal($('#csDay').readOnly,true);assert.equal($('#v486SaleBatch').hidden,true);
  state.tab='all';ctx.paintSaleTab();
- assert.equal($('#csRecords').hidden,false);assert.equal($('#csOpenRegister').hidden,false);
+ assert.equal($('#csRecords').hidden,false);assert.equal($('#csOpenRegister').hidden,true);
  assert.equal($('#collectorSaleForm').hidden,true);assert.equal($('#v486SaleBatch').hidden,true);
- state.registerOpen=true;ctx.paintSaleTab();assert.equal($('#collectorSaleForm').hidden,false);
+ state.tab='quick';state.registerOpen=true;ctx.paintSaleTab();assert.equal($('#collectorSaleForm').hidden,false);
  assert.match(collector,/\['PENDING','RETURNED'\]\.includes\(r\.approval_status\)/);
  assert.match(collector,/DairyAIRegister486\.grid\(host/);
  assert.match(collector,/DairyAIRegister486\.feedRegister\(/);

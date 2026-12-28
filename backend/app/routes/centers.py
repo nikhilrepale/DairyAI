@@ -1171,6 +1171,9 @@ def collector_feed_sale(body:FeedSaleIn,
     require_farmer_access(db,ctx,body.customer_id)
     from ..services.feed_inventory import FeedInventoryService,FeedInventoryError,payload_fingerprint
     values=body.model_dump()
+    # Even a stale installed collector or previously queued payload cannot send a receipt.
+    # Keep the original fingerprint so old idempotency keys still replay safely.
+    values["auto_notify"]=False
     try:
         sale, created=FeedInventoryService(db,ctx.dairy.id,ctx.user.id).sell(
             values,payload_fingerprint(body.model_dump(mode='json')),allow_price_override=False)
@@ -1203,7 +1206,7 @@ def collector_feed_sales_batch(body: CollectorFeedBatchIn, ctx: EcosystemDep,
         try:
             require_farmer_access(db, ctx, sale_body.customer_id)
             sale, created = FeedInventoryService(db, ctx.dairy.id, ctx.user.id).sell(
-                sale_body.model_dump(), payload_fingerprint(sale_body.model_dump(mode='json')),
+                {**sale_body.model_dump(), "auto_notify": False}, payload_fingerprint(sale_body.model_dump(mode='json')),
                 allow_price_override=False)
             db.commit()
             result.update(state='confirmed', created=created, sale_id=sale.id,

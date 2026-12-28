@@ -32,7 +32,7 @@ for(const width of [390,1440]){
    $('[data-go-tab=advance]').click();$('[data-go-tab=advance-form]').click();assert.equal($('[data-farmer-panel=advance-form]').hidden,false);
    $('#farmerBack').click();assert.equal($('[data-farmer-panel=advance]').hidden,false);
    $('#farmerBack').click();assert.equal($('[data-farmer-panel=home]').hidden,false);
-   $('[data-farmer-tab=profile]').click();assert.equal($('[data-farmer-panel=profile]').hidden,false);
+   assert.equal(w.document.querySelectorAll('[data-farmer-tab]').length,3);$('.farmer-profile-button').click();assert.equal($('[data-farmer-panel=profile]').hidden,false);
    $('#farmerBack').click();assert.equal($('[data-farmer-panel=home]').hidden,false);
   }finally{dom.window.close();}
  });

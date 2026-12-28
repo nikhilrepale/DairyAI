@@ -18,7 +18,8 @@ def milk_days(db, dairy_id: int, start: date, end: date, *, operational=False):
         return dict(incoming_litres=ZERO, incoming_amount=ZERO, pending_prices=0,
             pending_purchase=0, pending_sales=0, outgoing_litres=ZERO, outgoing_amount=ZERO,
             dispatch_count=0, purchase_count=0, lines=[], purchase_shifts=set(), sale_shifts=set(),
-            shifts=defaultdict(lambda: dict(incoming_litres=ZERO, outgoing_litres=ZERO, incoming_amount=ZERO, outgoing_amount=ZERO, missing=0, purchases=0, sales=0)),
+            shifts=defaultdict(lambda: dict(incoming_litres=ZERO, outgoing_litres=ZERO, incoming_amount=ZERO, outgoing_amount=ZERO, missing=0, purchases=0, sales=0,
+                **{f'{side}_{metric}_{part}':ZERO for side in ('incoming','outgoing') for metric in ('fat','snf') for part in ('litres','sum')})),
             incoming_fat_sum=ZERO, incoming_snf_sum=ZERO, incoming_fat_litres=ZERO, incoming_snf_litres=ZERO,
             outgoing_fat_sum=ZERO, outgoing_snf_sum=ZERO, outgoing_fat_litres=ZERO, outgoing_snf_litres=ZERO)
     days = defaultdict(blank)
@@ -43,12 +44,14 @@ def milk_days(db, dairy_id: int, start: date, end: date, *, operational=False):
             item['incoming_litres'] += qty
             quality(item,'incoming',qty,fat,snf)
             bucket = item['shifts'][shift]
+            quality(bucket,'incoming',qty,fat,snf)
             bucket['incoming_litres'] += qty
             bucket['missing'] += 1
             bucket['purchases'] += 1
             return
         if operational:
             bucket = item['shifts'][shift]
+            quality(bucket,'incoming',qty,fat,snf)
             bucket['incoming_litres'] += qty
             bucket['incoming_amount'] += dec(amount)
             bucket['purchases'] += 1
@@ -139,6 +142,7 @@ def milk_days(db, dairy_id: int, start: date, end: date, *, operational=False):
         qty=dec(sale.litres)
         if operational:
             bucket = item['shifts'][sale.shift]
+            quality(bucket,'outgoing',qty,sale.fat,sale.snf)
             bucket['outgoing_litres'] += qty
             bucket['outgoing_amount'] += dec(sale.amount)
             bucket['sales'] += 1
@@ -179,6 +183,8 @@ def live_milk_summary(db, dairy_id, day):
             'incoming_litres': str(x['incoming_litres']), 'outgoing_litres': str(x['outgoing_litres']),
             'incoming_amount': None if x['missing'] else str(cash(x['incoming_amount'])),
             'outgoing_amount': str(cash(x['outgoing_amount'])),
+            **{f'{side}_{metric}': average_quality(x,side,metric)
+               for side in ('incoming','outgoing') for metric in ('fat','snf')},
             'margin': str(cash(x['outgoing_amount'] - x['incoming_amount']))
                 if x['purchases'] and x['sales'] and not x['missing'] else None,
         }
@@ -246,6 +252,9 @@ def daily_owner_summary(db, dairy_id: int, day: date) -> dict:
             'feed_sales_quantities': [{'unit': unit, 'quantity': str(dec(qty))}
                                      for unit, qty in feed_quantities],
             'low_stock_count': low_stock, 'pending_review_count': pending_review,
+            'pending_feed_count': db.query(func.count(FeedSale.id)).filter(
+                FeedSale.dairy_id==dairy_id, FeedSale.voided_at.is_(None),
+                FeedSale.notice_state=='PENDING').scalar(),
             'operational': live_milk_summary(db,dairy_id,day),
             'pending_sales_global_count': db.query(func.count(MilkDispatch.id)).filter(
                 MilkDispatch.dairy_id==dairy_id, MilkDispatch.voided_at.is_(None),

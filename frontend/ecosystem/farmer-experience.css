@@ -562,3 +562,20 @@ body[data-view="farmer"] .farmer-shift {min-width:0;gap:4px;padding:12px;min-hei
 .v527-advance-breakdown>summary {padding:10px 0;font-weight:700;cursor:pointer}
 @media(max-width:360px){.v527-home-links{grid-template-columns:1fr}.v527-rate-card{gap:5px!important}.v527-card-icon{flex-basis:29px;width:29px;height:29px}.v527-rate-card>b{font-size:12px}}
 @media(prefers-reduced-motion:reduce){.v527-finance-card,.v527-rate-card{transition:none!important}}
+
+/* v528: recognizable shift colours; three destinations, profile in the header. */
+body[data-view="farmer"] .farmer-bottom-nav{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+body[data-view="farmer"] .farmer-profile-button svg{width:23px;height:23px}
+body[data-view="farmer"] .farmer-profile-button.active{background:#deefe2;border-color:#6ca987}
+body[data-view="farmer"] .farmer-shift[data-v528-shift="morning"]{background:#fff8e8;border-color:#eddfb9}
+body[data-view="farmer"] .farmer-shift[data-v528-shift="morning"]>span{color:#946014;font-weight:750}
+body[data-view="farmer"] .farmer-shift[data-v528-shift="evening"]{background:#eef4fe;border-color:#d4e0f2}
+body[data-view="farmer"] .farmer-shift[data-v528-shift="evening"]>span{color:#365f9a;font-weight:750}
+body[data-view="farmer"] .farmer-shift>span{display:flex;align-items:center;gap:6px}
+body[data-view="farmer"] .farmer-shift>span svg{width:22px;height:22px;flex-shrink:0}
+body[data-view="farmer"] .farmer-hero.v527-term{background:#164b37;color:#fff;border-color:#164b37}
+body[data-view="farmer"] .farmer-hero.v527-term :is(strong,span,b,small,p){color:#fff!important}
+body[data-view="farmer"] .farmer-hero.v527-term .v498-annual-grid>*{border-color:#ffffff36}
+body[data-view="farmer"] .v527-home-links{grid-template-columns:1fr}
+body[data-view="farmer"] .v527-final-payable{background:#174b36;border-color:#174b36;color:#fff}
+body[data-view="farmer"] .v527-final-payable :is(strong,small,span){color:#fff}

@@ -12,14 +12,14 @@ function context(extra={}){
  const nodes=new Map();
  const $=key=>{if(!nodes.has(key))nodes.set(key,{innerHTML:'',textContent:'',value:'',hidden:false,disabled:false,isConnected:true,insertAdjacentHTML(_pos,html){this.innerHTML+=html;},addEventListener(){}});return nodes.get(key);};
  const c=vm.createContext({t,clean,money,num,btn,$,state:{lang:'en',page:'home',session:{role:'OWNER'},token:'t',pendingReviewCount:0},
-   navigator:{onLine:true},ownerOfflineScope:()=> 'd1:u1',ownerDataRevision:0,dairyDay:()=> '2026-12-21',dairyShift:()=> 'morning',
+   navigator:{onLine:true},ownerOfflineScope:()=> 'd1:u1',ownerDataRevision:0,dairyDay:()=> '2026-12-21',dairyShift:()=> 'morning',saleShiftLabel:s=>s==='morning'?'Morning':'Evening',
    qs:x=>new URLSearchParams(x).toString(),OWNER_TERM_TTL:30000,ownerSnapshot:async()=>undefined,
    ownerSnapshotFresh:()=>false,validCalendarDate:day=>/^\d{4}-\d{2}-\d{2}$/.test(day),bindQualityInput:()=>{},milkDecimal:String,loading:()=> 'Loading',setTimeout,clearTimeout,confirm:()=>true,value:id=>$('#'+id).value,...extra});
  return c;
 }
 test('actual owner home resolver uses the four-card summary and no late override',async()=>{
  const calls=[];
- const c=context({dairyNavIcon:name=>'<svg><use href="/icons/ui.svg#'+name+'"/></svg>',api:async p=>{calls.push(p);return {milk_approval_complete:true,incoming_litres:'63.5',incoming_amount:2540,outgoing_litres:30,outgoing_amount:1305,advance_outstanding:10000,month_billed_interest:125};},milkSaleQuantity:x=>String(x),roleDailyHomePage:()=>{calls.push('collector');}});
+ const c=context({dairyNavIcon:name=>'<svg><use href="/icons/ui.svg#'+name+'"/></svg>',api:async p=>{calls.push(p);return {milk_approval_complete:true,incoming_litres:'63.5',incoming_amount:2540,outgoing_litres:30,outgoing_amount:1305,advance_outstanding:10000,month_billed_interest:125,operational:{shifts:{morning:{incoming_litres:63.5,incoming_amount:2540,outgoing_litres:30,outgoing_amount:1305}}}};},milkSaleQuantity:x=>String(x),roleDailyHomePage:()=>{calls.push('collector');}});
  vm.runInContext(extract('const ownerDashboardNumber=','function renderOwnerHome'),c);
  await c.homePage();
  const html=c.$('#view').innerHTML;

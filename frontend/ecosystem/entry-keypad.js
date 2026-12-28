@@ -186,15 +186,25 @@ function setRollSearch(el,byName){
 }
 // On mobile/installed PWAs, keep one same-document history entry. Back uses
 // the very same guarded app route, including drafts and billing drill-down.
-let backHandler=null,backEligible=null,backCanMove=null,backInstalled=false;
+let backHandler=null,backEligible=null,backCanMove=null,backInstalled=false,backActivated=false;
 function installBack(handler,eligible,canMove){
  backHandler=handler;backEligible=eligible;backCanMove=canMove;
  const active=()=>mobile()||root.matchMedia?.('(display-mode: standalone)').matches;
- const arm=()=>{if(active()&&backEligible?.()&&!root.history.state?.v519Back)try{root.history.pushState({...root.history.state,v519Back:true},'');}catch{}};
- if(!backInstalled){backInstalled=true;root.addEventListener('popstate',e=>{
-   if(!active()||!backEligible?.()||e.state?.v519Back)return;
-   arm();close(true);if(backCanMove?.())backHandler?.();
- });}
+ const arm=(force=false)=>{
+   if(!active()||!backEligible?.()||(!force&&root.history.state?.v519Back))return;
+   try{root.history.pushState({...root.history.state,v519Back:true},'');}catch{}
+ };
+ if(!backInstalled){
+   backInstalled=true;
+   // Browsers may skip history entries created before the first user
+   // activation. Add one from the actual first gesture as well.
+   const activate=e=>{if(!e.isTrusted||backActivated||!active()||!backEligible?.())return;backActivated=true;arm(true);};
+   root.addEventListener('click',activate,true);root.addEventListener('keydown',activate,true);
+   root.addEventListener('popstate',()=>{
+     if(!active()||!backEligible?.())return;
+     arm(true);close(true);if(backCanMove?.())backHandler?.();
+   });
+ }
  arm();
 }
 // Semantic page motion: no DOM clones, detached inputs, history changes or

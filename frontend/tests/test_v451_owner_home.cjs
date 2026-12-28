@@ -10,11 +10,12 @@ const payload={milk_approval_complete:true,pending_sales_count:0,incoming_fat:'3
  pending_review_count:3,low_stock_count:1};
 function harness({snapshot,online=true,fresh=true,data=payload,lang='en'}={}){
  const nodes=new Map(),calls=[];
+ if(!data.operational)data={...data,operational:{...data,shifts:{morning:{...data,margin:data.milk_margin},evening:{incoming_litres:0,outgoing_litres:0,incoming_amount:0,outgoing_amount:0,margin:null}}}};
  const $=selector=>{if(!nodes.has(selector))nodes.set(selector,{innerHTML:'',insertAdjacentHTML(_p,x){this.innerHTML+=x;}});return nodes.get(selector);};
  const c=vm.createContext({$,t:(mr,en)=>lang==='mr'?mr:en,clean:x=>String(x),num:String,dairyNavIcon:name=>'<svg aria-hidden="true"><use href="/icons/ui.svg#'+name+'"/></svg>',
    milkSaleQuantity:String,feedQuantity:x=>String(Number(x)),feedUnit:u=>({BAG:'bags',KG:'kg'})[u],
    state:{session:{role:'OWNER'},page:'home',token:'t'},navigator:{onLine:online},
-   ownerOfflineScope:()=> 'd1:u1',ownerDataRevision:0,dairyDay:()=> '2026-12-21',
+   ownerOfflineScope:()=> 'd1:u1',ownerDataRevision:0,dairyShift:()=> 'morning',saleShiftLabel:s=>s==='morning'?'Morning':'Evening',dairyDay:()=> '2026-12-21',
    qs:x=>new URLSearchParams(x).toString(),ownerSnapshot:async()=>snapshot,
    ownerSnapshotFresh:()=>fresh,OWNER_TERM_TTL:30000,api:async p=>{calls.push(p);return data;}});
  vm.runInContext(source,c);
@@ -79,7 +80,7 @@ test('daily margin is signed, and pending values are not fabricated',async()=>{
 });
 
 test('v514 live totals override approved-only totals; quality stays on milk cards, task counts stay outside',async()=>{
- const data={...payload,incoming_litres:0,incoming_amount:0,outgoing_amount:0,pending_sales_global_count:2,operational:{incoming_litres:10,outgoing_litres:10,incoming_amount:400,outgoing_amount:450,incoming_fat:3.5,incoming_snf:8.5,outgoing_fat:3.6,outgoing_snf:8.6,milk_margin:50,shifts:{morning:{margin:50},evening:{margin:null}}}};
+ const data={...payload,incoming_litres:0,incoming_amount:0,outgoing_amount:0,pending_sales_global_count:2,operational:{incoming_litres:10,outgoing_litres:10,incoming_amount:400,outgoing_amount:450,incoming_fat:3.5,incoming_snf:8.5,outgoing_fat:3.6,outgoing_snf:8.6,milk_margin:50,shifts:{morning:{margin:50,incoming_litres:10,outgoing_litres:10,incoming_amount:400,outgoing_amount:450,incoming_fat:3.5,incoming_snf:8.5,outgoing_fat:3.6,outgoing_snf:8.6},evening:{margin:null,incoming_litres:0,outgoing_litres:0}}}};
  const h=harness({data});await h.c.homePage();const html=h.html();
  assert.match(html,/Milk margin[\s\S]*?₹50\.00/);assert.match(html,/Morning[\s\S]*?₹50\.00/);
  assert.match(html,/Complete review · 5/);assert.match(html,/Sales approvals 2 · Messages pending 3/);

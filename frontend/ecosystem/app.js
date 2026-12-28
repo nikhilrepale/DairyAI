@@ -899,9 +899,9 @@ function correctionMarkup(c,correction){
     const term=billTerm(),candidate=state.currentTermSummary;
     const homeSummary=candidate?.start===term.start&&candidate?.end===term.end?candidate:state.start===term.start&&state.end===term.end?state.summary:null;
     const anamatEligible=Number(p.bachat_per_litre||0)>0||Number(annual?.anamat_eligible_litres||0)>0||Number(annual?.anamat_deposited||0)>0;
-    const shiftCard=shift=>{const list=todayRows.filter(r=>r.shift===shift),pending=list.some(r=>r.amount==null);const quality=k=>{const valid=list.filter(r=>validMetric(r[k])&&Number(r.litres)>0),l=valid.reduce((a,r)=>a+Number(r.litres),0);return l?metricValue(valid.reduce((a,r)=>a+Number(r[k])*Number(r.litres),0)/l,1):'—'};return `<button type="button" class="farmer-shift" data-go-tab="records" data-v527-today-shift="${shift}"><span>${farmerIcon(shift==='morning'?'sun':'moon')} ${shift==='morning'?'सकाळ':'संध्याकाळ'}</span><strong>${list.length?metricValue(list.reduce((a,r)=>a+Number(r.litres||0),0))+' लि.':'—'}</strong><small>FAT ${quality('fat')} · SNF ${quality('snf')}</small><small>${state.todayUnavailable?'माहिती उपलब्ध नाही':!list.length?'नोंद नाही':pending?'तपासणी बाकी':currency(list.reduce((a,r)=>a+Number(r.amount||0),0))}</small></button>`};
+    const shiftCard=shift=>{const list=todayRows.filter(r=>r.shift===shift),pending=list.some(r=>r.amount==null);const quality=k=>{const valid=list.filter(r=>validMetric(r[k])&&Number(r.litres)>0),l=valid.reduce((a,r)=>a+Number(r.litres),0);return l?metricValue(valid.reduce((a,r)=>a+Number(r[k])*Number(r.litres),0)/l,1):'—'};return `<button type="button" class="farmer-shift" data-v528-shift="${shift}" data-go-tab="records" data-v527-today-shift="${shift}"><span>${farmerIcon(shift==='morning'?'sun':'moon')} ${shift==='morning'?'सकाळ':'संध्याकाळ'}</span><strong>${list.length?metricValue(list.reduce((a,r)=>a+Number(r.litres||0),0))+' लि.':'—'}</strong><small>FAT ${quality('fat')} · SNF ${quality('snf')}</small><small>${state.todayUnavailable?'माहिती उपलब्ध नाही':!list.length?'नोंद नाही':pending?'तपासणी बाकी':currency(list.reduce((a,r)=>a+Number(r.amount||0),0))}</small></button>`};
     root.innerHTML=`<div class="farmer-app"><header class="farmer-topbar">
-       <button type="button" id="farmerBack" class="v527-farmer-back" aria-label="मागे" hidden>${farmerIcon("back")}</button><img class="farmer-mark dairy-brand" src="/icons/brand.svg" width="43" height="43" alt=""><div><div class="farmer-brand">माझी डेअरी</div></div>
+       <button type="button" id="farmerBack" class="v527-farmer-back" aria-label="मागे" hidden>${farmerIcon("back")}</button><img class="farmer-mark dairy-brand" src="/icons/brand.svg" width="43" height="43" alt=""><div><div class="farmer-brand">माझी डेअरी</div></div><button type="button" class="farmer-profile-button" data-go-tab="profile" aria-label="खाते">${farmerIcon('profile')}</button>
        </header>
        <main class="farmer-content">
        ${cachedMessage}${alertMessage}${messageMessage}
@@ -914,7 +914,7 @@ function correctionMarkup(c,correction){
         <button type="button" class="v498-rate-card v527-rate-card" data-v506-rate-summary data-go-tab="rates" aria-label="सध्याचे दूध दरपत्रक पहा">${v527RateCard(reference)}</button>
         <div class="v527-finance-grid">${anamatEligible?`<button type="button" class="v527-finance-card" data-go-tab="anamat"><span>${farmerIcon('receipt')} अनामत · ${year} <b>›</b></span>${v498AnamatMarkup(annual)}</button>`:''}
         <button type="button" class="v527-finance-card" data-go-tab="advance"><span>${farmerIcon('advance')} बाकी उचल <b>›</b></span><strong data-v527-advance="outstanding">${advanceDisplay}</strong><small data-v527-advance="principal">घेतले ${v498Amount(state.advanceSummary?.principal)}</small><small data-v527-advance="repaid">परतफेड ${v498Amount(state.advanceSummary?.repaid)}</small></button></div>
-        <div class="v527-home-links"><button type="button" class="farmer-menu-row" data-go-tab="bills"><span>${farmerIcon('receipt')} माझी बिले</span><span aria-hidden="true">›</span></button>
+        <div class="v527-home-links">
         <button type="button" class="farmer-menu-row" data-go-tab="records"><span>${farmerIcon('register-table')} दूध नोंदी पहा</span><span aria-hidden="true">›</span></button></div>
         <button type="button" class="farmer-trust-link" data-go-tab="benefits">पारदर्शक हिशोब, विश्वासाचे नाते <small>आपला संभाव्य फायदा मोजा ›</small></button>
        </section>
@@ -965,7 +965,7 @@ function correctionMarkup(c,correction){
            </section>
        </section>
        </main><nav class="farmer-bottom-nav" aria-label="शेतकरी मेनू" role="tablist">
-       ${[['home',farmerIcon('home'),'मुख्यपृष्ठ'],['bills',farmerIcon('receipt'),'बिले'],['messages',farmerIcon('messages'),'संदेश'],['profile',farmerIcon('profile'),'खाते']].map(([id,icon,label])=>
+       ${[['home',farmerIcon('home'),'मुख्यपृष्ठ'],['bills',farmerIcon('receipt'),'बिले'],['messages',farmerIcon('messages'),'संदेश']].map(([id,icon,label])=>
          `<button data-farmer-tab="${id}" type="button" role="tab" aria-selected="false"><span aria-hidden="true">${icon}</span><small>${label}</small>${id==='messages'?'<span data-unread-count hidden></span>':''}</button>`).join('')}
        </nav></div>`;
     if(state.farmerTab==='messages'&&state.chooseMessageSection){
@@ -981,6 +981,7 @@ function correctionMarkup(c,correction){
       const previousTab=state.farmerTab,trail=state.farmerTrail||(state.farmerTrail=[]);
       if(next!==previousTab){if(primary){trail.length=0;if(next!=='home')trail.push('home');}else if(direction!=='back'){trail.push(previousTab);if(trail.length>24)trail.shift();}}
       state.farmerTab=next;
+      root.querySelector('.farmer-profile-button')?.classList.toggle('active',next==='profile');
       root.querySelectorAll('[data-farmer-panel]').forEach(node=>{node.hidden=node.dataset.farmerPanel!==next});
       root.querySelectorAll('[data-farmer-tab]').forEach(node=>{const active=node.dataset.farmerTab===next||(node.dataset.farmerTab==='home'&&['records','advance','advance-form','benefits','rates','anamat'].includes(next));node.classList.toggle('active',active);node.setAttribute('aria-selected',String(active))});
       if(next==='rates'){paintFarmerRates(demo?{as_of:dateOffset(0),charts:[{milk_type:'cow',effective_from:dateOffset(0),chart_type:'FAT_SNF',fats:Array.from({length:25},(_,i)=>25000+i*1000),snfs:Array.from({length:21},(_,i)=>75000+i*1000),rates:Array.from({length:525},(_,i)=>420000+(Math.floor(i/21)-10)*5000+(i%21-10)*2000)}]}:farmerPricing?.current());void refreshFarmerPricing();}

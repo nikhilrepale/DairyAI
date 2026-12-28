@@ -583,10 +583,14 @@ def send_feed_receipts(body:FeedNoticeSelection,
                        ctx:Annotated[TenantContext,Depends(require_v3_roles('OWNER'))],
                        db:Session=Depends(get_db)):
     if ctx.membership.role!='OWNER':raise HTTPException(403,'Owner role required')
-    from ..services.feed_notifications import notify_feed, feed_payment_description
     query=_feed_period(db,ctx,body.start,body.end,body.farmer_id)
     if body.sale_id is not None:
         query=query.filter(FeedSale.id==body.sale_id)
+    return _send_pending_feed(db,ctx,query)
+
+
+def _send_pending_feed(db,ctx,query):
+    from ..services.feed_notifications import notify_feed, feed_payment_description
     # Lock receipt rows in a stable order. Same transaction changes the state
     # and creates the durable outbox; subsequent retries cannot send again.
     rows=query.filter(FeedSale.notice_state=='PENDING',FeedSale.voided_at.is_(None)).order_by(
@@ -605,6 +609,59 @@ def send_feed_receipts(body:FeedNoticeSelection,
                      {'sale_date':str(sale.sale_date)})
     db.commit()
     return {'sent':sent}
+
+
+
+# Pending receipts span terms (including old unsent receipts). Review is
+# owner-only, independent of the filtered sales ledger and read-only collector history.
+FeedOwner = Annotated[TenantContext,Depends(require_v3_roles('OWNER'))]
+
+
+@router.get('/feed/pending')
+def pending_feed_receipts(ctx:FeedOwner, limit:int=Query(80,ge=1,le=100),
+                          offset:int=Query(0,ge=0,le=10000),db:Session=Depends(get_db)):
+    if ctx.membership.role!='OWNER':
+        raise HTTPException(403,'Owner role required')
+    from sqlalchemy.orm import selectinload
+    from ..models import FeedSaleItem
+    query=db.query(FeedSale).filter_by(dairy_id=ctx.dairy.id,notice_state='PENDING',voided_at=None)
+    count,total=query.with_entities(func.count(FeedSale.id),func.coalesce(func.sum(FeedSale.total_amount),0)).one()
+    sales=query.options(selectinload(FeedSale.customer),selectinload(FeedSale.items).selectinload(FeedSaleItem.product)).order_by(
+        FeedSale.sale_date,FeedSale.id).offset(offset).limit(limit+1).all()
+    locked=db.query(BillingPeriod.start_date,BillingPeriod.end_date).filter_by(dairy_id=ctx.dairy.id,status='FINALIZED').all()
+    return {'count':count,'total':str(total),'next_offset':offset+limit if len(sales)>limit else None,
+            'rows':[{'sale_id':r.id,'item_id':r.items[0].id if r.items else None,
+                     'farmer_id':r.customer_id,'code':r.customer.code,'name':r.customer.name,
+                     'date':str(r.sale_date),'sale_total':str(r.total_amount),'payment_mode':r.payment_mode,
+                     'editable':not any(a<=r.sale_date<=b for a,b in locked),'notice_state':r.notice_state,
+                     'items':[{'product':i.product.product_name,'quantity':str(i.quantity),'unit':i.product.unit,
+                               'price':str(i.selling_price),'amount':str(i.line_total)} for i in r.items]}
+                    for r in sales[:limit]]}
+
+
+class FeedPendingSelection(BaseModel):
+    sale_ids: list[int] = Field(min_length=1,max_length=100)
+
+
+@router.post('/feed/pending/send')
+def send_pending_feed_receipts(body:FeedPendingSelection,ctx:FeedOwner,db:Session=Depends(get_db)):
+    if ctx.membership.role!='OWNER':
+        raise HTTPException(403,'Owner role required')
+    # Explicit IDs restrict bulk approval to the receipts actually displayed.
+    query=db.query(FeedSale).filter(FeedSale.dairy_id==ctx.dairy.id,FeedSale.id.in_(body.sale_ids))
+    return _send_pending_feed(db,ctx,query)
+
+
+@router.get('/feed/{sale_id}/status')
+def feed_receipt_status(sale_id:int,ctx:Staff,db:Session=Depends(get_db)):
+    center=_scope(db,ctx)
+    sale=db.query(FeedSale).filter_by(dairy_id=ctx.dairy.id,id=sale_id).first()
+    if sale is None:raise HTTPException(404,'Sale not found')
+    _farmer(db,ctx,sale.customer_id,center)
+    if ctx.membership.role=='COLLECTOR' and sale.created_by!=ctx.user.id:
+        raise HTTPException(403,'Only your own sales can be accessed')
+    return {'sale_id':sale.id,'voided':sale.voided_at is not None,
+            'farmer_id':sale.customer_id,'total':str(sale.total_amount)}
 
 
 @router.get('/feed/summary')
@@ -648,7 +705,7 @@ def collector_feed_history(ctx:Staff,start:date,end:date,farmer_id:int|None=None
     from ..models import FeedSaleItem
     if ctx.membership.role!='COLLECTOR':
         raise HTTPException(403,'Collector role required')
-    query=_feed_period(db,ctx,start,end,farmer_id,all_history)
+    query=_feed_period(db,ctx,start,end,farmer_id,all_history).filter(FeedSale.created_by==ctx.user.id)
     if all_history:start=date(1900,1,1)
     if not include_voided:query=query.filter(FeedSale.voided_at.is_(None))
     count,total=query.filter(FeedSale.voided_at.is_(None)).with_entities(func.count(FeedSale.id),func.coalesce(func.sum(FeedSale.total_amount),0)).one()
@@ -665,8 +722,8 @@ def collector_feed_history(ctx:Staff,start:date,end:date,farmer_id:int|None=None
                 'request_id':sale.idempotency_key,'created_at':sale.created_at.isoformat(),
                 'total_amount':str(sale.total_amount),'notice_state':sale.notice_state,'payment_mode':sale.payment_mode,
                 'voided':sale.voided_at is not None,
-                'can_delete':own and sale.notice_state=='PENDING',
-                'can_request_cancel':own and sale.notice_state=='SENT',
+                'can_delete':own and sale.notice_state=='PENDING' and sale.payment_mode=='BILL',
+                'can_request_cancel':own and (sale.notice_state=='SENT' or sale.payment_mode!='BILL'),
                 'items':[{'product_id':i.product_id,'product_name':i.product.product_name,'quantity':str(i.quantity),
                           'unit':i.product.unit,'price':str(i.selling_price)} for i in sale.items]}
     return {'rows':[payload(s) for s in rows[:limit]],

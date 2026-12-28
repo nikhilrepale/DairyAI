@@ -3,7 +3,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 (async()=>{
   const source=fs.readFileSync(require('path').join(__dirname,'../ecosystem/app.js'),'utf8');
   const elements=new Map();
-  function el(id){if(!elements.has(id))elements.set(id,{id,innerHTML:'',textContent:'',value:'',hidden:false,style:{},onclick:null,addEventListener(){},remove(){},append(){},classList:{add(){},remove(){}}});return elements.get(id)}
+  function el(id){if(!elements.has(id))elements.set(id,{id,innerHTML:'',textContent:'',value:'',hidden:false,style:{},onclick:null,addEventListener(){},remove(){},append(){},classList:{add(){},remove(){},toggle(){}}});return elements.get(id)}
   const root=el('app');root.querySelector=selector=>el(selector.slice(1));root.querySelectorAll=()=>[];
   let notifications=[];
   let broadcasts=[],otherNotes=[];

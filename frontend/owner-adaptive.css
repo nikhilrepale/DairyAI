@@ -3514,6 +3514,27 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 @media(max-width:355px){#shell .v515-dayline{grid-template-columns:minmax(0,1fr) 78px!important;gap:3px}#shell .v515-dayline>.v510-day-header{gap:2px}#shell .v515-dayline .v510-day-header input{font-size:11px;padding-inline:0}}
 #shell :is(.term-navigation,.settlement-picker,.v512-sale-term-nav,.v519-purchase-nav)>button{min-height:44px}
 
+/* v528: the same compact register and review affordances on both layouts. */
+#shell .v528-shift-picker{display:flex;align-items:center;gap:8px;margin:10px 0 4px}
+#shell [data-v528-home-shift]{min-height:44px;flex:1;border:1px solid #d6e5dd;border-radius:10px;background:#fff;color:#365c49;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:700}
+#shell [data-v528-home-shift][aria-pressed="true"],#shell [data-v528-home-shift].active{background:#e0efe5;border-color:#5d9875;color:#154c36;box-shadow:inset 0 -2px #317754}
+#shell .v528-feed-sale-hub{grid-template-columns:repeat(3,minmax(0,1fr))}
+#shell .v528-feed-review{max-width:100%;min-width:0;overflow-wrap:anywhere}
+#shell .v528-review-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+#shell .v528-review-head button{min-width:44px;min-height:44px}
+#shell .v528-review-table{display:grid;border:1px solid #dce7de;border-radius:10px;overflow:hidden}
+#shell .v528-review-row{display:grid;grid-template-columns:38px minmax(0,1fr) auto 44px;align-items:center;gap:6px;padding:8px;border-bottom:1px solid #dce7de;background:#fff}
+#shell .v528-review-row:last-child{border-bottom:0}
+#shell .v528-review-row:nth-child(even){background:#f2f7f3}
+#shell .v528-review-row small{display:block;font-size:.78em;color:#567062;line-height:1.45}
+#shell .v528-review-row strong{font-variant-numeric:tabular-nums;white-space:nowrap;color:#19583d}
+#shell .v528-review-send{width:44px;min-height:44px;padding:6px;display:grid;place-items:center}
+#shell #v528ReviewActions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#shell #v528ReviewActions button{flex:1;min-height:44px}
+#shell .v512-sale-term > .v500-date-nav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:6px;align-items:center;width:min(100%,650px);margin-inline:auto}
+#shell .v512-sale-term > .v500-date-nav>*{min-width:0}
+@media(max-width:680px){#shell .v528-feed-sale-hub{grid-template-columns:repeat(2,minmax(0,1fr))}#shell .v528-review-row{grid-template-columns:28px minmax(0,1fr) auto 44px;padding:6px 4px;gap:4px;font-size:13px}}
+
 /* v510 compact milk ledgers: shared column positions, no wrap on numbers. */
 #shell .v510-ledger{width:100%;min-width:0;border:1px solid #d7e5da;border-radius:6px;overflow:hidden}
 #shell .v510-ledger-row{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,1fr) minmax(0,1.45fr) minmax(22px,.45fr);align-items:stretch;gap:0;width:100%;border:0;border-radius:0;padding:0;text-align:right;background:white;color:#234c3a;font-size:12px;min-height:38px;line-height:1.25}

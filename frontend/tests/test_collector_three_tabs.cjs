@@ -37,14 +37,14 @@ function boot() {
  assert(dom['#todayRecords'].innerHTML.includes('v471-single-row'));
  assert(dom['#todayRecords'].innerHTML.includes('4.2'));
  assert(!dom['#todayRecords'].innerHTML.includes('सर्व्हरवर जतन'));
- assert(dom['#todayRecords'].innerHTML.includes('data-edit-today="47"'));
+ assert(!dom['#todayRecords'].innerHTML.includes('data-edit-today="47"')); // history is read-only
  assert.equal(dom['#todayTotals'].innerHTML.includes('1400.00'), false); // totals show counts, never sum deductions
  state.todayFilter='feed';api.renderToday();
  assert(dom['#todayRecords'].innerHTML.includes('कंपाउंड फीड'));
  assert(!dom['#todayRecords'].innerHTML.includes('data-edit-today='));
  state.todayFilter='milk';api.renderToday();
  assert(!dom['#todayRecords'].innerHTML.includes('कंपाउंड फीड'));
- assert(dom['#todayRecords'].innerHTML.includes('data-edit-today='));
+ assert(!dom['#todayRecords'].innerHTML.includes('data-edit-today='));
 }
 {
  const {state,dom,api}=boot();
@@ -61,7 +61,7 @@ function boot() {
  api.renderToday();
  assert(dom['#todayRecords'].innerHTML.includes('100'));
  assert(!dom['#todayRecords'].innerHTML.includes('फोनमध्ये जतन'));
- assert(dom['#todayRecords'].innerHTML.includes('data-edit-today='));
+ assert(!dom['#todayRecords'].innerHTML.includes('data-edit-today='));
  state.queueItems[0].status='REVIEW';api.renderToday();
  assert(!dom['#todayRecords'].innerHTML.includes('data-edit-today='));
 }
