@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..services.feed_inventory import payment_payload
 from ..models import (AuditLog, BillingPeriod, CenterFarmer, Customer, DairyCenter,
     FeedSale, StockPurchase, Advance, AdvanceCashRepayment, MilkDispatch, MilkNoSupply, MilkSupplyRule, MilkSyncReceipt, RegisterMilkUndo,
     ScanBatch, ScanRow, V3MilkCollection, V3MilkQualityTest, V3MilkValuation)
@@ -574,7 +575,7 @@ def feed_day_entries(ctx: Staff, day: date, db: Session = Depends(get_db)):
     return {"rows": [{"farmer_id": sale.customer_id, "product_id": item.product_id,
                       "quantity": str(item.quantity), "rate": str(item.selling_price),
                       "amount": str(item.line_total), "request_id": sale.idempotency_key,
-                      "sale_id": sale.id, "payment_mode": sale.payment_mode}
+                      "sale_id": sale.id, "payment_mode": sale.payment_mode, **payment_payload(sale)}
                      for sale, item in rows]}
 
 
@@ -632,7 +633,7 @@ def pending_feed_receipts(ctx:FeedOwner, limit:int=Query(80,ge=1,le=100),
     return {'count':count,'total':str(total),'next_offset':offset+limit if len(sales)>limit else None,
             'rows':[{'sale_id':r.id,'item_id':r.items[0].id if r.items else None,
                      'farmer_id':r.customer_id,'code':r.customer.code,'name':r.customer.name,
-                     'date':str(r.sale_date),'sale_total':str(r.total_amount),'payment_mode':r.payment_mode,
+                     'date':str(r.sale_date),'sale_total':str(r.total_amount),'payment_mode':r.payment_mode, **payment_payload(r),
                      'editable':not any(a<=r.sale_date<=b for a,b in locked),'notice_state':r.notice_state,
                      'items':[{'product':i.product.product_name,'quantity':str(i.quantity),'unit':i.product.unit,
                                'price':str(i.selling_price),'amount':str(i.line_total)} for i in r.items]}
@@ -720,7 +721,7 @@ def collector_feed_history(ctx:Staff,start:date,end:date,farmer_id:int|None=None
         return {'id':sale.id,'farmer_id':sale.customer_id,'code':sale.customer.code,
                 'name':sale.customer.name,'date':str(sale.sale_date),
                 'request_id':sale.idempotency_key,'created_at':sale.created_at.isoformat(),
-                'total_amount':str(sale.total_amount),'notice_state':sale.notice_state,'payment_mode':sale.payment_mode,
+                'total_amount':str(sale.total_amount),'notice_state':sale.notice_state,'payment_mode':sale.payment_mode, **payment_payload(sale),
                 'voided':sale.voided_at is not None,
                 'can_delete':own and sale.notice_state=='PENDING' and sale.payment_mode=='BILL',
                 'can_request_cancel':own and (sale.notice_state=='SENT' or sale.payment_mode!='BILL'),

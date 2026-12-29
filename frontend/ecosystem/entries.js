@@ -11,7 +11,7 @@
   const today = () => new Date().toLocaleDateString('en-CA');
   function dateOffset(delta){const d=new Date();d.setDate(d.getDate()+delta);const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');return `${y}-${m}-${day}`;}
   const esc=x=>String(x??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
-  const currency=v=>'₹'+Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const currency=v=>'₹'+Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:0,maximumFractionDigits:1});
   const sampleFarmers=[{id:105,code:'105',name:'सुनिता पाटील'},{id:106,code:'106',name:'राजेंद्र शिंदे'},{id:107,code:'107',name:'सचिन देशमुख'}];
   const sampleRows=[
     {id:11,farmer_id:105,collection_date:dateOffset(0),shift:'morning',litres:'8.500',status:'PRICED',fat:'4.200',snf:'8.500',rate:'38.5000',amount:'327.25'},

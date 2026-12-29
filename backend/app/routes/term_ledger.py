@@ -30,7 +30,8 @@ from ..services.platform_remittance import india_today
 from ..services.bill_presentation import farmer_milk_line
 from ..services.rate_charts import RateChartError, RateChartService
 from .ecosystem import notify
-from ..services.feed_notifications import notify_feed
+from ..services.feed_notifications import notify_feed, feed_payment_description
+from ..services.feed_inventory import payment_payload, payment_line_payload
 
 router = APIRouter(prefix='/api/v3/owner/term-ledger', tags=['owner term corrections'])
 
@@ -475,7 +476,9 @@ def _feed_row(sale, item, farmer, product, editable):
             'quantity':str(item.quantity),'price':str(item.selling_price),
             'line_total':str(item.line_total),'sale_total':str(sale.total_amount),
             'editable':editable, 'product_id':product.id, 'notice_state':sale.notice_state, 'payment_mode':sale.payment_mode, 'refunded_on':str(sale.refunded_on) if sale.refunded_on else None,
-            'voided':sale.voided_at is not None, 'void_reason':sale.void_reason or '', 'sale_item_count':len(sale.items)}
+            'voided':sale.voided_at is not None, 'void_reason':sale.void_reason or '', 'sale_item_count':len(sale.items),
+            **payment_payload(sale), **payment_line_payload(sale, item),
+            'payment_editable': sale.received_amount is not None and sale.payment_mode != 'UPI' and len(sale.items)==1}
 
 
 @router.get('/feed')
@@ -548,7 +551,7 @@ def correct_feed(sale_id: int, item_id: int, body: FeedCorrection,
     _must_be_editable(db, ctx.dairy.id, sale.sale_date)
     if sale.voided_at is not None:
         raise HTTPException(409, 'This sale was voided; its accounting effects are reversed')
-    if sale.payment_mode != 'BILL':
+    if sale.payment_mode != 'BILL' and not (sale.received_amount is not None and sale.payment_mode == 'CASH' and ctx.membership.role == 'OWNER'):
         raise HTTPException(409, 'Paid receipt: record a confirmed refund and enter the corrected sale')
     item = db.query(FeedSaleItem).filter_by(
         id=item_id, sale_id=sale.id, dairy_id=ctx.dairy.id).with_for_update().first()
@@ -575,6 +578,8 @@ def correct_feed(sale_id: int, item_id: int, body: FeedCorrection,
              'line_total':str(item.line_total),'sale_total':str(sale.total_amount)}
     new_total = _money(body.quantity*body.price)
     price_delta = new_total-item.line_total
+    if sale.received_amount is not None and sale.total_amount+price_delta < sale.paid_amount:
+        raise HTTPException(409, 'Correct the actual cash amount in the Edit sheet first')
     if delta != 0:
         product.stock_quantity = _litres(product.stock_quantity-delta)
         db.add(StockMovement(dairy_id=ctx.dairy.id, product_id=product.id,
@@ -596,7 +601,7 @@ def correct_feed(sale_id: int, item_id: int, body: FeedCorrection,
     message = (f'पशुखाद्य दुरुस्ती | {sale.sale_date} | विक्री #{sale.id} | '
                f'{product.product_name}: {prior["quantity"]} {product.unit} (₹{prior["line_total"]}) '
                f'→ {item.quantity} {product.unit} (₹{item.line_total}). '
-               f'या विक्रीवरील एकूण देय ₹{sale.total_amount}; कारण: {body.reason.strip()}')
+               f'{feed_payment_description(sale)}; कारण: {body.reason.strip()}')
     if sale.notice_state == 'SENT':
         notify_feed(db, ctx, farmer.id, sale.id, 'FEED_EDITED',
                     'पशुखाद्य नोंद सुधारली', message)
@@ -622,6 +627,8 @@ class FeedReassignIn(BaseModel):
     product_id: int = Field(gt=0)
     quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
     expected_catalog_price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    expected_received_amount: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
+    cash_received_amount: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
     reason: str = Field(min_length=3, max_length=200)
 
 
@@ -631,6 +638,7 @@ class FeedVoidIn(BaseModel):
     refunded_on: date | None = None
     expected_farmer_id: int = Field(gt=0)
     expected_sale_total: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    expected_received_amount: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
     reason: str = Field(min_length=3, max_length=200)
 
 
@@ -655,8 +663,8 @@ def _sale_net_journal(db: Session, dairy_id: int, sale_id: int) -> dict[int, Dec
 
 def _assert_journal_consistent(db, dairy_id, sale):
     balances = _sale_net_journal(db, dairy_id, sale.id)
-    if not balances or any(amount != (-sale.total_amount if fid == sale.customer_id else 0)
-                           for fid, amount in balances.items()) or sale.customer_id not in balances:
+    if any(amount != (-sale.bill_amount if fid == sale.customer_id else 0)
+           for fid, amount in balances.items()) or (sale.bill_amount and sale.customer_id not in balances):
         raise HTTPException(409, 'Feed sale ledger is inconsistent; reconcile the journal before editing')
 
 
@@ -704,7 +712,7 @@ def _revise_feed_sale(sale_id,item_id,body,ctx,db,*,commit=True,notify_changes=T
     _must_be_editable(db, ctx.dairy.id, sale.sale_date)
     if sale.voided_at is not None:
         raise HTTPException(409, 'This feed sale has already been voided')
-    if sale.payment_mode != 'BILL':
+    if sale.payment_mode != 'BILL' and not (sale.received_amount is not None and sale.payment_mode == 'CASH' and ctx.membership.role == 'OWNER' and len(sale.items)==1):
         raise HTTPException(409, 'Paid receipt: record a confirmed refund and enter the corrected sale')
     item = db.query(FeedSaleItem).filter_by(
         id=item_id, sale_id=sale.id, dairy_id=ctx.dairy.id).with_for_update().first()
@@ -746,13 +754,27 @@ def _revise_feed_sale(sale_id,item_id,body,ctx,db,*,commit=True,notify_changes=T
     new_total = _money(body.quantity * new_price)
     old_total = _money(sale.total_amount)
     next_total = _money(old_total - item.line_total + new_total)
+    old_paid, old_bill = sale.paid_amount, sale.bill_amount
+    new_paid = old_paid
+    if body.cash_received_amount is not None:
+        if (ctx.membership.role != 'OWNER' or sale.received_amount is None or
+            sale.payment_mode == 'UPI' or len(sale.items) != 1):
+            raise HTTPException(409, 'Use the original receipt workflow for this payment')
+        if body.expected_received_amount != old_paid:
+            raise HTTPException(409, 'Receipt payment changed on another screen')
+        new_paid = _money(body.cash_received_amount)
+    elif old_paid and body.expected_received_amount != old_paid:
+        raise HTTPException(409, 'Confirm the current paid amount in the Edit sheet')
+    if new_paid > next_total:
+        raise HTTPException(422, 'Cash received cannot exceed corrected sale total')
+    next_bill = next_total - new_paid
     if (sale.customer_id == body.farmer_id and item.product_id == body.product_id and
-        item.quantity == body.quantity and item.selling_price == new_price):
+        item.quantity == body.quantity and item.selling_price == new_price and old_paid == new_paid):
         return {'changed': False, 'row': _feed_row(sale, item, old_farmer, old_product, True)}
     old_info = {'farmer_id': old_farmer.id, 'farmer': old_farmer.name,
                 'product_id': old_product.id, 'product': old_product.product_name,
                 'quantity': str(item.quantity), 'price': str(item.selling_price),
-                'line_total': str(item.line_total), 'sale_total': str(old_total)}
+                'line_total': str(item.line_total), 'sale_total': str(old_total), 'received_amount':str(old_paid), 'bill_amount':str(old_bill)}
     # Both changes to stock happen within this transaction; insufficient stock
     # blocks the *whole* request, including reassignment and farmer notifications.
     if old_product.id == new_product.id:
@@ -786,14 +808,17 @@ def _revise_feed_sale(sale_id,item_id,body,ctx,db,*,commit=True,notify_changes=T
     item.line_total = new_total
     sale.customer_id = new_farmer.id
     sale.total_amount = next_total
+    if sale.received_amount is not None:
+        sale.received_amount = new_paid
+        sale.payment_mode = 'CASH' if new_paid else 'BILL'
     if old_farmer.id != new_farmer.id:
         # Entire receipt transfers; every line belongs to its new beneficiary.
-        _feed_post(db, ctx, sale, old_farmer.id, old_total,
+        _feed_post(db, ctx, sale, old_farmer.id, old_bill,
                    f'Sale #{sale.id} reassigned from {old_farmer.code} to {new_farmer.code}')
-        _feed_post(db, ctx, sale, new_farmer.id, -next_total,
+        _feed_post(db, ctx, sale, new_farmer.id, -next_bill,
                    f'Sale #{sale.id} assigned to {new_farmer.code}')
     else:
-        _feed_post(db, ctx, sale, new_farmer.id, old_total - next_total,
+        _feed_post(db, ctx, sale, new_farmer.id, old_bill - next_bill,
                    f'Sale #{sale.id} product/quantity correction')
     db.flush()
     all_items = db.query(FeedSaleItem).filter_by(dairy_id=ctx.dairy.id, sale_id=sale.id).order_by(FeedSaleItem.id).all()
@@ -806,23 +831,23 @@ def _revise_feed_sale(sale_id,item_id,body,ctx,db,*,commit=True,notify_changes=T
         if old_farmer.id != new_farmer.id:
             _feed_notice(db, ctx, old_farmer.id, sale.id,
                 f'पशुखाद्य विक्री #{sale.id} दुरुस्ती | दिनांक {sale.sale_date}. '
-                f'चुकीने तुमच्या नावावर असलेली विक्री काढली. आधीची देय रक्कम ₹{old_total} '
+                f'चुकीने तुमच्या नावावर असलेली विक्री काढली. आधीची बिल कपात ₹{old_bill} '
                 f'तुमच्या खात्यात परत जमा झाली; या विक्रीवरील आता देय ₹0. '
                 f'पूर्वी: {old_info["product"]} {old_info["quantity"]} {old_product.unit}. कारण: {reason}')
             _feed_notice(db, ctx, new_farmer.id, sale.id,
                 f'पशुखाद्य विक्री #{sale.id} तुमच्या नावावर नोंदली | दिनांक {sale.sale_date}. '
-                f'पशुखाद्य: {details}. या विक्रीवरील एकूण देय ₹{next_total}. कारण: {reason}')
+                f'पशुखाद्य: {details}. {feed_payment_description(sale)}. कारण: {reason}')
         else:
             _feed_notice(db, ctx, new_farmer.id, sale.id,
                 f'पशुखाद्य विक्री #{sale.id} दुरुस्त | दिनांक {sale.sale_date}. '
                 f'आधी: {old_info["product"]} {old_info["quantity"]} {old_product.unit} × ₹{old_info["price"]} '
                 f'= ₹{old_info["line_total"]}; आधीचे एकूण देय ₹{old_total}. '
-                f'आता: {details}. या विक्रीवरील एकूण देय ₹{next_total}. कारण: {reason}')
+                f'आता: {details}. {feed_payment_description(sale)}. कारण: {reason}')
     record_audit(db, ctx.dairy.id, ctx.user.id, 'term_feed_reassigned_or_revised',
                  'feed_sale', sale.id, {'item_id': item.id, 'before': old_info,
                  'after': {'farmer_id': new_farmer.id, 'product_id': new_product.id,
                            'quantity': str(item.quantity), 'price': str(item.selling_price),
-                           'line_total': str(item.line_total), 'sale_total': str(next_total)},
+                           'line_total': str(item.line_total), 'sale_total': str(next_total), 'received_amount':str(new_paid), 'bill_amount':str(next_bill)},
                  'reason': reason, 'notified_farmers': sorted({old_farmer.id, new_farmer.id}) if sale.notice_state=='SENT' and notify_changes else []})
     if commit:
         db.commit()
@@ -886,7 +911,7 @@ def revise_feed_batch(body: FeedBatchIn,ctx: OwnerDep,db: Session=Depends(get_db
     from hashlib import sha256
     import json
     did=ctx.dairy.id
-    fingerprint=sha256(json.dumps([x.model_dump(mode='json') for x in body.changes],
+    fingerprint=sha256(json.dumps([{k:v for k,v in x.model_dump(mode='json').items() if k not in ('expected_received_amount','cash_received_amount') or v is not None} for x in body.changes],
         sort_keys=True).encode()).hexdigest()
     try:
         lock_feed_writes(db,did)
@@ -912,14 +937,14 @@ def revise_feed_batch(body: FeedBatchIn,ctx: OwnerDep,db: Session=Depends(get_db
                 raise HTTPException(404,'Sale line not found')
             _assert_no_pending_feed_correction(db,did,sale.id)
             _must_be_editable(db,did,sale.sale_date)
-            if sale.voided_at or sale.payment_mode!='BILL':
+            if sale.voided_at or (sale.payment_mode!='BILL' and not (sale.received_amount is not None and sale.payment_mode=='CASH' and len(sale.items)==1)):
                 raise HTTPException(409,'Paid or voided receipts must use the original receipt workflow')
             if (sale.customer_id!=line.expected_farmer_id or sale.total_amount!=line.expected_sale_total
                 or item.product_id!=line.expected_product_id or item.quantity!=line.expected_quantity
                 or item.selling_price!=line.expected_price):
                 raise HTTPException(409,'Sale changed elsewhere; reload before saving')
             group=groups.setdefault(sale.id,{'sale':sale,'old_farmer':sale.customer_id,
-                'old_total':sale.total_amount,'target':line.farmer_id,'lines':[]})
+                'old_total':sale.total_amount,'old_bill':sale.bill_amount,'target':line.farmer_id,'lines':[]})
             if group['target']!=line.farmer_id:
                 raise HTTPException(422,'All lines of one receipt must belong to the same farmer')
             group['lines'].append(line)
@@ -943,9 +968,9 @@ def revise_feed_batch(body: FeedBatchIn,ctx: OwnerDep,db: Session=Depends(get_db
                 notices=[]
                 if group['old_farmer']!=sale.customer_id:
                     notices.append({'farmer_id':group['old_farmer'],
-                        'message':f'पशुखाद्य विक्री #{sale.id} · {sale.sale_date} दुरुस्ती. चुकीची विक्री रद्द; ₹{group["old_total"]} खात्यात जमा.'})
+                        'message':f'पशुखाद्य विक्री #{sale.id} · {sale.sale_date} दुरुस्ती. चुकीची विक्री रद्द; ₹{group["old_bill"]} बिल कपात रद्द.'})
                 notices.append({'farmer_id':sale.customer_id,'message':
-                    f'पशुखाद्य विक्री #{sale.id} · {sale.sale_date} दुरुस्ती. एकूण देय ₹{sale.total_amount}. {_feed_summary(sale,items,products)}'})
+                    f'पशुखाद्य विक्री #{sale.id} · {sale.sale_date} दुरुस्ती. {feed_payment_description(sale)}. {_feed_summary(sale,items,products)}'})
                 event=record_audit(db,did,ctx.user.id,V529_PENDING,'feed_sale',sale.id,{'notices':notices})
                 db.flush()
                 events.append(event)
@@ -994,12 +1019,13 @@ def void_feed_sale(sale_id: int, body: FeedVoidIn, ctx: OwnerDep,
         raise HTTPException(409, 'Sale has already been voided')
     if sale.customer_id != body.expected_farmer_id or sale.total_amount != body.expected_sale_total:
         raise HTTPException(409, 'Sale changed since it was opened; reload before voiding')
+    if (body.expected_received_amount is not None or sale.received_amount is not None and sale.paid_amount) and body.expected_received_amount != sale.paid_amount:
+        raise HTTPException(409, 'Payment changed since it was opened; reload before voiding')
     farmer = db.query(Customer).filter_by(id=sale.customer_id, dairy_id=ctx.dairy.id).first()
     if farmer is None:
         raise HTTPException(409, 'Original farmer record not found')
-    if sale.payment_mode == 'BILL':
-        _assert_journal_consistent(db, ctx.dairy.id, sale)
-    else:
+    _assert_journal_consistent(db, ctx.dairy.id, sale)
+    if sale.paid_amount:
         if ctx.membership.role != 'OWNER' or not body.refund_confirmed or not body.refund_method or not body.refunded_on:
             raise HTTPException(409, 'Confirm actual refund date and method before cancelling a paid receipt')
         from ..services.feed_preferences import india_today
@@ -1024,8 +1050,7 @@ def void_feed_sale(sale_id: int, body: FeedVoidIn, ctx: OwnerDep,
                              movement_type='adjustment', quantity_delta=_litres(item.quantity),
                              unit_cost=item.purchase_cost, reference_type='feed_sale_item',
                              reference_id=item.id, reason='sale_void', created_by=ctx.user.id))
-    if sale.payment_mode == 'BILL':
-        _feed_post(db, ctx, sale, farmer.id, sale.total_amount, f'Sale #{sale.id} voided: {body.reason.strip()}')
+    _feed_post(db, ctx, sale, farmer.id, sale.bill_amount, f'Sale #{sale.id} voided: {body.reason.strip()}')
     sale.voided_at = datetime.now(timezone.utc)
     sale.voided_by = ctx.user.id
     sale.void_reason = body.reason.strip()
@@ -1033,12 +1058,12 @@ def void_feed_sale(sale_id: int, body: FeedVoidIn, ctx: OwnerDep,
         _feed_notice(db, ctx, farmer.id, sale.id,
             f'पशुखाद्य विक्री #{sale.id} पूर्णपणे रद्द झाली | दिनांक {sale.sale_date}. '
             f'रद्द झालेले पशुखाद्य: {details}. ' +
-            (f'₹{sale.total_amount} ची कपात रद्द.' if sale.payment_mode == 'BILL'
-             else f'₹{sale.total_amount} परत दिले ({sale.refund_method}, {sale.refunded_on}).') +
+            (f'₹{sale.bill_amount} ची कपात रद्द.' +
+             (f' ₹{sale.paid_amount} परत दिले ({sale.refund_method}, {sale.refunded_on}).' if sale.paid_amount else '')) +
             f' देय ₹0. कारण: {sale.void_reason}' , kind='FEED_VOIDED')
     record_audit(db, ctx.dairy.id, ctx.user.id, 'term_feed_sale_voided',
                  'feed_sale', sale.id, {'date': str(sale.sale_date),
-                 'farmer_id': farmer.id, 'total': str(sale.total_amount),
+                 'farmer_id': farmer.id, 'total': str(sale.total_amount), **payment_payload(sale),
                  'items': [{'product_id': i.product_id, 'quantity': str(i.quantity),
                             'line_total': str(i.line_total)} for i in items],
                  'reason': sale.void_reason, 'stock_restored': True, 'refund_method':sale.refund_method, 'refunded_on':str(sale.refunded_on) if sale.refunded_on else None})

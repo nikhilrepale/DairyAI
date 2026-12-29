@@ -28,7 +28,7 @@ class FeedInventoryError(Exception):
 def payload_fingerprint(payload: dict) -> str:
     # Preserve hashes of queued/replayed v512 (and older) deduction sales.
     payload = dict(payload)
-    for k, default in (("payment_mode", "BILL"), ("received_amount", None), ("auto_notify", False)):
+    for k, default in (("payment_mode", "BILL"), ("received_amount", None), ("payment_amount", None), ("auto_notify", False)):
         if payload.get(k) == default:
             payload.pop(k, None)
     if isinstance(payload.get("items"), list):
@@ -63,6 +63,29 @@ def _money(value: Decimal) -> Decimal:
 
 def _quantity(value: Decimal) -> Decimal:
     return Decimal(value).quantize(THREE_PLACES, rounding=ROUND_HALF_UP)
+
+
+def payment_payload(sale):
+    """Receipt amounts with backward-compatible defaults."""
+    return {"received_amount": str(_money(sale.paid_amount)),
+            "bill_amount": str(_money(sale.bill_amount)),
+            "cash_amount": str(_money(sale.paid_amount if sale.payment_mode != "UPI" else 0)),
+            "upi_amount": str(_money(sale.paid_amount if sale.payment_mode == "UPI" else 0))}
+
+
+def payment_line_payload(sale, item):
+    # Allocate paid cents across lines by cumulative proportion, exactly summing
+    # to the receipt payment even when individual line amounts round.
+    paid = previous = Decimal("0")
+    for line in sorted(sale.items, key=lambda x: x.id):
+        paid += line.line_total
+        allocated = _money(paid * sale.paid_amount / sale.total_amount) if sale.total_amount else Decimal("0")
+        if line.id == item.id:
+            amount = allocated - previous
+            return {"line_received_amount": str(amount),
+                    "line_bill_amount": str(_money(line.line_total - amount))}
+        previous = allocated
+    return {"line_received_amount": "0.00", "line_bill_amount": str(item.line_total)}
 
 
 class FeedInventoryService:
@@ -245,10 +268,22 @@ class FeedInventoryService:
                     total += line_total
 
                 mode = values.get("payment_mode", "BILL")
-                if mode != "BILL" and values.get("received_amount") != _money(total):
-                    raise FeedInventoryError("Sale price changed or amount received differs; review before saving", 409)
+                selected = values.get("payment_amount")
+                if selected is None:
+                    # Preserve all legacy paid/deduction request and replay rules.
+                    if mode != "BILL" and values.get("received_amount") != _money(total):
+                        raise FeedInventoryError("Sale price changed or amount received differs; review before saving", 409)
+                    received = None
+                else:
+                    selected = _money(selected)
+                    if selected < 0 or selected > _money(total):
+                        raise FeedInventoryError("Payment amount must be between zero and sale total", 422)
+                    received = _money(total) - selected if mode == "BILL" else selected
+                    # Selecting a partial deduction means the remainder was received in cash.
+                    mode = "BILL" if not received else "UPI" if mode == "UPI" else "CASH"
                 sale = FeedSale(
                     payment_mode=mode,
+                    received_amount=received,
                     dairy_id=self.dairy_id,
                     customer_id=customer.id,
                     sale_date=values["sale_date"],
@@ -289,12 +324,12 @@ class FeedInventoryService:
                     dairy_id=self.dairy_id,
                     customer_id=customer.id,
                     entry_type="feed_debit",
-                    amount=-sale.total_amount,
+                    amount=-sale.bill_amount,
                     description=f"Feed sale #{sale.id}",
                     reference=f"feed-sale-{sale.id}",
                     entry_date=sale.sale_date,
                 )
-                if mode == "BILL":
+                if sale.bill_amount or mode == "BILL":
                     self.db.add(ledger_entry)
                 if values.get("auto_notify"):
                     from .feed_notifications import notify_feed_sale
@@ -564,6 +599,7 @@ class FeedInventoryService:
             "total_amount": str(sale.total_amount),
             "voided": sale.voided_at is not None,
             "notice_state": sale.notice_state, "payment_mode": sale.payment_mode,
+            **payment_payload(sale),
             "refunded_on": sale.refunded_on.isoformat() if sale.refunded_on else None,
             "refund_method": sale.refund_method,
             "voided_at": sale.voided_at.isoformat() if sale.voided_at else None,

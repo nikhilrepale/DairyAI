@@ -60,7 +60,7 @@ test('compact cards display familiar numerals, nonzero fractions and Marathi lab
  await h.c.homePage();const html=h.html();
  assert.match(html,/दूध खरेदी/);assert.match(html,/23\.5 <span class="dai-metric-unit">लि\.<\/span>/);
  assert.match(html,/0 <span class="dai-metric-unit">लि\.<\/span>/);
- assert.match(html,/₹2,670\.75/);assert.match(html,/₹1,23,45,678\.56/);
+ assert.match(html,/₹2,670\.8/);assert.match(html,/₹1,23,45,678\.6/);
  assert.match(html,/dai-value-long/);assert.match(html,/महिन्याचे व्याज/);assert.match(html,/या महिन्यातील बिलातील व्याज/);
  assert.match(html,/तपासणी पूर्ण करा · 3/);
  assert.doesNotMatch(html,/v450-home-route|v452-icon-tile/);

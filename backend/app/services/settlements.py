@@ -3,7 +3,7 @@ from __future__ import annotations
 from calendar import monthrange
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from collections import defaultdict
 from sqlalchemy.orm import Session, selectinload
 from ..models import (Customer, ScanBatch, ScanRow, FeedSale, LedgerEntry,
@@ -183,9 +183,10 @@ class SettlementService:
         deferred_held = sum((cash(r.get('bakshis_withheld',0)) for r in milk_lines if r.get('modern_deferred')), ZERO)
         feed_sales = self._batch["feed_sales"].get(customer.id, []) if self._batch is not None else self.db.query(FeedSale).options(selectinload(FeedSale.items).joinedload(FeedSaleItem.product)).filter(
             FeedSale.dairy_id == self.dairy_id, FeedSale.customer_id == customer.id,
-            FeedSale.sale_date.between(start,end), FeedSale.voided_at.is_(None), FeedSale.payment_mode=="BILL").all()
-        feed = sum((cash(s.total_amount) for s in feed_sales), ZERO)
-        feed_lines = [{'date':iso(s.sale_date),'sale_id':s.id,'amount':str(cash(s.total_amount)), 'items':[{'product':i.product.product_name if i.product else 'पशुखाद्य', 'quantity':str(i.quantity), 'unit':i.product.unit if i.product else '', 'amount':str(cash(i.line_total))} for i in s.items]} for s in feed_sales]
+            FeedSale.sale_date.between(start,end), FeedSale.voided_at.is_(None), or_(FeedSale.payment_mode=="BILL", FeedSale.bill_amount>0)).all()
+        feed = sum((cash(s.bill_amount) for s in feed_sales), ZERO)
+        from .feed_inventory import payment_line_payload
+        feed_lines = [{'date':iso(s.sale_date),'sale_id':s.id,'amount':str(cash(s.bill_amount)), 'items':[{'product':i.product.product_name if i.product else 'पशुखाद्य', 'quantity':str(i.quantity), 'unit':i.product.unit if i.product else '', 'amount':payment_line_payload(s,i)['line_bill_amount']} for i in s.items]} for s in feed_sales]
         # Legacy manual feed purchases are debits without FeedSale.
         manual_feed = self._batch["manual_feed"].get(customer.id, []) if self._batch is not None else self.db.query(LedgerEntry).filter(
             LedgerEntry.dairy_id==self.dairy_id, LedgerEntry.customer_id==customer.id,
@@ -430,7 +431,7 @@ class SettlementService:
             ScanRow.collection_date.between(start, end)).order_by(ScanRow.collection_date, ScanRow.id).all(), "customer_id")
         group("feed_sales", self.db.query(FeedSale).options(selectinload(FeedSale.items).joinedload(FeedSaleItem.product)).filter(
             FeedSale.dairy_id == self.dairy_id,
-            FeedSale.sale_date.between(start,end), FeedSale.voided_at.is_(None), FeedSale.payment_mode=="BILL").all(), "customer_id")
+            FeedSale.sale_date.between(start,end), FeedSale.voided_at.is_(None), or_(FeedSale.payment_mode=="BILL", FeedSale.bill_amount>0)).all(), "customer_id")
         group("manual_feed", self.db.query(LedgerEntry).filter(
             LedgerEntry.dairy_id==self.dairy_id,
             LedgerEntry.entry_type=='feed_debit', LedgerEntry.entry_date.between(start,end),

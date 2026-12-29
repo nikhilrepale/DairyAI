@@ -11,27 +11,27 @@ assert.doesNotMatch(source,/void feedModal\(Number\(b\.dataset\.feedFarmer\)\)/)
 
 async function fixture({products,failOnce=false}={}){
   const items=products||[{id:6,name:'Cotton feed',unit:'BAG',price:'150',available:'20'}];
-  const form={values:{product_id:'6',quantity:'2'},elements:{product_id:{value:'6'},quantity:{value:'2'}},handlers:{},addEventListener(type,callback){this.handlers[type]=callback;}};
+  const form={values:{product_id:'6',quantity:'2',payment_mode:'BILL',payment_amount:''},elements:{product_id:{value:'6'},quantity:{value:'2'},payment_mode:{value:'BILL',addEventListener(){}},payment_amount:{value:''}},handlers:{},addEventListener(type,callback){this.handlers[type]=callback;}};
   const nodes={'#feedForm':form,'#feedSubmit':{disabled:false,textContent:''},'#feedFormError':{hidden:true,textContent:''},'#feedEstimate':{textContent:''}};
-  let calls=[],queued=[],attempts=[],shown='',closed=0,notice=[],seq=0;
+  let calls=[],queued=[],attempts=[],shown='',closed=0,notice=[],seq=0,estimateAmount;
   const context={
     navigator:{onLine:true},state:{token:'collector-token',date:'2026-11-22',server:'unreachable',todayExpanded:new Set(),cacheAvailable:true,scope:'1:2:3'},demo:false,
     Number,JSON,Map,FormData:class{constructor(target){return Object.entries(target.values)}[Symbol.iterator](){return this.entries[Symbol.iterator]()}get entries(){return Object.entries(form.values)}},
     esc:x=>String(x),uuid:()=>`request-${++seq}`,$:selector=>nodes[selector],
     overlay:html=>{shown=html},closeOverlay:()=>{closed++},notification:(...args)=>notice.push(args),refreshToday:async()=>{},
     store:{put:async()=>{},enqueueFeed:async p=>{attempts.push(p);if(failOnce){failOnce=false;throw Error('Storage unavailable')}queued.push(p)},feedPending:async()=>queued},
-    scheduleFeedSync:()=>{},paintFeedSyncStatus:()=>{},v487FeedToday:()=> '2026-11-22',v487RefreshCollectorFeed:async()=>{},window:{},DairyAIRegister486:{advise(){},productChoices(){},lineTotal:(q,r)=>(Number(q)*Number(r)).toFixed(2)},
+    scheduleFeedSync:()=>{},paintFeedSyncStatus:()=>{},v487FeedToday:()=> '2026-11-22',v487RefreshCollectorFeed:async()=>{},window:{},DairyAIRegister486:{advise(){},productChoices(){},paymentChooser(){},paymentAllocation:(total,mode,raw)=>({selected:Number(raw||total).toFixed(2),received_amount:mode==='BILL'?0:Number(raw||total),bill_amount:mode==='BILL'?Number(raw||total):0}),paintPayment(_form,amount){estimateAmount=amount;},lineTotal:(q,r)=>(Number(q)*Number(r)).toFixed(2)},
     async api(url,method,body){calls.push({url,method,body});if(url.includes('feed-products'))return {products:items};throw Error('Unexpected network write')},
   };
   const start=vm.runInNewContext(`(async function test(farmer){${fragment}\nreturn feedModal(farmer);})`,context);
-  return {start,form,nodes,queued,attempts,calls:()=>calls,shown:()=>shown,closed:()=>closed,notice:()=>notice};
+  return {start,form,nodes,queued,attempts,calls:()=>calls,shown:()=>shown,closed:()=>closed,notice:()=>notice,estimateAmount:()=>estimateAmount};
 }
 (async()=>{
   // Regression: a database ID of 50 is NOT row position 50.
   const run=await fixture();
   await run.start({id:50,code:'TB733AA4B6',name:'Test farmer'});
   assert.match(run.shown(),/TB733AA4B6/);
-  assert.equal(run.nodes['#feedEstimate'].textContent.includes('300.00'),true);
+  assert.equal(run.estimateAmount(),300);
   await run.form.onsubmit({preventDefault(){}});
   assert.equal(run.queued[0].payload.customer_id,50);
   assert.equal(run.closed(),1);

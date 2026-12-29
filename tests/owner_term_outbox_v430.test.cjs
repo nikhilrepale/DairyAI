@@ -33,9 +33,10 @@ test('term drafts survive reload, are scoped and atomically promoted to the dura
 });
 
 test('date-wise and farmer-wise mode refer to identical draft keys and never offer a finalized row for entry',()=>{
-  const context=vm.createContext({state:{customers:[{id:42,center_id:1,code:'7',name:'Farmer',milk_category:'COW1'}],ledgerStart:'2026-12-11',ledgerEnd:'2026-12-20'},dairyDay:()=> '2026-12-18',centerLabel:()=> 'C1',termDates:()=>['2026-12-17','2026-12-18']});
+  const context=vm.createContext({window:{DairyAIOfflinePricing:require('../frontend/ecosystem/offline-pricing.js')},ownerPricing:null,state:{customers:[{id:42,center_id:1,code:'7',name:'Farmer',milk_category:'COW1'}],ledgerStart:'2026-12-11',ledgerEnd:'2026-12-20'},dairyDay:()=> '2026-12-18',centerLabel:()=> 'C1',termDates:()=>['2026-12-17','2026-12-18']});
   const start=app.indexOf('const termUI='),end=app.indexOf('function termRowMarkup');
-  vm.runInContext(app.slice(start,end),context);
+  const quality=app.slice(app.indexOf('function v515QualityIssues('),app.indexOf('function v515QualityMessage('));
+  vm.runInContext(quality+app.slice(start,end),context);
   vm.runInContext("termUI.day='2026-12-18';termUI.farmer='42';termUI.locked=[{start:'2026-12-17',end:'2026-12-17'}]",context);
   const day=vm.runInContext('termRowList()[0]',context);
   vm.runInContext("termUI.drafts.set(termRowList()[0].key,{litres:'5',fat:'3.5',snf:'8.5'});termUI.mode='farmer'",context);

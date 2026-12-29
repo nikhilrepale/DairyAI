@@ -307,7 +307,7 @@ function correctionMarkup(c,correction){
     try{
       const d=await api(`/api/v3/notifications/${Number(note.id)}/entry`),c=d.collection||{};
       if(document.getElementById('dairyai-entry-sheet')!==opened)return;
-      if(d.feed_sale){const f=d.feed_sale;if(f.reassigned){showEntrySheet([['स्थिती','ही विक्री आता तुमच्या खात्यात नाही'],['संदेश',(uid.startsWith('b-')?String:marathiNotice)(note.message)||'—']]);const a=document.querySelector('#dairyai-entry-sheet .dairyai-sheet');if(a)a.querySelector('h2').textContent=title;return;}showEntrySheet([['दिनांक',displayDate(f.sale_date)],['पशुखाद्य',f.items.map(x=>x.product+' · '+x.quantity+' '+marathiNotice(x.unit)).join(', ')],['एकूण रक्कम',currency(f.total_amount)],['बिलातून कपात',f.voided||f.payment_mode&&f.payment_mode!=='BILL'?'₹0':currency(f.total_amount)],...(f.payment_mode&&f.payment_mode!=='BILL'?[['पेमेंट',f.payment_mode==='CASH'?'रोख':'UPI'],['परतफेड',f.refunded_on?displayDate(f.refunded_on):'—']]:[]),['स्थिती',f.voided?'रद्द':'नोंदवलेली / सुधारित']]);
+      if(d.feed_sale){const f=d.feed_sale;if(f.reassigned){showEntrySheet([['स्थिती','ही विक्री आता तुमच्या खात्यात नाही'],['संदेश',(uid.startsWith('b-')?String:marathiNotice)(note.message)||'—']]);const a=document.querySelector('#dairyai-entry-sheet .dairyai-sheet');if(a)a.querySelector('h2').textContent=title;return;}showEntrySheet([['दिनांक',displayDate(f.sale_date)],['पशुखाद्य',f.items.map(x=>x.product+' · '+x.quantity+' '+marathiNotice(x.unit)).join(', ')],['एकूण रक्कम',currency(f.total_amount)],['बिलातून कपात',f.voided?'₹0':currency(f.bill_amount??(f.payment_mode&&f.payment_mode!=='BILL'?0:f.total_amount))],...(Number(f.received_amount??(f.payment_mode&&f.payment_mode!=='BILL'?f.total_amount:0))>0?[[f.payment_mode==='UPI'?'UPI जमा':'रोख जमा',currency(f.received_amount??f.total_amount)],['परतफेड',f.refunded_on?displayDate(f.refunded_on):'—']]:[]),['स्थिती',f.voided?'रद्द':'नोंदवलेली / सुधारित']]);
         const detail=document.querySelector('#dairyai-entry-sheet .dairyai-sheet');if(detail)detail.querySelector('h2').textContent=title;return;}
       if(d.correction){opened.querySelector('.dairyai-sheet').innerHTML='<button class="dairyai-sheet-close" aria-label="बंद करा">✕</button>'+correctionMarkup(c,d.correction);return;}
       if(isCorrection(note)){const tip=document.createElement('p');tip.className='farmer-message-detail-error';tip.textContent='या दुरुस्तीचा जुना तपशील उपलब्ध नाही.';opened.querySelector('.dairyai-sheet')?.appendChild(tip);return;}
@@ -497,7 +497,7 @@ function correctionMarkup(c,correction){
   const today = () => new Date().toLocaleDateString('en-CA');
   function dateOffset(delta){const d=new Date();d.setDate(d.getDate()+delta);const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');return `${y}-${m}-${day}`;}
   const esc=x=>String(x??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
-  const currency=v=>'₹'+Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const currency=v=>'₹'+Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:0,maximumFractionDigits:1});
   const sampleFarmers=[{id:105,code:'105',name:'सुनिता पाटील'},{id:106,code:'106',name:'राजेंद्र शिंदे'},{id:107,code:'107',name:'सचिन देशमुख'}];
   const sampleRows=[
     {id:11,farmer_id:105,collection_date:dateOffset(0),shift:'morning',litres:'8.500',status:'PRICED',fat:'4.200',snf:'8.500',rate:'38.5000',amount:'327.25'},

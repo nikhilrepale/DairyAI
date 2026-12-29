@@ -163,14 +163,15 @@ def cancel_purchase(db, did, uid, purchase_id, reason):
 def accounts(db, did, start, end):
     if start > end:
         raise FeedInventoryError("Invalid date range", 422)
-    sales = db.query(FeedSale.payment_mode, func.coalesce(func.sum(FeedSale.total_amount), 0)).filter(
+    sales_total, deduction_total = db.query(
+        func.coalesce(func.sum(FeedSale.total_amount), 0),
+        func.coalesce(func.sum(FeedSale.bill_amount), 0)).filter(
         FeedSale.dairy_id == did, FeedSale.sale_date.between(start, end), FeedSale.voided_at.is_(None)
-    ).group_by(FeedSale.payment_mode).all()
-    modes = dict(sales)
-    receipts = dict(db.query(FeedSale.payment_mode, func.coalesce(func.sum(FeedSale.total_amount), 0)).filter(
+    ).one()
+    receipts = dict(db.query(FeedSale.payment_mode, func.coalesce(func.sum(FeedSale.paid_amount), 0)).filter(
         FeedSale.dairy_id == did, FeedSale.sale_date.between(start,end), FeedSale.payment_mode != 'BILL'
     ).group_by(FeedSale.payment_mode).all())
-    refunds = dict(db.query(FeedSale.refund_method, func.coalesce(func.sum(FeedSale.total_amount), 0)).filter(
+    refunds = dict(db.query(FeedSale.refund_method, func.coalesce(func.sum(FeedSale.paid_amount), 0)).filter(
         FeedSale.dairy_id == did, FeedSale.refunded_on.between(start,end)
     ).group_by(FeedSale.refund_method).all())
     purchase_q = db.query(StockPurchase).filter_by(dairy_id=did, voided_at=None)
@@ -190,7 +191,7 @@ def accounts(db, did, start, end):
             'opening_date':str(d.opening_date) if d.opening_date else None,
             'purchases':str(dues.get(d.id,0)), 'paid':str(paid.get(d.id,0)),
             'balance':str(opening+dues.get(d.id,0)-paid.get(d.id,0))})
-    return {'sales_total':str(sum(modes.values())), 'bill_deduction_sales':str(modes.get('BILL',0)),
+    return {'sales_total':str(sales_total), 'bill_deduction_sales':str(deduction_total),
             'cash_received':str(receipts.get('CASH',0)), 'upi_received':str(receipts.get('UPI',0)),
             'cash_refunded':str(refunds.get('CASH',0)), 'upi_refunded':str(refunds.get('UPI',0)),
             'purchase_total':str(sum((_money(r.quantity*r.purchase_rate) for r in purchases), Decimal('0'))),

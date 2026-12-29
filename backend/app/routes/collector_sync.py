@@ -18,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
+from ..services.feed_inventory import payment_payload
 from ..models import BillingPeriod, MilkSyncReceipt, CenterFarmer, Customer, DairyCenter, FarmerMasterProfile, V3MilkCollection, V3MilkQualityTest, V3MilkValuation, V3Notification, V3OutboxEvent, FeedSale, FeedSaleItem
 from ..security import TenantContext, require_v3_roles
 from ..services.quantity_alerts import three_day_baselines, warning_for
@@ -427,10 +428,10 @@ def shift_progress(ctx: Collector, collection_date: date, shift: Literal['mornin
         feed_by_farmer.setdefault(sale.customer_id, []).append({
             'id': sale.id, 'sale_date': sale.sale_date.isoformat(),
             'created_at': sale.created_at.isoformat() if sale.created_at else None,
-            'total_amount': str(sale.total_amount), 'payment_mode': sale.payment_mode,
+            'total_amount': str(sale.total_amount), 'payment_mode': sale.payment_mode, **payment_payload(sale),
             'voided': sale.voided_at is not None, 'notice_state': sale.notice_state,
-            'can_delete': not term_locked and sale.voided_at is None and sale.created_by==ctx.user.id and sale.notice_state=='PENDING',
-            'can_request_cancel': not term_locked and sale.voided_at is None and sale.created_by==ctx.user.id and sale.notice_state=='SENT',
+            'can_delete': not term_locked and sale.voided_at is None and sale.created_by==ctx.user.id and sale.notice_state=='PENDING' and not sale.paid_amount,
+            'can_request_cancel': not term_locked and sale.voided_at is None and sale.created_by==ctx.user.id and (sale.notice_state=='SENT' or bool(sale.paid_amount)),
             'items': [{'product_name': line.product.product_name if line.product else 'पशुखाद्य',
                        'quantity': str(line.quantity),
                        'unit': line.product.unit if line.product else ''}

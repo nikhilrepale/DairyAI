@@ -1,6 +1,6 @@
 /* Public and farmer calculators: no network, storage or account data. */
 (function(root){
- const number=v=>Math.max(0,Number(v)||0), money=v=>new Intl.NumberFormat('en-IN',{maximumFractionDigits:2}).format(v);
+ const number=v=>Math.max(0,Number(v)||0), money=v=>new Intl.NumberFormat('en-IN',{maximumFractionDigits:1}).format(v);
  function owner(x){const f=number(x.farmers), adoption=Math.min(100,number(x.digital))/100, sheets=Math.ceil(f/2)*36, paper=number(x.paper)/500, ink=number(x.ink), volume=f*number(x.messages)*365, printing=sheets*(paper+ink), other=number(x.extra)*12*(paper+ink), messaging=volume*number(x.rate), repair=number(x.repair), repairSaved=repair*Math.min(100,number(x.repairPct))/100, api=(volume*(number(x.apiRate)+number(x.markup))+12*number(x.provider))* (1+number(x.tax)/100);return {sheets,volume,paperCost:sheets*paper,inkCost:sheets*ink,printing,other,messaging,repair,repairSaved,printSaved:(printing+other)*adoption,messageSaved:messaging*adoption,api,hours:f*2*number(x.seconds)*365/3600,minutes:f*2*number(x.seconds)/60,covered:(printing+other+messaging)*adoption+repairSaved>=12*number(x.fee)};}
  function farmer(ml,rate,days){const litres=number(ml)/1000*number(days);return {litres,amount:litres*number(rate)};}
  const defaults={farmers:250,paper:320,ink:.5,extra:50,repair:3000,repairPct:50,messages:2,rate:.1,digital:80,seconds:5,apiRate:.115,markup:0,provider:0,tax:18};

@@ -3,6 +3,9 @@ from sqlalchemy import (
     JSON, Numeric, String, Text, UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
+from sqlalchemy.ext.hybrid import hybrid_property
+from sqlalchemy import case
+from decimal import Decimal
 from sqlalchemy.sql import func
 from .database import Base
 from sqlalchemy import event, text
@@ -440,6 +443,9 @@ class FeedSale(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     # Legacy sales and offline requests retain their original deduction semantics.
     payment_mode = Column(String(8), nullable=False, default="BILL", server_default="BILL")
+    # NULL preserves the exact meaning of pre-v533 receipts. New receipts store
+    # actual immediate money, not the selected payment input.
+    received_amount = Column(Numeric(12, 2), nullable=True)
     refunded_on = Column(Date, nullable=True)
     refund_method = Column(String(8), nullable=True)
     # Legacy receipts default to SENT so an upgrade cannot re-send old notices.
@@ -448,6 +454,24 @@ class FeedSale(Base):
     voided_at = Column(DateTime(timezone=True), nullable=True)
     voided_by = Column(Integer, ForeignKey("users.id", name="fk_feed_sales_voided_by"), nullable=True)
     void_reason = Column(String(200), nullable=True)
+    @hybrid_property
+    def paid_amount(self):
+        return self.received_amount if self.received_amount is not None else (
+            Decimal("0") if self.payment_mode == "BILL" else self.total_amount)
+
+    @paid_amount.expression
+    def paid_amount(cls):
+        return func.coalesce(cls.received_amount, case(
+            (cls.payment_mode == "BILL", 0), else_=cls.total_amount))
+
+    @hybrid_property
+    def bill_amount(self):
+        return self.total_amount - self.paid_amount
+
+    @bill_amount.expression
+    def bill_amount(cls):
+        return cls.total_amount - cls.paid_amount
+
     customer = relationship("Customer")
     items = relationship("FeedSaleItem", back_populates="sale", cascade="all, delete-orphan")
     __table_args__ = (

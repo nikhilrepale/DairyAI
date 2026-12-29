@@ -5,7 +5,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const shift=s=>s==='morning'?'सकाळ':'संध्याकाळ';
 const number=n=>n==null||n===''?'—':String(Number(n));
 const gridNumber=(n,field)=>n==null||n===''||!Number.isFinite(Number(n))?'—':Number(n).toFixed(1);
-const money=n=>n==null||n===''?'—':'₹'+Number(n).toLocaleString('en-IN',{useGrouping:false,maximumFractionDigits:2});
+const money=n=>n==null||n===''?'—':'₹'+Number(n).toLocaleString('en-IN',{useGrouping:false,maximumFractionDigits:1});
 const rateNumber=n=>n==null||n===''?'—':Number(n).toFixed(2);
 const uid=()=>global.crypto?.randomUUID?.()||'r486-'+Date.now()+'-'+Math.random().toString(36).slice(2);
 const qs=o=>new URLSearchParams(Object.entries(o).filter(([,v])=>v!==''&&v!=null));
@@ -375,7 +375,7 @@ function feedRegister(host,opt){
  const key=[opt.scope||'demo',single?'quick':'all',opt.mode,opt.start,opt.end,opt.farmer||fixed||''].join('|');
  if(host._v487key===key)return;host._v487key=key;
  let state=feedDrafts.get(key);if(!state){state={rows:[],busy:false};feedDrafts.set(key,state);}
- const fresh=()=>({id:uid(),day:opt.start,person:fixed||'',roll:fixed?opt.people.find(p=>Number(p.id)===Number(fixed))?.code||'':'',product:state.product||lastFeedProducts.get(opt.scope)||rankedProducts(opt.products.filter(p=>p.active!==false))[0]?.id||'',quantity:'',payment_mode:'BILL',error:''});
+ const fresh=()=>({id:uid(),day:opt.start,person:fixed||'',roll:fixed?opt.people.find(p=>Number(p.id)===Number(fixed))?.code||'':'',product:state.product||lastFeedProducts.get(opt.scope)||rankedProducts(opt.products.filter(p=>p.active!==false))[0]?.id||'',quantity:'',payment_mode:'BILL',payment_amount:'',error:''});
  if(!state.rows.length)state.rows.push(fresh());
  const opts=(list,selected,placeholder,label)=>'<option value="">'+esc(placeholder)+'</option>'+list.map(p=>'<option value="'+esc(p.id)+'" '+(String(p.id)===String(selected)?'selected':'')+'>'+esc(label(p))+'</option>').join('');
  const item=r=>opt.products.find(p=>String(p.id)===String(r.product));
@@ -386,28 +386,29 @@ function feedRegister(host,opt){
  const paint=()=>{
   if(!host.isConnected||host._v487key!==key)return;
   host.classList?.toggle('v509-quick-feed',single);
-  host.innerHTML='<div class="v486-batch v487-feed-editor" '+(state.busy?'aria-busy="true"':'')+'><div class="v487-feed-drafts">'+state.rows.map((r,i)=>'<div class="v487-feed-entry" data-v487-row="'+i+'"><label class="v487-feed-person">'+(byFarmer?say('दिनांक','Date')+'<input data-field="day" type="date" min="'+esc(opt.start)+'" max="'+esc(opt.end)+'" value="'+esc(r.day)+'">':say('रोल','Roll')+'<input data-field="roll" '+(fixed?'readonly tabindex="-1"':'')+' inputmode="numeric" autocomplete="off" enterkeyhint="next" value="'+esc(r.roll||'')+'" placeholder="'+say('रोल नंबर','Roll number')+'"><small class="v487-roll-name">'+esc(opt.people.find(p=>String(p.id)===String(r.person))?.name||'')+'</small>')+'</label><label><span class="v509-native-label">'+say('पशुखाद्य','Feed')+'</span><select data-field="product">'+opts(opt.products,r.product,say('प्रकार निवडा','Select product'),p=>p.name+' · '+p.unit)+'</select></label><label>'+say('प्रमाण','Qty')+'<input data-field="quantity" inputmode="decimal" autocomplete="off" enterkeyhint="next" value="'+esc(r.quantity)+'" aria-label="'+say('प्रमाण','Quantity')+'"></label><label class="v513-feed-pay">'+say('पेमेंट','Payment')+'<select data-field="payment_mode"><option value="BILL" '+(r.payment_mode==='BILL'?'selected':'')+'>'+say('दूध बिलातून','Bill deduction')+'</option><option value="CASH" '+(r.payment_mode==='CASH'?'selected':'')+'>'+say('आत्ता रोख','Cash now')+'</option><option value="UPI" '+(r.payment_mode==='UPI'?'selected':'')+'>UPI</option></select></label>'+(!single?'<button type="button" class="v487-icon v486-delete" data-remove aria-label="'+say('मसुदा हटवा','Remove draft')+'">'+icon('trash')+'</button>':'')+'<small class="v487-feed-price">'+esc(r.error||(duplicate(r)?duplicateText(duplicate(r)):price(r)))+'</small><small class="v486-warning" '+(warning('feed',r.quantity,item(r)?.unit)?'':'hidden')+'>⚠ '+say('असामान्य प्रमाण','Unusual quantity')+'</small></div>').join('')+'</div><div class="v487-feed-actions">'+(!single?'<button type="button" class="v487-secondary" data-add>＋ '+say('नोंद','Entry')+'</button>':'')+'<button type="button" data-save class="v486-save">'+(single?say('जतन व पुढे','Save & next')+' →':say('सर्व नोंदी जतन करा','Save all entries'))+'</button></div></div>';
+  host.innerHTML='<div class="v486-batch v487-feed-editor" '+(state.busy?'aria-busy="true"':'')+'><div class="v487-feed-drafts">'+state.rows.map((r,i)=>'<div class="v487-feed-entry" data-v487-row="'+i+'"><label class="v487-feed-person">'+(byFarmer?say('दिनांक','Date')+'<input data-field="day" type="date" min="'+esc(opt.start)+'" max="'+esc(opt.end)+'" value="'+esc(r.day)+'">':say('रोल','Roll')+'<input data-field="roll" '+(fixed?'readonly tabindex="-1"':'')+' inputmode="numeric" autocomplete="off" enterkeyhint="next" value="'+esc(r.roll||'')+'" placeholder="'+say('रोल नंबर','Roll number')+'"><small class="v487-roll-name">'+esc(opt.people.find(p=>String(p.id)===String(r.person))?.name||'')+'</small>')+'</label><label><span class="v509-native-label">'+say('पशुखाद्य','Feed')+'</span><select data-field="product">'+opts(opt.products,r.product,say('प्रकार निवडा','Select product'),p=>p.name+' · '+p.unit)+'</select></label><label>'+say('प्रमाण','Qty')+'<input data-field="quantity" inputmode="decimal" autocomplete="off" enterkeyhint="next" value="'+esc(r.quantity)+'" aria-label="'+say('प्रमाण','Quantity')+'"></label><label class="v513-feed-pay">'+say('पेमेंट','Payment')+'<select data-field="payment_mode"><option value="BILL" '+(r.payment_mode==='BILL'?'selected':'')+'>'+say('दूध बिलातून','Bill deduction')+'</option><option value="CASH" '+(r.payment_mode==='CASH'?'selected':'')+'>'+say('आत्ता रोख','Cash now')+'</option><option value="UPI" '+(r.payment_mode==='UPI'?'selected':'')+'>UPI</option></select></label><label class="v533-total-label">'+say('एकूण रक्कम','Total')+'<output data-v533-total>—</output></label><label class="v533-manual"><span data-v533-amount-label>बिलातून कपात ₹</span><input data-field="payment_amount" data-v533-amount inputmode="decimal" autocomplete="off" enterkeyhint="done" value="'+esc(r.payment_amount||'')+'"><small>रिकामे = संपूर्ण रक्कम</small></label><div class="v533-payment-result" data-v533-payment-result></div>'+(!single?'<button type="button" class="v487-icon v486-delete" data-remove aria-label="'+say('मसुदा हटवा','Remove draft')+'">'+icon('trash')+'</button>':'')+'<small class="v487-feed-price">'+esc(r.error||(duplicate(r)?duplicateText(duplicate(r)):price(r)))+'</small><small class="v486-warning" '+(warning('feed',r.quantity,item(r)?.unit)?'':'hidden')+'>⚠ '+say('असामान्य प्रमाण','Unusual quantity')+'</small></div>').join('')+'</div><div class="v487-feed-actions">'+(!single?'<button type="button" class="v487-secondary" data-add>＋ '+say('नोंद','Entry')+'</button>':'')+'<button type="button" data-save class="v486-save">'+(single?say('जतन व पुढे','Save & next')+' →':say('सर्व नोंदी जतन करा','Save all entries'))+'</button></div></div>';
   if(byFarmer&&!opt.dateRows){const dates=[];for(let d=new Date(opt.start+'T12:00:00Z');d.toISOString().slice(0,10)<=opt.end&&dates.length<35;d.setUTCDate(d.getUTCDate()+1))dates.push(d.toISOString().slice(0,10));host.querySelector?.('.v487-feed-editor')?.insertAdjacentHTML('afterbegin','<div class="v500-feed-dates">'+dates.map(day=>'<button type="button" data-feed-date="'+day+'" class="'+(state.rows.some(r=>r.day===day)?'active':'')+'">'+day.slice(8)+'/'+day.slice(5,7)+'</button>').join('')+'</div>');}
   host.querySelectorAll('[data-field=product]').forEach(el=>productChoices(el,opt.products,say,{desktopInline:single,keyboard:true}));
   const count=state.rows.filter(r=>Number(r.quantity)>0).length;const save=host.querySelector?.('[data-save]');if(!single&&save)save.textContent=say('जतन करा','Save entries')+' · '+count;
-  if(global.DairyAIEntryKeys)host.querySelectorAll('[data-v487-row]').forEach(line=>{global.DairyAIEntryKeys.bind(line,{fields:()=>[...(fixed?[]:[byFarmer?'day':'roll']),'product','quantity','payment_mode'].map(k=>line.querySelector('[data-field="'+k+'"]')),validate:el=>el.dataset.field==='roll'?!!state.rows[Number(line.dataset.v487Row)].person:el.dataset.field==='quantity'?Number(el.value)>0:!!el.value,save:()=>{if(single)host.querySelector('[data-save]').click();else{const next=line.nextElementSibling;if(next)next.querySelector('input,select')?.focus();else{host.querySelector('[data-add]').click();host.querySelector('[data-v487-row]:last-child input,[data-v487-row]:last-child select')?.focus();}}}});});
+  host.querySelectorAll('[data-v487-row]').forEach(line=>{const r=state.rows[Number(line.dataset.v487Row)],p=item(r);paymentChooser(line.querySelector('[data-field=payment_mode]'));paintPayment(line,p&&Number(r.quantity)>0?lineTotal(r.quantity,p.price):null,r.payment_mode||'BILL',r.payment_amount);});
+  if(global.DairyAIEntryKeys)host.querySelectorAll('[data-v487-row]').forEach(line=>{global.DairyAIEntryKeys.bind(line,{fields:()=>[...(fixed?[]:[byFarmer?'day':'roll']),'product','quantity','payment_mode','payment_amount'].map(k=>line.querySelector('[data-field="'+k+'"]')),validate:el=>el.dataset.field==='roll'?!!state.rows[Number(line.dataset.v487Row)].person:el.dataset.field==='quantity'?Number(el.value)>0:el.dataset.field==='payment_amount'?el.getAttribute('aria-invalid')!=='true':!!el.value,save:()=>{if(single)host.querySelector('[data-save]').click();else{const next=line.nextElementSibling;if(next)next.querySelector('input,select')?.focus();else{host.querySelector('[data-add]').click();host.querySelector('[data-v487-row]:last-child input,[data-v487-row]:last-child select')?.focus();}}}});});
   if(state.busy)host.querySelectorAll('button,input,select').forEach(e=>e.disabled=true);
  };
  const timers=new Map();
  function change(el,remote=false){
   const r=state.rows[Number(el.closest('[data-v487-row]').dataset.v487Row)],field=el.dataset.field;
-  if(!r||!field)return;r[field]=el.value;r.error='';if(field==='product'){state.product=el.value;lastFeedProducts.set(opt.scope,el.value);}
+  if(!r||!field)return;r[field]=el.value;r.error='';if(field==='payment_mode'){r.payment_amount='';el.closest('[data-v487-row]').querySelector('[data-v533-amount]').value='';}if(field==='product'){state.product=el.value;lastFeedProducts.set(opt.scope,el.value);}
   if(field==='roll'){const matches=rollMatches(opt.people,el.value);r.person=matches.length===1?matches[0].id:'';const name=el.closest('[data-v487-row]').querySelector('.v487-roll-name');name.textContent=matches.length===1?matches[0].name:'';if(matches.length>1){name.innerHTML=matches.map(p=>'<button type="button" data-roll-person="'+esc(p.id)+'">'+esc(p.name+' · '+(p.center_name||p.center_id||''))+'</button>').join('');}}
   const line=el.closest('[data-v487-row]'),q=line.querySelector('[data-field=quantity]'),hint=line.querySelector('.v486-warning'),out=line.querySelector('.v487-feed-price'),local=warning('feed',r.quantity,item(r)?.unit);
-  const show=v=>{q.classList.toggle('v486-amber',v);hint.hidden=!v;};show(local);const found=duplicate(r);out.textContent=found?duplicateText(found):price(r);out.classList.toggle('v519-duplicate',!!found);q.setAttribute('aria-invalid',String(!!found));
+  const show=v=>{q.classList.toggle('v486-amber',v);hint.hidden=!v;};show(local);const found=duplicate(r);out.textContent=found?duplicateText(found):price(r);out.classList.toggle('v519-duplicate',!!found);q.setAttribute('aria-invalid',String(!!found));paintPayment(line,item(r)&&Number(r.quantity)>0?lineTotal(r.quantity,item(r).price):null,r.payment_mode||'BILL',r.payment_amount);
   if(!single){host.querySelector('[data-save]').textContent=say('जतन करा','Save entries')+' · '+state.rows.filter(r=>Number(r.quantity)>0).length;}
-  if(remote&&opt.quote&&Number(r.quantity)>0&&effective(r).person){clearTimeout(timers.get(r.id));const snapshot=JSON.stringify(effective(r));timers.set(r.id,setTimeout(async()=>{try{const res=await opt.quote(effective(r));if(line.isConnected&&snapshot===JSON.stringify(effective(r)))show(local||!!res.warning);}catch{}},200));}
+  if(remote&&['quantity','product','roll','day'].includes(field)&&opt.quote&&Number(r.quantity)>0&&effective(r).person){clearTimeout(timers.get(r.id));const snapshot=JSON.stringify(effective(r));timers.set(r.id,setTimeout(async()=>{try{const res=await opt.quote(effective(r));if(line.isConnected&&snapshot===JSON.stringify(effective(r)))show(local||!!res.warning);}catch{}},200));}
  }
  host._v525Discard=()=>{if(state.busy)return false;feedDrafts.delete(key);host._v487key=null;return true;};
  host._v519Check=()=>{if(!state.busy)host.querySelectorAll('[data-field=quantity]').forEach(el=>change(el));};
  host.oninput=e=>{if(!state.busy&&e.target.dataset.field)change(e.target);};
  host.onchange=e=>{if(!state.busy&&e.target.dataset.field)change(e.target,true);};
- host.onkeydown=e=>{if(e.key==='Enter'&&e.target.matches('[data-field=roll]')){e.preventDefault();const line=e.target.closest('[data-v487-row]'),r=state.rows[Number(line.dataset.v487Row)];if(r.person)line.querySelector('[data-field=product]')?._v513Focus?.();else opt.notify(say('रोल तपासा','Check roll'),true);return;}if(e.key==='Enter'&&e.target.matches('[data-field=quantity]')){e.preventDefault();e.target.closest('[data-v487-row]').querySelector('[data-field=payment_mode]')?.focus();return;}if(e.key==='Enter'&&e.target.matches('[data-field=payment_mode]')){e.preventDefault();if(single)host.querySelector('[data-save]').click();else{const next=e.target.closest('[data-v487-row]').nextElementSibling;if(next)next.querySelector('input,select')?.focus();else{host.querySelector('[data-add]').click();host.querySelector('[data-v487-row]:last-child input,[data-v487-row]:last-child select')?.focus();}}}};
+ host.onkeydown=e=>{if(e.key==='Enter'&&e.target.matches('[data-field=roll]')){e.preventDefault();const line=e.target.closest('[data-v487-row]'),r=state.rows[Number(line.dataset.v487Row)];if(r.person)line.querySelector('[data-field=product]')?._v513Focus?.();else opt.notify(say('रोल तपासा','Check roll'),true);return;}if(e.key==='Enter'&&e.target.matches('[data-field=quantity]')){e.preventDefault();e.target.closest('[data-v487-row]').querySelector('[data-field=payment_mode]')?.focus();return;}if(e.key==='Enter'&&e.target.matches('[data-field=payment_mode]')){e.preventDefault();e.target.closest('[data-v487-row]').querySelector('[data-v533-amount]')?.focus();return;}if(e.key==='Enter'&&e.target.matches('[data-field=payment_amount]')){e.preventDefault();if(single)host.querySelector('[data-save]').click();else{const next=e.target.closest('[data-v487-row]').nextElementSibling;if(next)next.querySelector('input,select')?.focus();else{host.querySelector('[data-add]').click();host.querySelector('[data-v487-row]:last-child input,[data-v487-row]:last-child select')?.focus();}}}};
  host.onclick=async e=>{
   const b=e.target.closest('button');if(!b||state.busy)return;
   if(b.dataset.feedDate){let r=state.rows.find(r=>r.day===b.dataset.feedDate&&!r.quantity)||state.rows.find(r=>!r.quantity);if(!r){r=fresh();state.rows.push(r);}r.day=b.dataset.feedDate;paint();host.querySelector('[data-v487-row="'+state.rows.indexOf(r)+'"] [data-field=quantity]')?.focus();return;}
@@ -423,7 +424,7 @@ function feedRegister(host,opt){
     try{
      if(!x.person||!x.product||!/^\d+(?:\.\d{1,3})?$/.test(String(x.quantity))||Number(x.quantity)<=0||x.day<opt.start||x.day>opt.end)throw Error(say('पूर्ण नोंद तपासा','Check all entry fields'));
      const found=duplicate(r);if(found)throw Error(duplicateText(found));
-     await opt.save(x);state.product=x.product;lastFeedProducts.set(opt.scope,x.product);state.rows=state.rows.filter(a=>a!==r);saved++;
+     paymentAllocation(lineTotal(x.quantity,item(r).price),x.payment_mode||'BILL',x.payment_amount);await opt.save(x);state.product=x.product;lastFeedProducts.set(opt.scope,x.product);state.rows=state.rows.filter(a=>a!==r);saved++;
     }catch(ex){r.error=ex.message;}
    }
    if(saved){opt.notify(say('नोंदी जतन झाल्या','Entries saved'));if(host.isConnected&&host._v487key===key)await opt.refresh?.();}
@@ -474,6 +475,46 @@ function buyerPicker(field,opt){
  add.onclick=()=>open('add');field._v512BuyerPaint=paint;paint();
 }
 
+// All calculations are in integer paise. Blank means full selected method;
+// zero is an intentional amount. The server revalidates the quoted price.
+function paymentAllocation(total,mode,raw){
+ const cents=Math.round(Number(total)*100),text=String(raw??'').trim();
+ if(!Number.isSafeInteger(cents)||cents<0||!['BILL','CASH','UPI'].includes(mode))throw Error('रक्कम तपासा');
+ if(text!==''&&!/^\d{1,10}(?:\.\d{0,2})?$/.test(text))throw Error('योग्य रक्कम भरा');
+ const chosen=text===''?cents:Math.round(Number(text)*100);
+ if(!Number.isSafeInteger(chosen)||chosen<0||chosen>cents)throw Error('रक्कम एकूण विक्रीपेक्षा जास्त असू नये');
+ const paid=mode==='BILL'?cents-chosen:chosen,bill=cents-paid;
+ const fmt=n=>(n/100).toFixed(2);
+ return {selected:fmt(chosen),received_amount:fmt(paid),bill_amount:fmt(bill),cash_amount:fmt(mode==='UPI'?0:paid),upi_amount:fmt(mode==='UPI'?paid:0)};
+}
+function receiptPayment(row){
+ const total=Number(row.sale_total??row.total_amount??row.amount??row.line_total??0);
+ const received=Number(row.received_amount??(row.payment_mode==='BILL'||!row.payment_mode?0:total));
+ return {received_amount:received,bill_amount:Number(row.bill_amount??total-received),cash_amount:Number(row.cash_amount??(row.payment_mode==='UPI'?0:received)),upi_amount:Number(row.upi_amount??(row.payment_mode==='UPI'?received:0))};
+}
+function paymentChooser(el){
+ if(!el||el._v513Focus)return;
+ const group=el.ownerDocument.createElement('div');group.className='v533-payment-modes';group.setAttribute('role','group');group.setAttribute('aria-label','पेमेंट');
+ const buttons=[...el.options].map(o=>{const b=el.ownerDocument.createElement('button');b.type='button';b.textContent=o.value==='BILL'?'दूध बिलातून':o.value==='CASH'?'रोख':'UPI';b.dataset.v513Chooser='';b._v513Select=el;b.onclick=()=>{if(el.disabled||el.value===o.value)return;el.value=o.value;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};group.append(b);return b;});
+ el.classList.add('v514-choice-native');el.tabIndex=-1;el.after(group);
+ const sync=()=>buttons.forEach((b,i)=>{const active=el.options[i].value===el.value;b.setAttribute('aria-pressed',String(active));b.disabled=el.disabled;b.tabIndex=active?0:-1;});
+ el._v513Focus=()=>{sync();buttons[el.selectedIndex]?.focus({preventScroll:true});};
+ // The keypad's up/down selector uses this same canonical value.
+ el._v513Step=d=>{el.selectedIndex=(el.selectedIndex+d+el.options.length)%el.options.length;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
+ el.addEventListener('change',sync);el.addEventListener('input',sync);sync();
+}
+function paintPayment(line,total,mode,raw){
+ const f=line.querySelector('[data-v533-amount]'),out=line.querySelector('[data-v533-payment-result]'),label=line.querySelector('[data-v533-amount-label]'),totalEl=line.querySelector('[data-v533-total]');
+ if(label)label.textContent=mode==='BILL'?'बिलातून कपात ₹':mode==='UPI'?'UPI रक्कम ₹':'रोख रक्कम ₹';
+ if(totalEl)totalEl.textContent=total==null?'—':money(total);
+ if(f)f.placeholder=total==null?'':String(Number(total));
+ try{
+  const a=total==null?null:paymentAllocation(total,mode,raw);
+  if(f)f.setAttribute('aria-invalid','false');
+  if(out)out.innerHTML='<span> '+(mode==='UPI'?'UPI जमा':'रोख जमा')+' <b>'+ (a?money(a.received_amount):'—')+'</b></span><span>दूध बिलातून कपात <b>'+(a?money(a.bill_amount):'—')+'</b></span>';
+  return a;
+ }catch(e){if(f)f.setAttribute('aria-invalid','true');if(out)out.textContent=e.message;return null;}
+}
 function lineTotal(q,rate){return (Number((BigInt(Math.round(Number(q)*1000))*BigInt(Math.round(Number(rate)*100))+500n)/1000n)/100).toFixed(2);}
-global.DairyAIRegister486={lineTotal,buyerPicker,esc,qs,uid,quality,warning,undo,progress,projectProgress,invalidateProgress,grid,qualityDigits,batch,advise,feedRegister,icon,productChoices,rankedProducts,rollMatches};
+global.DairyAIRegister486={lineTotal,paymentAllocation,receiptPayment,paymentChooser,paintPayment,buyerPicker,esc,qs,uid,quality,warning,undo,progress,projectProgress,invalidateProgress,grid,qualityDigits,batch,advise,feedRegister,icon,productChoices,rankedProducts,rollMatches};
 })(window);

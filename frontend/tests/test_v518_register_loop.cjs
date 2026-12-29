@@ -34,7 +34,7 @@ for(const mobile of [true,false])test('collector feed loop '+(mobile?'touch':'la
   key('next');assert.match($('.v518-product-meta').textContent,/23/);assert.match($('.v518-product-meta').textContent,/1,680/);
   key('down');assert.match($('.v518-product-meta').textContent,/65/);assert.match($('.v518-product-meta').textContent,/1,220/);
   key('right');const qty=$('[data-field=quantity]');assert.equal(doc.activeElement,qty);if(mobile)press('2');else{qty.value='2';qty.dispatchEvent(new w.Event('input',{bubbles:true}));qty.setSelectionRange(1,1);}
-  key('down');assert.equal(doc.activeElement._v513Select.dataset.field,'payment_mode');key('right');await new Promise(r=>setTimeout(r,30));assert.equal(payloads.length,1);assert.equal(payloads[0].payment_mode,'BILL');assert.equal(payloads[0].quantity,'2');assert.equal(doc.activeElement.dataset.field,'roll');assert.equal(doc.activeElement.value,'');
+  key('down');assert.equal(doc.activeElement._v513Select.dataset.field,'payment_mode');key('right');assert.equal(doc.activeElement.dataset.field,'payment_amount');key('next');await new Promise(r=>setTimeout(r,30));assert.equal(payloads.length,1);assert.equal(payloads[0].payment_mode,'BILL');assert.equal(payloads[0].quantity,'2');assert.equal(doc.activeElement.dataset.field,'roll');assert.equal(doc.activeElement.value,'');
  }finally{d.window.close();}
 });
 test('managed readonly milk fields retain the original one-decimal normalization and auto-decimal',()=>{

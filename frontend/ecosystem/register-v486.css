@@ -298,3 +298,35 @@
 .v500-date-nav>b,.v500-date-nav>strong{white-space:nowrap;min-width:0}
 .v525-register-button{display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;min-height:44px}
 .v525-register-button svg{width:20px;height:20px}
+
+/* v533: compact payment allocation, same controls in owner and collector. */
+.v533-payment-modes{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,.65fr);gap:5px;min-width:0}
+.v533-payment-modes>button{border:1px solid #c9ded1;border-radius:6px;min-width:0;min-height:44px;padding:6px 5px;background:#fff;color:#15573b;font-weight:700;font-size:14px;white-space:nowrap}
+.v533-payment-modes>button[aria-pressed=true]{background:#196849;border-color:#196849;color:#fff}
+.v533-payment-modes>button:focus-visible{outline:2px solid #317e5f;outline-offset:2px}
+.v533-total-label,.v533-manual{display:flex;flex-direction:column;gap:3px;min-width:0}
+.v533-total-label output{display:flex;align-items:center;justify-content:flex-end;background:#e7f1e9;color:#15573b;font-size:18px;font-weight:750;min-height:44px;border:1px solid #c9ded1;border-radius:5px;padding:7px 10px;font-variant-numeric:tabular-nums}
+.v533-manual input{min-height:44px;text-align:right;font-variant-numeric:tabular-nums;min-width:0;width:100%;font-size:16px}
+.v533-manual input[aria-invalid=true]{border-color:#ac403a}
+.v533-manual small{font-size:11px;color:#66796d}
+.v533-payment-result{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;background:#e7f1e9;border:1px solid #c9ded1;border-radius:5px;color:#21553e;padding:5px 0;min-height:50px;align-content:center;font-size:12px}
+.v533-payment-result>span{padding:3px 9px;min-width:0}
+.v533-payment-result>span+span{border-left:1px solid #c9ded1}
+.v533-payment-result b{display:block;font-size:18px;line-height:1.3;font-weight:750;font-variant-numeric:tabular-nums}
+.v487-feed-entry:has([data-v533-amount]){grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:none;gap:8px;align-items:end}
+.v487-feed-entry:has([data-v533-amount])>:is(.v487-feed-person,.v513-feed-pay,.v533-payment-result,.v487-feed-price,.v486-warning){grid-column:1/-1;grid-row:auto}
+.v509-quick-feed .v487-feed-entry:has([data-v533-amount])>label:has([data-field=product]){grid-column:1;grid-row:auto;min-width:0}
+.v509-quick-feed .v487-feed-entry:has([data-v533-amount])>label:has([data-field=quantity]){grid-column:2;grid-row:auto}
+.v487-feed-entry:has([data-v533-amount]) .v487-roll-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v487-feed-entry:has([data-v533-amount]) .v487-feed-person{display:grid;grid-template-columns:minmax(66px,.4fr) minmax(0,1fr);align-items:center;gap:4px 7px}
+.v487-feed-entry:has([data-v533-amount]) .v487-feed-person input{grid-column:1;min-width:0}
+.v487-feed-entry:has([data-v533-amount]) .v487-feed-person .v487-roll-name{grid-column:2}
+@media(min-width:1000px){
+ .v509-quick-feed .v487-feed-entry:has([data-v533-amount]){grid-template-columns:repeat(12,minmax(0,1fr))}
+ .v509-quick-feed .v487-feed-entry:has([data-v533-amount])>.v487-feed-person{grid-column:span 5;grid-row:auto}
+ .v509-quick-feed .v487-feed-entry:has([data-v533-amount])>label:has([data-field=product]){grid-column:span 5;grid-row:auto}
+ .v509-quick-feed .v487-feed-entry:has([data-v533-amount])>label:has([data-field=quantity]){grid-column:span 2;grid-row:auto}
+ .v509-quick-feed .v487-feed-entry:has([data-v533-amount])>.v513-feed-pay{grid-column:span 5}
+ .v509-quick-feed .v487-feed-entry:has([data-v533-amount])>.v533-total-label{grid-column:span 3}
+ .v509-quick-feed .v487-feed-entry:has([data-v533-amount])>.v533-manual{grid-column:span 4}
+}

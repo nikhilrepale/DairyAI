@@ -78,7 +78,7 @@ function schedule(){if(frame)root.cancelAnimationFrame(frame);frame=root.request
 function update(){
  const field=logical(target),c=config(target),list=fields(target),last=list.indexOf(field)===list.length-1;
  pad.querySelector('strong').textContent=label(target);
- const sign=pad.querySelector('[data-v513-key=00]');if(sign){sign.textContent=field?.dataset.v532Field==='difference'?'±':'00';sign.setAttribute?.('aria-label',sign.textContent);}
+ const sign=pad.querySelector('[data-v513-key="00"]');if(sign){sign.textContent=field?.dataset.v532Field==='difference'?'±':'00';sign.setAttribute?.('aria-label',sign.textContent);}
  const next=pad.querySelector('[data-v513-key=next]');next.textContent=last&&(c?.save||target?.closest('form'))?'जतन ↵':'पुढे ↵';
  schedule();
 }

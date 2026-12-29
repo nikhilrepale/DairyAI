@@ -18,6 +18,7 @@ from ..database import get_db
 from ..services.fcm_push import register_push_token, push_config
 from ..services.amount_words import marathi_rupees
 from .centers import assigned_center, farmer_center, require_farmer_access
+from ..services.feed_inventory import payment_payload
 from ..models import (
     AuditLog, Customer, CustomerBill, DairyMembership, MilkRateChart, User, BillingPeriod, CenterFarmer, DairyCenter, FarmerMasterProfile,
     V3FarmerLogin, V3MilkCollection, V3MilkQualityTest, V3MilkValuation,
@@ -753,7 +754,7 @@ def notification_entry(notification_id: int, context: EcosystemDep,
                                                  sale_id=sale.id).order_by(FeedSaleItem.id).all()
         return {'notification_id': note.id, 'kind': note.kind,
                 'feed_sale': {'id': sale.id, 'sale_date': sale.sale_date.isoformat(),
-                              'total_amount': str(sale.total_amount), 'payment_mode': sale.payment_mode, 'refunded_on':str(sale.refunded_on) if sale.refunded_on else None,
+                              'total_amount': str(sale.total_amount), 'payment_mode': sale.payment_mode, **payment_payload(sale), 'refunded_on':str(sale.refunded_on) if sale.refunded_on else None,
                               'voided': sale.voided_at is not None,
                               'items': [{'product': item.product.product_name,
                                          'quantity': str(item.quantity),
