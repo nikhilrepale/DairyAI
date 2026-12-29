@@ -330,3 +330,25 @@
  .v509-quick-feed .v487-feed-entry:has([data-v533-amount])>.v533-total-label{grid-column:span 3}
  .v509-quick-feed .v487-feed-entry:has([data-v533-amount])>.v533-manual{grid-column:span 4}
 }
+
+/* v536 payment entry uses the actual amount received, never inferred cash. */
+.v487-feed-entry:has([data-v533-amount]) .v536-collector-rate{display:block;min-height:15px;font-size:11px;color:#365c49}
+.v487-feed-entry:has([data-v533-amount]) .v523-compact-product{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;align-items:center}
+.v487-feed-entry:has([data-v533-amount]) .v523-product-meta{white-space:nowrap}
+.v487-feed-entry:has([data-v533-amount]) .v523-product-meta:before{content:"साठा "}
+.v487-feed-entry:has([data-v533-amount]) .v533-total-label{grid-row:auto}
+.v487-feed-entry:has([data-v533-amount]) .v533-manual{grid-row:auto}
+.v487-feed-entry:has([data-v533-amount]) .v487-roll-name{white-space:normal;overflow-wrap:anywhere}
+.v487-feed-entry:has([data-v533-amount]) [type=hidden]{display:none}
+@media(min-width:1000px){
+ .v509-quick-feed .v487-feed-entry:has([data-v533-amount])>.v533-total-label,.v509-quick-feed .v487-feed-entry:has([data-v533-amount])>.v533-manual{grid-column:span 6}
+}
+@media(max-width:720px){
+ .v509-quick-feed .v487-feed-entry:has([data-v533-amount])>label:has([data-field=product]){grid-row:auto;grid-column:1/-1}
+ .v509-quick-feed .v487-feed-entry:has([data-v533-amount])>label:has([data-field=quantity]){grid-row:auto;grid-column:1/-1}
+}
+.v487-feed-entry:has([data-v533-amount]) .v523-compact-product .v509-picker-heading{display:none}
+.v487-feed-entry:has([data-v533-amount]) .v523-compact-product .v518-product-choice{width:100%;max-width:none;min-width:0;grid-column:1}
+.v487-feed-entry:has([data-v533-amount]) .v523-product-meta{grid-column:2;grid-row:1}
+.v533-payment-result:has(>span:only-child){grid-template-columns:1fr}
+.v533-payment-result:has(>span:only-child) b{float:right}

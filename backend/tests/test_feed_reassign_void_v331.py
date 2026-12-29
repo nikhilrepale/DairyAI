@@ -82,7 +82,11 @@ def test_transfer_product_quantity_price_and_void_clears_all_balances(scenario):
     assert LedgerService(db,ctx.dairy.id).balance(a.id) == Decimal('0')
     assert LedgerService(db,ctx.dairy.id).balance(b.id) == Decimal('-450')
     assert SettlementService(db,ctx.dairy.id).customer_preview(a,DAY,DAY)['feed_amount'] == '0.00'
-    assert SettlementService(db,ctx.dairy.id).customer_preview(b,DAY,DAY)['feed_amount'] == '450.00'
+    bill=SettlementService(db,ctx.dairy.id).customer_preview(b,DAY,DAY)
+    assert bill['feed_purchase_amount'] == '450.00'
+    assert bill['feed_amount'] == '0.00'  # no milk earnings to recover it from
+    assert bill['recovery']['categories']['feed']['outstanding'] == '450.00'
+    assert bill['payable'] == '0.00'
     notices=db.query(V3Notification).filter_by(dairy_id=ctx.dairy.id,feed_sale_id=sale.id).all()
     assert {r.farmer_id for r in notices}=={a.id,b.id}
     assert all('2026-11-19' in m.message and '₹' in m.message for m in notices)
@@ -97,7 +101,9 @@ def test_transfer_product_quantity_price_and_void_clears_all_balances(scenario):
     assert x.stock_quantity == Decimal('8') and y.stock_quantity == Decimal('10')
     assert LedgerService(db,ctx.dairy.id).balance(a.id) == Decimal('0')
     assert LedgerService(db,ctx.dairy.id).balance(b.id) == Decimal('0')
-    assert SettlementService(db,ctx.dairy.id).customer_preview(b,DAY,DAY)['feed_amount'] == '0.00'
+    cleared=SettlementService(db,ctx.dairy.id).customer_preview(b,DAY,DAY)
+    assert cleared['feed_amount'] == cleared['feed_purchase_amount'] == '0.00'
+    assert cleared['recovery']['categories']['feed']['outstanding'] == '0.00'
     assert not feed_ledger(ctx,DAY,DAY,q='',sort='desc',limit=80,offset=0,db=db)['rows']
     assert db.query(FeedSale).count()==1  # audit/history is preserved
     assert db.query(V3Notification).filter_by(feed_sale_id=sale.id).count()==3
@@ -179,7 +185,7 @@ def test_milk_quality_only_change_sends_detailed_notice(scenario):
     assert out['changed'] and out['farmer_notified']
     msg=db.query(V3Notification).filter_by(farmer_id=a.id).one().message
     assert '2026-11-19' in msg and '10.000' in msg and '₹400.00' in msg
-    assert '3.500' in msg and '4.0' in msg
+    assert 'FAT 3.5 → 4.0' in msg
 
 
 def test_multi_item_sale_reassigns_every_line_and_void_restores_all(scenario):
@@ -198,7 +204,10 @@ def test_multi_item_sale_reassigns_every_line_and_void_restores_all(scenario):
     assert out['changed'] and sale.customer_id==b.id and sale.total_amount==Decimal('550')
     assert LedgerService(db,ctx.dairy.id).balance(a.id)==Decimal('0')
     assert LedgerService(db,ctx.dairy.id).balance(b.id)==Decimal('-550')
-    assert SettlementService(db,ctx.dairy.id).customer_preview(b,DAY,DAY)['feed_amount']=='550.00'
+    bill=SettlementService(db,ctx.dairy.id).customer_preview(b,DAY,DAY)
+    assert bill['feed_purchase_amount']=='550.00' and bill['feed_amount']=='0.00'
+    assert bill['recovery']['categories']['feed']['outstanding']=='550.00'
+    assert bill['payable']=='0.00'
     assert db.query(V3Notification).filter_by(feed_sale_id=sale.id).count()==2
     result=void_feed_sale(sale.id,FeedVoidIn(expected_farmer_id=b.id,
                           expected_sale_total='550',reason='Entire receipt incorrect'),ctx,db)

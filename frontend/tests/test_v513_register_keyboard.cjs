@@ -32,7 +32,7 @@ test('mobile: one-decimal replacement and date navigation without advancing acci
  press('next');assert.equal(f.doc.activeElement,fat);['3','2','3'].forEach(press);assert.equal(fat.value,'3.3');press('next');assert.equal(f.doc.activeElement,snf);['8','5'].forEach(press);assert.equal(snf.value,'8.5');press('next');press('up');assert.equal(date.value,'2026-12-25');press('down');assert.equal(date.value,'2026-12-26');
 });
 
-test('collector feed register: real DOM product picker, mobile keyboard, cash receipt and reset to deduction',async()=>{
+test('collector feed register: real DOM product picker, mobile keyboard, received amount and reset to deduction',async()=>{
  const {JSDOM}=require('jsdom'),dom=new JSDOM('<main id="host"></main>',{runScripts:'outside-only',pretendToBeVisual:true}),w=dom.window,doc=w.document,host=doc.querySelector('#host');
  w.matchMedia=()=>({matches:true});w.scrollBy=()=>{};w.HTMLElement.prototype.scrollIntoView=function(){};
  w.eval(src('milk-decimal.js'));w.eval(src('entry-keypad.js'));w.eval(src('register-v486.js'));
@@ -41,8 +41,8 @@ test('collector feed register: real DOM product picker, mobile keyboard, cash re
   w.DairyAIRegister486.feedRegister(host,{scope:'v513-collector-test',single:true,mode:'date',start:'2026-12-26',end:'2026-12-26',people:[{id:10,code:'12',name:'Farmer 12'},{id:11,code:'123',name:'Farmer 123'}],products:[{id:1,name:'First',unit:'BAG',price:100,active:true},{id:2,name:'Second',unit:'BAG',price:200,active:true}],notify(){},save:async row=>payloads.push({...row}),refresh:async()=>{}});
   const roll=host.querySelector('[data-field=roll]'),press=w.DairyAIEntryKeys.press;
   roll.focus();['1','2','3','back'].forEach(press);assert.equal(roll.value,'12');assert.equal(host.querySelector('.v487-roll-name').textContent,'Farmer 12');
-  press('next');assert.ok(doc.activeElement.matches('[data-v513-chooser]'));press('down');const selected=host.querySelector('[data-field=product]').value;assert.ok(selected);press('next');assert.equal(doc.activeElement.dataset.field,'quantity');press('2');host.querySelector('[data-field=payment_mode]')._v513Focus();assert.equal(doc.activeElement._v513Select?.dataset.field,'payment_mode');press('down');press('next');assert.equal(doc.activeElement.dataset.field,'payment_amount');press('next');await new Promise(r=>setTimeout(r,20));
-  assert.equal(payloads.length,1);assert.equal(payloads[0].person,10);assert.equal(payloads[0].payment_mode,'CASH');assert.equal(payloads[0].product,selected);assert.equal(payloads[0].quantity,'2');assert.equal(host.querySelector('[data-field=payment_mode]').value,'BILL');assert.equal(doc.activeElement.dataset.field,'roll');
+  press('next');assert.ok(doc.activeElement.matches('[data-v513-chooser]'));press('down');const selected=host.querySelector('[data-field=product]').value;assert.ok(selected);press('next');assert.equal(doc.activeElement.dataset.field,'quantity');press('2');press('next');assert.equal(doc.activeElement.dataset.field,'payment_amount');press('5');press('0');press('next');await new Promise(r=>setTimeout(r,20));
+  assert.equal(payloads.length,1);assert.equal(payloads[0].person,10);assert.equal(payloads[0].payment_mode,'RECEIVED');assert.equal(payloads[0].product,selected);assert.equal(payloads[0].quantity,'2');assert.equal(host.querySelector('[data-field=payment_mode]').value,'RECEIVED');assert.equal(doc.activeElement.dataset.field,'roll');
  }finally{dom.window.close();}
 });
 

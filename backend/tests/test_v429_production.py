@@ -77,6 +77,20 @@ def env(tmp_path,monkeypatch):
     engine.dispose()
 
 
+def configure_test_rates(session, farmer_id):
+    """Synthetic explicit purchase charts for tests exercising priced owner input."""
+    from app.models import Customer, User, MilkRateChart
+    from decimal import Decimal
+    with session() as db:
+        did = db.get(Customer, farmer_id).dairy_id
+        uid = db.query(User.id).filter_by(email='OWNER@example.invalid').scalar()
+        for version, milk_type in enumerate(('cow', 'buffalo'), 1):
+            db.add(MilkRateChart(dairy_id=did, version=version, name='Fixture '+milk_type,
+                milk_type=milk_type, chart_type='FIXED_RATE', status='ACTIVE',
+                effective_from=date.today()-timedelta(days=60), fixed_rate=Decimal('40'), created_by=uid))
+        db.commit()
+
+
 def item(farmer,**fields):
     return {'client_request_id':str(uuid4()),'farmer_id':farmer,'collection_date':date.today().isoformat(),
             'shift':'morning','milk_type':'cow','quantity_litres':'8.500','operation':'CREATE',**fields}
@@ -112,7 +126,8 @@ def test_batch_partial_replay_after_correction_and_tenant_isolation(env):
     from app.models import V3MilkCollection,V3Notification,MilkSyncReceipt
     with session() as db:
         assert db.query(V3MilkCollection).count()==2
-        assert db.query(V3Notification).count()==3
+        assert db.query(V3Notification).count()==0
+        assert {r.delivery_state for r in db.query(V3MilkCollection)}=={"CHECK"}
         assert db.query(MilkSyncReceipt).count()==1
         assert db.get(V3MilkCollection,rec['id']).version==2
 
@@ -143,8 +158,9 @@ def test_owner_batch_and_overload(env):
     client,tokens,ids,_,_,center,session,_=env
     from app.models import V3MilkCollection
     url='/api/v3/owner/workflow/manual/batch'
+    configure_test_rates(session, ids[0])
     a={'client_request_id':str(uuid4()),'roll':'1','center_id':center,'expected_farmer_id':ids[0],
-       'collection_date':date.today().isoformat(),'shift':'evening','quantity_litres':'8.000'}
+       'collection_date':date.today().isoformat(),'shift':'evening','quantity_litres':'8.000','fat':'3.5','snf':'8.5','submission_mode':'REVIEW','payload_schema_version':2}
     b={**a,'client_request_id':str(uuid4()),'expected_farmer_id':ids[1]}
     r=client.post(url,headers=tokens['OWNER'],json={'entries':[a,b]})
     assert r.status_code==200 and r.json()['confirmed']==1,r.text

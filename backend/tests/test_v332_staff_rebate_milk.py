@@ -101,16 +101,17 @@ def test_owner_manual_fat_snf_one_step_confirmation(setup):
              fixed_rate=Decimal('50'),match_policy='EXACT_MATCH',created_by=uid))
         db.commit()
     request={'roll':'101','quantity_litres':'8.500','fat':'3.500','snf':'8.500',
-             'collection_date':'2025-10-12','shift':'morning','client_request_id':str(uuid4())}
+             'collection_date':'2025-10-12','shift':'morning','submission_mode':'REVIEW','payload_schema_version':2,'client_request_id':str(uuid4())}
     r=c.post('/api/v3/owner/workflow/manual',json=request,headers=auth)
     assert r.status_code==201,r.text
     assert c.post('/api/v3/owner/workflow/manual',json=request,headers=auth).json()['created'] is False
     record_id=r.json()['id']
-    r=c.get('/api/v3/owner/workflow/register?stage=CHECK&collection_date=2025-10-12&shift=morning',headers=auth)
+    r=c.get('/api/v3/owner/workflow/register?stage=READY&collection_date=2025-10-12&shift=morning',headers=auth)
     assert r.status_code==200,r.text
     assert r.json()['rows'][0]['fat']=='3.500'
+    version=r.json()['rows'][0]['version']
     r=c.post(f'/api/v3/owner/workflow/collections/{record_id}/confirm-send',headers=auth,
-      json={'expected_version':1,'quantity_litres':'8.500','fat':'3.500','snf':'8.500'})
+      json={'expected_version':version,'quantity_litres':'8.500','fat':'3.500','snf':'8.500'})
     assert r.status_code==200,r.text
     assert r.json()['stage']=='SENT'
     assert r.json()['amount']=='425.00'

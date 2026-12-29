@@ -69,19 +69,24 @@ def test_new_review_mode_and_legacy_replay(setup):
     with make() as db:assert db.query(V3Notification).filter_by(collection_id=one['id']).count()==2
 
 
-def test_today_sale_only_server_guard(setup,monkeypatch):
+def test_owner_open_term_sale_and_finalized_guard(setup,monkeypatch):
     c,auth,make,fid,uid,did=setup
     day=date(2026,12,23);monkeypatch.setattr('app.services.platform_remittance.india_today',lambda:day)
     with make() as db:
         for d in (day,day-timedelta(days=1)):
             db.add(MilkDispatch(dairy_id=did,dispatch_date=d,buyer='Buyer',litres=10,amount=400,approval_status='APPROVED'))
         db.commit();today,old=[r.id for r in db.query(MilkDispatch).order_by(MilkDispatch.id)]
-    assert c.delete(f'/api/v2/milk-sales/{old}?expected_version=1',headers=auth).status_code==409
     body={'dispatch_date':str(day),'shift':'morning','milk_type':'cow','buyer':'Buyer','litres':'10','fat':'3.5','snf':'8.5','expected_version':1,'expected_chart_id':1}
     assert c.put(f'/api/v2/milk-sales/{old}',headers=auth,json=body).status_code==409
     assert c.put(f'/api/v2/milk-sales/{today}',headers=auth,json={**body,'dispatch_date':str(day-timedelta(days=1))}).status_code==409
-    assert c.delete(f'/api/v2/milk-sales/{today}?expected_version=1',headers=auth).status_code==200
-    assert c.delete(f'/api/v2/milk-sales/{today}?expected_version=1',headers=auth).status_code==200
+    assert c.delete(f'/api/v2/milk-sales/{old}?expected_version=1',headers=auth).status_code==200
+    from app.models import BillingPeriod
+    with make() as db:
+        db.add(BillingPeriod(dairy_id=did,start_date=day,end_date=day,status='FINALIZED'))
+        db.commit()
+    assert c.delete(f'/api/v2/milk-sales/{today}?expected_version=1',headers=auth).status_code==409
+    # Idempotent cancel of an already voided open-period entry.
+    assert c.delete(f'/api/v2/milk-sales/{old}?expected_version=1',headers=auth).status_code==200
 
 
 def test_saved_bank_directory_reference_validated_and_reused(setup):

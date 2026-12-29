@@ -40,9 +40,10 @@ def test_fast_register_prefills_saved_values_and_safe_corrections(env):
     row=next(x for x in reg['rows'] if x['id']==farmer)
     assert row['litres']=='8.500' and row['collection_id']==coll.json()['id']
     edit=f'/api/v3/collections/{row["collection_id"]}'
-    change=env.patch(edit,headers=actors['COLLECTOR'],json={'quantity_litres':'8.750','expected_version':1})
+    assert env.patch(edit,headers=actors['COLLECTOR'],json={'quantity_litres':'8.750','expected_version':1}).status_code==422
+    change=env.patch(edit,headers=actors['COLLECTOR'],json={'quantity_litres':'8.7','expected_version':1})
     assert change.status_code==200,change.text
-    assert change.json()['version']==2 and change.json()['litres']=='8.750'
+    assert change.json()['version']==2 and change.json()['litres']=='8.700'
     assert env.patch(edit,headers=actors['COLLECTOR'],json={'quantity_litres':'9','expected_version':1}).status_code==409
     assert env.post(f'/api/v3/collections/{row["collection_id"]}/quality',headers=owner,
                     json={'fat':'4.2','snf':'8.5'}).status_code==201

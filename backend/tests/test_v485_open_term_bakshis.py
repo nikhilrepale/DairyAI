@@ -43,8 +43,13 @@ def value(db,ctx,farmer,day):
 
 
 def direct(ctx,db,rate='1.50',digest=None,basis='BASE'):
-    return apply_open_term_policy(OpenTermPolicyIn(per_litre=D(rate),chart_basis=basis,
-                                                  expected_digest=digest),ctx,db)
+    from app.services.open_term_bakshis import apply_saved_bakshis
+    policy=OpenTermPolicyIn(per_litre=D(rate),chart_basis=basis,expected_digest=digest)
+    with pytest.raises(HTTPException) as denied:
+        apply_open_term_policy(policy,ctx,db)
+    assert denied.value.status_code==403
+    # Exercise historical repricing safeguards directly, without re-enabling owner policy writes.
+    return apply_saved_bakshis(db,ctx,TODAY,digest,proposed_policy=policy)
 
 
 def test_active_and_scheduled_dates_are_not_editor_date(fx,clock):

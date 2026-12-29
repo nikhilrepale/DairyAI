@@ -4,14 +4,14 @@ from test_ecosystem_flow import env, setup
 
 def test_term_entry_pending_and_advance_notice(env):
     owner, users, farmer, second = setup(env, 'V416')
-    body = dict(farmer_id=farmer, collection_date='2026-11-12', shift='evening', milk_type='cow', litres='5', fat='4', snf='8', request_id=str(uuid4()))
-    saved = env.post('/api/v3/owner/term-ledger/milk', headers=owner, json=body)
+    body = dict(roll='101', expected_farmer_id=farmer, submission_mode='REVIEW', payload_schema_version=2, collection_date='2026-11-12', shift='evening', milk_type='cow', quantity_litres='5', fat='4', snf='8', client_request_id=str(uuid4()))
+    saved = env.post('/api/v3/owner/workflow/manual', headers=owner, json=body)
     assert saved.status_code == 201, saved.text
     root = '/api/v3/owner/workflow'
     pending = env.get(root+'/pending-days?start=2026-11-11&end=2026-11-20', headers=owner)
-    assert pending.json()['days'] == [dict(date='2026-11-12', shift='evening', check=1, ready=0)]
+    assert pending.json()['days'] == [dict(date='2026-11-12', shift='evening', check=0, ready=1)]
     assert env.get(root+'/pending-days', headers=users['FARMER']).status_code == 403
-    assert env.get(root+'/register?stage=CHECK&collection_date=2026-11-12&shift=evening', headers=owner).json()['rows'][0]['farmer_id'] == farmer
+    assert env.get(root+'/register?stage=READY&collection_date=2026-11-12&shift=evening', headers=owner).json()['rows'][0]['farmer_id'] == farmer
     customers = env.get('/api/customers', headers=owner).json()
     assert {x['id'] for x in customers} == {farmer, second}
     advance = dict(customer_id=farmer, principal='1000', installment='100', advance_date='2026-11-12', request_id=str(uuid4()))

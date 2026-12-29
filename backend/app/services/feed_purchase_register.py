@@ -404,6 +404,7 @@ def purchase_calendar(db, did, start, end, *, detail=False, dealer_id=None, allo
         payments = dict(db.query(FeedDealerPayment.purchase_id, func.sum(FeedDealerPayment.amount)).filter(
             FeedDealerPayment.dairy_id == did, FeedDealerPayment.purchase_id.in_(ids)
         ).group_by(FeedDealerPayment.purchase_id).all())
+    product_names = {p.id: p.product_name for p in db.query(FeedProduct).filter_by(dairy_id=did)} if detail else {}
     for key, group in buckets.items():
         active = [r for r in group if r.voided_at is None]
         total = sum((_money(r.quantity * r.purchase_rate) for r in active), ZERO)
@@ -419,6 +420,7 @@ def purchase_calendar(db, did, start, end, *, detail=False, dealer_id=None, allo
                              "legacy_id": row.id if key.startswith("legacy-") else None,
                              "dealer_id": row.dealer_id, "dealer_name": row.supplier,
                              "purchase_date": day, "count": len(active), "voided": not active,
+                             "items": [{"name": product_names.get(r.product_id, ""), "quantity": str(r.quantity)} for r in active],
                              "total": str(total), "paid": str(paid),
                              "due": str(max(ZERO, total - paid)), "credit": str(max(ZERO, paid - total))})
     result = {"rows": [{**r, "amount": str(r["amount"])} for r in by_day.values()],

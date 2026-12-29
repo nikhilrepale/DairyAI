@@ -1,4 +1,6 @@
 from datetime import date
+from decimal import Decimal
+import re
 from pydantic import BaseModel, Field
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -477,14 +479,26 @@ def dealer_ledger(dealer_id: int, start: date, end: date, context: OwnerManagerD
         (FeedProduct.id==StockPurchase.product_id)&(FeedProduct.dairy_id==context.dairy.id)).filter(
         StockPurchase.dairy_id==context.dairy.id, StockPurchase.dealer_id==dealer_id,
         StockPurchase.purchase_date.between(start,end)).order_by(StockPurchase.purchase_date, StockPurchase.id).all()
-    return {'dealer': next(x for x in summary['dealers'] if x['id']==d.id),
+    dealer_summary = next(x for x in summary['dealers'] if x['id']==d.id)
+    bought = sum((accounts_service._money(p.quantity*p.purchase_rate) for p, _ in arrivals if p.voided_at is None), Decimal('0'))
+    paid = sum((p.amount for p in payments), Decimal('0'))
+    adjustment = d.opening_balance if d.opening_date and start <= d.opening_date <= end else Decimal('0')
+    opening = Decimal(dealer_summary['balance']) - bought + paid - adjustment
+    # Allocation keys identify one logical payment across multiple receipt links.
+    # Legacy payment keys are never grouped by date or amount.
+    def transaction_key(p):
+        m = re.fullmatch(r'(v519allocation-[0-9a-f]{40})-(?:[0-9]+|balance)', p.request_key or '')
+        return m.group(1) if m else 'payment-' + str(p.id)
+    return {'dealer': dealer_summary, 'opening_at_start': str(opening),
+            'opening_adjustment': str(adjustment), 'term_purchases': str(bought),
+            'term_paid': str(paid),
             'purchases': [{'id':p.id, 'date':str(p.purchase_date), 'product':name,
                 'amount':str(accounts_service._money(p.quantity*p.purchase_rate)), 'voided':p.voided_at is not None,
-                'receipt':p.invoice_reference if p.invoice_reference.startswith(('v514receipt-', 'v516batch-')) else None,
+                'receipt':p.invoice_reference if (p.invoice_reference or '').startswith(('v514receipt-', 'v516batch-')) else None,
                 'quantity':str(p.quantity), 'rate':str(p.purchase_rate)}
                 for p,name in arrivals],
             'payments': [{'id':p.id, 'date':str(p.paid_on), 'amount':str(p.amount), 'method':p.method,
-                          'purchase_id':p.purchase_id} for p in payments]}
+                          'purchase_id':p.purchase_id, 'transaction_key':transaction_key(p)} for p in payments]}
 
 
 @router.post('/purchases/{purchase_id}/void')

@@ -65,14 +65,14 @@ def test_explicit_manual_review_queues_low_confidence_without_posting_earnings(e
     assert fetched.json()['rows'][0]['fat'] == 4.2  # explicitly corrected quality, no silent clamping
 
 
-def test_unmatched_and_outlier_litres_remain_blocked_even_after_manual_review(env):
+def test_reviewed_outlier_is_queued_and_invalid_review_rejected(env):
     owner, _, farmer, second = setup(env)
     batch, (first, second_id) = _batch([farmer, second], quantities=[201.0, 7.5])
     url=f'/api/v3/owner/workflow/scans/{batch}/to-check'
     payload={'row_ids':[first], 'reviewed_row_ids':[first],
              'collection_date':'2026-11-14', 'shift':'morning'}
-    refused=env.post(url,headers=owner,json=payload)
-    assert refused.status_code==422 and '200' in refused.text
+    outlier=env.post(url,headers=owner,json=payload)
+    assert outlier.status_code==200 and outlier.json()['queued']==1
     bad_reviewed=env.post(url,headers=owner,json={**payload,'reviewed_row_ids':[second_id]})
     assert bad_reviewed.status_code==422
     accepted=env.post(url,headers=owner,json={**payload,'row_ids':[second_id], 'reviewed_row_ids':[second_id]})

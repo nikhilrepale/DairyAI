@@ -163,6 +163,14 @@ def test_annual_rebate_one_per_year_and_one_term(scenario):
     year=date.today().year-1
     collection_day=date(year,12,10)
     start,end=date(year,12,21),date(year,12,31)
+    # Legacy annual rebate covers only eligible deferred or historical
+    # unclassified milk, never today's non-eligible (NONE/IMMEDIATE) entries.
+    from app.database import SessionLocal
+    from app.models import FarmerBakshisRule
+    with SessionLocal() as db:
+        db.add(FarmerBakshisRule(dairy_id=did,farmer_id=farmer,
+                                effective_from=collection_day,mode='DEFERRED'))
+        db.commit()
     _milk(api,owner,farmer,collection_day,quantity='10.000')
     draft=api.post(f'/api/v2/finance/farmers/{farmer}/annual-rebate',headers=owner,json={
         'year':year,'per_litre':'1.0000','payout_start':str(start),'payout_end':str(end)})

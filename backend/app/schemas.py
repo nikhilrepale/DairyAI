@@ -230,7 +230,7 @@ class FeedSaleIn(BaseModel):
     sale_date: date
     idempotency_key: str = Field(min_length=8, max_length=100)
     items: list[FeedSaleItemIn] = Field(min_length=1, max_length=100)
-    payment_mode: Literal["BILL", "CASH", "UPI"] = "BILL"
+    payment_mode: Literal["BILL", "CASH", "UPI", "RECEIVED"] = "BILL"
     received_amount: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
     # v533 selected-side amount. Omitted by older offline requests.
     payment_amount: Decimal | None = Field(None, ge=0, max_digits=12, decimal_places=2)
@@ -242,6 +242,8 @@ class FeedSaleIn(BaseModel):
             if self.received_amount is not None:
                 raise ValueError("Use one payment amount format")
             return self
+        if self.payment_mode == "RECEIVED":
+            raise ValueError("Specify the actual received amount, including zero")
         if self.payment_mode != "BILL" and self.received_amount is None:
             raise ValueError("Confirm the actual received amount")
         if self.payment_mode == "BILL" and self.received_amount is not None:

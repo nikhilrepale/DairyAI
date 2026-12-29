@@ -79,15 +79,21 @@ def test_bootstrap_auth_scope_and_partial_batch(env):
     assert batch.status_code==200,batch.text
     assert batch.json()['confirmed']==2
     assert len(batch.json()['results'])==2
-    from app.models import V3MilkCollection,V3Notification
+    from app.models import V3MilkCollection,V3Notification,V3OutboxEvent
     with SessionLocal() as db:
         assert db.query(V3MilkCollection).count()==2
-        assert db.query(V3Notification).count()==2
+        # Collected milk is held for owner review, not sent to farmers early.
+        assert {r.delivery_state for r in db.query(V3MilkCollection)}=={'CHECK'}
+        assert db.query(V3Notification).count()==0
+        assert db.query(V3OutboxEvent).count()==0
     again=client.post('/api/v3/collector/collections/batch',headers=header(tokens),json={'entries':[a,b]})
     assert again.status_code==200 and again.json()['confirmed']==2
     with SessionLocal() as db:
         assert db.query(V3MilkCollection).count()==2
-        assert db.query(V3Notification).count()==2
+        # Collected milk is held for owner review, not sent to farmers early.
+        assert {r.delivery_state for r in db.query(V3MilkCollection)}=={'CHECK'}
+        assert db.query(V3Notification).count()==0
+        assert db.query(V3OutboxEvent).count()==0
     reconcile=client.post('/api/v3/collector/collections/reconcile',headers=header(tokens),json={'entries':[a,b]})
     assert [x['state'] for x in reconcile.json()['results']]==['confirmed','confirmed']
     collision=item(ids[0],'9.500')

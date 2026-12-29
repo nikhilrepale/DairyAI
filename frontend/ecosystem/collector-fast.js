@@ -1644,12 +1644,12 @@
        ${products.length?`<form id="feedForm">
          <label>पशुखाद्य प्रकार<select name="product_id" required>${options}</select></label>
          <label>प्रमाण<input name="quantity" type="number" step="0.001" min="0.001" inputmode="decimal" required value="1"></label>
-         <label>पेमेंट<select name="payment_mode"><option value="BILL">दूध बिलातून</option><option value="CASH">आत्ता रोख</option><option value="UPI">UPI</option></select></label><label class="v533-total-label">एकूण रक्कम<output data-v533-total>—</output></label><label class="v533-manual"><span data-v533-amount-label>बिलातून कपात ₹</span><input name="payment_amount" data-v533-amount inputmode="decimal" autocomplete="off"><small>रिकामे = संपूर्ण रक्कम</small></label><div data-v533-payment-result class="v533-payment-result"></div><p id="feedEstimate" class="feedEstimate" aria-live="polite"></p>
+         <input type="hidden" name="payment_mode" value="RECEIVED"><label class="v533-total-label">एकूण रक्कम<output data-v533-total>—</output></label><label class="v533-manual"><span data-v533-amount-label>दिलेली रक्कम ₹</span><input name="payment_amount" data-v533-amount inputmode="decimal" autocomplete="off"><small>रिकामे = संपूर्ण रक्कम बिलातून</small></label><div data-v533-payment-result class="v533-payment-result"></div><p id="feedEstimate" class="feedEstimate" aria-live="polite"></p>
          <p id="feedFormError" class="feedFormError" role="alert" aria-live="assertive" hidden></p>
          <button type="submit" class="saveBtn" id="feedSubmit">पशुखाद्य विक्री जतन करा</button>
          </form>`:`<p class="feedFormError" role="status">${allProducts.length?'सध्या कोणत्याही पशुखाद्याचा साठा उपलब्ध नाही. मालकाशी संपर्क करा.':'अजून पशुखाद्याचा दर किंवा साठा सेट झालेला नाही. मालकाशी संपर्क करा.'}</p>`}`);
      const form=$('#feedForm');if(!form)return;DairyAIRegister486.productChoices(form.elements.product_id,products,undefined,{quantity:form.elements.quantity,keyboard:true});
-     DairyAIRegister486.paymentChooser(form.elements.payment_mode);window.DairyAIEntryKeys?.bind(form,{fields:()=>[form.elements.product_id,form.elements.quantity,form.elements.payment_mode,form.elements.payment_amount],save:()=>form.requestSubmit()});
+     window.DairyAIEntryKeys?.bind(form,{fields:()=>[form.elements.product_id,form.elements.quantity,form.elements.payment_amount],save:()=>form.requestSubmit()});
      const button=$('#feedSubmit'),error=$('#feedFormError'),estimate=$('#feedEstimate');
      let savedKey=null,savedPayload=null;
      const readOrder=()=>{
@@ -1661,7 +1661,7 @@
        if(!/^\d+(?:\.\d{1,3})?$/.test(raw)||!Number.isFinite(quantity)||quantity<=0)
          throw Error('योग्य प्रमाण भरा (जास्तीत जास्त ३ दशांश).');
        if(quantity>Number(product.available))throw Error(`पुरेसा साठा नाही. उपलब्ध: ${product.available} ${product.unit}`);
-       const amount=DairyAIRegister486.lineTotal(raw,product.price),payment_mode=data.payment_mode||'BILL',allocation=DairyAIRegister486.paymentAllocation(amount,payment_mode,data.payment_amount);
+       const amount=DairyAIRegister486.lineTotal(raw,product.price),payment_mode='RECEIVED',allocation=DairyAIRegister486.paymentAllocation(amount,payment_mode,data.payment_amount);
        return {product,quantity:raw,amount:Number(amount),productId:Number(product.id),payment_mode,allocation};
      };
      const updateEstimate=()=>{
@@ -1669,7 +1669,7 @@
          error.hidden=true;error.textContent='';}
        catch(ex){estimate.textContent='';error.hidden=false;error.textContent=ex.message;}
      };
-     form.elements.payment_mode.addEventListener('change',()=>{form.elements.payment_amount.value='';});form.addEventListener('input',updateEstimate);form.addEventListener('change',updateEstimate);updateEstimate();DairyAIRegister486.advise(form.elements.quantity,()=>({kind:'feed',day:v487FeedToday(),farmer_id:farmer.id,product_id:form.elements.product_id.value,quantity:form.elements.quantity.value,unit:productById.get(form.elements.product_id.value)?.unit}),api);
+     form.addEventListener('input',updateEstimate);form.addEventListener('change',updateEstimate);updateEstimate();DairyAIRegister486.advise(form.elements.quantity,()=>({kind:'feed',day:v487FeedToday(),farmer_id:farmer.id,product_id:form.elements.product_id.value,quantity:form.elements.quantity.value,unit:productById.get(form.elements.product_id.value)?.unit}),api);
      form.onsubmit=async event=>{
        event.preventDefault();if(button.disabled)return;
        let order;try{order=readOrder();}catch(ex){error.hidden=false;error.textContent=ex.message;return;}
@@ -1982,7 +1982,7 @@
    if(r.can_request_cancel&&navigator.onLine)return '<button class="v487-icon" type="button" data-v486-feed-request="'+Number(r.id)+'" aria-label="रद्द करण्याची विनंती">'+DairyAIRegister486.icon('trash')+'</button>';
    return '';
  }
- function v533CollectorPayLabel(r){const p=DairyAIRegister486.receiptPayment(r),f=n=>Number(n).toLocaleString('en-IN',{maximumFractionDigits:1});return p.received_amount>0&&p.bill_amount>0?(r.payment_mode==='UPI'?'UPI':'रोख')+' '+f(p.received_amount)+' · बिल '+f(p.bill_amount):p.received_amount>0?(r.payment_mode==='UPI'?'UPI':'रोख'):'बिल';}
+ function v533CollectorPayLabel(r){const p=DairyAIRegister486.receiptPayment(r),f=n=>Number(n).toLocaleString('en-IN',{maximumFractionDigits:1});return p.received_amount>0&&p.bill_amount>0?(r.payment_mode==='UPI'?'UPI':r.payment_mode==='RECEIVED'?'जमा':'रोख')+' '+f(p.received_amount)+' · बिल '+f(p.bill_amount):p.received_amount>0?(r.payment_mode==='UPI'?'UPI':r.payment_mode==='RECEIVED'?'जमा':'रोख'):'बिल';}
  function v509CollectorRecent(r,latest,age=0){
    const key=r.local?'local:'+r.request_id:'remote:'+r.id;
    const names=r.items.map(i=>i.product_name).join(', '),qty=r.items.length===1?qualityFmt(r.items[0].quantity):r.items.length+' प्रकार';

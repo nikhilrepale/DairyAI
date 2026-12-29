@@ -3,14 +3,16 @@ from datetime import date
 from decimal import Decimal
 from uuid import uuid4
 
-from test_v429_production import env
+from test_v429_production import env, configure_test_rates
 
 
 def test_live_register_totals_include_more_than_visible_rows(env):
     client, tokens, ids, foreign, _, centre, session, _ = env
+    configure_test_rates(session, ids[0])
     day = date.today().isoformat()
     base = {'center_id': centre, 'collection_date': day, 'shift': 'morning',
-            'quantity_litres': '2.5', 'fat': '3.5', 'snf': '8.5'}
+            'quantity_litres': '2.5', 'fat': '3.5', 'snf': '8.5',
+            'submission_mode':'REVIEW','payload_schema_version':2}
     entries = [{**base, 'roll': str(i + 1), 'expected_farmer_id': ids[i],
                 'client_request_id': str(uuid4())} for i in range(10)]
     entries.append({**entries[0], 'shift': 'evening', 'client_request_id': str(uuid4())})
@@ -23,7 +25,7 @@ def test_live_register_totals_include_more_than_visible_rows(env):
     ledger = response.json()
     assert len(ledger['rows']) == 8
     assert ledger['count'] == 10 and Decimal(ledger['litres']) == Decimal('25')
-    assert ledger['priced_count'] == 0 and Decimal(ledger['priced_amount']) == 0
+    assert ledger['priced_count'] == 10 and Decimal(ledger['priced_amount']) == 1000
     assert ledger['rows'][0]['request_id'] == entries[9]['client_request_id']
     assert ledger['rows'][0]['fat'] == '3.500'
     assert client.get(path + '&shift=evening', headers=tokens['OWNER']).json()['count'] == 1

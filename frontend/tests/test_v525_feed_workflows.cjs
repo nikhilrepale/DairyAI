@@ -31,7 +31,7 @@ for(const width of [390,1440]){
    const opt={scope:'collector:'+width,single:true,mode:'date',start:DAY,end:DAY,fixedFarmer:7,people,products:[{id:1,name:'Feed A',price:100,available:10,unit:'BAG'},{id:2,name:'Feed B',price:200,available:10,unit:'BAG'}],duplicate:r=>saved.find(x=>x.person===r.person&&x.product===r.product),save:async r=>saved.push({...r}),notify(){},refresh:async()=>{}};
    w.DairyAIRegister486.feedRegister($('#host'),opt);
    assert.equal($('[data-field=roll]').value,'7');assert.ok($('[data-field=roll]').readOnly);assert.match($('.v487-roll-name').textContent,/Farmer Seven/);
-   assert.deepEqual(Array.from(keys.fields(),e=>e.dataset.field),['product','quantity','payment_mode','payment_amount']);
+   assert.deepEqual(Array.from(keys.fields(),e=>e.dataset.field),['product','quantity','payment_amount']);
    $('[data-field=quantity]').value='2';$('[data-field=quantity]').dispatchEvent(new w.Event('input',{bubbles:true}));keys.save();await tick();
    assert.equal(saved.length,1);assert.equal(saved[0].person,7);assert.equal(saved[0].day,DAY);assert.equal($('[data-field=roll]').value,'7');assert.equal($('[data-field=quantity]').value,'');
    $('[data-field=quantity]').value='3';$('[data-field=quantity]').dispatchEvent(new w.Event('input',{bubbles:true}));keys.save();await tick();assert.equal(saved.length,1);assert.match($('.v487-feed-price').textContent,/Feed already recorded|खाद्य आधीच नोंदले आहे/);

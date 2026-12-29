@@ -551,7 +551,7 @@ def correct_feed(sale_id: int, item_id: int, body: FeedCorrection,
     _must_be_editable(db, ctx.dairy.id, sale.sale_date)
     if sale.voided_at is not None:
         raise HTTPException(409, 'This sale was voided; its accounting effects are reversed')
-    if sale.payment_mode != 'BILL' and not (sale.received_amount is not None and sale.payment_mode == 'CASH' and ctx.membership.role == 'OWNER'):
+    if sale.payment_mode != 'BILL' and not (sale.received_amount is not None and sale.payment_mode in ('CASH','RECEIVED') and ctx.membership.role == 'OWNER'):
         raise HTTPException(409, 'Paid receipt: record a confirmed refund and enter the corrected sale')
     item = db.query(FeedSaleItem).filter_by(
         id=item_id, sale_id=sale.id, dairy_id=ctx.dairy.id).with_for_update().first()
@@ -712,7 +712,7 @@ def _revise_feed_sale(sale_id,item_id,body,ctx,db,*,commit=True,notify_changes=T
     _must_be_editable(db, ctx.dairy.id, sale.sale_date)
     if sale.voided_at is not None:
         raise HTTPException(409, 'This feed sale has already been voided')
-    if sale.payment_mode != 'BILL' and not (sale.received_amount is not None and sale.payment_mode == 'CASH' and ctx.membership.role == 'OWNER' and len(sale.items)==1):
+    if sale.payment_mode != 'BILL' and not (sale.received_amount is not None and sale.payment_mode in ('CASH','RECEIVED') and ctx.membership.role == 'OWNER' and len(sale.items)==1):
         raise HTTPException(409, 'Paid receipt: record a confirmed refund and enter the corrected sale')
     item = db.query(FeedSaleItem).filter_by(
         id=item_id, sale_id=sale.id, dairy_id=ctx.dairy.id).with_for_update().first()
@@ -810,7 +810,7 @@ def _revise_feed_sale(sale_id,item_id,body,ctx,db,*,commit=True,notify_changes=T
     sale.total_amount = next_total
     if sale.received_amount is not None:
         sale.received_amount = new_paid
-        sale.payment_mode = 'CASH' if new_paid else 'BILL'
+        sale.payment_mode = ('CASH' if sale.payment_mode == 'CASH' else 'RECEIVED') if new_paid else 'BILL'
     if old_farmer.id != new_farmer.id:
         # Entire receipt transfers; every line belongs to its new beneficiary.
         _feed_post(db, ctx, sale, old_farmer.id, old_bill,
@@ -937,7 +937,7 @@ def revise_feed_batch(body: FeedBatchIn,ctx: OwnerDep,db: Session=Depends(get_db
                 raise HTTPException(404,'Sale line not found')
             _assert_no_pending_feed_correction(db,did,sale.id)
             _must_be_editable(db,did,sale.sale_date)
-            if sale.voided_at or (sale.payment_mode!='BILL' and not (sale.received_amount is not None and sale.payment_mode=='CASH' and len(sale.items)==1)):
+            if sale.voided_at or (sale.payment_mode!='BILL' and not (sale.received_amount is not None and sale.payment_mode in ('CASH','RECEIVED') and len(sale.items)==1)):
                 raise HTTPException(409,'Paid or voided receipts must use the original receipt workflow')
             if (sale.customer_id!=line.expected_farmer_id or sale.total_amount!=line.expected_sale_total
                 or item.product_id!=line.expected_product_id or item.quantity!=line.expected_quantity

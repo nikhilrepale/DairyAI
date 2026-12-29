@@ -11,7 +11,7 @@ assert.doesNotMatch(source,/void feedModal\(Number\(b\.dataset\.feedFarmer\)\)/)
 
 async function fixture({products,failOnce=false}={}){
   const items=products||[{id:6,name:'Cotton feed',unit:'BAG',price:'150',available:'20'}];
-  const form={values:{product_id:'6',quantity:'2',payment_mode:'BILL',payment_amount:''},elements:{product_id:{value:'6'},quantity:{value:'2'},payment_mode:{value:'BILL',addEventListener(){}},payment_amount:{value:''}},handlers:{},addEventListener(type,callback){this.handlers[type]=callback;}};
+  const form={values:{product_id:'6',quantity:'2',payment_mode:'RECEIVED',payment_amount:''},elements:{product_id:{value:'6'},quantity:{value:'2'},payment_mode:{value:'RECEIVED',addEventListener(){}},payment_amount:{value:''}},handlers:{},addEventListener(type,callback){this.handlers[type]=callback;}};
   const nodes={'#feedForm':form,'#feedSubmit':{disabled:false,textContent:''},'#feedFormError':{hidden:true,textContent:''},'#feedEstimate':{textContent:''}};
   let calls=[],queued=[],attempts=[],shown='',closed=0,notice=[],seq=0,estimateAmount;
   const context={
@@ -20,7 +20,7 @@ async function fixture({products,failOnce=false}={}){
     esc:x=>String(x),uuid:()=>`request-${++seq}`,$:selector=>nodes[selector],
     overlay:html=>{shown=html},closeOverlay:()=>{closed++},notification:(...args)=>notice.push(args),refreshToday:async()=>{},
     store:{put:async()=>{},enqueueFeed:async p=>{attempts.push(p);if(failOnce){failOnce=false;throw Error('Storage unavailable')}queued.push(p)},feedPending:async()=>queued},
-    scheduleFeedSync:()=>{},paintFeedSyncStatus:()=>{},v487FeedToday:()=> '2026-11-22',v487RefreshCollectorFeed:async()=>{},window:{},DairyAIRegister486:{advise(){},productChoices(){},paymentChooser(){},paymentAllocation:(total,mode,raw)=>({selected:Number(raw||total).toFixed(2),received_amount:mode==='BILL'?0:Number(raw||total),bill_amount:mode==='BILL'?Number(raw||total):0}),paintPayment(_form,amount){estimateAmount=amount;},lineTotal:(q,r)=>(Number(q)*Number(r)).toFixed(2)},
+    scheduleFeedSync:()=>{},paintFeedSyncStatus:()=>{},v487FeedToday:()=> '2026-11-22',v487RefreshCollectorFeed:async()=>{},window:{},DairyAIRegister486:{advise(){},productChoices(){},paymentChooser(){},paymentAllocation:(total,mode,raw)=>({selected:Number(raw||0).toFixed(2),received_amount:Number(raw||0),bill_amount:Number(total)-Number(raw||0)}),paintPayment(_form,amount){estimateAmount=amount;},lineTotal:(q,r)=>(Number(q)*Number(r)).toFixed(2)},
     async api(url,method,body){calls.push({url,method,body});if(url.includes('feed-products'))return {products:items};throw Error('Unexpected network write')},
   };
   const start=vm.runInNewContext(`(async function test(farmer){${fragment}\nreturn feedModal(farmer);})`,context);
@@ -34,6 +34,8 @@ async function fixture({products,failOnce=false}={}){
   assert.equal(run.estimateAmount(),300);
   await run.form.onsubmit({preventDefault(){}});
   assert.equal(run.queued[0].payload.customer_id,50);
+  assert.equal(run.queued[0].payload.payment_mode,'RECEIVED');
+  assert.equal(run.queued[0].payload.payment_amount,'0.00');
   assert.equal(run.closed(),1);
   assert.equal(run.notice().length,0,'ordinary sale is silent once persisted');
   assert.equal(run.calls().length,1);

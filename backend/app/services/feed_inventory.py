@@ -69,8 +69,9 @@ def payment_payload(sale):
     """Receipt amounts with backward-compatible defaults."""
     return {"received_amount": str(_money(sale.paid_amount)),
             "bill_amount": str(_money(sale.bill_amount)),
-            "cash_amount": str(_money(sale.paid_amount if sale.payment_mode != "UPI" else 0)),
-            "upi_amount": str(_money(sale.paid_amount if sale.payment_mode == "UPI" else 0))}
+            "cash_amount": str(_money(sale.paid_amount if sale.payment_mode == "CASH" else 0)),
+            "upi_amount": str(_money(sale.paid_amount if sale.payment_mode == "UPI" else 0)),
+            "unclassified_amount": str(_money(sale.paid_amount if sale.payment_mode == "RECEIVED" else 0))}
 
 
 def payment_line_payload(sale, item):
@@ -280,7 +281,7 @@ class FeedInventoryService:
                         raise FeedInventoryError("Payment amount must be between zero and sale total", 422)
                     received = _money(total) - selected if mode == "BILL" else selected
                     # Selecting a partial deduction means the remainder was received in cash.
-                    mode = "BILL" if not received else "UPI" if mode == "UPI" else "CASH"
+                    mode = (mode if mode in ("UPI", "RECEIVED") else "CASH") if received else "BILL"
                 sale = FeedSale(
                     payment_mode=mode,
                     received_amount=received,

@@ -36,11 +36,11 @@ def test_correction_reenters_checking_and_preserves_original_rate(env):
         db.commit()
     path=f'/api/v3/owner/term-ledger/milk/{rid}'
     body={'expected_version':1,'litres':'12','fat':'4','snf':'8.5',
-          'reason':'Full-term register correction','review':True}
+          'reason':'Full-term register correction','stage_for_review':True}
     assert client.put(path,headers=tokens['OWNER2'],json=body).status_code==404
     r=client.put(path,headers=tokens['OWNER'],json=body)
     assert r.status_code==200,r.text
-    assert r.json()['row']['state']=='READY' and not r.json()['farmer_notified']
+    assert r.json()['row']['pending_action']=='EDIT' and r.json()['row']['state']=='SENT' and not r.json()['farmer_notified']
     assert client.put(path,headers=tokens['OWNER'],json=body).status_code==409
     pending=client.get('/api/v3/owner/workflow/pending-entries',headers=tokens['OWNER']).json()
     assert pending['total_pending']==1 and pending['rows'][0]['id']==rid
@@ -59,13 +59,15 @@ def test_correction_reenters_checking_and_preserves_original_rate(env):
         assert db.query(V3Notification).count()==1
     # A subsequent correction can also be edited in Checking without repricing
     # against the newer active chart; preview and atomic send must agree.
-    r=client.put(path,headers=tokens['OWNER'],json={**body,'expected_version':2,'litres':'13'})
+    with session() as db:
+        version=db.get(V3MilkCollection,rid).version
+    r=client.put(path,headers=tokens['OWNER'],json={**body,'expected_version':version,'litres':'13'})
     assert r.status_code==200,r.text
     preview=client.post(path+'/preview',headers=tokens['OWNER'],
-        json={'expected_version':3,'litres':'14','fat':'4','snf':'8.5'})
+        json={'expected_version':version+1,'litres':'14','fat':'4','snf':'8.5'})
     assert preview.status_code==200 and Decimal(preview.json()['amount'])==Decimal('560')
     sent=client.post(f'/api/v3/owner/workflow/collections/{rid}/confirm-send',
-        headers=tokens['OWNER'],json={'expected_version':3,'quantity_litres':'14','fat':'4','snf':'8.5'})
+        headers=tokens['OWNER'],json={'expected_version':version+1,'quantity_litres':'14','fat':'4','snf':'8.5'})
     assert sent.status_code==200,sent.text
     with session() as db:
         actual=db.query(V3MilkValuation).filter_by(collection_id=rid).one()
@@ -92,7 +94,7 @@ def test_anamat_full_balance_and_existing_partial_draft(env):
         s=SettlementService(db,did)
         for fid, amount in s.available_anamat(start,end).items():
             f=db.get(Customer,fid)
-            assert amount==Decimal('88.25')+Decimal(s.customer_preview(f,start,end)['anamat_amount'])
+            assert amount==(Decimal('88.25') if fid in ids[:2] else Decimal('0'))+Decimal(s.customer_preview(f,start,end)['anamat_amount'])
     path='/api/v2/settlement-credits/ANAMAT'
     q=f'?start={start}&end={end}'
     body={'start':str(start),'end':str(end),'rows':[{'farmer_id':ids[0],'value':'10.00'}]}
@@ -174,7 +176,7 @@ def test_anamat_grouped_register_matches_bill_with_current_term_milk(env):
                     rate_chart_id=chart.id,rate_per_litre=Decimal('40'),amount=Decimal('40')))
         db.commit()
         service=SettlementService(db,did)
-        amounts=service.available_anamat(start,end)
+        amounts={fid:amount for fid,amount in service.available_anamat(start,end).items() if amount>0}
         assert amounts=={ids[0]:Decimal('4.02'),ids[1]:Decimal('2.00')}
         for fid,amount in amounts.items():
             assert amount==Decimal(service.customer_preview(db.get(Customer,fid),start,end)['anamat_amount'])

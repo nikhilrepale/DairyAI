@@ -192,7 +192,7 @@ def accounts(db, did, start, end):
             'purchases':str(dues.get(d.id,0)), 'paid':str(paid.get(d.id,0)),
             'balance':str(opening+dues.get(d.id,0)-paid.get(d.id,0))})
     return {'sales_total':str(sales_total), 'bill_deduction_sales':str(deduction_total),
-            'cash_received':str(receipts.get('CASH',0)), 'upi_received':str(receipts.get('UPI',0)),
+            'cash_received':str(receipts.get('CASH',0)), 'upi_received':str(receipts.get('UPI',0)), 'unclassified_received':str(receipts.get('RECEIVED',0)),
             'cash_refunded':str(refunds.get('CASH',0)), 'upi_refunded':str(refunds.get('UPI',0)),
             'purchase_total':str(sum((_money(r.quantity*r.purchase_rate) for r in purchases), Decimal('0'))),
             'unassigned_purchases':str(sum((_money(r.quantity*r.purchase_rate) for r in purchases if not r.dealer_id), Decimal('0'))),

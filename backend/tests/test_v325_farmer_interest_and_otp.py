@@ -81,7 +81,10 @@ def test_term_advance_defaults_and_explicit_override(demo):
     assert response.json()['rate_source'] == 'FARMER_TERM_DEFAULT'
     assert response.json()['term_interest_rate'] == '2.5000'
     preview = SettlementService(db,dairy.id).customer_preview(db.get(Customer,fid),date(2026,11,11),date(2026,11,20))
-    assert preview['advance_interest'] == '25.00', preview
+    # No milk earned yet; interest is due, not recovered or lost.
+    assert preview['advance_interest'] == '0.00', preview
+    assert preview['recovery']['categories']['advance_interest']['new_due'] == '25.00'
+    assert preview['recovery']['categories']['advance_interest']['outstanding'] == '25.00'
     # An explicit advance rate takes priority and is snapshotted independently.
     other=client.post('/api/v2/advances',headers=auth,json={**payload,'term_interest_rate':'1.0','advance_date':'2026-11-12'})
     assert other.status_code == 201,other.text
@@ -173,8 +176,13 @@ def test_collector_timezone_aware_expiry(demo,monkeypatch):
 
 def test_unlinked_fixed_demo_phone_is_not_ambiguous(demo):
     client,db,dairy,center,auth=demo
-    add_farmer(client,center,auth,'DEMO-NIKHIL','8805926634')
-    add_farmer(client,center,auth,'REGULAR-02','8805926634')
+    assert add_farmer(client,center,auth,'DEMO-NIKHIL','8805926634').status_code==201
+    # Current owner API blocks duplicates before they create ambiguity.
+    assert add_farmer(client,center,auth,'REGULAR-02','8805926634').status_code==409
+    # A preexisting imported duplicate can still exist; OTP must not guess.
+    db.add(Customer(dairy_id=dairy.id,code='REGULAR-02',name='Historical duplicate',
+                    phone='8805926634',active=True))
+    db.commit()
     res=client.post('/api/v3/onboarding/otp/start',json={'phone':'8805926634'})
     assert res.status_code==200 and 'dev_otp' not in res.json()
 

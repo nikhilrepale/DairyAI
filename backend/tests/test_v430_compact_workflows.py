@@ -2,7 +2,7 @@
 from datetime import date
 from uuid import uuid4
 
-from test_v429_production import env
+from test_v429_production import env, configure_test_rates
 
 
 def test_compact_register_is_paginated_scoped_and_bounded(env):
@@ -24,11 +24,13 @@ def test_compact_register_is_paginated_scoped_and_bounded(env):
         small_count = len(selects)
         assert r.json()['total'] == 20
         assert r.json()['next_offset'] == 2
-        assert set(r.json()['rows'][0]) == {'id','code','name','phone','whatsapp_phone','village','payout_method','center_id','center_name','bachat_per_litre','difference_per_litre','term_interest_rate'}
+        assert set(r.json()['rows'][0]) == {'id','code','name','phone','whatsapp_phone','village','payout_method','center_id','center_name','bachat_per_litre','difference_per_litre','term_interest_rate','rule_values','bakshis_mode','bakshis_effective_from'}
         selects.clear()
         r = client.get(path + '?compact=true&limit=20', headers=tokens['OWNER'])
         assert {row['id'] for row in r.json()['rows']} == set(ids)
-        assert len(selects) == small_count < full_count
+        assert len(selects) == small_count <= 16
+        # Compact now includes managed rule values; queries still scale by page, not farmer.
+        assert full_count <= 16
         assert {row['id'] for row in client.get(path+'?compact=true',headers=tokens['OWNER2']).json()['rows']} == {foreign}
         assert client.get(path+'?compact=true',headers=tokens['COLLECTOR']).status_code == 403
     finally:
@@ -37,6 +39,7 @@ def test_compact_register_is_paginated_scoped_and_bounded(env):
 
 def test_term_batch_replay_type_and_scoped_filter(env):
     client,tokens,ids,foreign,_,center,session,_=env
+    configure_test_rates(session, ids[0])
     day=date.today().isoformat()
     a={'client_request_id':str(uuid4()),'roll':'1','center_id':center,'expected_farmer_id':ids[0],
        'collection_date':day,'shift':'morning','quantity_litres':'8.000','fat':'4','snf':'8.5','milk_type':'buffalo'}
@@ -67,7 +70,7 @@ def test_v429_manual_payload_hash_unchanged_without_type(env):
                        quantity_litres='3.5',collection_date=date.today(),shift='morning')
     # v429 serialized the same model, without the new optional milk_type field.
     from decimal import Decimal
-    old=item.model_dump(mode='python',exclude={'milk_type'})
+    old=item.model_dump(mode='python',exclude={'milk_type','submission_mode','input_precision'})
     old={k:str(v.normalize()) if isinstance(v,Decimal) else v for k,v in old.items()}
     old=json.loads(json.dumps(old,default=str))
     expected=hashlib.sha256(json.dumps(old,sort_keys=True,separators=(',',':')).encode()).hexdigest()

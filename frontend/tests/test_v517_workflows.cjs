@@ -27,7 +27,7 @@ test('date boxes: both modules show only elapsed days; date opens day, receipt e
   $('#view').innerHTML=w.v517PurchaseDayMarkup();await w.v517BindPurchaseDay();
   assert.equal(doc.querySelectorAll('.v517-receipt').length,2);
   assert.match($('[data-v517-receipt="receipt-a"]').textContent,/400.00/);assert.match($('[data-v517-receipt="receipt-b"]').textContent,/100.00/);
-  let opened;w.v516OpenReceipt=(ref,day)=>{opened=[ref,day];};$('[data-v517-receipt="receipt-b"]').click();assert.deepEqual(opened,['receipt-b',DAY]);assert.ok(paths.some(p=>p.includes('purchase-register/calendar')));
+  let opened;w.v536ViewReceipt=(ref,day)=>{opened=[ref,day];};$('[data-v517-receipt="receipt-b"]').click();assert.deepEqual(opened,['receipt-b',DAY]);assert.ok(paths.some(p=>p.includes('purchase-register/calendar')));
  }finally{d.window.close();}
 });
 test('milk review: only acknowledged send advances to next missing editable FAT/SNF, skipping completed, hidden and readonly rows',async()=>{
@@ -52,7 +52,7 @@ test('collector capture accepts between-cell FAT/SNF while owner pricing and col
  assert.deepEqual(ctx.collectorQualityIssues(body),{});assert.ok(Object.keys(pricing.qualityIssues(bundle,body)).length);assert.ok(Object.keys(ctx.collectorQualityIssues({...body,purpose:'SALE'})).length);assert.deepEqual(ctx.collectorQualityIssues({...body,fat:'5.2',snf:'7.3'}),{});assert.ok(ctx.collectorQualityIssues({...body,snf:'5'}).snf);
 });
 
-for(const mobile of [true,false])test('actual feed sale register '+(mobile?'mobile keypad':'laptop keyboard')+' saves each day entry and starts the next farmer, default bill and cash option',async()=>{
+for(const mobile of [true,false])test('actual feed sale register '+(mobile?'mobile keypad':'laptop keyboard')+' saves each day entry and starts the next farmer, blank and partial received amount',async()=>{
  const {d,w,$,doc}=dom();
  try{
   const products=[{id:1,product_name:'Kandi',unit:'BAG',purchase_price:1200,selling_price:1220,available_quantity:60,sales_count:10},{id:2,product_name:'Hira',unit:'BAG',purchase_price:1600,selling_price:1680,available_quantity:20}];
@@ -68,9 +68,9 @@ for(const mobile of [true,false])test('actual feed sale register '+(mobile?'mobi
   fill('feedQuickRoll','1');assert.match($('#feedQuickName').textContent,/Farmer A/);press('next');assert.equal(doc.activeElement._v513Select,$('#feedQuickProduct'));press('down');assert.equal($('#feedQuickProduct').value,'2');press('next');
   assert.equal(doc.activeElement.id,'feedQuickQty');fill('feedQuickQty','2');assert.match($('#feedQuickPrice').textContent,/3360/);
   if(mobile){assert.equal($('#feedQuickQty').inputMode,'none');assert.equal(doc.querySelectorAll('.v513-entry-keypad:not([hidden])').length,1);}
-  press('down');assert.equal(doc.activeElement._v513Select,$('#feedQuickPayment'));press('next');assert.equal(doc.activeElement.id,'feedQuickPaymentAmount');press('next');await wait();assert.equal(calls.length,1);assert.equal(calls[0].body.sale_date,DAY);assert.equal(calls[0].body.payment_mode,'BILL');assert.equal(calls[0].body.auto_notify,true);assert.equal(doc.activeElement.id,'feedQuickRoll');
+  press('down');assert.equal(doc.activeElement.id,'feedQuickPaymentAmount');press('next');await wait();assert.equal(calls.length,1);assert.equal(calls[0].body.sale_date,DAY);assert.equal(calls[0].body.payment_mode,'RECEIVED');assert.equal(calls[0].body.auto_notify,true);assert.equal(doc.activeElement.id,'feedQuickRoll');
   fill('feedQuickRoll','1');press('next');press('next');fill('feedQuickQty','3');assert.match($('#v519FeedDuplicate').textContent,/Feed already recorded/);press('next');press('next');press('next');await wait();assert.equal(calls.length,1);assert.equal($('#feedQuickQty').value,'3');
-  fill('feedQuickRoll','1');press('next');$('#feedQuickProduct').value='1';$('#feedQuickProduct').dispatchEvent(new w.Event('change',{bubbles:true}));press('next');fill('feedQuickQty','1');press('next');press('down');assert.equal($('#feedQuickPayment').value,'CASH');press('next');fill('feedQuickPaymentAmount','500');press('next');await wait();
-  assert.equal(calls.length,2);assert.equal(calls[1].body.payment_mode,'CASH');assert.equal(calls[1].body.payment_amount,'500.00');assert.equal($('#feedQuickPayment').value,'BILL');assert.equal(errors.length,0);
+  fill('feedQuickRoll','1');press('next');$('#feedQuickProduct').value='1';$('#feedQuickProduct').dispatchEvent(new w.Event('change',{bubbles:true}));press('next');fill('feedQuickQty','1');press('next');assert.equal(doc.activeElement.id,'feedQuickPaymentAmount');fill('feedQuickPaymentAmount','500');press('next');await wait();
+  assert.equal(calls.length,2);assert.equal(calls[1].body.payment_mode,'RECEIVED');assert.equal(calls[1].body.payment_amount,'500.00');assert.equal($('#feedQuickPayment').value,'RECEIVED');assert.equal(errors.length,0);
  }finally{d.window.close();}
 });

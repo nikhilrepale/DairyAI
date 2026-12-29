@@ -20,8 +20,8 @@ def notify_feed(db, context, farmer_id, sale_id, event_type, title, message):
 def feed_payment_description(sale):
     if not sale.paid_amount:
         return f"दूध बिलातून कपात ₹{sale.bill_amount}"
-    method = "रोख" if sale.payment_mode == "CASH" else "UPI"
-    return f"₹{sale.paid_amount} {method} जमा; बिलातून कपात ₹{sale.bill_amount}"
+    method = {"CASH": "रोख", "UPI": "UPI"}.get(sale.payment_mode, "")
+    return f"₹{sale.paid_amount} {method + " " if method else ""}जमा; बिलातून कपात ₹{sale.bill_amount}"
 
 
 def notify_feed_sale(db, sale):

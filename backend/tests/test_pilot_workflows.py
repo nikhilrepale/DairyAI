@@ -76,7 +76,24 @@ def test_milk_feed_and_terms(client,owner):
        'anamat_enabled':True,'anamat_rate':'1.00','interest_enabled':True,'annual_interest_rate':'12.0',
        'interest_method':'REDUCING_BALANCE','interest_period':'PER_BILLING_TERM','day_count_convention':'ACTUAL_365',
        'billing_term_days':10})
-    assert policy.status_code==201,policy.text
+    # Only the platform administrator can configure these rules now. Preserve
+    # the role denial and seed the administrator's approved policy in this
+    # isolated DB, then exercise the normal owner billing endpoints.
+    assert policy.status_code==403,policy.text
+    from app.database import SessionLocal
+    from app.models import Dairy, DairyFinancialPolicy, User
+    from app.services.recovery import DEFAULT_PRIORITY
+    with SessionLocal() as db:
+        dairy=db.query(Dairy).one()
+        admin_configured_by=db.query(User).filter_by(email='owner@example.test').one().id
+        db.add(DairyFinancialPolicy(dairy_id=dairy.id,version=1,created_by=admin_configured_by,
+            effective_from=day-timedelta(days=2),anamat_enabled=True,anamat_rate=Decimal('1'),
+            interest_enabled=True,annual_interest_rate=Decimal('12'),
+            interest_method='REDUCING_BALANCE',interest_period='PER_BILLING_TERM',
+            day_count_convention='ACTUAL_365',billing_term_days=10))
+        priority=['advance_interest','advance_principal','anamat']
+        dairy.recovery_priority=priority+[c for c in DEFAULT_PRIORITY if c not in priority]
+        db.commit()
     adv=client.post('/api/v2/advances',headers=owner,json={'customer_id':customer,'principal':'500',
        'installment':'100','advance_date':day.isoformat()})
     assert adv.status_code==201,adv.text
@@ -86,10 +103,13 @@ def test_milk_feed_and_terms(client,owner):
     assert preview.status_code==200,preview.text
     bill=next(b for b in preview.json()['bills'] if b['customer_id']==customer)
     assert bill['milk_amount']=='400.00'
-    assert bill['feed_amount']=='1000.00'
+    assert bill['feed_purchase_amount']=='1000.00'
+    assert Decimal(bill['feed_amount'])+Decimal(bill['recovery']['categories']['feed']['outstanding'])==Decimal('1000')
     assert bill['anamat_amount']=='10.00'
     assert bill['advance_principal']=='100.00'
-    assert Decimal(bill['payable']) < 0
+    assert Decimal(bill['payable']) == 0
+    assert Decimal(bill['total_deductions'])==Decimal('400')
+    assert Decimal(bill['recovery']['categories']['feed']['outstanding'])>0
     finalized=client.post('/api/v2/billing/finalize',headers=owner,json={'start':start.isoformat(),'end':end.isoformat()})
     assert finalized.status_code==200,finalized.text
     again=client.post('/api/v2/billing/finalize',headers=owner,json={'start':start.isoformat(),'end':end.isoformat()})
