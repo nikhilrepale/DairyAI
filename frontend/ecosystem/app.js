@@ -45,7 +45,7 @@
     const entryDate=String(n.message||'').match(/\b\d{4}-\d{2}-\d{2}\b/);
     if(entryDate&&noticeCategory(n)!=='general')dateText=displayDate(entryDate[0]);
     if(n.kind==='OWNER_MESSAGE'){title='डेअरीचा संदेश';preview=n.message||''}
-    if(n.kind==='ADVANCE_DISBURSED'){title='उचल नोंद झाली';const m=String(n.message||'').match(/₹([\d,.]+)/);if(m)amount='₹'+m[1];}
+    if(n.kind==='ADVANCE_DISBURSED'){title='अॅडव्हान्स नोंद झाली';const m=String(n.message||'').match(/₹([\d,.]+)/);if(m)amount='₹'+m[1];}
     if(correction){title=n.collection_id?'दूध नोंद दुरुस्ती':title;
       if(n.correction){const {before,after}=n.correction;
         const changes=[['लि.','litres'],['FAT','fat'],['SNF','snf'],['दर','rate']].filter(([,k])=>validMetric(before[k])&&validMetric(after[k])&&Number(before[k])!==Number(after[k]));
@@ -160,7 +160,7 @@
     const carry=Number(snapshot.opening_carry_forward||0),residual=other-carry-Math.max(0,-diff);
     const unknown=snapshot.opening_carry_forward==null&&Math.round(residual*100)!==0;
     const debit=[['लिटर घट ('+compactMetric(snapshot.ghasara_litres)+' लि.)',snapshot.ghasara_amount],['अनामत',snapshot.anamat_amount],
-      ['उचल हप्ता',snapshot.advance_principal],['उचलीचे व्याज',snapshot.advance_interest],
+      ['अॅडव्हान्स हप्ता',snapshot.advance_principal],['अॅडव्हान्सचे व्याज',snapshot.advance_interest],
       ['ॲप शुल्क',snapshot.platform_fee_collected??snapshot.application_charges],['पशुखाद्य',snapshot.feed_amount],
       ['मागील बाकी',carry],['दर फरक कपात',Math.max(0,-diff)],['व्यवस्थापन / इंधन खर्च',snapshot.management_deduction],
       [unknown?'जुनी कपात (तपशील उपलब्ध नाही)':'इतर कपात',residual]];
@@ -287,7 +287,7 @@ function correctionMarkup(c,correction){
     if(note.kind==='ADVANCE_DISBURSED'||note.kind==='RATE_CHANGED'){
       if(sheet){
         const b=document.createElement('button');b.type='button';b.className='farmer-action farmer-wide';
-        b.textContent=note.kind==='ADVANCE_DISBURSED'?'उचल इतिहास पहा':'दरपत्रक पहा';
+        b.textContent=note.kind==='ADVANCE_DISBURSED'?'अॅडव्हान्स इतिहास पहा':'दरपत्रक पहा';
         b.onclick=()=>{document.getElementById('dairyai-entry-sheet')?.remove();root.querySelector('[data-go-tab="'+(note.kind==='ADVANCE_DISBURSED'?'advance':'rates')+'"]')?.click();};sheet.append(b);
       }
       return;
@@ -837,20 +837,20 @@ function correctionMarkup(c,correction){
     return `<div class="v498-annual-grid"><div><small>पात्र दूध</small><strong>${v498Litres(a?.anamat_eligible_litres)}</strong></div><div><small>जमा अनामत</small><strong>${v498Amount(a?.anamat_deposited)}</strong></div></div><small class="farmer-helper">अंतिम बिलांतील जमा · चालू बिलाचा अंदाज वगळून</small>`;
   }
   function v498AdvanceMarkup(a){
-    return `<h2>एकूण बाकी उचल</h2><p class="farmer-account-balance">${v498Amount(a?.outstanding)}</p><div class="v498-advance-totals"><span>आजपर्यंत घेतले ${v498Amount(a?.principal)}</span><span>परतफेड ${v498Amount(a?.repaid)}</span></div>`;
+    return `<h2>एकूण बाकी अॅडव्हान्स</h2><p class="farmer-account-balance">${v498Amount(a?.outstanding)}</p><div class="v498-advance-totals"><span>आजपर्यंत घेतले ${v498Amount(a?.principal)}</span><span>परतफेड ${v498Amount(a?.repaid)}</span></div>`;
   }
   function v498AdvanceRows(a){
-    if(Array.isArray(a.transactions))return a.transactions.map(x=>`<div class="v500-farmer-transaction ${x.kind==='issue'?'given':'repaid'}"><span class="v500-farmer-symbol" aria-hidden="true">${x.kind==='issue'?'↗':'↙'}</span><div><b>${x.kind==='issue'?'उचल घेतली':x.kind==='bill'?'बिलातून परतफेड':'परतफेड जमा'}</b><small>${esc(displayDate(x.date))}</small></div><div><strong>${x.kind==='issue'?'+':'−'}${currency(x.amount)}</strong><small>बाकी ${currency(x.balance)}</small></div></div>`).join('')||'<p class="farmer-helper">उचल नोंदी नाहीत.</p>';
-    return (a.advances||[]).map(x=>`<details class="v498-advance-item"><summary><span><strong>${esc(displayDate(x.date))}</strong><small>${Number(x.outstanding)===0?'पूर्ण परतफेड':'उचल'}</small></span><span><strong>${currency(x.principal)}</strong><small>बाकी ${currency(x.outstanding)} ›</small></span></summary><div class="v498-advance-detail"><div>मूळ रक्कम परतफेड <b>${currency(x.repaid)}</b></div><div>ठरलेला हप्ता <b>${currency(x.installment)}</b></div>${(x.repayments||[]).map(r=>`<div><span>${esc(periodLabel(r.start,r.end))}<small>व्याज ${currency(r.interest)}</small></span><b>${currency(r.principal)}</b></div>`).join('')}<div>उरलेली मूळ रक्कम <b>${currency(x.outstanding)}</b></div></div></details>`).join('')||'<p class="farmer-helper">उचल नोंदी नाहीत.</p>';
+    if(Array.isArray(a.transactions))return a.transactions.map(x=>`<div class="v500-farmer-transaction ${x.kind==='issue'?'given':'repaid'}"><span class="v500-farmer-symbol" aria-hidden="true">${x.kind==='issue'?'↗':'↙'}</span><div><b>${x.kind==='issue'?'अॅडव्हान्स घेतली':x.kind==='bill'?'बिलातून परतफेड':'परतफेड जमा'}</b><small>${esc(displayDate(x.date))}</small></div><div><strong>${x.kind==='issue'?'+':'−'}${currency(x.amount)}</strong><small>बाकी ${currency(x.balance)}</small></div></div>`).join('')||'<p class="farmer-helper">अॅडव्हान्स नोंदी नाहीत.</p>';
+    return (a.advances||[]).map(x=>`<details class="v498-advance-item"><summary><span><strong>${esc(displayDate(x.date))}</strong><small>${Number(x.outstanding)===0?'पूर्ण परतफेड':'अॅडव्हान्स'}</small></span><span><strong>${currency(x.principal)}</strong><small>बाकी ${currency(x.outstanding)} ›</small></span></summary><div class="v498-advance-detail"><div>मूळ रक्कम परतफेड <b>${currency(x.repaid)}</b></div><div>ठरलेला हप्ता <b>${currency(x.installment)}</b></div>${(x.repayments||[]).map(r=>`<div><span>${esc(periodLabel(r.start,r.end))}<small>व्याज ${currency(r.interest)}</small></span><b>${currency(r.principal)}</b></div>`).join('')}<div>उरलेली मूळ रक्कम <b>${currency(x.outstanding)}</b></div></div></details>`).join('')||'<p class="farmer-helper">अॅडव्हान्स नोंदी नाहीत.</p>';
   }
   async function v498LoadAdvance(){
     const host=root.querySelector('#v498AdvanceHistory'),summary=root.querySelector('#v498AdvanceSummary');
     if(!host||host.dataset.loading==='1')return;
-    host.dataset.loading='1';host.textContent='उचल इतिहास लोड होत आहे…';const epoch=farmerAuthEpoch;
+    host.dataset.loading='1';host.textContent='अॅडव्हान्स इतिहास लोड होत आहे…';const epoch=farmerAuthEpoch;
     try{
       const a=demo?{principal:'20000',outstanding:'14000',repaid:'6000',advances:[{date:'2026-12-24',principal:'8000',outstanding:'8000',repaid:'0',installment:'1000',repayments:[]},{date:'2026-10-04',principal:'12000',outstanding:'6000',repaid:'6000',installment:'3000',repayments:[{start:'2026-10-21',end:'2026-10-31',principal:'3000',interest:'120'}]}]}:await api('/api/v3/farmer/advance-history');
       if(!host.isConnected||epoch!==farmerAuthEpoch||farmerSessionUnavailable())return;
-      state.advanceSummary=a;for(const [key,label] of [['outstanding',''],['principal','घेतले '],['repaid','परतफेड ']]){const item=root.querySelector('[data-v527-advance="'+key+'"]');if(item)item.textContent=label+v498Amount(a[key]);}summary.innerHTML=v498AdvanceMarkup(a);host.innerHTML=v498AdvanceRows(a)+(Array.isArray(a.transactions)&&a.advances?.length?'<details class="v527-advance-breakdown"><summary>उचलनुसार हप्ता व बाकी</summary>'+v498AdvanceRows({...a,transactions:null})+'</details>':'');
+      state.advanceSummary=a;for(const [key,label] of [['outstanding',''],['principal','घेतले '],['repaid','परतफेड ']]){const item=root.querySelector('[data-v527-advance="'+key+'"]');if(item)item.textContent=label+v498Amount(a[key]);}summary.innerHTML=v498AdvanceMarkup(a);host.innerHTML=v498AdvanceRows(a)+(Array.isArray(a.transactions)&&a.advances?.length?'<details class="v527-advance-breakdown"><summary>अॅडव्हान्सनुसार हप्ता व बाकी</summary>'+v498AdvanceRows({...a,transactions:null})+'</details>':'');
       if(state.offlineDataUsed)host.insertAdjacentHTML('afterbegin','<p class="farmer-helper">फोनवर जतन केलेली माहिती</p>');
     }catch(error){if(host.isConnected&&epoch===farmerAuthEpoch){host.innerHTML='<p class="farmer-helper">इतिहास उपलब्ध नाही. <button class="farmer-inline-link" type="button">पुन्हा प्रयत्न करा</button></p>';host.querySelector('button').onclick=v498LoadAdvance;}}
     finally{delete host.dataset.loading;}
@@ -913,7 +913,7 @@ function correctionMarkup(c,correction){
         <section class="farmer-hero v527-term"><div class="farmer-hero-heading"><strong>चालू टर्म · दूध हिशोब</strong><small>${esc(periodLabel(term.start,term.end))}</small></div>${v498AnnualMarkup(homeSummary)}</section>
         <button type="button" class="v498-rate-card v527-rate-card" data-v506-rate-summary data-go-tab="rates" aria-label="सध्याचे दूध दरपत्रक पहा">${v527RateCard(reference)}</button>
         <div class="v527-finance-grid">${anamatEligible?`<button type="button" class="v527-finance-card" data-go-tab="anamat"><span>${farmerIcon('receipt')} अनामत · ${year} <b>›</b></span>${v498AnamatMarkup(annual)}</button>`:''}
-        <button type="button" class="v527-finance-card" data-go-tab="advance"><span>${farmerIcon('advance')} बाकी उचल <b>›</b></span><strong data-v527-advance="outstanding">${advanceDisplay}</strong><small data-v527-advance="principal">घेतले ${v498Amount(state.advanceSummary?.principal)}</small><small data-v527-advance="repaid">परतफेड ${v498Amount(state.advanceSummary?.repaid)}</small></button></div>
+        <button type="button" class="v527-finance-card" data-go-tab="advance"><span>${farmerIcon('advance')} बाकी अॅडव्हान्स <b>›</b></span><strong data-v527-advance="outstanding">${advanceDisplay}</strong><small data-v527-advance="principal">घेतले ${v498Amount(state.advanceSummary?.principal)}</small><small data-v527-advance="repaid">परतफेड ${v498Amount(state.advanceSummary?.repaid)}</small></button></div>
         <div class="v527-home-links">
         <button type="button" class="farmer-menu-row" data-go-tab="records"><span>${farmerIcon('register-table')} दूध नोंदी पहा</span><span aria-hidden="true">›</span></button></div>
         <button type="button" class="farmer-trust-link" data-go-tab="benefits">पारदर्शक हिशोब, विश्वासाचे नाते <small>आपला संभाव्य फायदा मोजा ›</small></button>
@@ -935,11 +935,11 @@ function correctionMarkup(c,correction){
        </section>
        <section class="farmer-tab-panel" data-farmer-panel="advance" hidden>
          <section class="farmer-section farmer-advance-summary v498-advance-summary" id="v498AdvanceSummary">${v498AdvanceMarkup(state.advanceSummary||{outstanding:advanceOutstanding})}</section>
-         <button type="button" class="farmer-action farmer-wide" data-go-tab="advance-form">+ नवीन उचल अर्ज</button>
-         <section class="farmer-section"><h2>उचल इतिहास</h2><div id="v498AdvanceHistory"></div></section>
+         <button type="button" class="farmer-action farmer-wide" data-go-tab="advance-form">+ नवीन अॅडव्हान्स अर्ज</button>
+         <section class="farmer-section"><h2>अॅडव्हान्स इतिहास</h2><div id="v498AdvanceHistory"></div></section>
        </section>
        <section class="farmer-tab-panel" data-farmer-panel="advance-form" hidden>
-         <section class="farmer-section"><h2>नवीन उचल अर्ज</h2><p class="farmer-helper">बाकी उचल: ${advanceDisplay}</p>
+         <section class="farmer-section"><h2>नवीन अॅडव्हान्स अर्ज</h2><p class="farmer-helper">बाकी अॅडव्हान्स: ${advanceDisplay}</p>
          <form id="farmerAdvanceForm"><label for="advanceAmount">आपल्याला किती रक्कम हवी आहे? (₹)</label><input type="number" id="advanceAmount" min="1" max="100000000" step="1" inputmode="numeric" required placeholder="रक्कम भरा">
          <div class="farmer-amount-options">${[1000,5000,10000].map(a=>`<button type="button" data-advance-amount="${a}">${currency(a)}</button>`).join('')}</div>
          <p class="farmer-helper">अर्ज PDF डाउनलोड करून सही करा व डेअरी मालकाकडे द्या. हा ऑनलाइन मंजुरीचा अर्ज नाही.</p><button type="submit" class="farmer-action farmer-wide" id="farmerAdvancePdf">अर्ज PDF डाउनलोड</button></form></section>

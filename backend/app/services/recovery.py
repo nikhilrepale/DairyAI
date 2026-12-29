@@ -11,8 +11,8 @@ CENT = Decimal('0.01')
 LABELS = {
     'legacy': 'मागील बाकी (जुना तपशील उपलब्ध नाही)',
     'feed': 'पशुखाद्य',
-    'advance_interest': 'उचलीचे व्याज',
-    'advance_principal': 'उचल हप्ता',
+    'advance_interest': 'अॅडव्हान्सचे व्याज',
+    'advance_principal': 'अॅडव्हान्स हप्ता',
     'anamat': 'अनामत',
     'ghasara': 'लिटर घट',
     'platform_fee': 'ॲप शुल्क',

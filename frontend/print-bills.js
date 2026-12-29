@@ -21,8 +21,8 @@
    ['अनामत बचत / Anamat savings',b.anamat_amount],
    ['डिजिटल सेवा शुल्क / Digital service fee',b.platform_fee_collected??b.application_charges],
    ['व्यवस्थापन / इंधन खर्च',b.management_deduction],
-   ['पशुखाद्य / Cattle feed',b.feed_amount],['उचल हप्ता / Advance installment',b.advance_principal],
-   ['उचलीचे व्याज / Advance interest',b.advance_interest],
+   ['पशुखाद्य / Cattle feed',b.feed_amount],['अॅडव्हान्स हप्ता / Advance installment',b.advance_principal],
+   ['अॅडव्हान्सचे व्याज / Advance interest',b.advance_interest],
    ['दूध दरातील कपात / Rate deduction',Math.max(0,-difference)],
    ['मागील बाकी / Previous balance',b.opening_carry_forward]
   ].filter(([,v])=>safeNum(v)!==0);

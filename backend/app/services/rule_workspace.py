@@ -5,8 +5,8 @@ from ..models import (DairyRuleAccess, DairyRuleVersion, DairyRuleAssignment,
 from .business_rules import RuleSpec, resolve_rule, latest, number
 
 BASIC = {
-    'anamat':'अनामत', 'difference':'फरक', 'interest':'उचल व्याज',
-    'bonus':'बक्षीस', 'quantity':'लिटर घट', 'advance':'उचल हप्ता',
+    'anamat':'अनामत', 'difference':'फरक', 'interest':'अॅडव्हान्स व्याज',
+    'bonus':'बक्षीस', 'quantity':'लिटर घट', 'advance':'अॅडव्हान्स हप्ता',
     'digital':'डिजिटल सेवा शुल्क',
 }
 DEFAULT_BASIC = ['anamat','difference','interest','bonus','quantity','advance','digital']

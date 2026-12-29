@@ -297,8 +297,8 @@ def give_advance(body:AdvanceIn,context:OwnerManagerDep,db:Session=Depends(get_d
     from ..services.farmer_overview import advance_summary
     total_outstanding = dec(advance_summary(db, context.dairy.id, body.customer_id)['outstanding'])
     note = V3Notification(dairy_id=context.dairy.id, farmer_id=body.customer_id,
-        kind='ADVANCE_DISBURSED', title='उचल नोंद झाली',
-        message=f'{body.advance_date:%d/%m/%Y} रोजी आपल्या खात्यावर ₹{body.principal:,.2f} उचल नोंदवली. एकूण बाकी उचल ₹{total_outstanding:,.2f}.')
+        kind='ADVANCE_DISBURSED', title='अॅडव्हान्स नोंद झाली',
+        message=f'{body.advance_date:%d/%m/%Y} रोजी आपल्या खात्यावर ₹{body.principal:,.2f} अॅडव्हान्स नोंदवली. एकूण बाकी अॅडव्हान्स ₹{total_outstanding:,.2f}.')
     db.add(note)
     db.flush()
     db.add(V3OutboxEvent(dairy_id=context.dairy.id, notification_id=note.id,
@@ -328,6 +328,21 @@ def advance_register(context: OwnerManagerDep, start: date, end: date, customer_
     from ..services.advance_register import register
     DateRange(start=start, end=end)
     return register(db, context.dairy.id, start, end, customer_id)
+
+
+from ..services.advance_worksheet import AgreementBatch
+
+@router.get('/advances/worksheet')
+def advance_worksheet(context: OwnerManagerDep, day: date, mode: Literal['farmer','term','detail']='farmer',
+                      customer_id: int | None = None, db: Session = Depends(get_db)):
+    from ..services.advance_worksheet import worksheet
+    return worksheet(db,context.dairy.id,day,mode,customer_id)
+
+
+@router.put('/advances/worksheet/agreements')
+def advance_worksheet_save(body: AgreementBatch,context: OwnerDep,db: Session = Depends(get_db)):
+    from ..services.advance_worksheet import save_agreements
+    return save_agreements(db,context,body,advance_only=True)
 
 
 @router.get('/advances/register/quote')

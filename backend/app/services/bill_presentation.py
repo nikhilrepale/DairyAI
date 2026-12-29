@@ -59,7 +59,7 @@ def farmer_deduction_display(detail):
     """
     rows = detail['finance_deductions']
     def interest(row):
-        return row.get('category') == 'advance_interest' or row['label'] in ('उचल व्याज','उचलीचे व्याज')
+        return row.get('category') == 'advance_interest' or row['label'] in ('उचल व्याज','उचलीचे व्याज','अॅडव्हान्स व्याज','अॅडव्हान्सचे व्याज')
     if not any(interest(row) for row in rows):
         return detail
     def grouped(row):
@@ -205,8 +205,8 @@ def bill_breakdown(b):
                ('वार्षिक परतावा', year_end), ('बक्षीस', special),
                ('अनामत वितरण', b.get('anamat_distribution')), ('इतर जमा', b.get('other_earnings'))]
     debits = [('लिटर घट ('+short_number(b.get('ghasara_litres'))+' लि.)', b.get('ghasara_amount')),
-              ('अनामत कपात', b.get('anamat_amount')), ('उचल हप्ता', b.get('advance_principal')),
-              ('उचल व्याज', b.get('advance_interest')),
+              ('अनामत कपात', b.get('anamat_amount')), ('अॅडव्हान्स हप्ता', b.get('advance_principal')),
+              ('अॅडव्हान्स व्याज', b.get('advance_interest')),
               ('ॲप शुल्क', b.get('platform_fee_collected', b.get('application_charges'))),
               ('पशुखाद्य', b.get('feed_amount')), ('मागील बाकी', carry),
               ('दर फरक कपात', max(ZERO, -diff)),
@@ -221,7 +221,7 @@ def bill_breakdown(b):
         for category in recovery['priority']:
             item = recovery['categories'][category]
             custom=item.get('rule_meta') if category.startswith('rule:') else None
-            label = custom['label'] if custom else ('उचल व्याज' if category == 'advance_interest' else LABELS[category])
+            label = custom['label'] if custom else ('अॅडव्हान्स व्याज' if category == 'advance_interest' else LABELS[category])
             display=settings.get(category,{})
             if display.get('label'): label=display['label']
             if custom and custom.get('kind')=='RECOVERY':
@@ -297,12 +297,12 @@ def bill_breakdown(b):
         legacy_due = max(ZERO, dec(b.get('carry_forward')), -payable)
         outstanding = loan + legacy_due
         for label, value in debits:
-            loan_balance = loan if label=='उचल हप्ता' else ZERO
+            loan_balance = loan if label=='अॅडव्हान्स हप्ता' else ZERO
             finance_deductions.append({'label':label, 'due':str(value), 'recovered':str(value), 'outstanding':str(loan_balance)})
             if loan_balance:
                 loan = ZERO
         if loan:
-            finance_deductions.append({'label':'उचल बाकी','due':'0','recovered':'0','outstanding':str(loan)})
+            finance_deductions.append({'label':'अॅडव्हान्स बाकी','due':'0','recovered':'0','outstanding':str(loan)})
         if legacy_due:
             finance_deductions.append({'label':'बिलाची बाकी (जुना तपशील)','due':'0','recovered':'0','outstanding':str(legacy_due)})
     if modern and dec(b.get('bakshis_withheld')):

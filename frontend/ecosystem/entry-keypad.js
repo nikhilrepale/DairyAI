@@ -78,6 +78,7 @@ function schedule(){if(frame)root.cancelAnimationFrame(frame);frame=root.request
 function update(){
  const field=logical(target),c=config(target),list=fields(target),last=list.indexOf(field)===list.length-1;
  pad.querySelector('strong').textContent=label(target);
+ const sign=pad.querySelector('[data-v513-key=00]');if(sign){sign.textContent=field?.dataset.v532Field==='difference'?'±':'00';sign.setAttribute?.('aria-label',sign.textContent);}
  const next=pad.querySelector('[data-v513-key=next]');next.textContent=last&&(c?.save||target?.closest('form'))?'जतन ↵':'पुढे ↵';
  schedule();
 }
@@ -124,12 +125,14 @@ function keyValue(el,key){
  if(!el?.matches('input')||(el.readOnly&&el.dataset.v518Ime!=='1')||el.disabled||el.type==='date')return;
  const old=el.value,k=root.DairyAIMilkDecimal?.kind?.(el),one=!!k||el.matches('[data-v513-one-decimal]'),numeric=el.type==='number';
  let start=el.selectionStart??old.length,end=el.selectionEnd??start,next;
- if(key==='clear')next='';
+ const signed=el.dataset.v532Field==='difference';
+ if(key==='00'&&signed){next=old.startsWith('-')?old.slice(1):'-'+old;}
+ else if(key==='clear')next='';
  else if(key==='back')next=old.slice(0,start===end?Math.max(0,start-1):start)+old.slice(end);
  else if(key==='.'&&old.slice(0,start).concat(old.slice(end)).includes('.'))return;
  else if(one&&/^\d+\.\d$/.test(old)&&start===end&&start===old.length&&/^\d$/.test(key))next=old.slice(0,-1)+key;
  else next=old.slice(0,start)+key+old.slice(end);
- if(!/^\d*(?:\.\d*)?$/.test(next))return;
+ if(!(signed?/^-?\d*(?:\.\d*)?$/:/^\d*(?:\.\d*)?$/).test(next))return;
  // A number input cannot retain a trailing decimal. Use text numeric controls
  // for register decimals, preserving explicit validation in save handlers.
  if(numeric&&next.endsWith('.')){el.dataset.v513NumberType='number';el.type='text';}

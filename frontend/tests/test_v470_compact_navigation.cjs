@@ -67,6 +67,7 @@ test('farmer register keeps roll, savings, difference and interest, with an icon
  assert.match(row,/ui\.svg#send/);
  assert.doesNotMatch(row,/>पाठवा<|>Send</);
  const markup=read('app.js');
- assert.match(markup,/id="farmerRegisterCount"><\/div>\$\{btn\(dairyNavIcon\('plus'\)/);
+ assert.match(markup,/id="farmerRegisterCount"><\/div><div class="v532-tools">/);
+ assert.match(markup,/id="v532FarmerEdit"/);
  assert.doesNotMatch(markup,/class="tab milk-work-back"/);
 });

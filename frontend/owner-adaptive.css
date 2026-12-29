@@ -3630,6 +3630,98 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
 #shell .v531-sale-toolbar .v500-date-nav{flex:0 0 auto}
 #shell .v531-grid tr[hidden]{display:none}
 
+/* v532: owner worksheets; milk register presentation only on wider screens. */
+#shell .v532-workspace{width:100%;min-width:0;padding:16px 0;background:transparent}
+#shell .v532-toolbar,#shell .v532-tools,#shell .v532-tabs,#shell .v532-date{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#shell .v532-toolbar{margin:0 0 12px;justify-content:space-between}
+#shell .v532-toolbar h3{margin:0}
+#shell .v532-toolbar input[type=search]{flex:1 1 180px;max-width:320px;min-width:0}
+#shell .v532-toolbar select{max-width:230px}
+#shell .v532-toolbar .btn{min-height:44px;white-space:nowrap}
+#shell .v532-tools > span{display:flex;gap:8px}
+#shell .v532-date{flex-wrap:nowrap}
+#shell .v532-date b{white-space:nowrap;min-width:0}
+#shell .v532-date .btn{min-width:44px}
+#shell .v532-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));background:#e4f0e6;border:1px solid #cbded0;margin:0 0 12px}
+#shell .v532-summary>div{padding:10px 12px;border-right:1px solid #cbded0;display:flex;flex-direction:column;gap:4px}
+#shell .v532-summary b{font-size:18px;font-variant-numeric:tabular-nums;color:#164c38}
+#shell .v532-summary small{font-size:12px;color:#456454}
+#shell .v532-scroll{overflow:auto;width:100%;max-height:min(68dvh,var(--v532-room,68dvh));overscroll-behavior:contain;border:1px solid #c7d8cc;border-radius:0;scrollbar-width:auto;touch-action:pan-x pan-y}
+#shell .v532-sheet{width:100%;table-layout:auto;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;font-size:14px;min-width:780px;background:white}
+#shell .v532-sheet :is(td,th){border:0;border-right:1px solid #cbd8cf;border-bottom:1px solid #cbd8cf;min-width:110px;padding:9px 10px;text-align:right;white-space:nowrap;vertical-align:middle}
+#shell .v532-sheet thead th{position:sticky;top:0;background:#dfece2;z-index:3;color:#183f2d;text-align:center;white-space:normal}
+#shell .v532-sheet tfoot :is(th,td){position:sticky;bottom:0;z-index:2;background:#dfece2;color:#183f2d;font-weight:700}
+#shell .v532-sheet tbody td{background:#fff}
+#shell .v532-sheet tbody tr:nth-child(even) td{background:#edf3ee}
+#shell .v532-sheet .v532-frozen{position:sticky;z-index:2;text-align:left}
+#shell .v532-sheet thead .v532-frozen{z-index:5}
+#shell .v532-sheet .v532-roll{left:0;min-width:56px;width:56px;max-width:56px;text-align:center}
+#shell .v532-sheet .v532-name{left:56px;min-width:200px;width:200px;max-width:200px;overflow:hidden;white-space:normal}
+#shell .v532-sheet .v532-period{left:0;min-width:122px;width:122px}
+#shell .v532-sheet .v532-name button{border:0;background:transparent;color:#165d42;text-align:left;padding:0;font:inherit;font-weight:700;cursor:pointer}
+#shell .v532-sheet small{display:block;color:#62786b;font-size:11px}
+#shell .v532-sheet td.v532-edit-cell{background:#e0f0e5;padding:3px}
+#shell .v532-sheet .v532-edit-cell input{display:block;width:100%;min-width:92px;max-width:160px;margin-left:auto;text-align:right;border-radius:0;border:1px solid #b1c9b8;padding:8px;min-height:40px;background:#fff}
+#shell :is(.v532-sheet td,.v532-sheet button,.v532-sheet input,.v532-toolbar button):focus-visible{outline:2px solid #166a49;outline-offset:-2px}
+#shell .v532-workspace [data-v532-status]{font-size:13px;color:#375847}
+#shell .v532-sale-mobile-money{display:table-cell}
+#shell :is(.v532-sale-rate,.v532-sale-amount,.v532-sale-desktop-tools){display:none}
+@media (min-width:900px){
+ #shell .v532-advance-entry{max-width:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+ #shell .v532-advance-entry>:not(form):not(#v500AdvanceRows){grid-column:1/-1}
+ #shell .v532-advance-entry .v500-register-form{max-width:none;width:100%;margin:0;display:grid;gap:10px}
+ #shell .v532-advance-entry .v500-date-nav{margin:0;max-width:275px}
+ #shell .v532-advance-entry #v500AdvanceRows{border-left:1px solid #d7e5d9;padding-left:16px;min-height:210px}
+ #shell .v512-sale-term{width:100%;max-width:none;padding:12px 0;background:transparent;border:0;box-shadow:none}
+ #shell .v532-sale-toolbar{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+ #shell .v532-sale-toolbar .v500-date-nav{width:275px;max-width:100%;margin:0;flex:none}
+ #shell .v532-sale-toolbar .v512-term-tabs{width:auto;margin:0;flex:none}
+ #shell .v532-sale-toolbar .v512-term-buyer{flex:1;min-width:180px;margin:0}
+ #shell .v532-sale-desktop-tools{display:flex;gap:8px;justify-content:flex-end;margin:10px 0}
+ #shell .v532-sale-mobile-money{display:none!important}
+ #shell :is(th,td).v532-sale-rate,#shell :is(th,td).v532-sale-amount{display:table-cell;text-align:right;white-space:nowrap}
+ #shell col.v532-sale-rate,#shell col.v532-sale-amount{display:table-column;width:13%}
+ #shell .v512-sale-sheet{width:100%;border-collapse:collapse;border-radius:0}
+ #shell .v512-sale-sheet :is(th,td){border:1px solid #d0dbd2}
+ #shell .v524-owner-history .term-register-controls .term-topline{display:flex;gap:12px;align-items:center;justify-content:flex-start}
+ #shell .v524-owner-history .term-topline .term-filter{flex:0 0 250px}
+ #shell .v524-owner-history .term-topline .compact-term-modes{flex:0 1 auto}
+ #shell .farmer-register-scroll{border-radius:0}
+ #shell .farmer-register-scroll td:focus-visible{outline:2px solid #176747;outline-offset:-2px}
+}
+@media (max-width:899px){
+ #shell .v532-workspace{padding:8px 0}
+ #shell .v532-toolbar{gap:6px;margin-bottom:8px}
+ #shell .v532-toolbar .btn{padding:8px 10px}
+ #shell .v532-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #shell .v532-summary>div{padding:7px 8px;border-bottom:1px solid #cbded0}
+ #shell .v532-summary b{font-size:16px}
+ #shell .v532-sheet .v532-roll{min-width:42px;width:42px;max-width:42px}
+ #shell .v532-sheet .v532-name{left:42px;min-width:118px;width:118px;max-width:118px}
+ #shell .v532-sheet :is(td,th){padding:6px 7px;font-size:12px}
+ #shell .v532-sheet .v532-edit-cell input{min-height:44px;font-size:15px}
+ #shell .v532-scroll{max-height:min(60dvh,var(--v532-room,60dvh))}
+}
+#shell col.v532-sale-mobile-money{display:table-column}
+@media (max-width:899px){
+ #shell .v532-sale-toolbar{display:contents}
+ #shell .v532-sale-toolbar>.v500-date-nav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:6px;align-items:center;width:min(100%,650px);margin-inline:auto}
+}
+@media (min-width:900px){
+ #shell col.v532-sale-mobile-money{display:none!important}
+}
+#shell .v532-purchase-edit{display:none}
+@media (min-width:900px){
+ #shell .v524-owner-history:not(.v472-register-open):not(.v471-active-editor) .v532-purchase-edit{display:inline-flex;min-height:44px}
+ #shell .v522-deduction-table :is(td,th){border-right:1px solid #d1dcd3;border-bottom:1px solid #d1dcd3}
+}
+#shell .v532-scroll{max-height:68dvh}
+html.v513-keypad-open #shell .v532-scroll{max-height:min(68dvh,var(--v532-room,calc(100dvh - var(--v513-keypad-space,240px) - 140px)))}
+@media (max-width:899px){
+ #shell .v532-scroll{max-height:60dvh}
+ html.v513-keypad-open #shell .v532-scroll{max-height:min(60dvh,var(--v532-room,calc(100dvh - var(--v513-keypad-space,240px) - 140px)))}
+}
+
 /* v510 compact milk ledgers: shared column positions, no wrap on numbers. */
 #shell .v510-ledger{width:100%;min-width:0;border:1px solid #d7e5da;border-radius:6px;overflow:hidden}
 #shell .v510-ledger-row{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,1fr) minmax(0,1.45fr) minmax(22px,.45fr);align-items:stretch;gap:0;width:100%;border:0;border-radius:0;padding:0;text-align:right;background:white;color:#234c3a;font-size:12px;min-height:38px;line-height:1.25}

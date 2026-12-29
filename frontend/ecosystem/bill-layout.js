@@ -41,7 +41,7 @@
  function displayDeductions(rows){
    // Archived receipts can predate the server's display projection. Merge only
    // display categories, keeping the immutable source snapshot and totals intact.
-   const interest=r=>r.category==='advance_interest'||['उचल व्याज','उचलीचे व्याज','मागील उचल व्याज बाकी'].includes(r.label);
+   const interest=r=>r.category==='advance_interest'||['उचल व्याज','उचलीचे व्याज','मागील उचल व्याज बाकी','अॅडव्हान्स व्याज','अॅडव्हान्सचे व्याज','मागील अॅडव्हान्स व्याज बाकी'].includes(r.label);
    const related=r=>interest(r)||r.category==='other'||r.label==='इतर कपात';
    if(!rows.some(interest))return rows;
    const parts=rows.filter(related),sum=k=>parts.reduce((n,r)=>n+Math.round(Number(r[k]||0)*100),0)/100;
@@ -56,11 +56,11 @@
    const legacy=Math.max(0,Number(snapshot.carry_forward||0),-Number(breakdown.payable||0));
    const outstanding=loan+legacy;
    const rows=(breakdown.deductions||[]).map(([label,value])=>{
-     const balance=label==='उचल हप्ता'?loan:0;
+     const balance=label==='अॅडव्हान्स हप्ता'?loan:0;
      if(balance)loan=0;
      return {label,due:value,recovered:value,outstanding:balance};
    });
-   if(loan)rows.push({label:'उचल बाकी',due:0,recovered:0,outstanding:loan});
+   if(loan)rows.push({label:'अॅडव्हान्स बाकी',due:0,recovered:0,outstanding:loan});
    if(legacy)rows.push({label:'बिलाची बाकी (जुना तपशील)',due:0,recovered:0,outstanding:legacy});
    return {rows:displayDeductions(rows),outstanding};
  }

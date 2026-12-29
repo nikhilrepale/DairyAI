@@ -612,6 +612,14 @@ def _register_differences(db: Session, did: int, ids: list[int]):
 
 # Dense owner register: one page query plus four grouped queries, not one API/SQL
 # request per farmer. Sensitive fields stay masked and OWNER/MANAGER-only.
+from ..services.advance_worksheet import AgreementBatch
+
+@router.put('/owner/farmer-register/agreements')
+def owner_farmer_register_agreements(body: AgreementBatch, ctx: Manage, db: Session = Depends(get_db)):
+    from ..services.advance_worksheet import save_agreements
+    return save_agreements(db,ctx,body)
+
+
 @router.get('/owner/farmer-register')
 def owner_farmer_register(
     ctx: Manage, db: Session = Depends(get_db),
@@ -620,6 +628,7 @@ def owner_farmer_register(
     offset: int = Query(default=0, ge=0, le=100000),
     limit: int = Query(default=250, ge=1, le=250),
     compact: Annotated[bool, Query()] = False,
+    edit_values: bool = False,
     bakshis_mode: Annotated[Literal["IMMEDIATE","DEFERRED","NONE"] | None, Query()] = None,
 ):
     from ..models import FarmerBakshisRule
@@ -678,6 +687,13 @@ def owner_farmer_register(
         from ..services.rule_workspace import directory
         from ..services.platform_remittance import india_today
         columns=directory(db,did,india_today(),result)
+        if edit_values and ctx.membership.role=='OWNER' and result:
+            from ..services.advance_worksheet import settings
+            from ..services.billing_segments import open_segment
+            customers=db.query(Customer).filter(Customer.dairy_id==did,
+                Customer.id.in_([r['id'] for r in result])).all()
+            opts=settings(db,did,customers,open_segment(db,did,india_today())[0],full=True)
+            for item in result:item['settings']=opts[item['id']]
         return {'rows': result, 'rule_columns':columns, 'total': total,
                 'offset': offset, 'limit': limit,
                 'next_offset': offset + len(result) if offset + len(result) < total else None}

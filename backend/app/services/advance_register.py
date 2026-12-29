@@ -137,8 +137,8 @@ def receive(db, did, uid, body):
     record_audit(db, did, uid, "advance_cash_repayment", "advance_cash_repayment", row.id,
         {"amount": str(body.amount), "allocations": allocations})
     balance = sum((a.outstanding for a in loans(db, did, body.customer_id)), ZERO)
-    notify(db, did, body.customer_id, "ADVANCE_REPAID", "उचल परतफेड जमा",
-        f"{body.paid_on:%d/%m/%Y} रोजी ₹{body.amount:,.2f} उचल परतफेड जमा. एकूण बाकी ₹{balance:,.2f}.")
+    notify(db, did, body.customer_id, "ADVANCE_REPAID", "अॅडव्हान्स परतफेड जमा",
+        f"{body.paid_on:%d/%m/%Y} रोजी ₹{body.amount:,.2f} अॅडव्हान्स परतफेड जमा. एकूण बाकी ₹{balance:,.2f}.")
     db.commit()
     return {"id": row.id, "created": True, "outstanding": str(balance)}
 
@@ -190,7 +190,7 @@ def correct(db, did, uid, kind, ident, body):
     record_audit(db, did, uid, "advance_register_corrected", kind, ident,
         {"before": str(before), "after": str(body.amount), "installment": str(body.installment)})
     balance = sum((a.outstanding for a in loans(db, did, row.customer_id)), ZERO)
-    notify(db, did, row.customer_id, "ADVANCE_CORRECTED", "उचल नोंद दुरुस्ती",
+    notify(db, did, row.customer_id, "ADVANCE_CORRECTED", "अॅडव्हान्स नोंद दुरुस्ती",
         f"{day:%d/%m/%Y} ची नोंद ₹{before:,.2f} वरून ₹{body.amount:,.2f} दुरुस्त केली. बाकी ₹{balance:,.2f}.")
     db.commit()
     return {"id": ident, "created": True, "outstanding": str(balance)}

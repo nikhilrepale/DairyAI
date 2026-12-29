@@ -26,6 +26,7 @@ for(const mobile of [true,false])test('v522 '+(mobile?'mobile':'laptop')+' term 
   assert.equal(d.activeElement,inputs[3]);inputs[3].dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));assert.equal(d.activeElement,inputs[2]);
   inputs[2].value='250';inputs[2].dispatchEvent(new w.Event('input',{bubbles:true}));await wait(240);
   assert.equal($('[data-v522-total="advance_recovered"]').textContent,'₹350');
+  assert.equal($('[data-v522-farmer="2"] [data-v522-value="advance_remaining"]').textContent,'₹750');
   assert.equal(requestLog.length,1);
   inputs[2].dispatchEvent(new w.KeyboardEvent('keydown',{key:'s',ctrlKey:true,bubbles:true,cancelable:true}));await wait(30);
   assert.equal(requestLog.at(-1).method,'PUT');assert.equal(requestLog.at(-1).body.revision,1);

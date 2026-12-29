@@ -1,5 +1,5 @@
-const CACHE_NAME = "dairyai-shell-v531-safe-update";
-const RELEASE = "531";
+const CACHE_NAME = "dairyai-shell-v532-safe-update";
+const RELEASE = "532";
 const SHELL_ASSETS = [
   "/device-session.js", "/install-flow.js", "/ecosystem/milk-decimal.js", "/ecosystem/entry-keypad.js", "/ecosystem/entry-keypad.css", "/ecosystem/activation-v459.css",
   "/ecosystem/branding.css",
