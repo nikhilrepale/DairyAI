@@ -221,6 +221,13 @@ def platform_admin_js():
     return FileResponse(Path(__file__).resolve().parents[2] / 'frontend' / 'platform-admin' / 'app.js',
         media_type='application/javascript',headers={'Cache-Control':'no-store'})
 
+@app.get("/api/business-clock", include_in_schema=False)
+def business_clock(response: Response):
+    from datetime import datetime, timezone
+    response.headers["Cache-Control"] = "no-store"
+    return {"server_now": datetime.now(timezone.utc).isoformat()}
+
+
 @app.get("/api/version", include_in_schema=False)
 def deployment_version(response: Response):
     """Verify the exact backend and frontend files served by this process."""

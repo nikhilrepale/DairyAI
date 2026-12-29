@@ -78,7 +78,8 @@ def purchase(db, did, uid, values):
     row, created = service.purchase({**values, 'supplier': d.name}, payload_fingerprint(values))
     if created:
         product = service._product(row.product_id, lock=True)
-        product.selling_price = values['selling_price']
+        if values.get('selling_price') is not None:
+            product.selling_price = values['selling_price']
         if paid:
             payment(db, did, uid, d.id, values['purchase_date'], paid, values['payment_method'],
                     'purchase-' + str(row.id), row.id)

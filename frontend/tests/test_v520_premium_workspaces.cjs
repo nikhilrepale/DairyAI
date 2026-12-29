@@ -90,7 +90,7 @@ test('late responses cannot replace a different selected dealer and manager cann
 test('real feed route handlers open the hub, register, history and supplier detail with one-step back',async()=>{
  const f=setup(true);try{
   const {w,$,doc}=f;
-  Object.assign(w,{feedQuickScope(){},ledgerConfirmDiscard:()=>true,v516PurchaseBack:()=>false,v528FeedDeleting:false,v528FeedReview:{busy:false,fromHome:false},v516Groups:()=>[],v509FeedDiscard:()=>true,stockQuickMarkup:()=>'<form id="stockQuickForm"></form>',bindStockQuick(){},v517SaleDiscard:()=>true,feedStockMarkup:()=>'<div>stock</div>'});
+  Object.assign(w,{feedQuickScope(){},ledgerConfirmDiscard:()=>true,v516PurchaseBack:()=>false,v528FeedDeleting:false,v528FeedReview:{busy:false,fromHome:false},v516Groups:()=>[],v531GuardNavigation:()=>false,v509FeedDiscard:()=>true,stockQuickMarkup:()=>'<form id="stockQuickForm"></form>',bindStockQuick(){},v517SaleDiscard:()=>true,feedStockMarkup:()=>'<div>stock</div>'});
   const savedApi=w.api;w.api=async(path,...args)=>path==='/api/feed/products'?[]:savedApi(path,...args);
   w.eval(extract('function v509FeedHome()','function v520PurchaseHub()'));
   w.eval('let feedPageSeq=0;'+extract('async function feedPage()','// Product catalog stores only'));

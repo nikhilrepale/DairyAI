@@ -31,6 +31,8 @@ def payload_fingerprint(payload: dict) -> str:
     for k, default in (("payment_mode", "BILL"), ("received_amount", None), ("auto_notify", False)):
         if payload.get(k) == default:
             payload.pop(k, None)
+    if isinstance(payload.get("items"), list):
+        payload["items"] = [{k: v for k, v in row.items() if k != "expected_selling_price" or v is not None} for row in payload["items"]]
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -221,6 +223,11 @@ class FeedInventoryService:
                     quantity = _quantity(requested["quantity"])
                     if requested.get("selling_price") is not None and not allow_price_override:
                         raise FeedInventoryError("Only a dairy owner can override a sale price", 403)
+                    quoted = requested.get("expected_selling_price")
+                    if quoted is not None and _money(quoted) != _money(product.selling_price):
+                        raise FeedInventoryError("Feed selling rate changed; review the entry and retry", 409)
+                    if quoted is not None and _money(product.selling_price) <= 0:
+                        raise FeedInventoryError("Set the feed selling rate before recording a sale", 422)
                     selling_price = _money(
                         requested["selling_price"]
                         if requested.get("selling_price") is not None

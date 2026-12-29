@@ -76,7 +76,7 @@ def _safe_to_reverse(db, did, row, meta, product=None):
         return False
     latest = _latest(db, did, row.product_id)
     return bool(latest and latest.id == meta["movement_id"] and
-                all(Decimal(str(_snapshot(product)[k])) == Decimal(str(v)) for k, v in meta["after"].items()))
+                all(Decimal(str(_snapshot(product)[k])) == Decimal(str(v)) for k, v in meta["after"].items() if k != "sell"))
 
 
 def _new_line(db, did, uid, group, line, key):
@@ -92,7 +92,7 @@ def _new_line(db, did, uid, group, line, key):
     db.flush()
     movement = _latest(db, did, row.product_id)
     record_audit(db, did, uid, "feed_purchase_register_line", "stock_purchase", row.id,
-                 {"selling_price": str(line["selling_price"]), "before": before,
+                 {"selling_price": str(product.selling_price), "price_changed_by_purchase": line.get("selling_price") is not None, "before": before,
                   "after": _snapshot(product), "movement_id": movement.id})
     db.flush()
     return row
@@ -142,7 +142,7 @@ def confirm_batch(db, did, uid, values):
     groups = OrderedDict()
     for row in rows:
         valid_day(row["purchase_date"])
-        if row["quantity"] <= 0 or row["purchase_rate"] < 0 or row["selling_price"] < 0:
+        if row["quantity"] <= 0 or row["purchase_rate"] < 0 or (row.get("selling_price") is not None and row["selling_price"] < 0):
             raise FeedInventoryError("Check quantity and rates", 422)
         group_id = (row["dealer_id"], row["purchase_date"])
         groups.setdefault(group_id, []).append(row)
@@ -174,7 +174,7 @@ def confirm_batch(db, did, uid, values):
         group_id = (row["dealer_id"], row["purchase_date"])
         receipt = group_refs[group_id]
         group = {"dealer_id": group_id[0], "purchase_date": group_id[1], "receipt": receipt}
-        line = {k: row[k] for k in ("product_id", "quantity", "purchase_rate", "selling_price")}
+        line = {k: row.get(k) for k in ("product_id", "quantity", "purchase_rate", "selling_price")}
         _new_line(db, did, uid, group, line, receipt + "-" + str(positions[group_id]))
         positions[group_id] += 1
     if initial:
@@ -185,7 +185,7 @@ def confirm_batch(db, did, uid, values):
     return {"receipts": [receipt_summary(db, did, r) for r in receipts]}
 
 
-def reverse_purchase(db, did, uid, row, reason):
+def reverse_purchase(db, did, uid, row, reason, *, preserve_selling_rate=False):
     """Void a v516 arrival only while its exact stock snapshot is intact."""
     if row.voided_at is not None:
         return row
@@ -196,11 +196,21 @@ def reverse_purchase(db, did, uid, row, reason):
     meta = _metadata(db, did, [row.id]).get(row.id)
     if not _safe_to_reverse(db, did, row, meta, product):
         raise FeedInventoryError("Stock or rates changed after this purchase; reconcile inventory before correcting", 409)
+    # An independent rate edit is authoritative, even if the catalog later
+    # returned to the same numeric rate as the original purchase snapshot.
+    purchase_audit = db.query(AuditLog.id).filter_by(dairy_id=did,
+        action="feed_purchase_register_line", entity_id=str(row.id)).scalar()
+    independent_rate_edit = purchase_audit is not None and db.query(AuditLog.id).filter(
+        AuditLog.dairy_id == did, AuditLog.action == "feed_selling_rate_changed",
+        AuditLog.entity_id == str(row.product_id), AuditLog.id > purchase_audit).first() is not None
     old = meta["before"]
     product.stock_quantity = Decimal(old["quantity"])
     product.average_cost = Decimal(old["average"])
     product.purchase_price = Decimal(old["buy"])
-    product.selling_price = Decimal(old["sell"])
+    # Legacy corrections may restore their own price only if no independent rate changed.
+    if (not preserve_selling_rate and not independent_rate_edit and meta.get("price_changed_by_purchase", True)
+            and product.selling_price == Decimal(meta["after"]["sell"])):
+        product.selling_price = Decimal(old["sell"])
     row.voided_at = datetime.now(timezone.utc)
     row.voided_by = uid
     row.void_reason = reason
@@ -216,6 +226,9 @@ def reverse_purchase(db, did, uid, row, reason):
 
 def correct_receipt(db, did, uid, receipt, values):
     values = dict(values)
+    preserve_selling_rate = values.get("preserve_selling_rate", False)
+    if not preserve_selling_rate:
+        values.pop("preserve_selling_rate", None)  # old retry fingerprints remain identical
     additions = values.get("additions") or []
     if not additions:
         values.pop("additions", None)
@@ -241,12 +254,12 @@ def correct_receipt(db, did, uid, receipt, values):
             raise FeedInventoryError("Choose a correction or cancellation", 422)
         if c["line"]:
             line = c["line"]
-            if line["quantity"] <= 0 or line["purchase_rate"] < 0 or line["selling_price"] < 0:
+            if line["quantity"] <= 0 or line["purchase_rate"] < 0 or (line.get("selling_price") is not None and line["selling_price"] < 0):
                 raise FeedInventoryError("Check quantity and rates", 422)
             future_products.append(line["product_id"])
             products.add(line["product_id"])
     for line in additions:
-        if line["quantity"] <= 0 or line["purchase_rate"] < 0 or line["selling_price"] < 0:
+        if line["quantity"] <= 0 or line["purchase_rate"] < 0 or (line.get("selling_price") is not None and line["selling_price"] < 0):
             raise FeedInventoryError("Check quantity and rates", 422)
         future_products.append(line["product_id"])
         products.add(line["product_id"])
@@ -264,12 +277,13 @@ def correct_receipt(db, did, uid, receipt, values):
         raise FeedInventoryError("Stock or rates changed after this purchase; reconcile inventory before correcting", 409)
     group = {"receipt": receipt, "dealer_id": rows[0].dealer_id, "purchase_date": rows[0].purchase_date}
     for c in changes:
-        reverse_purchase(db, did, uid, active[c["id"]], "Register correction" if c["line"] else "Register cancellation")
+        reverse_purchase(db, did, uid, active[c["id"]], "Register correction" if c["line"] else "Register cancellation",
+                         preserve_selling_rate=preserve_selling_rate or (c["line"] is not None and c["line"].get("selling_price") is None))
     for pos, c in enumerate(changes):
         if c["line"]:
-            _new_line(db, did, uid, group, c["line"], key + "-" + str(pos))
+            _new_line(db, did, uid, group, {**c["line"], **({"selling_price": None} if preserve_selling_rate else {})}, key + "-" + str(pos))
     for pos, line in enumerate(additions):
-        _new_line(db, did, uid, group, line, key + "-add-" + str(pos))
+        _new_line(db, did, uid, group, {**line, **({"selling_price": None} if preserve_selling_rate else {})}, key + "-add-" + str(pos))
     record_audit(db, did, uid, "feed_purchase_register_correction", "purchase_receipt", key,
                  {"fingerprint": fingerprint, "receipt": receipt, "replaced": ids})
     db.flush()

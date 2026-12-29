@@ -3565,6 +3565,71 @@ body:has(#settlementRows.settlement-expanded){overflow:hidden}
  .v513-keypad-open #shell .v517-sale-sheet.v529-editing{max-height:min(65dvh,var(--v529-room,calc(100dvh - var(--v513-keypad-space,240px) - 180px)))}
 }
 
+/* v531: continuous workspace header, one shift control and flat worksheets. */
+@media(min-width:721px){
+ #shell.v470-secondary-page .workspace{padding-top:0;max-width:none;--v531-gutter:clamp(17px,3vw,46px);padding-inline:var(--v531-gutter)}
+ #shell.v470-secondary-page .topbar{margin:0 calc(-1 * var(--v531-gutter)) 12px;width:calc(100% + 2 * var(--v531-gutter));max-width:none;padding:0 var(--v531-gutter);border-radius:0;min-height:52px}
+ #shell:not(.v470-secondary-page) .v451-home{max-width:none;width:100%}
+}
+#shell .v531-shifts>button{display:flex;gap:7px;justify-content:center;align-items:center;background:#ffffff0d;color:#eaf5ed;border:1px solid #ffffff2e;box-shadow:none;border-radius:6px;padding:8px 10px;min-height:44px}
+#shell .v531-shifts>button[aria-pressed=true]{background:#e5f2e8;color:#154c36;border-color:#a6d4b7;box-shadow:none}
+#shell .v531-shifts>button span{white-space:normal;flex-wrap:wrap;justify-content:center}
+#shell .v531-shifts>button b{font-variant-numeric:tabular-nums}
+#shell .v528-feed-sale-hub{grid-template-columns:repeat(4,minmax(0,1fr))}
+#shell .v531-sale-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;min-width:0}
+#shell .v531-sale-toolbar .v500-date-nav{display:grid;grid-template-columns:44px minmax(125px,1fr) 44px;gap:4px;margin:0;width:auto;max-width:270px;flex:none}
+#shell .v531-sale-toolbar .v500-date-nav button{min-width:44px;min-height:44px}
+#shell .v531-sale-toolbar .v500-date-nav input{min-width:0;width:100%;height:44px}
+#shell .v531-sale-toolbar .v525-feed-summary{margin:0;display:flex;gap:10px;flex:1;justify-content:space-between;align-items:center;padding:9px 12px;min-height:44px;white-space:nowrap}
+#shell .v531-sale-toolbar .v529-feed-tools{flex:1 1 auto;justify-content:flex-end;margin:0}
+#shell .v531-sale-toolbar .v529-feed-tools input{min-height:44px}
+#shell .v531-sale-toolbar .v529-feed-tools button{min-height:44px}
+#shell .v531-sale-toolbar #v529FeedNotice:not(:empty){flex:1 1 100%}
+#shell .v531-sale-toolbar #v529FeedNotice:empty{display:none}
+#shell .v517-sale-sheet,#shell .v531-grid{max-width:100%;overflow:auto;border:1px solid #cbded1;border-radius:0;overscroll-behavior:contain}
+#shell .v517-sale-sheet table{min-width:680px;table-layout:fixed;border-collapse:collapse}
+#shell .v517-sale-sheet.v529-editing table{min-width:810px}
+#shell .v517-sale-sheet :is(th,td),#shell .v531-grid :is(th,td){border:1px solid #d2e0d6;padding:7px 9px;text-align:right;font-variant-numeric:tabular-nums}
+#shell .v517-sale-sheet :is(th,td):nth-child(3),#shell .v517-sale-sheet :is(th,td):nth-child(4),#shell .v531-grid :is(th,td):first-child{text-align:left}
+#shell .v517-sale-sheet :is(th,td):first-child,#shell .v517-sale-sheet :is(th,td):last-child{text-align:center}
+#shell .v517-sale-sheet .v517-s-del,#shell .v517-sale-sheet .v517-s-status{width:48px}
+#shell .v517-sale-sheet .v531-s-roll{width:80px}
+#shell .v517-sale-sheet .v517-s-name{width:24%}
+#shell .v517-sale-sheet .v517-s-feed{width:16%}
+#shell .v517-sale-sheet .v517-s-qty{width:10%}
+#shell .v517-sale-sheet .v517-s-rate{width:13%}
+#shell .v517-sale-sheet .v517-s-total{width:15%}
+#shell .v517-sale-sheet [data-v531-choice]{width:100%;border-radius:0}
+#shell .v531-grid table{min-width:470px;width:100%;border-collapse:collapse}
+#shell .v531-grid input{width:100%;min-width:75px;border:1px solid #7ea68b;border-radius:0;text-align:right;min-height:40px;padding:6px}
+#shell .v531-grid td:last-child{width:22%}
+#shell #v516PurchaseStage .v516-entry-fields{grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(0,1fr))}
+#shell #v516PurchaseStage .v516-sheet{border-radius:0}
+@media(max-width:950px){
+ #shell .v528-feed-sale-hub{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:720px){
+ #shell .v531-sale-toolbar{gap:5px;margin-bottom:8px}
+ #shell .v531-sale-toolbar .v500-date-nav{max-width:none;width:100%;grid-template-columns:44px minmax(0,1fr) 44px}
+ #shell .v531-sale-toolbar .v525-feed-summary{flex-basis:100%}
+ #shell .v531-sale-toolbar .v529-feed-tools{flex-basis:100%;justify-content:space-between;gap:4px}
+ #shell .v531-sale-toolbar .v529-feed-tools input{flex:1 1 100%;max-width:none}
+ #shell .v531-sale-toolbar .v529-feed-tools button{flex:1 1 auto}
+ #shell .v517-sale-sheet :is(th,td){padding:6px 5px;font-size:13px}
+ #shell .v517-sale-sheet.v529-editing table{min-width:760px}
+ #shell .v517-sale-sheet.v529-editing :is(input,select){font-size:16px}
+ #shell #v516PurchaseStage .v516-entry-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #shell #v516PurchaseStage .v516-entry-fields>.v516-choice-field{grid-column:1/-1}
+}
+@media(min-width:721px){
+ #shell:not(.v470-secondary-page) .workspace{padding-top:0;max-width:none;--v531-gutter:clamp(17px,3vw,46px);padding-inline:var(--v531-gutter)}
+ #shell:not(.v470-secondary-page) .topbar{background:#123b2b;color:#fff;margin:0 calc(-1 * var(--v531-gutter)) 14px;width:calc(100% + 2 * var(--v531-gutter));max-width:none;padding:5px var(--v531-gutter);min-height:54px;border-radius:0;align-items:center}
+ #shell:not(.v470-secondary-page) .topbar :is(h1,small,#topTerm,#dairyai-version-label){color:#eaf5ed}
+ #shell:not(.v470-secondary-page) .topbar .header-actions .iconbutton{color:#154c36;background:#f5faf6}
+}
+#shell .v531-sale-toolbar .v500-date-nav{flex:0 0 auto}
+#shell .v531-grid tr[hidden]{display:none}
+
 /* v510 compact milk ledgers: shared column positions, no wrap on numbers. */
 #shell .v510-ledger{width:100%;min-width:0;border:1px solid #d7e5da;border-radius:6px;overflow:hidden}
 #shell .v510-ledger-row{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(0,.85fr) minmax(0,.65fr) minmax(0,.65fr) minmax(0,1fr) minmax(0,1.45fr) minmax(22px,.45fr);align-items:stretch;gap:0;width:100%;border:0;border-radius:0;padding:0;text-align:right;background:white;color:#234c3a;font-size:12px;min-height:38px;line-height:1.25}

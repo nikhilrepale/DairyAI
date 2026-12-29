@@ -218,6 +218,7 @@ class StockPurchaseIn(BaseModel):
 
 
 class FeedSaleItemIn(BaseModel):
+    expected_selling_price: Optional[Decimal] = Field(default=None, ge=0, max_digits=12, decimal_places=2)
     product_id: int = Field(gt=0)
     quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
     selling_price: Optional[Decimal] = Field(default=None, ge=0, max_digits=12, decimal_places=2)

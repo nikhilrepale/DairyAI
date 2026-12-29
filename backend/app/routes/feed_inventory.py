@@ -302,6 +302,43 @@ from ..services import feed_accounts as accounts_service
 from ..security import OwnerDep
 
 
+
+# Independent catalog price worksheet. All rows validate before any update.
+class FeedSellingRateRow(BaseModel):
+    product_id: int = Field(gt=0)
+    expected_price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    selling_price: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+
+
+class FeedSellingRatesIn(BaseModel):
+    rates: list[FeedSellingRateRow] = Field(min_length=1, max_length=500)
+
+
+@router.put("/selling-rates")
+def save_selling_rates(body: FeedSellingRatesIn, context: OwnerDep, db: Session = Depends(get_db)):
+    from ..services.feed_inventory import lock_feed_writes
+    try:
+        lock_feed_writes(db, context.dairy.id)
+        service = _service(db, context)
+        rows = sorted(body.rates, key=lambda r: r.product_id)
+        if len({r.product_id for r in rows}) != len(rows):
+            raise FeedInventoryError("Duplicate feed product", 422)
+        products = [(row, service._product(row.product_id, lock=True)) for row in rows]
+        for row, product in products:
+            if product.selling_price not in (row.expected_price, row.selling_price):
+                raise FeedInventoryError("Selling rates changed; reopen the worksheet", 409)
+        for row, product in products:
+            if product.selling_price == row.selling_price:
+                continue
+            record_audit(db, context.dairy.id, context.user.id, "feed_selling_rate_changed",
+                         "feed_product", product.id, {"before": str(product.selling_price), "after": str(row.selling_price)})
+            product.selling_price = row.selling_price
+        _commit(db)
+        return {"updated": len(rows)}
+    except FeedInventoryError as exc:
+        db.rollback()
+        _handle(exc)
+
 class DealerIn(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     opening_balance: Decimal = Field(default=Decimal('0'), max_digits=14, decimal_places=2)
@@ -324,7 +361,7 @@ class DealerReceiptLine(BaseModel):
     product_id: int = Field(gt=0)
     quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
     purchase_rate: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
-    selling_price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    selling_price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
 
 
 class DealerReceiptIn(BaseModel):
@@ -492,6 +529,7 @@ class PurchaseRegisterCorrection(BaseModel):
 
 
 class PurchaseRegisterCorrectionsIn(BaseModel):
+    preserve_selling_rate: bool = False
     changes: list[PurchaseRegisterCorrection] = Field(default_factory=list, max_length=100)
     additions: list[DealerReceiptLine] = Field(default_factory=list, max_length=100)
     idempotency_key: str = Field(min_length=8, max_length=100)

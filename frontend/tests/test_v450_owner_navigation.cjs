@@ -23,7 +23,7 @@ test('actual owner home resolver uses the four-card summary and no late override
  vm.runInContext(extract('const ownerDashboardNumber=','function renderOwnerHome'),c);
  await c.homePage();
  const html=c.$('#view').innerHTML;
- assert.match(html,/63\.5 <span class="dai-metric-unit">L<\/span>/);assert.match(html,/₹2,540\.00/);assert.match(html,/₹1,305\.00/);
+ assert.match(html,/63\.5 <span class="dai-metric-unit">L<\/span>/);assert.match(html,/₹2,540/);assert.match(html,/₹1,305/);
  assert.match(html,/data-page="milk" title="Milk entries"/);assert.match(html,/data-page="milkSales" title="Sales records"/);
  assert.match(html,/Outstanding advance/);assert.match(html,/Billed interest this month/);assert.match(html,/data-page="feed"/);
  assert.deepEqual(calls,['/api/v2/owner-summary?day=2026-12-21']);

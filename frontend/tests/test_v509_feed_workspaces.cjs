@@ -27,7 +27,7 @@ test('mobile catalogue ranks three and permits every remaining product with a si
  assert.equal(f.d.querySelector('dialog').open,true);
  assert.equal(f.d.querySelectorAll('.v509-catalog-results [data-product]').length,120);
  const search=f.d.querySelector('.v509-product-search');search.value='खाद्य';search.dispatchEvent(new f.w.Event('input',{bubbles:true}));
- const hit=f.d.querySelector('.v509-catalog-results button');assert.equal(hit.dataset.product,'120');assert.match(hit.textContent,/Rare Marathi खाद्य.*100\.00/);
+ const hit=f.d.querySelector('.v509-catalog-results button');assert.equal(hit.dataset.product,'120');assert.match(hit.textContent,/Rare Marathi खाद्य.*100 \/ BAG/);
  hit.click();assert.equal(f.select.value,'120');assert.equal(changes,1);assert.equal(f.d.querySelector('dialog').open,false);assert.equal(f.d.activeElement,f.qty);assert.match(f.d.querySelector('.v500-product-selected').textContent,/Rare Marathi/);
  f.dom.window.close();
 });
@@ -36,7 +36,7 @@ test('laptop purchase catalogue opens inline, displays purchase rate, and suppor
  f.d.querySelector('[data-more-products]').click();
  const dialog=f.d.querySelector('dialog');assert.equal(dialog.classList.contains('v509-inline-catalog'),true);
  const search=f.d.querySelector('.v509-product-search');search.value='Rare';search.dispatchEvent(new f.w.Event('input',{bubbles:true}));
- assert.match(f.d.querySelector('.v509-catalog-results button').textContent,/70\.00/);
+ assert.match(f.d.querySelector('.v509-catalog-results button').textContent,/70 \/ BAG/);
  search.dispatchEvent(new f.w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
  assert.equal(f.select.value,'120');assert.equal(dialog.open,false);assert.equal(f.d.activeElement,f.qty);
  f.dom.window.close();

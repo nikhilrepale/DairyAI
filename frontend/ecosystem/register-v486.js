@@ -5,7 +5,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const shift=s=>s==='morning'?'सकाळ':'संध्याकाळ';
 const number=n=>n==null||n===''?'—':String(Number(n));
 const gridNumber=(n,field)=>n==null||n===''||!Number.isFinite(Number(n))?'—':Number(n).toFixed(1);
-const money=n=>n==null||n===''?'—':'₹'+Number(n).toFixed(2);
+const money=n=>n==null||n===''?'—':'₹'+Number(n).toLocaleString('en-IN',{useGrouping:false,maximumFractionDigits:2});
 const rateNumber=n=>n==null||n===''?'—':Number(n).toFixed(2);
 const uid=()=>global.crypto?.randomUUID?.()||'r486-'+Date.now()+'-'+Math.random().toString(36).slice(2);
 const qs=o=>new URLSearchParams(Object.entries(o).filter(([,v])=>v!==''&&v!=null));

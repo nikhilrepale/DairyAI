@@ -126,18 +126,19 @@ function keyValue(el,key){
  let start=el.selectionStart??old.length,end=el.selectionEnd??start,next;
  if(key==='clear')next='';
  else if(key==='back')next=old.slice(0,start===end?Math.max(0,start-1):start)+old.slice(end);
- else if(key==='.'&&old.includes('.'))return;
+ else if(key==='.'&&old.slice(0,start).concat(old.slice(end)).includes('.'))return;
  else if(one&&/^\d+\.\d$/.test(old)&&start===end&&start===old.length&&/^\d$/.test(key))next=old.slice(0,-1)+key;
  else next=old.slice(0,start)+key+old.slice(end);
  if(!/^\d*(?:\.\d*)?$/.test(next))return;
  // A number input cannot retain a trailing decimal. Use text numeric controls
  // for register decimals, preserving explicit validation in save handlers.
  if(numeric&&next.endsWith('.')){el.dataset.v513NumberType='number';el.type='text';}
- el.value=next;try{el.setSelectionRange(next.length,next.length)}catch{}
+ const caret=key==='clear'?0:key==='back'?(start===end?Math.max(0,start-1):start):start+key.length;
+ el.value=next;try{el.setSelectionRange(config(el)?.preserveCaret?Math.min(caret,next.length):next.length,config(el)?.preserveCaret?Math.min(caret,next.length):next.length)}catch{}
  el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:key==='back'||key==='clear'?'deleteContentBackward':'insertText',data:key}));
  // Normalizers can append the automatic quality decimal; put the caret
  // after the normalized value, not before the decimal.
- try{el.setSelectionRange(el.value.length,el.value.length)}catch{}
+ if(!config(el)?.preserveCaret)try{el.setSelectionRange(el.value.length,el.value.length)}catch{}
 }
 function press(key){
  if(key==='close'){close(true);return;}
@@ -167,6 +168,8 @@ doc.addEventListener('keydown',e=>{
  if(el.dataset.v518Ime==='1'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&/^(\d|\.|Backspace|Delete)$/.test(e.key)){
    e.preventDefault();e.stopImmediatePropagation();keyValue(el,e.key==='Backspace'?'back':e.key==='Delete'?'clear':e.key);return;
  }
+ if(c?.preserveCaret&&el.matches('input')&&!e.altKey&&['ArrowLeft','ArrowRight'].includes(e.key))return;
+ if(c?.navigateKey&&e.altKey&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation();c.navigateKey(el,e.key.slice(5).toLowerCase());return;}
  if(c?.navigateKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&['Enter','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation();c.navigateKey(el,e.key==='Enter'?(e.shiftKey?'previous':'next'):e.key.slice(5).toLowerCase());return;}
  if(c&&e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();target=e.target;navigate(1,true);}
  else if((c||el._v513Step)&&['ArrowDown','ArrowUp'].includes(e.key)&&(el.tagName==='SELECT'||el.type==='date'||el._v513Step)){e.preventDefault();e.stopImmediatePropagation();target=e.target;step(el,e.key==='ArrowUp'?-1:1);}
