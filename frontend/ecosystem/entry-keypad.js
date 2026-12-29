@@ -155,7 +155,7 @@ function press(key){
 function bind(host,opt){
  if(!host)return;bound.set(host,opt);
  const controls=new Set([...opt.fields().filter(Boolean),...host.querySelectorAll('select:not([multiple]),input[type=date]')]);
- controls.forEach(el=>{el.dataset.v513Field='';chooser(el);setup(el);});
+ controls.forEach(el=>{el.dataset.v513Field='';if(!(opt.nativeSelects&&el.tagName==='SELECT'))chooser(el);setup(el);});
  // The product proxy is part of the bound form (select remains logical field).
 }
 doc.addEventListener('focusin',e=>{if(eligible(e.target))open(e.target);else if(!e.target.closest('.v513-entry-keypad'))close();},true);
@@ -200,6 +200,35 @@ function installBack(handler,eligible,canMove){
    // activation. Add one from the actual first gesture as well.
    const activate=e=>{if(!e.isTrusted||backActivated||!active()||!backEligible?.())return;backActivated=true;arm(true);};
    root.addEventListener('click',activate,true);root.addEventListener('keydown',activate,true);
+   // Respect the register's own navigation and native typing first.
+   root.addEventListener('keydown',e=>{
+     if(e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||!backEligible?.())return;
+     const el=doc.activeElement,editing=el?.matches('input,textarea,select,[contenteditable="true"]');
+     const dialog=doc.querySelector('dialog[open]');
+     const visible=n=>!n.disabled&&!n.closest('[hidden],[inert]')&&n.getClientRects().length>0&&root.getComputedStyle(n).visibility!=='hidden';
+     if(e.key==='Escape'||e.key==='Backspace'&&!editing){
+       if(backCanMove?.()){e.preventDefault();close(true);backHandler?.();}
+       return;
+     }
+     if(dialog)return;
+     if(e.key.toLowerCase()==='f'&&(!editing||numericField(el))){
+       const search=[...doc.querySelectorAll('input[type=search],input[id*=Search],input[id*=search],input[placeholder*="रोल / नाव"],#quickRoll,#v500AdvanceRoll')].find(visible);
+       if(search){e.preventDefault();search.focus();search.select?.();}return;
+     }
+     if(editing||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+     const area=el?.closest('main,#view,.collector-app,.farmer-app')||doc.querySelector('#view,main');
+     if(!area)return;
+     const buttons=[...area.querySelectorAll('button:not([tabindex="-1"]),[role=button][tabindex],a[href],summary')].filter(visible);
+     if(!buttons.length)return;
+     const i=buttons.indexOf(el);let next;
+     if(i<0){next=buttons[0];}
+     else{
+       const r=el.getBoundingClientRect(),x=(r.left+r.right)/2,y=(r.top+r.bottom)/2,horizontal=e.key==='ArrowLeft'||e.key==='ArrowRight',sign=e.key==='ArrowRight'||e.key==='ArrowDown'?1:-1;
+       next=buttons.filter(n=>n!==el).map(n=>{const b=n.getBoundingClientRect(),dx=(b.left+b.right)/2-x,dy=(b.top+b.bottom)/2-y;return{n,primary:(horizontal?dx:dy)*sign,secondary:Math.abs(horizontal?dy:dx)};}).filter(c=>c.primary>3).sort((a,b)=>a.secondary*2+a.primary-b.secondary*2-b.primary)[0]?.n;
+       if(!next)next=buttons[(i+sign+buttons.length)%buttons.length];
+     }
+     if(next){e.preventDefault();next.focus();}
+   });
    root.addEventListener('popstate',()=>{
      if(!active()||!backEligible?.())return;
      arm(true);close(true);if(backCanMove?.())backHandler?.();

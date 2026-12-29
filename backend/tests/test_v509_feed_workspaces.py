@@ -6,14 +6,14 @@ from app.models import FeedSale, StockPurchase
 from app.routes import register_tools as reg
 from app.routes.feed_inventory import create_feed_sale
 from app.services.feed_inventory import FeedInventoryService
-from test_v487_feed_register import FeedRegisterTest
+from test_v487_feed_register import FeedRegisterFixture
 
 
-class TestV509FeedWorkspaces(FeedRegisterTest):
+class TestV509FeedWorkspaces(FeedRegisterFixture):
     def test_summary_pagination_and_centre_scope(self):
         create_feed_sale(self.body("v509-a-0001"), self.owner, self.db)
         create_feed_sale(self.body("v509-b-0001", farmer=2), self.owner, self.db)
-        deleted = create_feed_sale(self.body("v509-a-void"), self.owner, self.db)
+        deleted = create_feed_sale(self.body("v509-a-void",farmer=3), self.owner, self.db)
         self.db.get(FeedSale, deleted["sale"]["id"]).voided_at = datetime.now(timezone.utc)
         self.db.commit()
         def summary(ctx, **params):

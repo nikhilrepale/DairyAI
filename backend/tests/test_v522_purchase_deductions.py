@@ -112,10 +112,14 @@ def test_deduction_overrides_use_real_settlement_and_do_not_mutate_loan(fx513, m
     end=DAY+timedelta(days=10)
     original=preview(db,1,DAY,end)
     assert D(original['rows'][0]['feed_recovered'])==400
+    assert D(original['rows'][0]['projection']['advance_default'])==100
+    assert D(original['rows'][0]['feed_due'])==400
+    assert D(original['totals']['litres'])==25 and D(original['totals']['gross'])==1000
     saved=preview(db,1,DAY,end,{1:{'feed':'0','advance':'250'}},original['revision'],True,1)
     row=saved['rows'][0]
     assert D(row['feed_recovered'])==0 and D(row['feed_remaining'])==400
     assert D(row['advance_recovered'])==250 and D(row['advance_remaining'])==750
+    assert D(row['projection']['advance_default'])==100  # reset must undo a boosted cap
     actual=SettlementService(db,1).customer_preview(db.get(Customer,1),DAY,end)
     assert D(actual['feed_amount'])==0 and D(actual['advance_principal'])==250
     assert db.get(Advance,loan.id).outstanding==1000 and db.get(Advance,loan.id).installment==100

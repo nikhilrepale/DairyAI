@@ -262,7 +262,7 @@ class SettlementService:
                             'interest':str(interest),'opening_principal':str(cash(adv.outstanding))})
         # Explicit caps apply to both prior and current obligations. They never
         # mutate the permanent loan installment or the opening debt.
-        from .term_deductions import read_limits, boost_installments
+        from .term_deductions import read_limits, boost_installments, default_advance_due
         if start not in self._deduction_limits:
             self._deduction_limits[start] = read_limits(self.db,self.dairy_id,start)[0]
         proposed = self._deduction_proposals.get(customer.id,
@@ -270,6 +270,9 @@ class SettlementService:
         limits = {category: cash(proposed[key]) for key, category in
             (('feed','feed'),('advance','advance_principal')) if proposed.get(key) is not None}
         advance_allowed = not early and (managed is None or managed.has('advance'))
+        worksheet = getattr(self, '_worksheet_projection', False)
+        if worksheet:
+            worksheet_default_due = default_advance_due(planned, prior)
         if advance_allowed and 'advance_principal' in limits:
             boost_installments(planned, prior, limits['advance_principal'])
         # Recover only the unpaid lots from the latest finalized snapshot.
@@ -405,6 +408,7 @@ class SettlementService:
             'repayments':repayments,'anamat_balance':str(cash(dec(accumulated)+anamat_collected-distribution)),
             'recovery':recovery,'outstanding_total':recovery['total_outstanding'],
             'term_deduction_limits':proposed,'term_advance_override_allowed':advance_allowed,
+            **({'term_default_advance_due':str(worksheet_default_due)} if worksheet else {}),
             'rate_difference_recovered':str(recovered('rate_difference')),
             'opening_carry_forward':str(opening_carry),
             **additional,

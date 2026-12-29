@@ -1,7 +1,6 @@
 """Configurable settlement rules remain isolated from milk and finalized receipts."""
 from datetime import date
 from decimal import Decimal as D
-from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
@@ -11,14 +10,14 @@ from app.services.bill_presentation import farmer_bill, bill_breakdown
 from app.routes import business_rules as rules
 from app.routes.experience import bill_preview, finalize_billing, FinalizeBillingIn
 from app.models import (Dairy, Customer, CustomerBill, DairyRuleVersion, DairyRuleAccountEvent,
-                        BillingPeriod, V3MilkValuation, V3Notification, AnamatEntry)
+                        BillingPeriod, V3MilkValuation, V3Notification, AnamatEntry, User, PlatformAdministrator)
 from test_v381_billing_v3_reconciliation import fx, v3
 
 START=date(2026,12,21); TODAY=date(2026,12,24); END=date(2026,12,31)
 
 @pytest.fixture
 def clock(monkeypatch):
-    now=[TODAY]
+    now=[date(2026,12,20)]  # Prepare rules before the next billing term opens.
     monkeypatch.setattr('app.services.platform_remittance.india_today',lambda:now[0])
     return now
 
@@ -27,13 +26,24 @@ def spec(kind,amount,**kw):
                     operator=kw.pop('operator','RATIO' if kind=='QUANTITY' else 'PER_LITRE'),
                     amount=D(amount),**kw)
 
-def add(db,ctx,spec,day=START,key=None,approve=True):
-    draft=rules.owner_draft(rules.Draft(rule_key=key,effective_from=day,definition=spec),ctx,db)
-    if approve:
-        out=rules.owner_preview(rules.Preview(version_ids=[draft['id']]),ctx,db)
-        rules.activate(draft['id'],rules.Approval(digest=out['activation_digests'][str(draft['id'])]),ctx,db)
-    return draft
+def admin(db):
+    user=db.query(User).filter_by(email='policy-admin@test.invalid').first()
+    if user is None:
+        user=User(name='Policy admin',email='policy-admin@test.invalid',password_hash='x')
+        db.add(user);db.flush()
+        db.add(PlatformAdministrator(user_id=user.id));db.flush()
+    return user
 
+def approve_rule(db,ctx,rule_id,digest):
+    return rules.admin_activate(rule_id,ctx.dairy.id,
+        rules.Approval(digest=digest,approval_note='Owner approved preview'),admin(db),db)
+
+def add(db,ctx,spec,day=START,key=None,approve=True):
+    draft=rules.admin_draft(ctx.dairy.id,rules.Draft(rule_key=key,effective_from=day,definition=spec),admin(db),db)
+    if approve:
+        out=rules.admin_preview(ctx.dairy.id,rules.Preview(version_ids=[draft['id']]),admin(db),db)
+        approve_rule(db,ctx,draft['id'],out['activation_digests'][str(draft['id'])])
+    return draft
 def sample():
     return [dict(date=str(START),session='morning',milk_type='cow',litres='100',fat='3.5',snf='8.5',rate='42',amount='4200')]
 
@@ -68,12 +78,12 @@ def test_cap_carry_fixed_once_and_debt():
     r2=allocate(100,{}, {'recovery':r},[],None,date(2027,1,10))
     assert D(r2['total_recovered'])==51
 
-def test_sample_preview_selected_rules_and_owner_approval(fx,clock):
+def test_sample_preview_selected_rules_and_admin_activation(fx,clock):
     db,ctx,f=fx
     q=add(db,ctx,spec('QUANTITY','1',name='लिटर घट'),approve=False)
     a=add(db,ctx,spec('ANAMAT','2',basis='BILLABLE',name='बचत'),approve=False)
     r=add(db,ctx,spec('RATE','1.5',payout='DEFERRED',name='बक्षीस'),approve=False)
-    p=rules.owner_preview(rules.Preview(version_ids=[q['id'],a['id'],r['id']]),ctx,db)
+    p=rules.admin_preview(ctx.dairy.id,rules.Preview(version_ids=[q['id'],a['id'],r['id']]),admin(db),db)
     assert len(p['bill']['milk_lines'])==20
     assert D(p['original_amount'])==4200 and D(p['bill']['billable_litres'])==99
     assert D(p['bill']['payable'])==3960 and D(p['owner_reserve'])==150
@@ -81,9 +91,12 @@ def test_sample_preview_selected_rules_and_owner_approval(fx,clock):
     assert D(p['bill']['bill_breakdown']['net_difference'])==0
     assert db.query(CustomerBill).count()==db.query(V3Notification).count()==db.query(DairyRuleAccountEvent).count()==0
     assert db.query(DairyRuleVersion).filter_by(status='ACTIVE').count()==0
-    rules.activate(q['id'],rules.Approval(digest=p['activation_digests'][str(q['id'])]),ctx,db)
+    with pytest.raises(HTTPException) as denied:
+        rules.activate(q['id'],rules.Approval(digest=p['activation_digests'][str(q['id'])]),ctx,db)
+    assert denied.value.status_code==403
+    approve_rule(db,ctx,q['id'],p['activation_digests'][str(q['id'])])
     with pytest.raises(HTTPException) as exc:
-        rules.activate(a['id'],rules.Approval(digest=p['activation_digests'][str(a['id'])]),ctx,db)
+        approve_rule(db,ctx,a['id'],p['activation_digests'][str(a['id'])])
     assert exc.value.status_code==409
 
 def test_finalization_preserves_valuations_and_frozen_bill(fx,clock):
@@ -107,7 +120,7 @@ def test_finalization_preserves_valuations_and_frozen_bill(fx,clock):
     assert finalize_billing(FinalizeBillingIn(start=START,end=END),ctx,db)['already_finalized']
     assert db.query(DairyRuleAccountEvent).count()==3
     frozen=bill.snapshot.copy()
-    next_day=date(2027,1,1);clock[0]=next_day
+    next_day=date(2027,1,1)  # Schedule before January begins.
     add(db,ctx,spec('DEDUCTION','3'),day=next_day,key=fee['rule_key'])
     db.refresh(bill);assert bill.snapshot==frozen
 
@@ -115,23 +128,30 @@ def test_scope_and_support(fx,clock):
     db,ctx,f=fx
     other=Dairy(name='other',dairy_code='other');db.add(other);db.flush()
     alien=Customer(dairy_id=other.id,code='1',name='Other');db.add(alien);db.commit()
-    with pytest.raises(HTTPException):
-        rules.owner_draft(rules.Draft(effective_from=START,definition=spec('DEDUCTION','1',farmer_ids=[alien.id])),ctx,db)
-    assert rules.admin_config(ctx.dairy.id,SimpleNamespace(id=ctx.user.id),db)['farmers'][0]['name']==f.code
-    rules.grant(rules.Grant(days=7),ctx,db)
-    assert rules.admin_config(ctx.dairy.id,SimpleNamespace(id=ctx.user.id),db)['farmers'][0]['name']==f.code
-    rules.grant(rules.Grant(days=0),ctx,db)
-    assert rules.admin_config(ctx.dairy.id,SimpleNamespace(id=ctx.user.id),db)['farmers'][0]['name']==f.code
+    body=rules.Draft(effective_from=START,definition=spec('DEDUCTION','1',farmer_ids=[alien.id]))
+    with pytest.raises(HTTPException) as denied:
+        rules.owner_draft(body,ctx,db)
+    assert denied.value.status_code==403
+    with pytest.raises(HTTPException) as cross_tenant:
+        rules.admin_draft(ctx.dairy.id,body,admin(db),db)
+    assert cross_tenant.value.status_code==404
+    assert rules.admin_config(ctx.dairy.id,admin(db),db)['farmers'][0]['name']==f.code
+    for days in (7,0):
+        with pytest.raises(HTTPException) as denied:
+            rules.grant(rules.Grant(days=days),ctx,db)
+        assert denied.value.status_code==403
+    assert db.query(DairyRuleVersion).count()==0
 
 def test_group_payout_farmer_override_and_date(fx,clock):
     db,ctx,a=fx
     b=Customer(dairy_id=ctx.dairy.id,code='4',name='Immediate',payout_method='CASH')
     db.add(b);db.flush()
-    g=rules.group_create(rules.Group(name='गाय २'),ctx,db)
-    rules.assign(rules.Assignment(farmer_ids=[b.id],group_id=g['id'],effective_from=START),ctx,db)
+    g=rules.admin_group_create(ctx.dairy.id,rules.Group(name='गाय २'),admin(db),db)
+    rules.admin_assign(ctx.dairy.id,rules.Assignment(farmer_ids=[b.id],group_id=g['id'],effective_from=START),admin(db),db)
     rule=add(db,ctx,spec('RATE','1.5',payout='DEFERRED',group_modes={g['id']:'IMMEDIATE'}))
     sample=rules.owner_preview(rules.Preview(version_ids=[rule['id']],farmer_id=b.id),ctx,db)
     assert D(sample['bill']['milk_amount'])==4350 and D(sample['owner_reserve'])==0
+    clock[0]=TODAY
     rules.save_override(a.id,rules.Override(rule_key=rule['rule_key'],effective_from=TODAY,mode='OVERRIDE',amount=D(2),payout='IMMEDIATE'),ctx,db)
     for day in (START,TODAY):
         v3(db,ctx,a,day=day,litres='10')
@@ -170,10 +190,17 @@ def test_configured_anamat_exemption_and_draft_discard(fx,clock):
     db.add(FarmerAnamatRule(dairy_id=ctx.dairy.id,farmer_id=f.id,effective_from=START,per_litre=D(2)))
     db.commit()
     a=add(db,ctx,spec('ANAMAT','3'))
+    clock[0]=TODAY
     rules.save_override(f.id,rules.Override(rule_key=a['rule_key'],mode='EXEMPT',effective_from=START),ctx,db)
     v3(db,ctx,f,day=START,litres='10');db.commit()
     assert D(bill_preview(ctx,START,TODAY,db)['bills'][0]['anamat_amount'])==0
-    draft=add(db,ctx,spec('DEDUCTION','10',operator='FIXED'),approve=False)
-    rules.discard(draft['id'],ctx,db)
+    with pytest.raises(HTTPException) as backdate:
+        add(db,ctx,spec('DEDUCTION','10',operator='FIXED'),approve=False)
+    assert backdate.value.status_code==422
+    draft=add(db,ctx,spec('DEDUCTION','10',operator='FIXED'),day=date(2027,1,1),approve=False)
+    with pytest.raises(HTTPException) as denied:
+        rules.discard(draft['id'],ctx,db)
+    assert denied.value.status_code==403
+    rules.admin_discard(draft['id'],ctx.dairy.id,admin(db),db)
     assert next(r for r in rules.owner_config(ctx,db)['rules'] if r['id']==draft['id'])['status']=='DISCARDED'
     with pytest.raises(HTTPException):rules.owner_preview(rules.Preview(version_ids=[draft['id']]),ctx,db)

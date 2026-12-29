@@ -27,6 +27,17 @@ def read_limits(db, did, start):
     return limits, revision
 
 
+def default_advance_due(planned, prior):
+    old = {}
+    for lot in previous_lots(prior):
+        if lot['category'] == 'advance_principal':
+            key = lot['advance_id']
+            old[key] = old.get(key, ZERO) + cash(lot['amount'])
+    return sum(old.values(), ZERO) + sum((min(cash(row['installment']),
+        max(ZERO, cash(row['opening_principal']) - old.get(row['advance_id'], ZERO)))
+        for row in planned), ZERO)
+
+
 def boost_installments(planned, prior, target):
     """Make larger one-term requests collectible without duplicating overdue principal."""
     old = {}
@@ -65,7 +76,13 @@ def project(bill, customer):
     adv = recovery['advance_principal']
     limit = bill['term_deduction_limits']
     return dict(has_activity=bill['has_activity'],customer_id=customer.id, code=customer.code, name=customer.name,
-        center_name=bill['center_name'], feed_old=feed['old_due'],feed_new=feed['new_due'],
+        center_name=bill['center_name'], feed_due=str(cash(feed['old_due'])+cash(feed['new_due'])),
+        projection={'available':str(cash(bill['total_earnings'])-cash(bill['bakshis_withheld'])),
+            'priority':bill['recovery']['priority'],
+            'dues':{k:str(cash(v['old_due'])+cash(v['new_due'])) for k,v in recovery.items()},
+            'advance_default':bill['term_default_advance_due'],
+            'advance_boost':bill['term_advance_override_allowed']},
+        feed_old=feed['old_due'],feed_new=feed['new_due'],
         feed_recovered=feed['recovered'],feed_remaining=feed['outstanding'],
         advance_open=bill['advance_outstanding_before'],advance_recovered=adv['recovered'],
         advance_remaining=bill['advance_outstanding_after'],
@@ -99,6 +116,7 @@ def preview(db,did,start,end,changes=None,revision=None,save=False,uid=None):
         if ids != set(updates):
             raise HTTPException(404,'Farmer not found in this dairy')
     svc=SettlementService(db,did)
+    svc._worksheet_projection=True
     svc._deduction_limits[start]=current
     svc._deduction_proposals=updates
     out=svc.term_preview(start,end,isolate_issues=True,project=project)
@@ -119,8 +137,8 @@ def preview(db,did,start,end,changes=None,revision=None,save=False,uid=None):
         db.flush()
         version=event.id
         db.commit()
-    keys=('feed_old','feed_new','feed_recovered','feed_remaining','advance_open',
+    keys=('litres','gross','feed_due','feed_old','feed_new','feed_recovered','feed_remaining','advance_open',
           'advance_recovered','advance_remaining','anamat','interest','payable')
     return {'start':str(start),'end':str(end),'revision':version,'rows':items,
-            'totals':{k:str(sum((cash(r[k]) for r in items),ZERO)) for k in keys},
+            'totals':{k:str(sum((Decimal(str(r[k])) if k=='litres' else cash(r[k]) for r in items),ZERO)) for k in keys},
             'issues':out['settlement_issues'],'partial':out['totals_partial']}

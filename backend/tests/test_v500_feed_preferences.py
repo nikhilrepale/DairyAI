@@ -5,10 +5,10 @@ from app.routes.feed_inventory import create_feed_sale, list_products
 from app.routes.centers import collector_feed_products
 from app.services.feed_preferences import recent_product_counts
 from app.schemas import FeedSaleIn
-from test_v487_feed_register import FeedRegisterTest
+from test_v487_feed_register import FeedRegisterFixture
 
 
-class TestV500FeedPreferences(FeedRegisterTest):
+class TestV500FeedPreferences(FeedRegisterFixture):
     def test_rank_excludes_voided_old_and_other_dairy(self):
         db = self.db
         db.add(FeedProduct(id=2, dairy_id=1, product_code='B', product_name='Second',
@@ -20,9 +20,9 @@ class TestV500FeedPreferences(FeedRegisterTest):
                 idempotency_key=key, items=[dict(product_id=pid,quantity='1')]), self.owner, db)
         sell('v500-rank-1',1)
         sell('v500-rank-2',2)
-        sell('v500-rank-3',2)
+        sell('v500-rank-3',2,self.day-timedelta(days=1))
         old=sell('v500-rank-old',1,self.day-timedelta(days=100))
-        deleted=sell('v500-rank-void',1)
+        deleted=sell('v500-rank-void',1,self.day-timedelta(days=2))
         from datetime import datetime, timezone
         db.get(FeedSale, deleted['sale']['id']).voided_at=datetime.now(timezone.utc)
         db.commit()

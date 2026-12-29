@@ -8,7 +8,7 @@ from app.models import Customer, DairyRuleOverride, CustomerBill, V3Notification
 from app.routes import business_rules as rules
 from app.routes.centers import owner_create_farmer, OwnerFarmerCreate, update_complete_farmer, OwnerFarmerCompleteEdit
 from app.routes.experience import bill_preview
-from test_v488_business_rules import fx, clock, add, spec, START, TODAY, END, v3
+from test_v488_business_rules import fx, clock, add, approve_rule, spec, START, TODAY, END, v3
 
 
 def test_owner_type_selection_preview_and_real_bill(fx,clock):
@@ -21,7 +21,8 @@ def test_owner_type_selection_preview_and_real_bill(fx,clock):
     preview=rules.owner_preview(rules.Preview(version_ids=[r['id']],variant_keys={r['rule_key']:'later'}),ctx,db)
     assert D(preview['bill']['milk_amount'])==4200 and D(preview['owner_reserve'])==150
     assert db.query(CustomerBill).count()==db.query(V3Notification).count()==0
-    rules.activate(r['id'],rules.Approval(digest=preview['activation_digests'][str(r['id'])]),ctx,db)
+    approve_rule(db,ctx,r['id'],preview['activation_digests'][str(r['id'])])
+    clock[0]=TODAY
     change=lambda key:rules.Override(rule_key=r['rule_key'],mode='OVERRIDE',variant_key=key,effective_from=START)
     rules.bulk_types(rules.BulkType(farmer_ids=[a.id],change=change('now')),ctx,db)
     rules.save_farmer_rules(b.id,rules.FarmerChanges(changes=[change('later')]),ctx,db)
@@ -31,7 +32,9 @@ def test_owner_type_selection_preview_and_real_bill(fx,clock):
     assert D(bills[a.id]['milk_lines'][0]['rate'])==D('42.5')
     assert D(bills[b.id]['milk_lines'][0]['rate'])==41
     assert D(bills[b.id]['custom_rule_deferred'][0]['amount'])==150
-    assert rules.save_workspace(rules.UISettings(basic=['anamat'],mobile=[r['rule_key'],'anamat']),ctx,db)['mobile']==[r['rule_key'],'anamat']
+    with pytest.raises(HTTPException) as denied:
+        rules.save_workspace(rules.UISettings(basic=['anamat'],mobile=[r['rule_key'],'anamat']),ctx,db)
+    assert denied.value.status_code==403
     again={x['customer_id']:x for x in bill_preview(ctx,START,TODAY,db)['bills']}
     assert [bills[f.id]['payable'] for f in (a,b)]==[again[f.id]['payable'] for f in (a,b)]
     with pytest.raises(HTTPException):rules.save_farmer_rules(a.id,rules.FarmerChanges(changes=[change('not-a-type')]),ctx,db)
@@ -42,6 +45,7 @@ def test_farmer_create_and_edit_save_types_together(fx,clock):
     db,ctx,_=fx
     ctx.membership=SimpleNamespace(role='OWNER')
     r=add(db,ctx,spec('QUANTITY','1',assignment_required=True))
+    clock[0]=TODAY
     change=rules.Override(rule_key=r['rule_key'],mode='OVERRIDE',effective_from=START,amount=D(2),base_litres=D(50))
     body=OwnerFarmerCreate(name='New farmer',milk_category='COW1',bachat_per_litre=D(0),payout_method='CASH',rule_changes=[change])
     result=owner_create_farmer(body,ctx,db)

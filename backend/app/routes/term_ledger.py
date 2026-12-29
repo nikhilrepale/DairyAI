@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
 from ..models import (
-    BillingPeriod, Customer, Dairy, DairyBroadcast, DairyBroadcastRecipient,
+    AuditLog, BillingPeriod, Customer, Dairy, DairyBroadcast, DairyBroadcastRecipient,
     FeedProduct, FeedSale, FeedSaleItem, LedgerEntry, MilkRateChart, StockMovement,
     ScanBatch, ScanRow,
     V3MilkCollection, V3MilkQualityTest, V3MilkValuation,
@@ -538,10 +538,13 @@ class FeedCorrection(BaseModel):
 @router.put('/feed/{sale_id}/items/{item_id}')
 def correct_feed(sale_id: int, item_id: int, body: FeedCorrection,
                  ctx: OwnerManagerDep, db: Session = Depends(get_db)):
+    from ..services.feed_inventory import lock_feed_writes
+    lock_feed_writes(db,ctx.dairy.id)
     sale = db.query(FeedSale).filter_by(
         id=sale_id, dairy_id=ctx.dairy.id).with_for_update().first()
     if not sale:
         raise HTTPException(404, 'Feed sale not found')
+    _assert_no_pending_feed_correction(db,ctx.dairy.id,sale.id)
     _must_be_editable(db, ctx.dairy.id, sale.sale_date)
     if sale.voided_at is not None:
         raise HTTPException(409, 'This sale was voided; its accounting effects are reversed')
@@ -682,16 +685,22 @@ def _feed_summary(sale, items, products):
 @router.put('/feed/{sale_id}/items/{item_id}/revise')
 def revise_feed_sale(sale_id: int, item_id: int, body: FeedReassignIn,
                      ctx: OwnerDep, db: Session = Depends(get_db)):
+    return _revise_feed_sale(sale_id,item_id,body,ctx,db)
+
+
+def _revise_feed_sale(sale_id,item_id,body,ctx,db,*,commit=True,notify_changes=True,lock=True,preserve_price=False):
     """Correct the selected line and optionally transfer the entire receipt.
 
     Precondition fields prevent stale changes. Selling price is **never** taken
     from the request: it is read under lock from the registered feed product.
     """
     from ..services.feed_inventory import lock_feed_writes, duplicate_feed_sale
-    lock_feed_writes(db, ctx.dairy.id)
+    if lock:
+        lock_feed_writes(db, ctx.dairy.id)
     sale = db.query(FeedSale).filter_by(id=sale_id, dairy_id=ctx.dairy.id).with_for_update().first()
     if sale is None:
         raise HTTPException(404, 'Feed sale not found')
+    _assert_no_pending_feed_correction(db,ctx.dairy.id,sale.id)
     _must_be_editable(db, ctx.dairy.id, sale.sale_date)
     if sale.voided_at is not None:
         raise HTTPException(409, 'This feed sale has already been voided')
@@ -733,7 +742,7 @@ def revise_feed_sale(sale_id: int, item_id: int, body: FeedReassignIn,
                                             sale.sale_date, changed_keys, exclude_sale=sale.id):
         raise HTTPException(409, 'खाद्य आधीच नोंदले आहे')
     _assert_journal_consistent(db, ctx.dairy.id, sale)
-    new_price = _money(new_product.selling_price)
+    new_price = _money(item.selling_price if preserve_price and item.product_id==body.product_id else new_product.selling_price)
     new_total = _money(body.quantity * new_price)
     old_total = _money(sale.total_amount)
     next_total = _money(old_total - item.line_total + new_total)
@@ -793,7 +802,7 @@ def revise_feed_sale(sale_id: int, item_id: int, body: FeedReassignIn,
         FeedProduct.id.in_([x.product_id for x in all_items])).all()}
     details = _feed_summary(sale, all_items, all_products)
     reason = body.reason.strip()
-    if sale.notice_state == 'SENT':
+    if sale.notice_state == 'SENT' and notify_changes:
         if old_farmer.id != new_farmer.id:
             _feed_notice(db, ctx, old_farmer.id, sale.id,
                 f'पशुखाद्य विक्री #{sale.id} दुरुस्ती | दिनांक {sale.sale_date}. '
@@ -814,20 +823,172 @@ def revise_feed_sale(sale_id: int, item_id: int, body: FeedReassignIn,
                  'after': {'farmer_id': new_farmer.id, 'product_id': new_product.id,
                            'quantity': str(item.quantity), 'price': str(item.selling_price),
                            'line_total': str(item.line_total), 'sale_total': str(next_total)},
-                 'reason': reason, 'notified_farmers': sorted({old_farmer.id, new_farmer.id}) if sale.notice_state=='SENT' else []})
-    db.commit()
-    return {'changed': True, 'farmer_notified': sale.notice_state=='SENT',
+                 'reason': reason, 'notified_farmers': sorted({old_farmer.id, new_farmer.id}) if sale.notice_state=='SENT' and notify_changes else []})
+    if commit:
+        db.commit()
+    return {'changed': True, 'farmer_notified': sale.notice_state=='SENT' and notify_changes,
             'affected_farmer_ids': sorted({old_farmer.id, new_farmer.id}),
             'row': _feed_row(sale, item, new_farmer, new_product, True)}
+
+
+# One transaction for the entire sheet; correction messages are durable, but
+# remain unsent until the owner explicitly presses Send all.
+V529_PENDING = 'term_feed_correction_pending_v529'
+V529_SENT = 'term_feed_correction_sent_v529'
+V529_BATCH = 'term_feed_bulk_v529'
+
+
+class FeedBatchLine(FeedReassignIn):
+    sale_id: int = Field(gt=0)
+    item_id: int = Field(gt=0)
+    reason: str = 'Bulk history correction'
+
+
+class FeedBatchIn(BaseModel):
+    request_id: str = Field(min_length=16,max_length=100)
+    changes: list[FeedBatchLine] = Field(min_length=1,max_length=500)
+
+
+class FeedCorrectionSendIn(BaseModel):
+    event_ids: list[int] = Field(min_length=1,max_length=500)
+
+
+def _pending_feed_corrections(db,did,sale_id=None):
+    sent = db.query(AuditLog.entity_id).filter_by(dairy_id=did, action=V529_SENT)
+    # entity_id is a string; pending event IDs are integer primary keys.
+    from sqlalchemy import cast, String
+    query = db.query(AuditLog).filter_by(dairy_id=did, action=V529_PENDING).filter(
+        ~cast(AuditLog.id,String).in_(sent))
+    if sale_id is not None:
+        query=query.filter_by(entity_id=str(sale_id))
+    return query.order_by(AuditLog.id).all()
+
+
+def _assert_no_pending_feed_correction(db,did,sale_id):
+    if _pending_feed_corrections(db,did,sale_id):
+        raise HTTPException(409,'Send the saved correction messages before editing this receipt again')
+
+
+def _correction_result(events):
+    return {'event_ids':[e.id for e in events],'sale_ids':list(dict.fromkeys(int(e.entity_id) for e in events)),
+        'farmer_count':len({n['farmer_id'] for e in events for n in e.details['notices']}),
+        'message_count':sum(len(e.details['notices']) for e in events)}
+
+
+@router.get('/feed/correction-messages')
+def pending_feed_corrections(ctx: OwnerDep,db: Session=Depends(get_db)):
+    return _correction_result(_pending_feed_corrections(db,ctx.dairy.id))
+
+
+@router.post('/feed/revise-batch')
+def revise_feed_batch(body: FeedBatchIn,ctx: OwnerDep,db: Session=Depends(get_db)):
+    from ..services.feed_inventory import lock_feed_writes
+    from hashlib import sha256
+    import json
+    did=ctx.dairy.id
+    fingerprint=sha256(json.dumps([x.model_dump(mode='json') for x in body.changes],
+        sort_keys=True).encode()).hexdigest()
+    try:
+        lock_feed_writes(db,did)
+        existing=db.query(AuditLog).filter_by(dairy_id=did,action=V529_BATCH,entity_id=body.request_id).first()
+        if existing:
+            if existing.details['fingerprint']!=fingerprint:
+                raise HTTPException(409,'Request already used with different changes')
+            result=existing.details['result']
+            pending=[e for e in _pending_feed_corrections(db,did) if e.id in result['event_ids']]
+            result={**result,**_correction_result(pending)}
+            db.rollback()
+            return result
+        groups={}
+        seen=set()
+        # Validate all original preconditions before any line is changed.
+        for line in body.changes:
+            if line.item_id in seen:
+                raise HTTPException(422,'Duplicate row in correction sheet')
+            seen.add(line.item_id)
+            sale=db.query(FeedSale).filter_by(id=line.sale_id,dairy_id=did).with_for_update().first()
+            item=db.query(FeedSaleItem).filter_by(id=line.item_id,sale_id=line.sale_id,dairy_id=did).first()
+            if not sale or not item:
+                raise HTTPException(404,'Sale line not found')
+            _assert_no_pending_feed_correction(db,did,sale.id)
+            _must_be_editable(db,did,sale.sale_date)
+            if sale.voided_at or sale.payment_mode!='BILL':
+                raise HTTPException(409,'Paid or voided receipts must use the original receipt workflow')
+            if (sale.customer_id!=line.expected_farmer_id or sale.total_amount!=line.expected_sale_total
+                or item.product_id!=line.expected_product_id or item.quantity!=line.expected_quantity
+                or item.selling_price!=line.expected_price):
+                raise HTTPException(409,'Sale changed elsewhere; reload before saving')
+            group=groups.setdefault(sale.id,{'sale':sale,'old_farmer':sale.customer_id,
+                'old_total':sale.total_amount,'target':line.farmer_id,'lines':[]})
+            if group['target']!=line.farmer_id:
+                raise HTTPException(422,'All lines of one receipt must belong to the same farmer')
+            group['lines'].append(line)
+        changed=0
+        events=[]
+        for group in groups.values():
+            sale=group['sale']
+            group_changed=False
+            for line in group['lines']:
+                updated=line.model_copy(update={'expected_farmer_id':sale.customer_id,
+                    'expected_sale_total':sale.total_amount})
+                result=_revise_feed_sale(sale.id,line.item_id,updated,ctx,db,
+                    commit=False,notify_changes=False,lock=False,preserve_price=True)
+                if result['changed']:
+                    changed+=1
+                    group_changed=True
+            if group_changed and sale.notice_state=='SENT':
+                items=db.query(FeedSaleItem).filter_by(dairy_id=did,sale_id=sale.id).order_by(FeedSaleItem.id).all()
+                products={p.id:p for p in db.query(FeedProduct).filter(FeedProduct.dairy_id==did,
+                    FeedProduct.id.in_([i.product_id for i in items])).all()}
+                notices=[]
+                if group['old_farmer']!=sale.customer_id:
+                    notices.append({'farmer_id':group['old_farmer'],
+                        'message':f'पशुखाद्य विक्री #{sale.id} · {sale.sale_date} दुरुस्ती. चुकीची विक्री रद्द; ₹{group["old_total"]} खात्यात जमा.'})
+                notices.append({'farmer_id':sale.customer_id,'message':
+                    f'पशुखाद्य विक्री #{sale.id} · {sale.sale_date} दुरुस्ती. एकूण देय ₹{sale.total_amount}. {_feed_summary(sale,items,products)}'})
+                event=record_audit(db,did,ctx.user.id,V529_PENDING,'feed_sale',sale.id,{'notices':notices})
+                db.flush()
+                events.append(event)
+        result={'changed':changed,**_correction_result(events)}
+        record_audit(db,did,ctx.user.id,V529_BATCH,'feed_bulk',body.request_id,
+            {'fingerprint':fingerprint,'result':result})
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.post('/feed/correction-messages/send')
+def send_feed_corrections(body: FeedCorrectionSendIn,ctx: OwnerDep,db: Session=Depends(get_db)):
+    from ..services.feed_inventory import lock_feed_writes
+    did=ctx.dairy.id
+    try:
+        lock_feed_writes(db,did)
+        wanted=set(body.event_ids)
+        events=[e for e in _pending_feed_corrections(db,did) if e.id in wanted]
+        for event in events:
+            for notice in event.details['notices']:
+                _feed_notice(db,ctx,notice['farmer_id'],int(event.entity_id),notice['message'])
+            record_audit(db,did,ctx.user.id,V529_SENT,'feed_correction',event.id,{})
+        result=_correction_result(events)
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        raise
 
 
 @router.post('/feed/{sale_id}/void')
 def void_feed_sale(sale_id: int, body: FeedVoidIn, ctx: OwnerDep,
                    db: Session = Depends(get_db)):
     """Void *the whole receipt*, preserving it for audit/reporting and restoring stock."""
+    from ..services.feed_inventory import lock_feed_writes
+    lock_feed_writes(db,ctx.dairy.id)
     sale = db.query(FeedSale).filter_by(id=sale_id, dairy_id=ctx.dairy.id).with_for_update().first()
     if sale is None:
         raise HTTPException(404, 'Feed sale not found')
+    _assert_no_pending_feed_correction(db,ctx.dairy.id,sale.id)
     _must_be_editable(db, ctx.dairy.id, sale.sale_date)
     if sale.voided_at is not None:
         raise HTTPException(409, 'Sale has already been voided')
