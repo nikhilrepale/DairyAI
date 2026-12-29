@@ -18,7 +18,7 @@ def route(r):
         return r.fulfill(path=str(f)) if f.is_file() else r.fulfill(status=404,body='missing')
     data={}
     if path=='/api/v3/me':data={'role':'COLLECTOR','user_id':2,'dairy_id':1}
-    elif path.endswith('/version'):data={'release':'536','pwa_release':'536','schema_ready':True}
+    elif path.endswith('/version'):data={'release':'537','pwa_release':'537','schema_ready':True}
     elif path.endswith('/offline/bootstrap'):data={'dairy_id':1,'user_id':2,'center':{'id':1,'name':'Main'},'farmers':FARMERS,'next_cursor':None}
     elif path.endswith('/collector/register'):
         rows=[]

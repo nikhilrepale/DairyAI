@@ -11,7 +11,7 @@ DAY='2026-12-29'
 ROWS=[dict(id=1,item_id=1,sale_id=1,farmer_id=12,code='1',name='सरिता पाटील',center_id=1,date=DAY,product='हिरा',product_id=2,quantity='1',price='1680.00',line_total='1680.00',payment_mode='BILL',line_received_amount='0',line_bill_amount='1680',received_amount='0',bill_amount='1680',unit='BAG',editable=True,notice_state='SENT'),dict(id=2,item_id=2,sale_id=2,farmer_id=13,code='5',name='गणेश जाधव',center_id=1,date=DAY,product='Kandi',product_id=1,quantity='1',price='1220.00',line_total='1220.00',payment_mode='CASH',line_received_amount='500',line_bill_amount='720',received_amount='500',bill_amount='720',unit='BAG',editable=True,notice_state='SENT')]
 def route(r):
  path=urlsplit(r.request.url).path
- if path.endswith('/version'):return r.fulfill(json={'release':'536','pwa_release':'536','schema_ready':True})
+ if path.endswith('/version'):return r.fulfill(json={'release':'537','pwa_release':'537','schema_ready':True})
  if path=='/api/customers':return r.fulfill(json=FARMERS)
  if path=='/api/feed/products':return r.fulfill(json=PRODUCTS)
  if path=='/api/feed/dealers':return r.fulfill(json=[dict(id=1,name='समृद्धी ट्रेडर्स'),dict(id=2,name='पाटील ट्रेडर्स')])

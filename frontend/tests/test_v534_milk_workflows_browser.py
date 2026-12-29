@@ -26,7 +26,7 @@ class MilkAPI:
         query = parse_qs(urlsplit(req.url).query)
         method = req.method
         if path.endswith("/version"):
-            data = {"release": "536", "pwa_release": "536", "schema_ready": True}
+            data = {"release": "537", "pwa_release": "537", "schema_ready": True}
         elif path.endswith("/workflow/manual/batch") and method == "POST":
             results = []
             for body in req.post_data_json["entries"]:

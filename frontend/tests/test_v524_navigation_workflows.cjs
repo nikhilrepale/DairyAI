@@ -14,7 +14,7 @@ for(const width of [390,1440])test('advance '+width+'px: card navigation, fixed 
   w.eval(register);
   Object.assign(w,{$,$$,t:(m,e)=>e,clean:String,money:n=>'₹'+Number(n).toFixed(2),value:id=>$('#'+id)?.value||'',dairyDay:()=>DAY,ownerOfflineScope:()=> 'T1',state:{page:'advances',customers:[{id:1,code:'7',center_id:2,name:'Farmer 7',active:true}],centers:[{id:2,name:'Centre'}]},
    termFor:()=>({start:'2026-12-21',end:'2026-12-31'}),compactTermLabel:()=> '21–31 December',loadFinancialFarmers:async()=>{},centerLabel:()=> 'Centre',qs:o=>new URLSearchParams(o).toString(),
-   input:(id,label,value,type,attrs='')=>'<label>'+label+'<input id="'+id+'" type="'+type+'" value="'+value+'" '+attrs+'></label>',select:()=>'',loading:()=>'',dairyNavIcon:n=>'<svg data-icon="'+n+'"></svg>',v524FilterIcon:n=>'<svg data-icon="'+n+'"></svg>',
+   input:(id,label,value,type,attrs='')=>'<label>'+label+'<input id="'+id+'" type="'+type+'" value="'+value+'" '+attrs+'></label>',select:()=>'',loading:()=>'',empty:()=>'<p>No records</p>',dairyNavIcon:n=>'<svg data-icon="'+n+'"></svg>',v524FilterIcon:n=>'<svg data-icon="'+n+'"></svg>',
    v520CardKeys(){},v486TodayCount(){},v500CorrectAdvance(){},toast(){},confirm:()=>true,run:fn=>fn(),go:()=>w.advancesPage(),milkRequestId:()=> 'fixed-id',api:async path=>path.includes('/quote?')?(quotes++,{outstanding:500,interest:{rate:5,basis:'ANNUAL'}}):{outstanding:500,rows:[]},post:async(path,body)=>{submitted.push({path,body});},DairyAIEntryKeys:{bind(_form,opts){keys=opts;}}});
   w.eval(take('let v532Editor=null;','async function customersPage()')+take('const v532AdvanceState=','function v500CorrectAdvance(')+';window._advance=v500Advance;');
   await w.advancesPage();
@@ -34,6 +34,6 @@ for(const width of [390,1440])test('advance '+width+'px: card navigation, fixed 
   $('#v500AdvanceAmount').value='50';$('#v500AdvanceAmount').dispatchEvent(new w.Event('input',{bubbles:true}));
   keys.save();await tick();assert.match(submitted[1].path,/\/repay$/);assert.equal(submitted[1].body.paid_on,DAY);
   w._advance.tab='hub';await w.advancesPage();$('[data-advance-tab="history"]').click();await tick();
-  assert.deepEqual($$('[data-v532-mode]').map(b=>b.dataset.v532Mode),['farmer','term']);assert.ok($('.v532-sheet'));assert.ok($('#v532Register'));assert.equal($$('[data-new-advance]').length,0);
+  assert.deepEqual($$('[data-v532-mode]').map(b=>b.dataset.v532Mode),['farmer','term']);assert.ok($('.v532-sheet'));assert.equal($('#v532Register'),null);assert.equal($$('[data-new-advance]').length,0);
  }finally{dom.window.close();}
 });

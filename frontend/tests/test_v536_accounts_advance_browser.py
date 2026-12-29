@@ -12,13 +12,13 @@ from test_v514_home_browser import FARMERS
 REF='v516batch-demo'
 SETTINGS=dict(allowed=['installment_total','annual_interest_rate'],expected='a'*64,values=dict(installment_total='1000',annual_interest_rate='5'),interest_rate='5',interest_basis='ANNUAL')
 IDENT=dict(customer_id=12,code='12',name='दिलीप रेपाळे',center_name='निंभेरे',center_id=1,active=True,settings=SETTINGS)
-ADV=dict(**IDENT,start='2026-12-21',end='2026-12-31',opening='11000',issued='0',cash_repaid='1000',bill_repaid='0',actual_due=None,actual_interest=None,balance='10000',projected_due='1000',projected_repaid='1000',projected_interest='45.5',projected_balance='9000',status='ESTIMATE',reconciled=True)
+ADV=dict(**IDENT,start='2026-12-21',end='2026-12-31',opening='6000',issued='5000',cash_repaid='1000',bill_repaid='0',actual_due=None,actual_interest=None,balance='10000',projected_due='1000',projected_repaid='1000',projected_interest='45.5',projected_balance='9000',status='ESTIMATE',reconciled=True)
 DEALER=dict(id=1,name='Demo Traders',purchases='32000',paid='20000',balance='12000',opening_balance='0',opening_date=None)
 RECEIPT=dict(receipt=REF,dealer_id=1,dealer_name='Demo Traders',purchase_date=DAY,count=2,total='32000',paid='20000',due='12000',credit='0',items=[dict(name='Kandi',quantity='10'),dict(name='Hira',quantity='10')],lines=[dict(product_name='Kandi',quantity='10',purchase_rate='1200',amount='12000'),dict(product_name='Hira',quantity='10',purchase_rate='2000',amount='20000')],payments=[dict(id=1,paid_on=DAY,method='CASH',amount='20000')])
 
 def route(r):
     path=urlsplit(r.request.url).path
-    if path.endswith('/version'):return r.fulfill(json={'release':'536','pwa_release':'536','schema_ready':True})
+    if path.endswith('/version'):return r.fulfill(json={'release':'537','pwa_release':'537','schema_ready':True})
     if path=='/api/customers':return r.fulfill(json=FARMERS)
     if path.endswith('/advances/worksheet'):
         return r.fulfill(json={'rows':[ADV], 'projection_partial':False})
@@ -58,12 +58,11 @@ if __name__=='__main__':
             page.locator('.v532-sheet tbody tr').wait_for()
             assert page.locator('#v532Transactions').count()==0
             capture(page,'advances-farmers-'+tag)
-            if mobile: assert not page.locator('.v532-sheet tbody td').nth(3).is_visible()
-            page.locator('[data-v532-farmer]').click()
-            page.locator('[data-v536-term]').wait_for()
+            assert page.locator('.v532-sheet tbody td').nth(3).is_visible()
+            assert page.locator('[data-v532-edit],#v532Register').count()==0
+            page.locator('[data-v532-mode="term"]').click()
+            page.locator('#v532AdvanceTotals').get_by_text('₹5,000').wait_for()
             capture(page,'advance-term-history-'+tag)
-            page.locator('[data-v536-term]').click()
-            page.locator('.v532-sheet tbody').get_by_text('₹1,000').wait_for()
             page.evaluate("go('feed',{feedTab:'purchaseHistory'})")
             page.locator('[data-v519-receipt]').wait_for()
             # An unfinished draft must not block read-only history.

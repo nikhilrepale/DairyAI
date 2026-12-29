@@ -3940,3 +3940,108 @@ html.v513-keypad-open #shell .v532-scroll{max-height:min(68dvh,var(--v532-room,c
  #shell .v509-feed-workspace #feedQuickForm>.v509-identity{grid-template-columns:66px minmax(0,1fr)}
  #shell #feedQuickForm .v536-product .v523-product-meta{font-size:11px}
 }
+
+/* v537 — desktop master sheets and compact touch-specific registers. */
+#shell .v537-feed-home{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#shell .v537-feed-home .v509-feed-card{min-height:156px;min-width:0}
+#shell .v537-feed-home .v509-feed-card b{white-space:normal;overflow-wrap:anywhere}
+#shell :is(.v537-directory,.v537-master-form,.v537-advance-history,.v537-advance-entry){width:100%;max-width:none;min-width:0}
+#shell .v537-directory-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+#shell .v537-search{display:flex;align-items:center;gap:8px;min-width:0;flex:1;max-width:none;background:#fff;border:1px solid #cbd8cf;border-radius:6px;padding:0 12px;min-height:46px}
+#shell .v537-search input{width:100%;min-width:0;padding:10px 0;margin:0;border:0;outline:0;background:transparent;font:inherit}
+#shell .v537-search:focus-within{outline:2px solid #176a4b;outline-offset:1px}
+#shell .v537-search>.dairy-icon{flex:none;width:20px;height:20px;color:#587969}
+#shell .v537-directory-tools .btn{min-height:46px;min-width:190px;white-space:nowrap}
+#shell .v537-master-grid .v532-sheet,#shell .v537-advance-grid .v532-sheet{min-width:0;width:100%;table-layout:fixed}
+#shell :is(.v537-master-grid,.v537-advance-grid) .v532-sheet :is(th,td){min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:left;border-radius:0;padding:12px 10px}
+#shell :is(.v537-master-grid,.v537-advance-grid) .v532-sheet .v537-number{text-align:right}
+#shell .v537-master-grid .v537-master-name{width:32%}
+#shell .v537-master-grid .v537-mobile-only{display:none}
+#shell .v537-master-fields{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:12px;align-items:end}
+#shell .v537-master-fields.v537-type-fields{grid-template-columns:2fr 1fr}
+#shell .v537-master-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+#shell .v537-master-actions .btn{min-width:126px;min-height:46px}
+#shell .v537-auto{width:100%;min-width:0;box-sizing:border-box;display:flex;align-items:center;background:#e5f1e8;color:#174d36;border:1px solid #c9ded1;border-radius:6px;padding:9px 11px;min-height:46px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+#shell .v509-feed-workspace #feedQuickForm{display:grid;grid-template-columns:minmax(0,1fr);width:100%;max-width:none;gap:12px;align-items:start}
+#shell .v509-feed-workspace #feedQuickForm>:is(.v518-summary,.dai-live-register,.v537-sale-identity,.v537-sale-line,.v537-sale-payment,.v519-duplicate){grid-column:1/-1;width:100%;min-width:0;margin:0}
+#shell .v509-feed-workspace #feedQuickForm>.v537-sale-identity,#shell .v537-advance-identity{display:grid;grid-template-columns:minmax(155px,1fr) minmax(0,1.2fr) minmax(85px,.65fr) minmax(0,1.7fr);gap:10px;align-items:end}
+#shell .v537-sale-line{display:grid;grid-template-columns:1.5fr 1fr .7fr 1fr;gap:10px;align-items:end}
+#shell :is(.v537-sale-identity,.v537-sale-line,.v537-sale-payment,.v537-advance-identity,.v537-advance-amount,.v537-master-fields) .field{display:block;width:100%;min-width:0;margin:0;max-width:none}
+#shell :is(.v537-sale-identity,.v537-sale-line,.v537-sale-payment,.v537-advance-identity,.v537-advance-amount,.v537-master-fields) .field>:is(input,select,output){width:100%;min-width:0;min-height:46px;margin:0;box-sizing:border-box}
+#shell .v537-sale-line .v523-product-meta{display:none!important}
+#shell .v537-sale-line .v523-compact-product{display:block}
+#shell .v537-sale-line .v509-picker-heading{display:none}
+#shell .v537-sale-line .v518-product-choice{min-height:46px;width:100%}
+#shell #feedQuickForm .v537-sale-line .field>span{display:block}
+#shell .v509-feed-workspace #feedQuickForm>.v537-sale-payment{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;border-top:1px solid #d6e2d9;padding-top:12px;align-items:end}
+#shell #feedQuickForm .v537-sale-payment .v537-auto{background:#e5f1e8;text-align:left;justify-content:flex-start}
+#shell .v509-feed-workspace #feedQuickForm #feedQuickPaymentInfo{grid-column:auto;min-height:unset;margin:0;background:none;border:0;padding:0;width:100%;display:block}
+#shell #feedQuickForm .v537-deduction>span{display:block;padding:0;color:#4d695a;font-size:12px}
+#shell #feedQuickForm .v537-deduction>span b{float:none!important;display:flex;align-items:center;min-height:46px;margin-top:5px;padding:9px 11px;background:#e5f1e8;border:1px solid #c9ded1;border-radius:6px;color:#174d36;font-size:16px;font-weight:700}
+#shell .v509-feed-workspace #feedQuickForm>.dai-register-action{grid-column:1/-1;justify-self:end;width:auto;min-width:210px}
+#shell #v516PurchaseStage .v516-entry-fields{grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr) minmax(0,.95fr) minmax(0,1fr);gap:10px;align-items:end}
+#shell #stockQuickForm .v516-choice-field,#shell .v521-setup-dealer{display:block;min-width:0}
+#shell #stockQuickForm .v516-choice-field .v523-product-meta{display:none!important}
+#shell #stockQuickForm .v516-choice-field .v523-compact-product{display:block}
+#shell #stockQuickForm .v516-choice-field .v518-product-choice{min-height:46px;width:100%}
+#shell #stockQuickForm #v513ProductStock[hidden]{display:none}
+#shell #stockQuickForm .v521-register-identity{grid-template-columns:repeat(2,minmax(0,1fr));border:0;gap:10px}
+#shell #stockQuickForm .v521-register-identity:has(#v521ChangeContext){grid-template-columns:1fr 1fr auto}
+#shell .v537-line-amount output{min-height:44px}
+#shell .v537-advance-entry{display:flex;flex-direction:column;gap:10px;align-items:stretch}
+#shell .v537-advance-entry .v500-register-form{display:grid;gap:14px;width:100%;max-width:none;margin:0}
+#shell .v537-advance-entry .v500-form-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+#shell .v537-advance-entry #v500AdvanceRows{padding:0;border:0;min-height:0;width:100%}
+#shell .v537-advance-entry #v500AdvanceRows[hidden]{display:none}
+#shell .v537-advance-entry .v500-save{width:auto;min-width:210px;justify-self:end}
+#shell .v537-advance-entry .v537-advance-quote{min-width:0;margin:0}
+#shell .v536-advance-hub-summary{padding:0;background:transparent;border:0}
+#shell .v536-advance-hub-summary .v532-summary{grid-template-columns:minmax(0,1fr);margin:0}
+#shell .v537-advance-history{display:grid;gap:12px}
+#shell .v537-advance-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:0;padding:4px;background:#e5eee7;border-radius:8px}
+#shell .v537-advance-tabs .tab{width:100%;min-height:44px;justify-content:center;margin:0}
+#shell .v537-advance-history .v532-date{justify-self:center;width:min(100%,450px);margin:0}
+#shell .v537-advance-history .v532-summary{grid-template-columns:1fr;margin:0}
+#shell .v537-advance-grid .v532-roll{width:65px;min-width:0;max-width:none;position:static;text-align:center}
+#shell .v537-advance-grid .v532-name{width:34%;min-width:0;max-width:none;position:static}
+@media(max-width:1100px){#shell .v537-feed-home{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){
+ #shell .v537-feed-home{gap:9px}
+ #shell .v537-feed-home .v509-feed-card{min-height:118px;padding:12px}
+ #shell .v537-directory-tools{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:12px}
+ #shell .v537-directory-tools .btn{width:100%;min-width:0}
+ #shell .v537-master-grid .v537-desktop-only{display:none}
+ #shell .v537-master-grid .v537-mobile-only{display:block}
+ #shell .v537-master-grid .v532-sheet :is(th,td){font-size:12px;padding:9px 6px}
+ #shell .v537-types-grid .v537-master-name{width:34%}
+ #shell .v537-dealers-grid .v537-master-name{width:43%}
+ #shell .v537-master-fields,#shell .v537-master-fields.v537-type-fields{grid-template-columns:minmax(0,1fr);gap:10px}
+ #shell .v537-master-actions .btn{flex:1;min-width:0}
+ #shell .v509-feed-workspace #feedQuickForm{gap:10px}
+ #shell .v509-feed-workspace #feedQuickForm>.v537-sale-identity,#shell .v537-advance-identity{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:8px}
+ #shell .v537-sale-line{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+ #shell .v509-feed-workspace #feedQuickForm>.v537-sale-payment{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ #shell .v509-feed-workspace #feedQuickForm #feedQuickPaymentInfo{grid-column:1/-1}
+ #shell :is(.v537-sale-identity,.v537-sale-line,.v537-sale-payment,.v537-advance-identity,.v537-advance-amount) .field>:is(input,select,output){font-size:14px;min-height:44px}
+ #shell .v509-feed-workspace #feedQuickForm>.dai-register-action,#shell .v537-advance-entry .v500-save{width:100%;min-width:0}
+ #shell #v516PurchaseStage .v516-entry-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ #shell #v516PurchaseStage .v516-entry-fields>:is(.v516-choice-field,.v537-line-amount){grid-column:1/-1}
+ #shell #stockQuickForm .v521-register-identity:has(#v521ChangeContext){grid-template-columns:1fr 1fr}
+ #shell #stockQuickForm #v521ChangeContext{grid-column:1/-1}
+ #shell .v537-advance-entry .v500-form-pair{gap:8px}
+ #shell .v537-advance-grid .v532-sheet :is(th,td){font-size:11px;padding:8px 4px}
+ #shell .v537-advance-grid .v532-roll{width:34px}
+ #shell .v537-advance-grid .v532-name{width:32%}
+ #shell .v537-advance-grid .v532-sheet .v537-number{font-size:11px}
+}
+#shell .v537-advance-entry .v537-advance-quote{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:0;background:transparent}
+#shell .v537-advance-entry .v537-advance-quote:empty{display:none}
+#shell .v537-advance-entry .v537-advance-quote .field{min-width:0;margin:0}
+#shell .v537-advance-entry .v537-advance-quote .v537-auto{display:flex;align-items:center;justify-content:flex-end;min-height:44px;font-weight:700}
+/* A name-typing toolbar must not move the Save button during a click. */
+#shell .v537-master-fields{position:relative;padding-bottom:52px}
+#shell .v537-master-fields>#dairyaiMarathiToolbar{position:absolute!important;bottom:0;left:0;right:0;max-height:48px;overflow:auto;align-items:center}
+#shell .v509-feed-workspace #feedQuickForm .v537-sale-line .v509-product-field .field>label{display:block}
+#shell :is(.v537-advance-identity,.v537-sale-identity,.v537-sale-line,.v537-sale-payment,.v537-advance-quote) .field>:is(span:first-child,label:first-child){display:block;font-size:12px;font-weight:600;line-height:1.4;color:#50695b;margin:0 0 5px}
+#shell :is(.v537-advance-identity,.v537-sale-identity,.v537-master-fields) .field>.v514-choice{min-height:46px;width:100%;box-sizing:border-box;margin:0}
+@media(max-width:720px){#shell :is(.v537-advance-identity,.v537-sale-identity,.v537-master-fields) .field>.v514-choice{min-height:44px}}

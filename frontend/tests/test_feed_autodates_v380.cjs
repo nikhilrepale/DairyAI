@@ -11,14 +11,12 @@ const api=fs.readFileSync(path.join(root,'backend/app/services/feed_inventory.py
 const scope=(from,to)=>app.slice(app.indexOf(from),app.indexOf(to,app.indexOf(from)));
 
 test('new feed type asks only for name and unit and stock arrival collects prices',()=>{
- const code=scope('function newProductDialog(', 'async function saveBulkStock(');
+ const code=scope('function v537MasterForm(', 'async function feedPage(');
  assert.match(code,/input\('fpName'/);
  assert.match(code,/select\('fpUnit'/);
  for(const removed of ['fpCategory','fpLow','fpPurchase','fpSell','fpCode'])assert.doesNotMatch(code,new RegExp(removed));
- assert.match(code,/feedQuickUI\.stockProduct=String\(created\.id\)/);
- assert.match(code,/stock-buy/);
- assert.match(code,/stock-sell/);
- assert.match(code,/prefillStockRates/);
+ assert.match(code,/post\(products\?'.*feed\/products'/);
+ assert.doesNotMatch(code,/stock-buy|stock-sell|v516PatchPurchase|stockProduct/);
  assert.match(schema,/product_code: str \| None = Field\(default=None/);
  assert.match(api,/secrets\.token_hex\(6\)/);
 });
