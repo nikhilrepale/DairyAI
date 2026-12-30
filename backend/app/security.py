@@ -108,6 +108,16 @@ def create_access_token(user_id: int, dairy_id: int, *, password_hash: str | Non
     return jwt.encode(payload, _jwt_secret(), algorithm="HS256")
 
 
+def create_platform_account_token(user, dairy, membership, administrator, expires_at):
+    """Direct, scoped account access for an already authenticated platform admin.
+    No device cookies or user credentials are issued or changed."""
+    now = datetime.now(timezone.utc)
+    return jwt.encode({"sub": str(user.id), "dairy_id": dairy.id, "role": membership.role,
+        "iat": now, "exp": expires_at, "type": "access", "pwdv": _credential_version(user.password_hash),
+        "platform_actor": administrator.id, "platform_pwdv": _credential_version(administrator.password_hash)},
+        _jwt_secret(), algorithm="HS256")
+
+
 def get_ecosystem_context(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     db: Annotated[Session, Depends(get_db)],
@@ -145,6 +155,17 @@ def get_ecosystem_context(
         raise HTTPException(status_code=403, detail="No active membership for this dairy")
     if dairy is None:
         raise HTTPException(status_code=403, detail="Dairy is inactive")
+    if "platform_actor" in payload:
+        from .models import PlatformAdministrator
+        actor = db.get(User, payload["platform_actor"])
+        if (not actor or not actor.active or not db.query(PlatformAdministrator.id).filter_by(
+                user_id=actor.id, active=True).first() or payload.get("role") != membership.role
+                or not hmac.compare_digest(str(payload.get("platform_pwdv", "")), _credential_version(actor.password_hash))
+                or not hmac.compare_digest(str(payload.get("pwdv", "")), _credential_version(user.password_hash))):
+            raise unauthorized
+        if membership.role in ('FARMER','COLLECTOR'):
+            from .services.device_sessions import active_identity
+            active_identity(db,user.id,dairy.id,membership.role)
     from .services.kapat import require_ready
     require_ready(db,dairy.id)
     if membership.role in ('OWNER', 'COLLECTOR'):

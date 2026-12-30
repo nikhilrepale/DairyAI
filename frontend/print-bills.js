@@ -9,13 +9,22 @@
  const currency=value=>'₹'+fmt(value);
  const line=(label,value,sign='')=>`<div class="sumrow"><span>${esc(label)}</span><b>${sign}${currency(value)}</b></div>`;
  function billHtml(b,dairy,start,end){
+  // Use the server's frozen farmer-facing projection where available.
+  b=b.farmer_receipt||b;
+  // Legacy callers may supply an unprojected gross snapshot. Never expose
+  // withheld bonus as milk income or a separate deduction on farmer slips.
+  const held=safeNum(b.bakshis_withheld);
+  if(held)b={...b,milk_amount:safeNum(b.milk_amount)-held,milk_lines:(b.milk_lines||[]).map(l=>{
+   const withheld=safeNum(l.bakshis_withheld);
+   return withheld?{...l,amount:safeNum(l.amount)-withheld,rate:safeNum(l.rate)-safeNum(l.bakshis_rate??(withheld/safeNum(l.litres)))}:l;
+  })};
   const lines=Array.isArray(b.milk_lines)?b.milk_lines:[];
   const grouped=new Map();for(const l of lines){if(!grouped.has(l.date))grouped.set(l.date,{morning:[],evening:[]});grouped.get(l.date)[l.session==='evening'?'evening':'morning'].push(l)}
   const shiftCell=items=>items.map(l=>`<div class="shiftline"><span>${esc(l.milk_type==='cow'?'गाय':l.milk_type==='buffalo'?'म्हैस':'दूध')} ${litres(l.litres)} लि. · फॅट ${litres(l.fat)} · एस.एन.एफ. ${litres(l.snf)} · दर ${currency(l.rate)}</span><b>${currency(l.amount)}</b></div>`).join('')||'—';
   const detail=[...grouped.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([day,s])=>`<tr><th>${esc(day)}</th><td>${shiftCell(s.morning)}</td><td>${shiftCell(s.evening)}</td></tr>`).join('');
   const difference=safeNum(b.difference_amount);
   const additions=[['दूध दरातील वाढ / Rate increase',Math.max(0,difference)],
-   ['वार्षिक परतावा / Annual rebate',b.year_end_bonus??b.annual_rebate],['विशेष बक्षीस / Bonus',b.special_bonus],
+   ['बक्षीस',b.year_end_bonus??(safeNum(b.annual_rebate??b.rebate_amount)-safeNum(b.special_bonus))],['विशेष बक्षीस',b.special_bonus],
    ['इतर जमा / Other credit',b.other_earnings]].filter(([,v])=>safeNum(v)!==0);
   const deductions=[
    ['अनामत बचत / Anamat savings',b.anamat_amount],
@@ -29,7 +38,6 @@
   return `<article class="bill" role="article">
     <header><div><h1>${esc(dairy)}</h1><p>दुधाचा १० दिवसांचा हिशोब / Milk settlement statement</p></div><div class="term">${esc(start)} — ${esc(end)}</div></header>
     <section class="who"><strong>${esc(b.code)} · ${esc(b.name)}</strong><span>${esc(start)} ते ${esc(end)}</span></section>
-    ${(b.bill_breakdown?.bakshis_notes||[]).map(note=>`<p>${esc(note)}</p>`).join('')}
     <table class="shifts"><thead><tr><th>तारीख</th><th>सकाळ</th><th>संध्याकाळ</th></tr></thead><tbody>${detail||'<tr><td colspan="3">दूध नोंदी नाहीत</td></tr>'}</tbody></table>
     <section class="summary">
      <div class="sumrow"><span>एकूण लिटर / Litres</span><b>${litres(b.litres)} L</b></div>

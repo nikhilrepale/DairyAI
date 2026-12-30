@@ -391,7 +391,7 @@ def dealer_receipt(body: DealerReceiptIn, context: OwnerManagerDep, db: Session 
 class DealerPaymentIn(BaseModel):
     paid_on: date
     amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
-    method: Literal['CASH', 'UPI', 'BANK']
+    method: Literal['CASH', 'UPI', 'BANK', 'UNKNOWN']
     request_key: str = Field(min_length=8, max_length=100)
 
 
@@ -458,6 +458,34 @@ def allocated_dealer_payment(dealer_id: int, body: DealerPaymentIn, context: Own
     try:
         result = purchase_register.allocate_dealer_payment(db, context.dairy.id, context.user.id,
                                                            dealer_id, body.model_dump())
+        _commit(db)
+        return result
+    except FeedInventoryError as exc:
+        db.rollback()
+        _handle(exc)
+
+
+class DealerPaymentSnapshot(BaseModel):
+    id: int
+    amount: Decimal
+    date: date
+    method: Literal['CASH','UPI','BANK','UNKNOWN']
+
+
+class DealerPaymentChange(BaseModel):
+    transaction_key: str = Field(min_length=1,max_length=100)
+    expected: list[DealerPaymentSnapshot] = Field(min_length=1,max_length=2000)
+    request_key: str = Field(min_length=8,max_length=100)
+    delete: bool = False
+    paid_on: date | None = None
+    amount: Decimal | None = Field(default=None,gt=0,max_digits=14,decimal_places=2)
+
+
+@router.post('/dealers/{dealer_id}/payment-corrections')
+def change_dealer_payment(dealer_id:int, body:DealerPaymentChange, context:OwnerDep,
+                          db:Session=Depends(get_db)):
+    try:
+        result=purchase_register.change_dealer_payment(db,context.dairy.id,context.user.id,dealer_id,body.model_dump())
         _commit(db)
         return result
     except FeedInventoryError as exc:
@@ -629,9 +657,13 @@ def pay_purchase_register(receipt: str, body: DealerPaymentIn, context: OwnerDep
         _handle(exc)
 
 
+class PurchasePaymentSnapshot(PurchaseRegisterInitialPayment):
+    method: Literal['CASH', 'UPI', 'BANK', 'UNKNOWN']
+
+
 class PurchasePaymentCorrection(DealerPaymentIn):
     payment_id: int = Field(gt=0)
-    expected: PurchaseRegisterInitialPayment
+    expected: PurchasePaymentSnapshot
 
 
 @router.post('/purchase-register/receipts/{receipt}/payment-corrections')

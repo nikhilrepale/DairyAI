@@ -54,8 +54,8 @@ def seed(path):
             return dict(farmer_id=fid, collection_date=day, shift=shift, milk_type='cow',
                 quantity_litres='8.125', collector_fat='3.525', collector_snf='8.625',
                 client_request_id=str(uuid4()), operation='CREATE')
-        def feed(fid):
-            return dict(customer_id=fid,sale_date=DAY,idempotency_key=str(uuid4()),
+        def feed(fid, day=DAY):
+            return dict(customer_id=fid,sale_date=day,idempotency_key=str(uuid4()),
                 items=[dict(product_id=pid,quantity='2.000')])
         # Responses lost before frontend acknowledges -> no local deletion.
         old_owner=manual('101',farmer,'morning')
@@ -75,8 +75,10 @@ def seed(path):
         # Saved offline but never sent, including one older roll-only operation.
         pending_owner=manual('101',farmer,'evening')
         pending_milk=milk(other,'evening')
-        pending_feed=feed(farmer)
-        pending_collector_feed=feed(other)
+        # A distinct queued sale must be on a different day: v487
+        # rejects same-farmer/same-product/same-day duplicate entries.
+        pending_feed=feed(farmer,'2026-11-15')
+        pending_collector_feed=feed(other,'2026-11-15')
         ambiguous=manual('101',farmer,'morning','2026-11-15')
         del ambiguous['expected_farmer_id'];del ambiguous['milk_type']
         path.write_text(json.dumps(dict(owner=owner,collector=collector,old_owner=old_owner,
@@ -112,6 +114,10 @@ def replay(path):
             assert post(client,COLLECTOR,collector,{'entries':[versioned('old_correction')]})['confirmed']==1
             assert post(client,FEED,owner,versioned('old_feed'))['sale']['id']==fixture['old_feed_id']
             post(client,FEED,owner,versioned('pending_feed'))
+            # A genuinely duplicate offline draft must still fail closed.
+            duplicate={**versioned('old_feed'),'idempotency_key':str(uuid4())}
+            response=client.post(FEED,headers=owner,json=duplicate)
+            assert response.status_code==409,response.text
             assert post(client,COLLECTOR_FEED,collector,{'sales':[versioned('old_collector_feed'),versioned('pending_collector_feed')]})['confirmed']==2
         # Older collector entries must also survive downstream owner approval,
         # not just upload; preserve exact quantities and post once.

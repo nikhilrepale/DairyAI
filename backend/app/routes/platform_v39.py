@@ -6,7 +6,7 @@ import secrets
 from typing import Annotated, Literal
 
 import jwt
-from fastapi import APIRouter,Depends,HTTPException
+from fastapi import APIRouter,Depends,HTTPException,Response
 from fastapi.security import HTTPAuthorizationCredentials,HTTPBearer
 from pydantic import BaseModel,Field
 from sqlalchemy import func
@@ -17,7 +17,7 @@ from ..database import get_db
 from ..models import (Customer,Dairy,DairyMembership,PlatformAdministrator,PlatformConfiguration,
                       PlatformDairyPricing,PlatformFarmerFee,PlatformFeeAllocation,
                       PlatformSubscriptionInvoice,User,BillingPeriod)
-from ..security import _jwt_secret,hash_password,verify_password
+from ..security import _jwt_secret,hash_password,verify_password,create_platform_account_token
 from ..services.audit import record_audit
 from ..services.banking import encrypt_details,validate_details,decrypt_details,masked_details,BankConfigurationError
 
@@ -163,6 +163,35 @@ def platform_dairies(admin:PlatformDep,db:Session=Depends(get_db)):
             'phone':user.phone or ''})
     return {'dairies':[{'id':d.id,'name':d.name,'code':d.dairy_code,'active':d.active,
         'farmer_count':counts.get(d.id,0),'owners':owners.get(d.id,[])} for d in dairies]}
+
+
+@router.get('/dairies/{dairy_id}/accounts')
+def platform_accounts(dairy_id:int, admin:PlatformDep, response:Response, db:Session=Depends(get_db)):
+    if not db.query(Dairy.id).filter_by(id=dairy_id,active=True).first():
+        raise HTTPException(404, 'Active dairy not found')
+    rows=db.query(DairyMembership,User).join(User,User.id==DairyMembership.user_id).filter(
+        DairyMembership.dairy_id==dairy_id,DairyMembership.active.is_(True),User.active.is_(True),
+        DairyMembership.role.in_(('OWNER','MANAGER','OPERATOR','COLLECTOR','FARMER'))).order_by(
+        DairyMembership.role,User.name,User.id).all()
+    response.headers['Cache-Control']='no-store'
+    return {'accounts':[{'user_id':u.id,'name':u.name,'phone':u.phone or '', 'role':m.role} for m,u in rows]}
+
+
+@router.post('/dairies/{dairy_id}/accounts/{user_id}/login')
+def platform_account_login(dairy_id:int,user_id:int,admin:PlatformDep,response:Response,
+                           credentials:Annotated[HTTPAuthorizationCredentials,Depends(bearer)],
+                           db:Session=Depends(get_db)):
+    from ..services.device_sessions import active_identity
+    membership=db.query(DairyMembership).filter_by(dairy_id=dairy_id,user_id=user_id,active=True).first()
+    if not membership or membership.role not in ('OWNER','MANAGER','OPERATOR','COLLECTOR','FARMER'):
+        raise HTTPException(404,'Active account not found')
+    user,dairy,membership=active_identity(db,user_id,dairy_id,membership.role)
+    expires_at=datetime.fromtimestamp(jwt.decode(credentials.credentials,_jwt_secret(),algorithms=['HS256'])['exp'],timezone.utc)
+    token=create_platform_account_token(user,dairy,membership,admin,expires_at)
+    record_audit(db,dairy_id,admin.id,'platform_account_login','user',user.id,{'role':membership.role})
+    db.commit()
+    response.headers['Cache-Control']='no-store'
+    return {'access_token':token,'role':membership.role,'dairy_id':dairy.id}
 
 
 @router.get('/dairies/{dairy_id}/farmers')

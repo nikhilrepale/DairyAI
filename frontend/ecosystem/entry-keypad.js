@@ -125,14 +125,16 @@ function keyValue(el,key){
  if(!el?.matches('input')||(el.readOnly&&el.dataset.v518Ime!=='1')||el.disabled||el.type==='date')return;
  const old=el.value,k=root.DairyAIMilkDecimal?.kind?.(el),one=!!k||el.matches('[data-v513-one-decimal]'),numeric=el.type==='number';
  let start=el.selectionStart??old.length,end=el.selectionEnd??start,next;
+ if(el.matches('[data-v538-farmer-number]')&&el.dataset.v538Replace==='1'&&/^[0-9.]+$/.test(key)){start=0;end=old.length;}
  const signed=el.dataset.v532Field==='difference';
  if(key==='00'&&signed){next=old.startsWith('-')?old.slice(1):'-'+old;}
  else if(key==='clear')next='';
  else if(key==='back')next=old.slice(0,start===end?Math.max(0,start-1):start)+old.slice(end);
  else if(key==='.'&&old.slice(0,start).concat(old.slice(end)).includes('.'))return;
- else if(one&&/^\d+\.\d$/.test(old)&&start===end&&start===old.length&&/^\d$/.test(key))next=old.slice(0,-1)+key;
+ else if(one&&!el.matches('[data-v538-farmer-number]')&&/^\d+\.\d$/.test(old)&&start===end&&start===old.length&&/^\d$/.test(key))next=old.slice(0,-1)+key;
  else next=old.slice(0,start)+key+old.slice(end);
  if(!(signed?/^-?\d*(?:\.\d*)?$/:/^\d*(?:\.\d*)?$/).test(next))return;
+ if(el.matches('[data-v538-farmer-number]')&&/\.\d{2,}/.test(next))return;
  // A number input cannot retain a trailing decimal. Use text numeric controls
  // for register decimals, preserving explicit validation in save handlers.
  if(numeric&&next.endsWith('.')){el.dataset.v513NumberType='number';el.type='text';}
@@ -167,7 +169,7 @@ doc.addEventListener('pointerdown',e=>{const el=e.target;if(eligible(el))setup(e
 doc.addEventListener('focusout',()=>setTimeout(()=>{if(!eligible(doc.activeElement)&&!doc.activeElement?.closest('.v513-entry-keypad'))close();},0),true);
 doc.addEventListener('keydown',e=>{
  if(e.defaultPrevented||e.isComposing||!eligible(e.target))return;
- const el=logical(e.target),c=config(e.target);
+ const el=logical(e.target),c=config(e.target);target=e.target;
  if(el.dataset.v518Ime==='1'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&/^(\d|\.|Backspace|Delete)$/.test(e.key)){
    e.preventDefault();e.stopImmediatePropagation();keyValue(el,e.key==='Backspace'?'back':e.key==='Delete'?'clear':e.key);return;
  }
@@ -177,7 +179,7 @@ doc.addEventListener('keydown',e=>{
  if(c&&e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();target=e.target;navigate(1,true);}
  else if((c||el._v513Step)&&['ArrowDown','ArrowUp'].includes(e.key)&&(el.tagName==='SELECT'||el.type==='date'||el._v513Step)){e.preventDefault();e.stopImmediatePropagation();target=e.target;step(el,e.key==='ArrowUp'?-1:1);}
  else if(c&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();e.stopImmediatePropagation();target=e.target;navigate(e.key==='ArrowUp'?-1:1,e.key==='ArrowDown');}
- else if(c&&['ArrowLeft','ArrowRight'].includes(e.key)&&(e.altKey||e.target._v513Select||el.selectionStart==null||(el.selectionStart===el.selectionEnd&&(e.key==='ArrowRight'?el.selectionEnd===el.value.length:el.selectionStart===0)))){e.preventDefault();e.stopImmediatePropagation();target=e.target;navigate(e.key==='ArrowLeft'?-1:1,e.key==='ArrowRight');}
+ else if(c&&['ArrowLeft','ArrowRight'].includes(e.key)&&(c.forceHorizontal||e.altKey||e.target._v513Select||el.selectionStart==null||(el.selectionStart===el.selectionEnd&&(e.key==='ArrowRight'?el.selectionEnd===el.value.length:el.selectionStart===0)))){e.preventDefault();e.stopImmediatePropagation();target=e.target;navigate(e.key==='ArrowLeft'?-1:1,e.key==='ArrowRight');}
 },true);
 const prepare=node=>{if(node.nodeType===1&&node.matches(inputSelector))setup(node);node.querySelectorAll?.(inputSelector).forEach(setup);};
 prepare(doc);if(root.MutationObserver)new MutationObserver(records=>{for(const rec of records)for(const n of rec.addedNodes)prepare(n);if(target&&!target.isConnected)close();}).observe(doc.documentElement,{childList:true,subtree:true});
@@ -213,7 +215,7 @@ function installBack(handler,eligible,canMove){
      const dialog=doc.querySelector('dialog[open]');
      const visible=n=>!n.disabled&&!n.closest('[hidden],[inert]')&&n.getClientRects().length>0&&root.getComputedStyle(n).visibility!=='hidden';
      if(e.key==='Escape'||e.key==='Backspace'&&!editing){
-       if(backCanMove?.()){e.preventDefault();close(true);backHandler?.();}
+       if(backCanMove?.(e.key)){e.preventDefault();close(true);backHandler?.(e.key);}
        return;
      }
      if(dialog)return;

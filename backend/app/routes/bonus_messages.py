@@ -239,7 +239,7 @@ def approve_bonus(award_id:int,ctx:OwnerDep,db:Session=Depends(get_db)):
     award.approved_by=ctx.user.id
     award.status='APPROVED'
     notice=DairyBroadcast(dairy_id=ctx.dairy.id,created_by=ctx.user.id,
-        message=f'बक्षीस / रिबेट मंजूर: {award.period_start} ते {award.period_end}, '
+        message=f'बक्षीस मंजूर: {award.period_start} ते {award.period_end}, '
                 f'{litres} L × ₹{award.per_litre} = ₹{award.amount_snapshot}. '
                 f'देय टर्म: {award.payout_start} ते {award.payout_end}.')
     db.add(notice);db.flush()

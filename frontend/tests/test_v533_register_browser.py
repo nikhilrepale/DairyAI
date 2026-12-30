@@ -36,15 +36,21 @@ if __name__=='__main__':
    page.goto('http://localhost:8765/owner/')
    page.locator('.v451-home-card[data-page="feed"]').click()
    page.locator('[data-action=feedTab][data-value=saleHub]').click()
-   page.locator('[data-action=feedTab][data-value=saleDay]').click()
-   page.locator('#feedLedgerRows tr[data-feed-id]').first.wait_for(timeout=10000)
+   page.locator('[data-action=feedTab][data-value=sales]').click()
+   page.locator('#feedQuickForm').wait_for()
    name='mobile' if mobile else 'laptop'
+   assert page.locator('#v529FeedEdit,#v517OpenSale').count()==0
    capture(page,'DairyAI_register_toolbar_'+name)
    if not mobile:
-    a=page.locator('#v517OpenSale').bounding_box(); c=page.locator('#v529FeedEdit').bounding_box()
-    assert a['width']<250 and abs(a['y']-c['y'])<4,(a,c)
-   page.locator('#v517OpenSale').click()
-   page.locator('#feedQuickForm').wait_for()
+    page.locator('#feedQuickRoll').focus()
+    page.keyboard.press('ArrowLeft')
+    assert page.evaluate("document.activeElement.id==='feedQuickCentre'||document.activeElement._v513Select?.id==='feedQuickCentre'")
+    page.keyboard.press('ArrowRight')
+    assert page.locator('#feedQuickRoll').evaluate('(e)=>e===document.activeElement')
+   # Circular product selection must wrap to its initial choice.
+   first=page.locator('#feedQuickProduct').input_value()
+   page.evaluate("document.querySelector('#feedQuickProduct')._v513Step(1);document.querySelector('#feedQuickProduct')._v513Step(1)")
+   assert page.locator('#feedQuickProduct').input_value()==first
    def feed_field(id,txt):
     el=page.locator('#'+id)
     if mobile:

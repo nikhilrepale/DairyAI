@@ -202,7 +202,7 @@ def bill_breakdown(b):
     recovery = b.get('recovery') or {}
     modern = recovery.get('version') == 458
     credits = [('दूध रक्कम', b.get('milk_amount')), ('दर फरक जमा', max(ZERO, diff)),
-               ('वार्षिक परतावा', year_end), ('बक्षीस', special),
+               ('बक्षीस', year_end), ('विशेष बक्षीस', special),
                ('अनामत वितरण', b.get('anamat_distribution')), ('इतर जमा', b.get('other_earnings'))]
     debits = [('लिटर घट ('+short_number(b.get('ghasara_litres'))+' लि.)', b.get('ghasara_amount')),
               ('अनामत कपात', b.get('anamat_amount')), ('अॅडव्हान्स हप्ता', b.get('advance_principal')),
@@ -335,7 +335,7 @@ def receipt_summary(b):
         for label, value in items:
             if kind == 'deduction' and not label.endswith('कपात'):
                 label += ' कपात'
-            elif kind == 'credit' and not label.endswith(('जमा','रक्कम')):
+            elif kind == 'credit' and label not in ('बक्षीस','विशेष बक्षीस') and not label.endswith(('जमा','रक्कम')):
                 label += ' जमा'
             rows.append({'label':label,'value':value,'kind':kind})
         if len(items) != 1 or dec(b[gap]):

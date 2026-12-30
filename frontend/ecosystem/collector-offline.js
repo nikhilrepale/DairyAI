@@ -3,8 +3,9 @@
    No tokens, OTPs, or bank details are written here. */
 (function (global) {
   'use strict';
-  const NAME = 'dairyai-collector-offline-v312';
-  const PREFIX = 'dairyai-offline-v312';
+  const directActor=(()=>{try{const key=global.sessionStorage?.getItem('dairyai-collector-token');const b=key.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');return Number(JSON.parse(global.atob(b+'='.repeat((4-b.length%4)%4))).platform_actor)||null}catch{return null}})();
+  const NAME = 'dairyai-collector-offline-v312'+(directActor?'-admin-'+directActor:'');
+  const PREFIX = 'dairyai-offline-v312'+(directActor?'-admin-'+directActor:'');
   const SNAPSHOT_RETENTION_DAYS = 7;
   let opened;
   function open() {

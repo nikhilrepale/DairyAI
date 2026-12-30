@@ -15,6 +15,7 @@
  const claims=t=>{try{const b=t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');return JSON.parse(atob(b+'='.repeat((4-b.length%4)%4)))}catch{return null}};
  const sameAccount=(a,b)=>!!a&&!!b&&String(a.sub)===String(b.sub)&&String(a.dairy_id)===String(b.dairy_id);
  let current=read(sessionStorage,slot[0]), anchor=current, pending=null, lockPromise=null, last=Number(read(localStorage,activityKey)||0), revision=0;
+ const direct=read(sessionStorage,'dairyai-direct-admin')==='1';
  const endpoint=()=>'/api/auth/device-session/'+accountRole;
  const isBlocked=()=>read(localStorage,blockedKey)==='1';
  function mark(token,{newLogin=false}={}){
@@ -25,9 +26,9 @@
  function expiredIdle(){return !!last&&Date.now()-last>=IDLE}
  function clear(){
    revision++;current=null;anchor=null;last=0;pending=null;
-   write(localStorage,blockedKey,'1');write(localStorage,activityKey,null);for(const k of slot)write(sessionStorage,k,null);
+   if(!direct){write(localStorage,blockedKey,'1');write(localStorage,activityKey,null)}for(const k of slot)write(sessionStorage,k,null);
  }
- async function logout(){clear();try{await nativeFetch(endpoint()+'/logout',{method:'POST',credentials:'same-origin',cache:'no-store',keepalive:true})}catch{}}
+ async function logout(){clear();if(direct){root.close();root.location.replace('/platform-admin/');return}try{await nativeFetch(endpoint()+'/logout',{method:'POST',credentials:'same-origin',cache:'no-store',keepalive:true})}catch{}}
  async function json(path,body){
    const r=await nativeFetch(path,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal:root.AbortSignal?.timeout?.(15000)});
    const out=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(Error(typeof out.detail==='string'?out.detail:'HTTP '+r.status),{status:r.status});return out;
@@ -51,6 +52,7 @@
    pending=job;try{return await job}finally{if(pending===job)pending=null}
  }
  async function resume(){
+   if(direct)return claims(read(sessionStorage,slot[0]))?.platform_actor?read(sessionStorage,slot[0]):null;
    if(isBlocked()||expiredIdle()){clear();return null}
    const token=read(sessionStorage,slot[0]);
    if(token){if(!current||!sameAccount(claims(current),claims(token)))mark(token,{newLogin:true});else current=token;if(!last&&claims(token)?.sid){last=Date.now();write(localStorage,activityKey,last)}return token}
@@ -117,7 +119,8 @@
  }
  for(const e of ['pointerdown','keydown','touchstart','input'])document.addEventListener(e,touch,{capture:true,passive:false});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&current&&claims(current)?.sid&&(isBlocked()||expiredIdle()))void lock().catch(()=>{})});
- root.addEventListener('storage',e=>{if(e.key===activityKey&&e.newValue)last=Math.max(last,Number(e.newValue)||0);if(e.key===blockedKey&&e.newValue==='1'&&current&&!document.hidden&&!lockPromise)void lock().catch(()=>{})});
+ root.addEventListener('storage',e=>{if(direct)return;if(e.key===activityKey&&e.newValue)last=Math.max(last,Number(e.newValue)||0);if(e.key===blockedKey&&e.newValue==='1'&&current&&!document.hidden&&!lockPromise)void lock().catch(()=>{})});
  setInterval(()=>{if(!document.hidden&&navigator.onLine&&current&&claims(current)?.sid&&!isBlocked()&&!expiredIdle()&&Date.now()-last<10*60*1000&&Number(claims(current).exp)*1000-Date.now()<90000)void renew(current).catch(()=>{})},60000);
+ if(direct){const leave=()=>{for(const k of slot)write(sessionStorage,k,null);root.close();root.location.replace('/platform-admin/');};const mount=()=>{const b=document.createElement('button');b.type='button';b.textContent='Admin ↗';b.setAttribute('aria-label','Return to admin');b.style.cssText='position:fixed;right:8px;bottom:80px;z-index:9000;border:1px solid #bdd2c4;border-radius:4px;background:#eef6f0;color:#174b37;padding:8px;font-size:12px';b.onclick=leave;document.body.append(b);};if(document.body)mount();else document.addEventListener('DOMContentLoaded',mount,{once:true});}
  root.DairyAISession=Object.freeze({role:accountRole,markLogin:t=>{const c=claims(t);if(c&&((accountRole==='farmer'&&c.role==='FARMER')||(accountRole==='collector'&&c.role==='COLLECTOR')||(accountRole==='owner'&&['OWNER','MANAGER','OPERATOR'].includes(c.role))))mark(t,{newLogin:true})},resume,renew,logout,clear,claims});
 })(window);

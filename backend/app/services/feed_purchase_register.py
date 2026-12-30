@@ -461,3 +461,57 @@ def correct_payment(db, did, uid, receipt, values):
          "after":{k:str(values[k]) for k in before}})
     db.flush()
     return receipt_summary(db,did,receipt)
+
+def change_dealer_payment(db, did, uid, dealer_id, values):
+    """Correct the complete logical transaction atomically; keep an audit and
+    idempotency journal. A stale screen cannot edit a newer posting."""
+    _write_lock(db,did)
+    dealer(db,did,dealer_id,lock=True)
+    key="v538payment-"+_token(values["request_key"])
+    fingerprint=payload_fingerprint({"dealer_id":dealer_id,**values})
+    previous=_journal(db,did,"feed_dealer_payment_correction",key)
+    if previous:
+        _same_request(previous,fingerprint)
+        return previous.details["result"]
+    query=db.query(FeedDealerPayment).filter_by(dairy_id=did,dealer_id=dealer_id)
+    transaction=values["transaction_key"]
+    grouped=re.fullmatch(r"v519allocation-[0-9a-f]{40}",transaction)
+    if grouped:
+        rows=[r for r in query.with_for_update().all() if re.fullmatch(re.escape(transaction)+r"-(?:[0-9]+|balance)",r.request_key)]
+    elif re.fullmatch(r"payment-[0-9]+",transaction):
+        rows=query.filter_by(id=int(transaction.split("-")[1])).with_for_update().all()
+        if rows and re.fullmatch(r"v519allocation-[0-9a-f]{40}-(?:[0-9]+|balance)",rows[0].request_key):
+            raise FeedInventoryError("Correct the entire payment transaction",409)
+    else:
+        raise FeedInventoryError("Payment not found",404)
+    before=[{"id":r.id,"amount":r.amount,"date":r.paid_on,"method":r.method} for r in rows]
+    if not rows or sorted(before,key=lambda r:r["id"])!=sorted(values["expected"],key=lambda r:r["id"]):
+        raise FeedInventoryError("Payment changed elsewhere; reload",409)
+    audit_before=[{**{k:str(v) for k,v in b.items()},"purchase_id":r.purchase_id,"request_key":r.request_key} for b,r in zip(before,rows)]
+    method=rows[0].method
+    if not values["delete"]:
+        if values["paid_on"] is None or values["amount"] is None:
+            raise FeedInventoryError("Check payment date and amount",422)
+        valid_day(values["paid_on"])
+    if grouped or values["delete"]:
+        for row in rows:
+            record_audit(db,did,uid,"feed_dealer_payment_removed","dealer_payment",sha256(row.request_key.encode()).hexdigest(),{"payment_id":row.id,"dealer_id":dealer_id})
+            db.delete(row)
+        db.flush()
+        result={"deleted":True} if values["delete"] else allocate_dealer_payment(db,did,uid,dealer_id,{
+            "paid_on":values["paid_on"],"amount":values["amount"],"method":method,"request_key":key})
+    else:
+        row=rows[0]
+        if row.purchase_id:
+            purchase_row=db.get(StockPurchase,row.purchase_id)
+            if purchase_row and values["paid_on"]<purchase_row.purchase_date:
+                raise FeedInventoryError("Payment cannot predate its purchase",422)
+        row.paid_on=values["paid_on"]
+        row.amount=_money(values["amount"])
+        result={"id":row.id,"total":str(row.amount)}
+    record_audit(db,did,uid,"feed_dealer_payment_correction","feed_dealer",key,{
+        "fingerprint":fingerprint,"transaction":transaction,"before":audit_before,
+        "after":{"deleted":values["delete"],"amount":str(values["amount"]),"date":str(values["paid_on"])},
+        "result":result})
+    db.flush()
+    return result

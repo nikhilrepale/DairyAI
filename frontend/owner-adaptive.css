@@ -4045,3 +4045,27 @@ html.v513-keypad-open #shell .v532-scroll{max-height:min(68dvh,var(--v532-room,c
 #shell :is(.v537-advance-identity,.v537-sale-identity,.v537-sale-line,.v537-sale-payment,.v537-advance-quote) .field>:is(span:first-child,label:first-child){display:block;font-size:12px;font-weight:600;line-height:1.4;color:#50695b;margin:0 0 5px}
 #shell :is(.v537-advance-identity,.v537-sale-identity,.v537-master-fields) .field>.v514-choice{min-height:46px;width:100%;box-sizing:border-box;margin:0}
 @media(max-width:720px){#shell :is(.v537-advance-identity,.v537-sale-identity,.v537-master-fields) .field>.v514-choice{min-height:44px}}
+
+/* v538 — compact account indicators; ledger stays visible during payment entry. */
+.v520-account-total{display:inline-flex!important;width:auto!important;max-width:100%;gap:24px;align-items:center;padding:9px 14px;margin-bottom:12px}
+.v538-indicators{display:flex;flex-wrap:wrap;gap:8px;margin:9px 0 14px;align-items:center}
+.v538-indicators>span{display:grid;gap:2px;padding:8px 14px;background:#e5f0e8;border:1px solid #d3e1d8;min-width:135px}
+.v538-indicators small{color:#527062}.v538-indicators b{color:#174b37;font-variant-numeric:tabular-nums}
+.v538-ledger table{width:100%;border-collapse:collapse}
+.v538-ledger td:last-child,.v538-ledger th:last-child{width:90px}
+.v538-payment-actions{display:flex;gap:6px;justify-content:flex-end;align-items:center}
+.v538-payment-actions .btn{min-width:40px;min-height:40px;padding:8px}
+.v538-dealer-form{display:grid;grid-template-columns:minmax(120px,1fr) minmax(120px,1fr) minmax(180px,1.2fr);gap:12px;align-items:end;padding:14px;border:1px solid #d3e1d8;margin-top:12px}
+.v538-dealer-form h3,.v538-dealer-form>.v538-payment-actions{grid-column:1/-1}.v538-dealer-form .v538-indicators{margin:0;min-height:44px}
+@media(max-width:720px){
+ .v520-account-total{gap:12px;flex-wrap:wrap}.v538-indicators{gap:6px}.v538-indicators>span{flex:1 1 40%;min-width:0}
+ .v538-dealer-form{grid-template-columns:1fr 1fr;padding:10px}.v538-dealer-form #v538PayPreview{grid-column:1/-1}
+ .v538-ledger{overflow:visible!important;max-height:none!important}.v538-ledger table,.v538-ledger tbody{display:block;min-width:0!important;width:100%}
+ .v538-ledger thead{display:none}.v538-ledger tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border:1px solid #d3e1d8;margin:0 0 8px;padding:8px;gap:6px}
+ .v538-ledger td{display:flex;flex-direction:column;min-width:0;width:auto!important;border:0!important;padding:3px!important;text-align:left!important;white-space:normal!important}
+ .v538-ledger td:before{content:attr(data-label);color:#597566;font-size:11px}.v538-ledger td:last-child:empty{display:none}.v538-ledger td:nth-child(2){overflow-wrap:anywhere}.v538-ledger .v538-payment-actions{justify-content:flex-start}
+}
+@media(min-width:721px){
+ #shell .v509-feed-workspace #feedQuickForm>.v518-summary,#shell .v509-feed-workspace #stockQuickForm>.v518-summary{width:max-content;max-width:100%;gap:24px;justify-self:start}
+ #shell .v520-account-total{gap:24px}
+}

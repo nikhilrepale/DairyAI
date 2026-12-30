@@ -1,10 +1,11 @@
 """Dealer payables independent of farmer milk billing. Actual money is immutable."""
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from hashlib import sha256
 from unicodedata import normalize
 
 from sqlalchemy import func
-from ..models import FeedDealer, FeedDealerPayment, FeedSale, StockPurchase, StockMovement, FeedProduct
+from ..models import AuditLog, FeedDealer, FeedDealerPayment, FeedSale, StockPurchase, StockMovement, FeedProduct
 from .feed_inventory import FeedInventoryError, FeedInventoryService, _money, _quantity, payload_fingerprint
 from .platform_remittance import india_today
 
@@ -47,13 +48,15 @@ def payment(db, did, uid, dealer_id, paid_on, amount, method, key, purchase_id=N
     dealer(db, did, dealer_id, lock=True)
     valid_day(paid_on)
     amount = _money(amount)
-    if amount <= 0 or method not in ('CASH', 'UPI', 'BANK'):
+    if amount <= 0 or method not in ('CASH', 'UPI', 'BANK', 'UNKNOWN'):
         raise FeedInventoryError("Check payment amount and method", 422)
     old = db.query(FeedDealerPayment).filter_by(dairy_id=did, request_key=key).first()
     if old:
         if (old.dealer_id, old.paid_on, old.amount, old.method, old.purchase_id) != (dealer_id, paid_on, amount, method, purchase_id):
             raise FeedInventoryError("Payment request was already used", 409)
         return old
+    if db.query(AuditLog.id).filter_by(dairy_id=did, action="feed_dealer_payment_removed", entity_id=sha256(key.encode()).hexdigest()).first():
+        raise FeedInventoryError("Payment was already removed; reload the ledger", 409)
     row = FeedDealerPayment(dairy_id=did, dealer_id=dealer_id, purchase_id=purchase_id,
                            paid_on=paid_on, amount=amount, method=method, request_key=key, created_by=uid)
     db.add(row)

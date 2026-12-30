@@ -12,7 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 HEADERS = (
     'Roll No','Farmer Name','Centre','Term Start','Term End','Litres','Milk Amount',
-    'Anamat Savings','Anamat Rate / L','Difference Profit','Rebate / Bonus',
+    'Anamat Savings','Anamat Rate / L','Difference Profit','Bonus',
     'Cattle Feed','Advance Installment','Advance Interest','Application Charges','Management Deduction','Other Deductions',
     'Total Earnings','Total Deductions','Final Payable','Amount to Pay','Unpaid Deductions','Remaining Advance','Opening Overdue','Ghasara Litres','Ghasara Deduction',
     'Feed Purchases','Feed Outstanding','Interest Outstanding','Anamat Outstanding','Ghasara Outstanding',

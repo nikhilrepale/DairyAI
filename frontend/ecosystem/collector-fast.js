@@ -326,7 +326,7 @@
    if(!state.token){login();return;}
    window.DairyAIActivation?.suppressCollectorInstall?.();
    try{await initializeCache();state.cacheAvailable=true;}catch(e){state.cacheAvailable=false;state.storageError=e.message;}
-   const cached=await cachedDevice();let verified=null;
+   const direct=!!window.DairyAISession?.claims(state.token)?.platform_actor;const cached=direct?null:await cachedDevice();let verified=null;
    if(navigator.onLine===false){
      const approved=cached&&store.scopeId(cached)===sessionStorage.getItem('dairyai-v312-approved-scope');
      if(approved&&state.cacheAvailable){loadDevice(cached);state.server='unreachable';shell();setCollectorView('home');await load();notification('फोनवरील शेतकरी यादी उघडली. इंटरनेट आल्यावर नोंदी आपोआप पाठवल्या जातील.');}

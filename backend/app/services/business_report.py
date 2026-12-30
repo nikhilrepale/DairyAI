@@ -78,7 +78,7 @@ def operating_report(db,did,start,end):
             continue
         qty=snapshots[row.end_date].get(row.customer_id,ZERO)
         if row.eligible_litres_snapshot is not None and qty!=dec(row.eligible_litres_snapshot):
-            issues.append({'date':row.end_date.isoformat(),'customer_id':row.customer_id,'message':'Review annual bonus'})
+            issues.append({'date':row.end_date.isoformat(),'customer_id':row.customer_id,'message':'Review bonus'})
             continue
         costs[row.end_date]['scheduled_bonus']+=cash(qty*dec(row.value))
         from .settlement_credits import eligible,deferred_liability

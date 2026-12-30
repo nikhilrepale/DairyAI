@@ -22,7 +22,7 @@ test('every owner workspace has its own page title and secondary header; only ho
  const {run,nodes}=runtime();
  run("state.lang='en';state.session={role:'OWNER'};buildNav()");
  assert.equal(nodes.get('#ownerPageBack').hidden,true);
- for(const [page,title] of Object.entries({management:'Management',customers:'Farmers',peopleWorkers:'Collectors & staff',milk:'Milk purchase',milkSales:'Milk sales',feed:'Cattle Feed',billing:'Payments & Salary',payroll:'Monthly Salaries',anamat:'Anamat distribution',rebates:'Bakshis / Rebates',rates:'Rate Charts',advances:'Advance',settings:'Settings',reports:'Reports'})){
+ for(const [page,title] of Object.entries({management:'Management',customers:'Farmers',peopleWorkers:'Collectors & staff',milk:'Milk purchase',milkSales:'Milk sales',feed:'Cattle Feed',billing:'Payments & Salary',payroll:'Monthly Salaries',anamat:'Anamat distribution',rebates:'Bakshis',rates:'Rate Charts',advances:'Advance',settings:'Settings',reports:'Reports'})){
   run(`state.page='${page}';buildNav()`);
   assert.equal(nodes.get('#pageTitle').textContent,title,page);
   assert.equal(nodes.get('#ownerPageBack').hidden,false);
