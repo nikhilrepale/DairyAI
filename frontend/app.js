@@ -852,8 +852,8 @@ function authPage(){window.DairyAINavigationMotion?.reset($('#view'));v496ClearD
  `<button class="auth-switch" data-action="authMode">${registering?t('खाते आहे? लॉग इन करा','Already have an account? Sign in'):t('नवीन डेअरी नोंदवा','Create a dairy account')}</button>`}
  ${registering?'':quickLogin?`<details class="pin-recovery"><summary>${t('PIN विसरलात?','Forgot PIN?')}</summary><p class="small-muted">${t('जुना ६ अंकी PIN देखील चालेल. PIN विसरलात तर प्रशासकाकडून नवीन WhatsApp सक्रियता लिंक मागा.','Your existing six-digit PIN also works. If you forgot it, ask the administrator for a new WhatsApp activation link.')}</p></details>`:`<p class="small-muted">${t('नवीन फोन असल्यास एकदाच खाते जोडा. PIN विसरलात तर प्रशासकाकडून नवीन WhatsApp सक्रियता लिंक मागा.','Add your account once on a new phone. Ask the administrator for a new WhatsApp activation link if you forgot your PIN.')}</p>`}
  <button class="auth-switch" data-action="language">${state.lang==='mr'?'English':'मराठी'}</button></section>`;
- if(window.DairyAIActivation?.standalone()){
- const activate=document.createElement('button');activate.className='login-switch';activate.type='button';activate.textContent='पहिल्यांदा खाते सुरू करा / कोड';activate.onclick=()=>window.DairyAIActivation.codeForm($('#auth'),'owner',authPage);$('#auth .auth-card').append(activate);
+ if(!registering&&window.DairyAIActivation){
+ const activate=document.createElement('button');activate.className='login-switch';activate.type='button';activate.textContent=t('WhatsApp लिंकने PIN सेट / रीसेट करा','Set or reset PIN with WhatsApp link');activate.onclick=()=>window.DairyAIActivation.codeForm($('#auth'),'owner',authPage);$('#auth .auth-card').append(activate);
  }
  if(quickLogin&&window.matchMedia?.('(min-width: 721px)').matches)$('#password')?.focus();
  $('#authForm').onsubmit=async e=>{
@@ -888,7 +888,7 @@ function authPage(){window.DairyAINavigationMotion?.reset($('#view'));v496ClearD
      }else if(error.status===429)errorNode.textContent='खूप चुकीचे PIN प्रयत्न झाले. १५ मिनिटांनी पुन्हा प्रयत्न करा.';
      else if(error.status===400)errorNode.textContent='या खात्यासाठी योग्य डेअरी कोड आवश्यक आहे. तुमच्या डेअरीचा कोड टाका.';
      else if(error.status===403)errorNode.textContent='डेअरी सदस्यत्व सक्रिय नाही. प्रशासकाशी संपर्क साधा.';
-     else if(error.status===404)errorNode.textContent=quickLogin&&!remembered?'या फोनवर आधीचे खाते सापडले नाही. खालील “नवीन फोन / खाते बदलायचे आहे?” निवडून एकदाच खाते जोडा.':'लॉगिन API उपलब्ध नाही. backend पुन्हा deploy करा.';
+     else if(error.status===404)errorNode.textContent=quickLogin&&!remembered?'या फोनवर खाते जोडलेले नाही. WhatsApp सेट / रीसेट लिंक उघडा किंवा खाली “नवीन फोन / खाते बदलायचे आहे?” निवडा.':'लॉगिन API उपलब्ध नाही. backend पुन्हा deploy करा.';
      else if(error.status===422)errorNode.textContent='मोबाईल/ईमेल, डेअरी कोड किंवा PIN चा प्रकार तपासा.';
      else if(error.status>=500)errorNode.textContent='सर्व्हरवर त्रुटी आहे. backend logs आणि PIN database migration तपासा.';
      else if(error instanceof TypeError)errorNode.textContent='सर्व्हरशी संपर्क होत नाही. इंटरनेट आणि HTTPS पत्ता तपासा.';

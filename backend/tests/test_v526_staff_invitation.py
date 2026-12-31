@@ -19,6 +19,8 @@ def test_owner_invite_and_pin_before_initial_billing_approval(fx513, monkeypatch
                 DairyRuleAccess(dairy_id=1, onboarding={'ready': False})])
     db.commit()
     issued = staff.issue_staff_invite(1, owner.id, admin.id, Response(), db)
+    assert 'ॲप आधी इन्स्टॉल करण्याची गरज नाही' in issued['message']
+    assert 'होम स्क्रीनवरून' not in issued['message']
     token = issued['url'].split('#invite=')[1]
     assert issued['expires_in_hours'] == 24 and pending(db, 1)
     info = staff.invitation_info(staff.InviteLookup(invite=token), Response(), db)

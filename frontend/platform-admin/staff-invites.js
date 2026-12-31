@@ -23,7 +23,7 @@
   function notice(text,isError=false){const el=$('staffInviteNotice');if(!el)return;el.hidden=false;el.className=isError?'bad':'good';el.textContent=text;}
   function renderRow(user){
     const el=document.createElement('article');el.className='staff-entry';
-    el.innerHTML=`<div class="staff-person"><div class="staff-initial">${esc((user.name||'U').slice(0,1))}</div><div class="staff-person-data"><strong>${esc(user.name)}</strong><div class="hint">${esc(user.phone||'मोबाईल क्रमांक नाही')}${user.center_id?' · केंद्र नेमलेले':''}</div><span class="staff-status ${esc(user.activation.toLowerCase())}">${statusText(user.activation)}</span></div></div><div class="staff-actions"><button type="button" class="staff-send dai-whatsapp" ${user.phone?'':'disabled'}>${user.activation==='ACTIVE'?'WhatsApp PIN रीसेट लिंक':'WhatsApp लिंक पाठवा'}</button><button type="button" class="secondary staff-phone">${user.phone?'मोबाईल बदला':'मोबाईल जोडा'}</button></div>`;
+    el.innerHTML=`<div class="staff-person"><div class="staff-initial">${esc((user.name||'U').slice(0,1))}</div><div class="staff-person-data"><strong>${esc(user.name)}</strong><div class="hint">${esc(user.phone||'मोबाईल क्रमांक नाही')}${user.center_id?' · केंद्र नेमलेले':''}</div><span class="staff-status ${esc(user.activation.toLowerCase())}">${statusText(user.activation)}</span></div></div><div class="staff-actions"><button type="button" class="staff-send dai-whatsapp" ${user.phone?'':'disabled'}>${user.role==='OWNER'?'WhatsApp नवीन PIN लिंक':user.activation==='ACTIVE'?'WhatsApp PIN रीसेट लिंक':'WhatsApp लिंक पाठवा'}</button><button type="button" class="secondary staff-phone">${user.phone?'मोबाईल बदला':'मोबाईल जोडा'}</button></div>`;
     el.querySelector('.staff-phone').addEventListener('click',()=>editPhone(user));
     el.querySelector('.staff-send').addEventListener('click',()=>invite(user));
     return el;
@@ -49,8 +49,8 @@
   }
   function openShare(user,data){
     const panel=$('staffShare');panel.hidden=false;panel.replaceChildren();
-    const heading=document.createElement('strong');heading.textContent=`${user.name} · WhatsApp निमंत्रण`;
-    const desc=document.createElement('p');desc.className='hint';desc.textContent='फक्त वैयक्तिक, एकदाच वापरता येणारी लिंक पाठवा. कोणताही OTP किंवा सक्रियता कोड लागत नाही. WhatsApp मध्ये Send स्वतः दाबावे लागेल.';
+    const heading=document.createElement('strong');heading.textContent=`${user.name} · ${user.role==='OWNER'?'WhatsApp PIN सेट / रीसेट':'WhatsApp निमंत्रण'}`;
+    const desc=document.createElement('p');desc.className='hint';desc.textContent=(user.role==='OWNER'?'नवीन फोनवरही ही लिंक चालेल. आधी ॲप इन्स्टॉल करण्याची गरज नाही. ':'')+'फक्त वैयक्तिक, एकदाच वापरता येणारी लिंक पाठवा. कोणताही OTP किंवा सक्रियता कोड लागत नाही. WhatsApp मध्ये Send स्वतः दाबावे लागेल.';
     const textarea=document.createElement('textarea');textarea.readOnly=true;textarea.rows=9;textarea.value=data.message;
     const controls=document.createElement('div');controls.className='staff-actions';
     const a=document.createElement('a');a.className='staff-wa dai-whatsapp';a.target='_blank';a.rel='noopener noreferrer';
@@ -71,7 +71,7 @@
   function render(dairyId){
     current=dairyId;seq++;const root=$('platformStaff');if(!root)return;
     root.innerHTML=`<div class="staff-head"><div><h2>मालक व संकलक · WhatsApp निमंत्रणे</h2><p class="hint" id="staffDairyTitle">निवडलेली डेअरी</p></div><button type="button" class="secondary" id="staffRefresh">↻ यादी ताजी करा</button></div>
-      <p class="hint">नोंदणीकृत मालक किंवा संकलकासमोरचे बटण दाबा. WhatsApp लिंक उघडून फक्त नवीन PIN तयार करावा लागतो. OTP किंवा अतिरिक्त कोड नाही.</p>
+      <p class="hint">नोंदणीकृत मालक किंवा संकलकासमोरचे बटण दाबा. मालकाने WhatsApp लिंक उघडून फक्त नवीन PIN तयार करावा. आधी ॲप इन्स्टॉल करण्याची गरज नाही. OTP किंवा अतिरिक्त कोड नाही.</p>
       <div id="staffSetupPending" class="hint" hidden><span id="staffSetupMessage">डेअरी सेटअपची अंतिम मंजुरी बाकी आहे.</span> <button class="secondary" id="staffOpenRules" type="button">कपात नियम उघडा</button> <button class="secondary" id="staffRepairSetup" type="button" hidden>आधीची मंजुरी पुनर्संचयित करा</button></div><div id="staffInviteNotice" class="hint" role="status" aria-live="polite" hidden></div>
       <section class="staff-group"><h3>डेअरी मालक <span class="staff-count" id="ownerCount">—</span></h3><div id="ownerInviteRows">लोड होत आहे…</div></section>
       <section class="staff-group"><h3>दूध संकलक <span class="staff-count" id="collectorCount">—</span></h3><div id="collectorInviteRows">लोड होत आहे…</div></section>

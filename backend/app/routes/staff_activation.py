@@ -176,11 +176,19 @@ def issue_staff_invite(dairy_id: int, user_id: int, actor_id: int,
     role_path = 'owner' if member.role == 'OWNER' else 'collector'
     url = f'{origin}/{role_path}/activate?invite=1#invite={token}'
     role_mr = 'डेअरी मालक' if member.role == 'OWNER' else 'दूध संकलक'
-    message = (f'नमस्कार {user.name},\n{dairy.name} · DairyAI ({role_mr}) खाते सुरू करण्यासाठी:\n'
-               f'{url}\n\nनोंदणीकृत मोबाइल: {phone}\n'
-               'लिंक २४ तास वैध आहे आणि एकदाच वापरता येते. ॲप होम स्क्रीनवर जोडा. '
-               'होम स्क्रीनवरून ॲप उघडून तुमचा PIN तयार करा. '
-               'कृपया हा खासगी मेसेज दुसऱ्याला पाठवू नका.')
+    if member.role == 'OWNER':
+        message = (f'नमस्कार {user.name},\n{dairy.name} · DairyAI ({role_mr}) नवीन PIN सेट करण्यासाठी:\n'
+                   f'{url}\n\nनोंदणीकृत मोबाइल: {phone}\n'
+                   'लिंक उघडा, नवीन ४ अंकी PIN टाका आणि पुन्हा तोच PIN टाकून खाते सुरू करा. '
+                   'नवीन फोन किंवा संगणकावरही चालेल. ॲप आधी इन्स्टॉल करण्याची गरज नाही. '
+                   'लिंक २४ तास वैध आहे आणि एकदाच वापरता येते. '
+                   'कृपया हा खासगी मेसेज दुसऱ्याला पाठवू नका.')
+    else:
+        message = (f'नमस्कार {user.name},\n{dairy.name} · DairyAI ({role_mr}) खाते सुरू करण्यासाठी:\n'
+                   f'{url}\n\nनोंदणीकृत मोबाइल: {phone}\n'
+                   'लिंक २४ तास वैध आहे आणि एकदाच वापरता येते. ॲप होम स्क्रीनवर जोडा. '
+                   'होम स्क्रीनवरून ॲप उघडून तुमचा PIN तयार करा. '
+                   'कृपया हा खासगी मेसेज दुसऱ्याला पाठवू नका.')
     return {'phone': phone, 'name': user.name, 'role': member.role, 'url': url,
             'message': message, 'expires_in_hours': 24,
             'local_only': local_only}

@@ -80,14 +80,13 @@ def run(browser, origin, index, width, mobile):
     owner = browser.new_context(viewport=size, is_mobile=mobile, has_touch=mobile,
                                 service_workers='block')
     owner.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin + '/') else route.abort())
-    owner.add_init_script("localStorage.setItem('dairyai-install-choice-v463-owner','later')")
     op = owner.new_page()
     op.on('dialog', lambda dialog: dialog.accept())
     op.goto(origin + '/owner/activate?invite=1#invite=' + invite['url'].split('#invite=')[1])
-    # The installation dialog is deliberately displayed even for the browser path.
-    op.locator('#dairyai-install-dialog .dai-pwa-action').click()
-    if op.locator('#d463Continue').is_visible():
-        op.locator('#d463Continue').click()
+    # The owner may open the link on a completely fresh browser.
+    op.locator('#d459Pin').wait_for()
+    assert not op.locator('#dairyai-install-dialog').is_visible()
+    assert 'इन्स्टॉल करण्याची गरज नाही' in invite['message']
     op.locator('#d459Pin').fill('5937')
     op.locator('#d459Confirm').fill('5937')
     op.locator('#d459PinForm button[type=submit], #d459PinForm button:not([type])').first.click()
@@ -130,6 +129,55 @@ def run(browser, origin, index, width, mobile):
     assert op.locator('[data-report-profit=feed]').is_visible()
     assert op.locator('#reportFrom').is_visible() and op.locator('#reportTo').is_visible()
     assert op.evaluate('document.documentElement.scrollWidth <= innerWidth + 2')
+    # Issue a fresh reset for an already active PIN from the actual admin UI.
+    page.locator('#ownerInviteRows .staff-send').click()
+    message = page.locator('#staffShare textarea')
+    message.wait_for()
+    reset_message = message.input_value()
+    assert 'इन्स्टॉल करण्याची गरज नाही' in reset_message
+    import re
+    reset_link = re.search(r'https?://[^\s]+/owner/activate\?invite=1#invite=[A-Za-z0-9_-]+', reset_message).group(0)
+    reset = browser.new_context(viewport=size, is_mobile=mobile, has_touch=mobile,
+                                service_workers='block')
+    reset.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin + '/') else route.abort())
+    rp = reset.new_page()
+    # On a fresh device, a stripped link should not lead to ordinary PIN-only login.
+    rp.goto(reset_link.split('#')[0])
+    rp.locator('#d542OwnerSetup').wait_for()
+    # Pasting the complete link is also supported without an installation.
+    rp.locator('#d542OwnerSetup input').fill(reset_link)
+    rp.locator('#d542OwnerSetup button').click()
+    rp.locator('#d459Pin').wait_for()
+    assert not rp.locator('#dairyai-install-dialog').is_visible()
+    assert rp.evaluate('document.documentElement.scrollWidth <= innerWidth + 2')
+    # Direct WhatsApp navigation, including a reload mid-setup, preserves the invite.
+    rp.goto(reset_link)
+    rp.locator('#d459Pin').wait_for()
+    rp.reload()
+    rp.locator('#d459Pin').wait_for()
+    rp.locator('#d459Pin').fill('6842')
+    rp.locator('#d459Confirm').fill('6843')
+    rp.locator('#d459PinForm button').click()
+    assert rp.locator('#d459PinForm [role=alert]').is_visible()
+    rp.locator('#d459Confirm').fill('6842')
+    rp.locator('#d459PinForm button').click()
+    rp.wait_for_url('**/owner/?welcome=1')
+    rp.locator('.v451-home-card[data-page=milk]').wait_for()
+    assert not rp.locator('#dairyai-install-dialog').is_visible()
+    new_token = rp.evaluate("sessionStorage.getItem('dairyai_token')")
+    assert api(rp, origin, '/api/auth/me', new_token)['billing_cycle'] == 'HALF_MONTH'
+    assert op.request.get(origin + '/api/auth/me', headers={'Authorization': 'Bearer ' + owner_token}).status == 401
+    old_login = rp.request.post(origin + '/api/auth/device-pin-login', data={'pin': '5937'})
+    assert old_login.status == 401
+    new_login = rp.request.post(origin + '/api/auth/device-pin-login', data={'pin': '6842'})
+    assert new_login.ok
+    rp.goto(reset_link)
+    rp.locator('#d542OwnerSetup').wait_for()
+    assert rp.locator('#d459Pin').count() == 0
+    rp.locator('#d542OwnerLogin').click()
+    rp.wait_for_url('**/owner/')
+    reset.close()
+    print('PASS actual admin reset link, fresh device, missing fragment recovery, PIN mismatch, reload, old credentials revoked, replay rejected:', width, flush=True)
     owner.close()
     admin.close()
     print('PASS actual admin + owner onboarding, PIN, active account, deferred bonus approval and report:', width, flush=True)

@@ -37,7 +37,7 @@
    if(r==='collector')suppressCollectorInstall();
    else window.DairyAIInstall?.suppress?.();
    const length=r==='collector'?6:4;
-   host.innerHTML=card(r,'नमस्कार, '+(info.name||names[r]),(info.dairy_name||'')+' · '+names[r],'<form id="d459PinForm"><label>नवीन PIN<input id="d459Pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="'+length+'" pattern="'+(r==='collector'?'[0-9]{4}|[0-9]{6}':'[0-9]{4}')+'" required></label><label>PIN पुन्हा टाका<input id="d459Confirm" type="password" inputmode="numeric" autocomplete="new-password" maxlength="'+length+'" required></label><button type="submit">खाते सुरू करा</button><p role="alert" hidden></p></form><button type="button" class="d459-link" id="d459Other">'+(r==='collector'?'दुसरी वैयक्तिक लिंक':'दुसरे खाते / कोड')+'</button>');
+   host.innerHTML=card(r,'नमस्कार, '+(info.name||names[r]),(info.dairy_name||'')+' · '+names[r],'<form id="d459PinForm"><label>नवीन PIN'+(r==='owner'?' (४ अंक)':'')+'<input id="d459Pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="'+length+'" pattern="'+(r==='collector'?'[0-9]{4}|[0-9]{6}':'[0-9]{4}')+'" required></label><label>PIN पुन्हा टाका<input id="d459Confirm" type="password" inputmode="numeric" autocomplete="new-password" maxlength="'+length+'" required></label><button type="submit">'+(r==='owner'?'PIN जतन करा व खाते उघडा':'खाते सुरू करा')+'</button><p role="alert" hidden></p></form><button type="button" class="d459-link" id="d459Other">'+(r==='collector'?'दुसरी वैयक्तिक लिंक':'दुसरी WhatsApp लिंक')+'</button>');
    const form=host.querySelector('form'),error=form.querySelector('[role=alert]'),button=form.querySelector('button'),pin=form.querySelector('#d459Pin'),confirmation=form.querySelector('#d459Confirm');
    host.querySelector('#d459Other').onclick=()=>codeForm(host,r,r==='collector'?()=>location.replace('/collector/?login=1'):undefined);
    form.onsubmit=async ev=>{ev.preventDefault();if(button.disabled)return;error.hidden=true;
@@ -46,7 +46,7 @@
      try{
        const result=await api('/api/auth/install/'+r+'/activate',{...(code?{code}:{}),pin:pin.value,confirm_pin:confirmation.value});
        if(!result.access_token)throw Error('खाते सुरू झाले नाही');form.reset();save(r,result);location.replace(loggedPath(r)+'?welcome=1');
-     }catch(e){showError(error,e);pin.value='';confirmation.value='';pin.focus()}finally{button.disabled=false}
+     }catch(e){if(r==='owner'&&e.status===410){ownerSetup(host,()=>location.replace('/owner/'),'ही लिंक वापरली गेली आहे किंवा तिची मुदत संपली आहे. प्रशासकाकडून नवीन लिंक मागा.');return}showError(error,e);pin.value='';confirmation.value='';pin.focus()}finally{button.disabled=false}
    };
    // Do not automatically pop the keyboard before the user can see identity.
  }
@@ -72,14 +72,34 @@
      }catch(e){showError(error,e)}finally{button.disabled=false}
    };
  }
+ // Owners can use the same one-time invitation on a new phone, laptop or
+ // installed app. The full private URL is accepted only for this origin/role.
+ function ownerCredentials(value){
+   const typed=String(value||'').trim();
+   if(/^[A-Za-z0-9 -]{12,20}$/.test(typed)&&typed.replace(/[ -]/g,'').length===12)return {code:typed};
+   try{
+     const link=new URL(typed),invite=new URLSearchParams(link.hash.slice(1)).get('invite')||'';
+     if(link.origin===location.origin&&['/owner/activate','/onboarding/staff.html'].includes(link.pathname)&&/^[A-Za-z0-9_-]{40,150}$/.test(invite))return {invite};
+   }catch{}
+   throw Error('प्रशासकाने पाठवलेली पूर्ण WhatsApp लिंक वापरा.');
+ }
+ function ownerSetup(host,onBack,notice=''){
+   window.DairyAIInstall?.suppress?.();
+   host.innerHTML=card('owner','नवीन PIN तयार करा','', '<p>'+esc(notice||'प्रशासकाने पाठवलेली वैयक्तिक WhatsApp लिंक येथे पेस्ट करा. ॲप इन्स्टॉल करण्याची गरज नाही.')+'</p><form id="d542OwnerSetup"><label>WhatsApp लिंक<input name="link" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" required maxlength="600"></label><button type="submit">पुढे</button><p role="alert" hidden></p></form><button type="button" class="d459-link" id="d542OwnerLogin">आधीच PIN आहे? लॉगिन करा</button>');
+   const form=host.querySelector('form'),button=form.querySelector('button'),error=form.querySelector('[role=alert]'),input=form.elements.link;
+   host.querySelector('#d542OwnerLogin').onclick=onBack||(()=>location.replace('/owner/'));
+   form.onsubmit=async e=>{e.preventDefault();if(button.disabled)return;button.disabled=true;error.hidden=true;
+     try{
+       const credential=ownerCredentials(input.value);
+       const info=credential.invite?await api('/api/auth/install/owner/prepare',credential):await api('/api/auth/install/owner/info',credential);
+       input.value='';pinForm(host,'owner',info,credential.code||info.code||null);
+     }catch(e){if(e.status===410){error.textContent='ही लिंक वापरली गेली आहे किंवा तिची मुदत संपली आहे. प्रशासकाकडून नवीन लिंक मागा.';error.hidden=false;}else showError(error,e)}finally{button.disabled=false}
+   };
+ }
  function codeForm(host,r,onBack){
    if(r==='farmer')return;
    if(r==='collector'){collectorSetup(host,onBack);return;}
-   host.innerHTML=card(r,'खाते सुरू करा',names[r],'<p>WhatsApp लिंकवरील ॲप सुरू करण्याचा कोड टाका.</p><form><label>ॲप सुरू करण्याचा कोड<input name="code" maxlength="20" autocapitalize="characters" autocomplete="off" required></label><button>पुढे</button><p role="alert" hidden></p></form>'+(onBack?'<button class="d459-link" type="button" id="d459Back">मागे · PIN टाका</button>':''));
-   const form=host.querySelector('form'),button=form.querySelector('button'),error=form.querySelector('[role=alert]');
-   if(onBack)host.querySelector('#d459Back').onclick=onBack;
-   form.onsubmit=async e=>{e.preventDefault();if(button.disabled)return;button.disabled=true;error.hidden=true;const code=form.elements.code.value.trim();
-     try{const info=await api('/api/auth/install/'+r+'/info',{code});pinForm(host,r,info,code)}catch(e){showError(error,e)}finally{button.disabled=false}};
+   if(r==='owner')ownerSetup(host,onBack);
  }
  async function check(host,r,onBack){
    // Some installed Android shortcuts open with display-mode: browser. The
@@ -147,9 +167,13 @@
  async function invitation(r,invite){
    const main=document.querySelector('main')||document.body;
    if(r==='farmer')return farmerInvitation(main,invite);
-   main.innerHTML=card(r,'ॲप इन्स्टॉल करा',names[r],'<p>खासगी लिंक तपासत आहोत…</p><p role="alert" hidden></p>');
+   if(r==='owner')window.DairyAIInstall?.suppress?.();
+   main.innerHTML=card(r,r==='owner'?'नवीन PIN तयार करा':'ॲप इन्स्टॉल करा',names[r],'<p>खासगी लिंक तपासत आहोत…</p><p role="alert" hidden></p>');
    try{
      const data=await api('/api/auth/install/'+r+'/prepare',{invite});
+     // Owner setup/reset is browser-first. Keep the private fragment until
+     // successful submission so reload can recover a fresh verified handoff.
+     if(r==='owner'){pinForm(main,r,data,data.code||null);return}
      // Clear bearer-like invitation from visible history after preparation.
      if(standalone()){history.replaceState(null,'',location.pathname);pinForm(main,r,data,null);return}
      const collector=r==='collector';
@@ -169,6 +193,9 @@
      main.querySelector('#d459Copy').onclick=async()=>{const copied=await window.DairyAIInstall?.copyText?.(collector?link:data.code);main.querySelector('#d459CopyStatus').textContent=copied?'कॉपी झाले.':collector?'WhatsApp मधील मूळ लिंक कॉपी करा.':'वरील कोड लक्षात ठेवा.'};
      window.DairyAIInstall?.activationReady(r,{...data,...(collector?{link}:{})},proceed);
    }catch(e){
+     if(r==='owner'&&[401,403,404,410,422].includes(e.status)){
+       ownerSetup(main,()=>location.replace('/owner/'),'ही लिंक अपूर्ण, वापरलेली किंवा कालबाह्य आहे. पूर्ण WhatsApp लिंक वापरा किंवा प्रशासकाकडून नवीन लिंक मागा.');return
+     }
      // Older OS shortcuts may reopen the original activation URL on every launch.
      if(e.status===410){location.replace(loggedPath(r));return}
      main.innerHTML=card(r,'लिंक तपासा',names[r],'<p role="alert"></p><button type="button" id="d459Retry">पुन्हा प्रयत्न करा</button>');showError(main.querySelector('[role=alert]'),e);main.querySelector('#d459Retry').onclick=()=>invitation(r,invite);
@@ -181,5 +208,5 @@
    const b=host.querySelector('#d526SetupRetry');b.onclick=async()=>{if(b.disabled)return;b.disabled=true;try{await retry();}finally{if(b.isConnected)b.disabled=false;}};
    host.querySelector('#d526SetupLogout').onclick=signout;
  }
- window.DairyAIActivation=Object.freeze({isPendingBilling,pendingBilling,standalone,check,codeForm,pinForm,invitation,api,save,suppressCollectorInstall,collectorInstallSuppressed:()=>collectorInstallSuppressed});
+ window.DairyAIActivation=Object.freeze({isPendingBilling,pendingBilling,standalone,check,codeForm,ownerSetup,pinForm,invitation,api,save,suppressCollectorInstall,collectorInstallSuppressed:()=>collectorInstallSuppressed});
 })();

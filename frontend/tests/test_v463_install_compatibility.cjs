@@ -84,7 +84,7 @@ test('farmer browser-first claim is retriable and never renders a PIN or code',a
  assert.deepEqual(f.requests.map(r=>r[0]),['/api/auth/install/farmer/prepare','/api/auth/install/farmer/claim','/api/auth/install/farmer/claim']);
 });
 for(const role of ['owner','collector'])test(role+' browser continuation still requires a PIN and validated handoff',async()=>{
- const f=activationFixture(role);await f.activation.invitation(role,'private-invite');f.callback();
+ const f=activationFixture(role);await f.activation.invitation(role,'private-invite');if(role==='collector')f.callback();
  assert.match(f.host.innerHTML,/नवीन PIN/);await f.form.onsubmit({preventDefault(){}});
  assert.deepEqual(f.requests[1],['/api/auth/install/'+role+'/activate',{code:'ABCD-EFGH-JKLM',pin:'6492',confirm_pin:'6492'}]);
  assert.deepEqual(f.paths,['/'+role+'/?welcome=1']);
@@ -108,4 +108,16 @@ test('temporary verified farmer handoff failure can be retried automatically in 
  assert.equal(await f.activation.check(f.host,'farmer'),true);
  assert.deepEqual(f.requests,[['/api/auth/install/farmer/claim',{}],['/api/auth/install/farmer/claim',{}]]);
  assert.deepEqual(f.paths,['/farmer/?welcome=1']);
+});
+
+test('installed owner and browser owner both use verified handoff directly, never installation modal',async()=>{
+ for(const standalone of [false,true]){
+  const f=activationFixture('owner',{standalone});
+  await f.activation.invitation('owner','private-invite');
+  assert.match(f.host.innerHTML,/नवीन PIN/);
+  assert.doesNotMatch(f.host.innerHTML,/d459Install|d463Continue/);
+  await f.form.onsubmit({preventDefault(){}});
+  assert.deepEqual(f.requests[1],['/api/auth/install/owner/activate',{code:'ABCD-EFGH-JKLM',pin:'6492',confirm_pin:'6492'}]);
+  assert.deepEqual(f.paths,['/owner/?welcome=1']);
+ }
 });
