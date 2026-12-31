@@ -103,7 +103,7 @@ def main():
             else: r.fulfill(status=404, body='missing')
 
         page.route('http://localhost:8765/**', route)
-        page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');localStorage.setItem('dairyai_language','en');localStorage.setItem('dairyai-install-choice-v463-owner','later');")
+        page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');localStorage.setItem('dairyai_language','en');localStorage.setItem('dairyai-install-choice-v543-owner','later');")
         page.goto('http://localhost:8765/owner/')
         page.wait_for_function("document.querySelector('.incoming strong')?.textContent.includes('63.5')")
         assert page.locator('.incoming').get_attribute('title') == 'Milk entries'

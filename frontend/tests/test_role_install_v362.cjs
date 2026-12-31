@@ -63,6 +63,8 @@ function installPage(pathname,options={}){
 
 test('owner install button calls browser install prompt from user action',async()=>{
   const view=installPage('/owner/?welcome=1');
+  assert.equal(view.created.length,0);
+  view.window.DairyAIInstall.ready();
   assert.equal(view.created.length,1);
   let prevented=false,prompted=false;
   view.handlers.beforeinstallprompt({preventDefault(){prevented=true;},

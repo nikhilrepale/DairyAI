@@ -93,6 +93,9 @@ def run(browser, origin, index, width, mobile):
     op.wait_for_url('**/owner/?welcome=1')
     op.locator('#shell').wait_for()
     op.locator('.v451-home-card[data-page=milk]').wait_for()
+    op.locator('#dairyai-install-dialog .dai-pwa-action').wait_for()
+    assert op.locator('[data-dai-install-entry]').is_visible()
+    op.locator('#dairyai-install-dialog .dai-pwa-later').click()
     assert not op.locator('#d526SetupRetry').is_visible()
     print('PASS owner home after real invitation and PIN:', width, flush=True)
     owner_token = op.evaluate("sessionStorage.getItem('dairyai_token')")
@@ -163,7 +166,10 @@ def run(browser, origin, index, width, mobile):
     rp.locator('#d459PinForm button').click()
     rp.wait_for_url('**/owner/?welcome=1')
     rp.locator('.v451-home-card[data-page=milk]').wait_for()
+    rp.locator('#dairyai-install-dialog .dai-pwa-action').wait_for()
+    rp.locator('#dairyai-install-dialog .dai-pwa-later').click()
     assert not rp.locator('#dairyai-install-dialog').is_visible()
+    assert rp.locator('[data-dai-install-entry]').is_visible()
     new_token = rp.evaluate("sessionStorage.getItem('dairyai_token')")
     assert api(rp, origin, '/api/auth/me', new_token)['billing_cycle'] == 'HALF_MONTH'
     assert op.request.get(origin + '/api/auth/me', headers={'Authorization': 'Bearer ' + owner_token}).status == 401

@@ -57,7 +57,7 @@ if __name__ == '__main__':
             errors=[]
             page.on('pageerror',lambda e:errors.append(str(e)))
             page.route('http://localhost:8765/**',api.route)
-            page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');localStorage.setItem('dairyai_language','mr');localStorage.setItem('dairyai-install-choice-v463-owner','later');")
+            page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');localStorage.setItem('dairyai_language','mr');localStorage.setItem('dairyai-install-choice-v543-owner','later');")
             page.goto('http://localhost:8765/owner/')
             page.locator('.v451-home-card[data-page="feed"]').click()
             page.locator('.v537-feed-home').wait_for()

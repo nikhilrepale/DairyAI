@@ -66,9 +66,12 @@ def main():
             context=browser.new_context(viewport={'width':390 if mobile else 1440,'height':844 if mobile else 900},has_touch=mobile,is_mobile=mobile,service_workers='block')
             context.route('**/*',route)
             page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-            page.add_init_script("localStorage.setItem('dairyai-install-choice-v463-farmer','later')")
+            page.add_init_script("localStorage.setItem('dairyai-install-choice-v543-farmer','later')")
             page.goto(ORIGIN+'/farmer/',wait_until='domcontentloaded')
             page.locator('.farmer-app').wait_for()
+            page.locator('[data-dai-install-entry]').click()
+            page.locator('#dairyai-install-dialog .dai-pwa-action').wait_for()
+            page.locator('#dairyai-install-dialog .dai-pwa-later').click()
             assert page.locator('.farmer-bottom-nav button').count()==3
             assert page.locator('.farmer-shift').count()==2
             assert '10.5' in page.locator('.farmer-shift').first.inner_text()

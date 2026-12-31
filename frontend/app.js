@@ -809,6 +809,7 @@ async function init(){
    const view=$('#view');if(view)view.textContent='लॉगिन यशस्वी झाले; मुख्यपृष्ठ लोड झाले नाही. कृपया Refresh करा.';
    toast('मुख्यपृष्ठ लोड झाले नाही: '+String(e.message||'सर्व्हर तपासा'),true);
  }
+ window.DairyAIInstall?.ready?.();
 }
 let ownerLastLifecycleRefresh=0;
 function refreshOwnerPageAfterResume(){
@@ -972,6 +973,7 @@ async function ownerSummaryPage(force=false){
   const alerts=data&&taskCount?'<button type="button" data-action="v514CombinedReview" class="v514-task v514-task-pending">'+dairyNavIcon('check')+'<span><b>'+t('तपासणी पूर्ण करा','Complete review')+' · '+num(taskCount)+'</b><small>'+t('विक्री मंजुरी','Sales approvals')+' '+num(pendingSales)+' · '+t('संदेश बाकी','Messages pending')+' '+num(pending)+'</small></span>'+dairyNavIcon('chevron-right')+'</button>':known&&!cached&&!data?.local_unsynced&&!pendingFeed?'<div class="v514-task v514-task-done">'+dairyNavIcon('check')+'<b>'+t('सर्व तपासणी पूर्ण','All checks complete')+'</b></div>':'';
   const dateLabel=new Intl.DateTimeFormat(t('mr-IN-u-nu-latn','en-IN'),{day:'numeric',month:'long',year:'numeric'}).format(new Date(day+'T12:00:00'));
   $('#view').innerHTML=`<section class="v451-home v483-home" aria-label="${t('आजचा हिशोब','Today’s totals')}">
+   ${globalThis.window?.DairyAIInstall?.entryMarkup?.()||''}
    <div class="v449-day v483-date"><span>${dairyNavIcon('calendar')} ${clean(dateLabel)}</span>${cached?` <small>${t('जतन केलेली माहिती','Cached data')}</small>`:`<small>${t('आज','Today')}</small>`}</div>
    <div class="v464-margin v514-home-profit v515-home-profit ${Number(margin)<0?'v464-margin-negative':''}"><div class="v514-profit-main"><span><b>${t('नफा','Milk margin')}</b><small>${live?.outgoing_litres!=null&&Number(live.outgoing_litres)===0&&Number(live.incoming_litres)>0?t('विक्री बाकी','Sales pending'):hasBalance?(balance>0?t('शिल्लक दूध','Remaining milk'):t('विक्री जास्त','Sales exceed purchases'))+' '+qty(Math.abs(balance))+' '+t('लि.','L'):''}</small></span><strong>${amount(margin)}</strong></div><div class="v514-shift-profit v531-shifts" role="group" aria-label="${t('पाळी','Shift')}">${['morning','evening'].map(sh=>`<button type="button" data-v528-home-shift="${sh}" aria-pressed="${sh===shift}" class="${sh===shift?'active':''}">${v515ShiftIcon(sh)} <span>${saleShiftLabel(sh)} <b>${amount(live?.shifts?.[sh]?.margin)}</b></span></button>`).join('')}</div></div>
     ${data?.rule_change_pending&&state.session?.role==='OWNER'?'<div class="v514-home-task"><button type="button" class="v514-task v514-task-pending" data-page="rules">'+dairyNavIcon('alert')+'<span><b>'+t('नवीन कपात नियम · मंजुरी बाकी','New deduction rules · approval pending')+'</b><small>'+t('नमुना बिल तपासा व निर्णय घ्या','Review sample bill and decide')+'</small></span>'+dairyNavIcon('chevron-right')+'</button></div>':''}
@@ -1015,7 +1017,7 @@ function renderOwnerHome(sent,start,end,cached){
  <td><b>${clean(f.code)}</b></td><td><button class="farmer-link" data-action="sentFarmer" data-id="${f.farmer_id}">${clean(f.name)} ↗</button></td>
  ${days.map(d=>`<td class="numeric">${f.days[d]?milkDecimal(f.days[d].litres):'—'}</td>`).join('')}
  <td class="numeric"><b>${milkDecimal(f.litres)} L</b></td><td class="numeric positive">${money(f.amount)}</td></tr>`).join('');
- $('#view').innerHTML=`<section class="hero compact-hero owner-home-hero"><div class="owner-home-desktop-heading"><h2>${t('सध्याचा दूध हिशोब','Current term milk')}</h2>
+ $('#view').innerHTML=`<section class="hero compact-hero owner-home-hero">${globalThis.window?.DairyAIInstall?.entryMarkup?.()||''}<div class="owner-home-desktop-heading"><h2>${t('सध्याचा दूध हिशोब','Current term milk')}</h2>
  <p>${clean(state.start)} — ${clean(state.end)} · ${t('पाठवलेल्या दूध नोंदी','Confirmed and sent entries')}</p></div>
  <div class="owner-mobile-summary"><div class="owner-summary-heading"><h2>${showToday?t('आजचे पाठवलेले दूध','Today’s sent milk'):t('निवडलेल्या कालावधीचा हिशोब','Selected period')}</h2><small>${showToday?clean(day):`${clean(start)} — ${clean(end)}`}</small></div><div><small>${t('दूध','Milk')}</small><strong>${milkDecimal(summary.litres)} L</strong></div><div><small>${t('दूध रक्कम','Milk earnings')}</small><strong>${money(summary.amount)}</strong></div><div><small>${t('शेतकरी','Farmers')}</small><strong>${num(summary.farmers)}</strong></div></div>
  ${cached?`<small class="small-muted">${t('शेवटची जतन केलेली माहिती','Last cached data')}</small>`:''}

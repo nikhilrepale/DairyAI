@@ -69,7 +69,7 @@ def main():
             elif path.endswith('/locked'): data={'periods':[]}
             r.fulfill(json=data)
         p.route('http://localhost:8765/**',route)
-        p.add_init_script("sessionStorage.setItem('dairyai_token','fixture');localStorage.setItem('dairyai_language','mr');localStorage.setItem('dairyai-install-choice-v463-owner','later');")
+        p.add_init_script("sessionStorage.setItem('dairyai_token','fixture');localStorage.setItem('dairyai_language','mr');localStorage.setItem('dairyai-install-choice-v543-owner','later');")
         p.goto('http://localhost:8765/owner/')
         p.locator('.v451-home-grid').wait_for()
         p.evaluate("async()=>{await go('check')}")
@@ -247,7 +247,7 @@ def collector():
             elif path.endswith('/version'):data={'release':'512','pwa_release':'512','schema_ready':True}
             return r.fulfill(json=data)
         p.route('http://localhost:8765/**',route)
-        p.add_init_script("sessionStorage.setItem('dairyai_token','fixture');sessionStorage.setItem('dairyai-collector-token','fixture');localStorage.setItem('dairyai-install-choice-v463-collector','later');")
+        p.add_init_script("sessionStorage.setItem('dairyai_token','fixture');sessionStorage.setItem('dairyai-collector-token','fixture');localStorage.setItem('dairyai-install-choice-v543-collector','later');")
         p.goto('http://localhost:8765/collector/')
         p.locator('#v498CollectorHome [data-collector-view=milk-hub]').click();p.locator('#v527MilkHub [data-collector-view=milk]').click()
         p.locator('#recent .v510-collector-row:not(.v510-collector-head)').first.wait_for()

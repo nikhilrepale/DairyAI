@@ -30,7 +30,7 @@ def main():
             elif path.endswith('/quantity-warning'):data={'warning':False}
             return r.fulfill(json=data)
         page.route('http://localhost:8765/**',route)
-        page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');sessionStorage.setItem('dairyai-collector-token','fixture');localStorage.setItem('dairyai-install-choice-v463-collector','later');")
+        page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');sessionStorage.setItem('dairyai-collector-token','fixture');localStorage.setItem('dairyai-install-choice-v543-collector','later');")
         page.goto('http://localhost:8765/collector/')
         page.locator('[data-collector-view=feed]').first.click()
         page.locator('.v509-feed-card[data-v487-feed-tab=quick]').click()

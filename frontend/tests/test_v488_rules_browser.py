@@ -42,7 +42,7 @@ def main():
         page.on('pageerror',lambda e:errors.append(str(e)))
         page.on('dialog',lambda d:d.accept())
         page.route('http://localhost:8765/**',route)
-        page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');localStorage.setItem('dairyai_language','mr');localStorage.setItem('dairyai-install-choice-v463-owner','later');")
+        page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');localStorage.setItem('dairyai_language','mr');localStorage.setItem('dairyai-install-choice-v543-owner','later');")
         page.goto('http://localhost:8765/owner/')
         page.locator('.v451-home-grid').wait_for(timeout=15000)
         page.evaluate("go('rules')")

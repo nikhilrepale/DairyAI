@@ -23,7 +23,7 @@ if __name__=='__main__':
             ctx=browser.new_context(viewport={'width':390 if mobile else 1440,'height':844 if mobile else 900},has_touch=mobile,is_mobile=mobile,service_workers='block')
             page=ctx.new_page();writes=[]; errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
             page.route('http://localhost:8765/**',lambda r:route(r,writes))
-            page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');localStorage.setItem('dairyai_language','mr');localStorage.setItem('dairyai-install-choice-v463-owner','later');")
+            page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');localStorage.setItem('dairyai_language','mr');localStorage.setItem('dairyai-install-choice-v543-owner','later');")
             page.goto('http://localhost:8765/owner/')
             page.locator('.v451-home-card').first.wait_for()
             page.evaluate("go('customers')")

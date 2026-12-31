@@ -26,9 +26,9 @@ for(const role of ['owner','collector','farmer']){
   ['iPhone','Mozilla/5.0 (iPhone; CPU iPhone OS 14_8 like Mac OS X) Version/14.1 Mobile Safari/604.1',/Add to Home Screen/]
  ])test(role+' '+browser+' can continue without native install event',async()=>{
    const v=setup(role,ua),{opts,h}=v.opened[0];
-   assert.equal(h.button.textContent,'खाते सुरू करा');assert.match(h.help,help);
+   assert.match(h.button.textContent,/इन्स्टॉल करा/);assert.match(h.help,help);
    assert.equal(h.later.hidden,false);
-   await opts.onAction(h);assert.equal(v.proceeds(),1);assert.equal(h.closed,true);
+   await opts.onAction(h);assert.equal(v.proceeds(),0);opts.onDismiss();assert.equal(v.proceeds(),1);assert.equal(h.closed,true);
    v.events.appinstalled();assert.equal(v.opened.length,1);
    if(role==='farmer')assert.doesNotMatch(h.help,/PIN|ABCD-EFGH-JKLM/);
    assert.doesNotMatch(JSON.stringify(v.requests),/PRIVATE|ABCD-EFGH-JKLM/);
@@ -45,7 +45,7 @@ for(const role of ['owner','collector','farmer']){
    for(const error of [false,true]){
      const v=setup(role,'Android 10 Chrome/90.0'),{h,opts}=v.opened[0];
      v.events.beforeinstallprompt({preventDefault(){},prompt:async()=>{if(error)throw Error('not allowed')},userChoice:Promise.resolve({outcome:'dismissed'})});
-     await opts.onAction(h);assert.equal(h.button.textContent,'खाते सुरू करा');await opts.onAction(h);assert.equal(v.proceeds(),1);
+     await opts.onAction(h);assert.match(h.button.textContent,/इन्स्टॉल करा/);await opts.onAction(h);assert.equal(v.proceeds(),0);opts.onDismiss();assert.equal(v.proceeds(),1);
    }
  });
 }
@@ -57,7 +57,7 @@ test('dismissal is remembered across browser launches, explicit installation sti
 test('service-worker errors do not block account and diagnostics contain only coarse fields',async()=>{
  const v=setup('farmer','Mozilla/5.0 (Linux; Android 9) Chrome/88.0',{worker:true});
  await Promise.resolve();assert.equal(v.window.DairyAIInstall.diagnostics().service_worker,'failed');
- await v.opened[0].opts.onAction(v.opened[0].h);assert.equal(v.proceeds(),1);
+ await v.opened[0].opts.onAction(v.opened[0].h);v.opened[0].opts.onDismiss();assert.equal(v.proceeds(),1);
  assert.equal(v.requests[0].os_major,9);assert.equal(v.requests[0].browser_major,88);assert.equal(v.requests[0].manifest,true);
 });
 function activationFixture(role,{standalone=false,failOnce=false}={}){
@@ -120,4 +120,17 @@ test('installed owner and browser owner both use verified handoff directly, neve
   assert.deepEqual(f.requests[1],['/api/auth/install/owner/activate',{code:'ABCD-EFGH-JKLM',pin:'6492',confirm_pin:'6492'}]);
   assert.deepEqual(f.paths,['/owner/?welcome=1']);
  }
+});
+
+for(const role of ['owner','collector','farmer'])test(role+' v542 suppression is not a permanent install choice; direct login reoffers exactly once',()=>{
+ const old=new Map([['dairyai-install-choice-v463-'+role,'later']]);
+ const v=setup(role,'Windows NT 10.0 Chrome/131.0',{activation:false,store:old});
+ assert.equal(v.opened.length,1);
+ v.window.DairyAIInstall.suppress();
+ assert.equal(old.has('dairyai-install-choice-v543-'+role),false);
+ v.window.DairyAIInstall.ready();assert.equal(v.opened.length,2);
+ v.opened[1].opts.onDismiss();assert.equal(old.get('dairyai-install-choice-v543-'+role),'later');
+ v.window.DairyAIInstall.ready();assert.equal(v.opened.length,2);
+ assert.match(v.window.DairyAIInstall.entryMarkup(),/data-dai-install-entry/);
+ v.window.DairyAIInstall.show();assert.equal(v.opened.length,3);
 });

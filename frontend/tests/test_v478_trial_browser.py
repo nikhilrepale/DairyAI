@@ -45,7 +45,7 @@ def main():
             elif r.request.method!='GET':raise AssertionError('Unexpected mutated '+path)
             r.fulfill(json=data)
         page.route('http://localhost:8765/**',route)
-        page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');localStorage.setItem('dairyai_language','en');localStorage.setItem('dairyai-install-choice-v463-owner','later');")
+        page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');localStorage.setItem('dairyai_language','en');localStorage.setItem('dairyai-install-choice-v543-owner','later');")
         page.clock.set_fixed_time(__import__('datetime').datetime(2026,12,23,12))
         page.goto('http://localhost:8765/owner/')
         page.locator('.v451-home-grid').wait_for(timeout=15000)

@@ -25,7 +25,7 @@ def main():
             page.route('http://localhost:8765/**',v515_fixture)
             page.add_init_script("""sessionStorage.setItem('dairyai_token','fixture');
                 localStorage.setItem('dairyai_language','en');
-                localStorage.setItem('dairyai-install-choice-v463-owner','later');""")
+                localStorage.setItem('dairyai-install-choice-v543-owner','later');""")
             page.goto('http://localhost:8765/owner/')
             page.locator('.v514-home-profit').wait_for()
             assert 'Milk margin' in page.locator('.v514-home-profit').inner_text()

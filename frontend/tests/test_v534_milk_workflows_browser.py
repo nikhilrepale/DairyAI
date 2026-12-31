@@ -145,7 +145,7 @@ def main():
             page.route("http://localhost:8765/**", api.route)
             page.add_init_script("""sessionStorage.setItem('dairyai_token','fixture');
                 localStorage.setItem('dairyai_language','mr');
-                localStorage.setItem('dairyai-install-choice-v463-owner','later');""")
+                localStorage.setItem('dairyai-install-choice-v543-owner','later');""")
             page.goto("http://localhost:8765/owner/")
             page.locator('.v451-home-card[data-page="milk"]').click()
             assert page.locator(".v514-milk-menu button").count() == 3

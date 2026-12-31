@@ -122,7 +122,7 @@ def main():
             page.on('pageerror',lambda e:errors.append(str(e)))
             page.on('dialog',lambda d:d.accept())
             page.route('http://localhost:8765/**',route)
-            page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');sessionStorage.setItem('dairyai-collector-token','fixture');localStorage.setItem('dairyai_language','en');localStorage.setItem('dairyai-install-choice-v463-owner','later');localStorage.setItem('dairyai-install-choice-v463-collector','later');")
+            page.add_init_script("sessionStorage.setItem('dairyai_token','fixture');sessionStorage.setItem('dairyai-collector-token','fixture');localStorage.setItem('dairyai_language','en');localStorage.setItem('dairyai-install-choice-v543-owner','later');localStorage.setItem('dairyai-install-choice-v543-collector','later');")
             page.goto('http://localhost:8765/'+role+'/')
             return page
         col=open('collector')

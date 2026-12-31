@@ -921,7 +921,7 @@ function correctionMarkup(c,correction){
        ${welcome?'<div class="farmer-welcome">✓ तुमचे खाते सुरू झाले आहे. आता दूध नोंदी येथे पाहू शकता.</div>':''}
        
        <section class="farmer-tab-panel" data-farmer-panel="home">
-        <div class="farmer-greeting v498-greeting"><div><h1>नमस्कार, <span>${esc(p.name||'शेतकरी')}</span></h1><p>${esc(displayDate(todayIso))}</p></div></div>
+        ${!demo?window.DairyAIInstall?.entryMarkup?.()||'':''}<div class="farmer-greeting v498-greeting"><div><h1>नमस्कार, <span>${esc(p.name||'शेतकरी')}</span></h1><p>${esc(displayDate(todayIso))}</p></div></div>
         <div class="farmer-shifts">${shiftCard('morning')}${shiftCard('evening')}</div>
         <section class="farmer-hero v527-term"><div class="farmer-hero-heading"><strong>चालू टर्म · दूध हिशोब</strong><small>${esc(periodLabel(term.start,term.end))}</small></div>${v498AnnualMarkup(homeSummary)}</section>
         <button type="button" class="v498-rate-card v527-rate-card" data-v506-rate-summary data-go-tab="rates" aria-label="सध्याचे दूध दरपत्रक पहा">${v527RateCard(reference)}</button>
@@ -1039,6 +1039,7 @@ function correctionMarkup(c,correction){
       finally{const button=document.getElementById('farmerTestPush');if(button)button.disabled=false}
     });
     root.querySelector('#farmerInstallApp')?.addEventListener('click',()=>window.DairyAIInstall?.show());
+    if(!demo&&validFarmerSession(state.session))window.DairyAIInstall?.ready?.();
     root.querySelector('#farmerTransferLink')?.addEventListener('click',async event=>{
       const button=event.currentTarget,status=root.querySelector('#farmerTransferStatus'),field=root.querySelector('#farmerTransferValue');
       if(button.disabled)return;button.disabled=true;field.hidden=true;field.value='';status.textContent='लिंक तयार होत आहे…';

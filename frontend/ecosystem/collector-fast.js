@@ -174,6 +174,7 @@
   <header class="mobileHead"><button type="button" id="collectorBack" aria-label="मागे">${v527Icon("back")}</button><div><strong id="collectorTitle">दूध नोंद</strong><div id="centerLabel" class="centerLabel">${esc(state.center?.name||'केंद्र')}</div></div><button type="button" id="advancedToggle" class="collectorMore" aria-label="अधिक पर्याय" aria-expanded="false">⋯</button></header>
   <main class="collectorMain">
     <section id="v498CollectorHome" class="v498-collector-home" hidden>
+      ${!demo?window.DairyAIInstall?.entryMarkup?.()||'':''}
       <div class="v527-collector-day"><h2 id="v498CollectorDay"></h2><div class="v498-sync-summary" id="v498CollectorSync" role="status"></div></div>
       <div class="v527-collector-shifts">${['morning','evening'].map(sh=>`<div><span>${v527Icon(sh==='morning'?'sun':'moon')} ${sh==='morning'?'सकाळ':'संध्याकाळ'}</span><strong id="v527Shift-${sh}">—</strong><small id="v527ShiftCount-${sh}"></small></div>`).join('')}</div>
       <div class="v527-task-grid">${v527Task('milk-hub','milk-in','दूध खरेदी','दूध नोंदवही','milk')}${v527Task('sales-hub','milk-out','दूध विक्री','विक्री व सर्व नोंदी','sales')}${v527Task('feed','feed','पशुखाद्य विक्री','विक्री नोंदवही','feed')}${v527Task('today','register-table','सर्व नोंदी','दूध व पशुखाद्य')}${v527Task('farmers','users','शेतकरी यादी','शोधा व लिंक पाठवा')}</div>
@@ -339,6 +340,7 @@
      const device=await onlineBootstrap();
      loadDevice(device);sessionStorage.setItem('dairyai-v312-approved-scope',state.scope);
      shell();setCollectorView('home');await load();
+     window.DairyAIInstall?.ready?.();
      if(state.cacheAvailable)store.askForDurableStorage().catch(()=>{});
      void syncAllQueues();
    }catch(e){

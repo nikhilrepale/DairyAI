@@ -19,3 +19,9 @@
 #dialog .profile-whatsapp.dai-whatsapp{width:100%;margin-bottom:12px}
 .dai-whatsapp .dairy-icon{width:21px;height:21px;flex:none}
 @media(max-width:720px){.staff-actions .dai-whatsapp{width:100%}}
+
+/* Install stays discoverable at home after the optional first-run dialog. */
+.dai-install-entry{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;width:max-content;max-width:100%;margin:0 0 10px;padding:8px 14px;border:1px solid #b9d5c4;border-radius:10px;background:#eef6ef;color:#176b47;font:600 14px/1.4 system-ui,sans-serif;cursor:pointer;justify-self:start;grid-column:1/-1}
+.dai-install-entry span{font-size:20px;line-height:1}
+.dai-install-entry[hidden]{display:none!important}
+@media(max-width:720px){.dai-install-entry{min-height:44px}}
