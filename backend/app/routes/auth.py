@@ -197,7 +197,8 @@ def forget_device_hint(role: str, response: Response):
 
 
 @router.get("/me")
-def current_session(context: TenantDep, response: Response):
+def current_session(context: TenantDep, response: Response, db: Session=Depends(get_db)):
+    from ..services.settlements import billing_cycle
     # Existing V372/V373 sessions may have been created before device cookies
     # were introduced. Enroll them on the next authenticated app load so a
     # future session expiry offers PIN-only login without another full form.
@@ -219,6 +220,7 @@ def current_session(context: TenantDep, response: Response):
             "dairy_code": context.dairy.dairy_code,
         },
         "role": context.membership.role,
+        "billing_cycle": billing_cycle(db,context.dairy.id),
         "memberships": [
             {
                 "dairy_code": membership.dairy.dairy_code,

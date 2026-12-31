@@ -62,7 +62,7 @@ def replace_dated(db,ctx,fid,model,day,values,action):
     """Replace the active agreement from this open segment, preserving later calendar terms."""
     from .settlements import term_for
     did=ctx.dairy.id
-    through=term_for(day)[1]
+    through=term_for(day,db,did)[1]
     rows=db.query(model).filter_by(dairy_id=did,customer_id=fid).filter(
         model.effective_from.between(day,through)).all()
     previous=[{'date':str(r.effective_from),**{k:str(getattr(r,k)) for k in values}} for r in rows]
@@ -87,7 +87,7 @@ def refresh_auto_bonus(db,ctx,fid,start):
     did=ctx.dairy.id
     spec=at(db,did,start)
     if not spec or not spec.has('bonus') or spec.bonus_mode!='AUTO_ANAMAT':return
-    end=term_for(start)[1]
+    end=term_for(start,db,did)[1]
     db.flush()
     v3=db.query(V3MilkCollection,V3MilkQualityTest,V3MilkValuation).join(V3MilkQualityTest,
         V3MilkQualityTest.collection_id==V3MilkCollection.id).join(V3MilkValuation,

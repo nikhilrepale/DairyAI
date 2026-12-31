@@ -76,19 +76,20 @@ def at(db, did, day):
 def start_for(db, did, initial=False):
     from .platform_remittance import india_today
     from .settlements import term_for
-    start, end = term_for(india_today())
+    start, end = term_for(india_today(),db,did)
     day = start if initial else end + timedelta(days=1)
     last = db.query(func.max(BillingPeriod.end_date)).filter_by(dairy_id=did,status='FINALIZED').scalar()
     if last and last >= day:
-        day = term_for(last)[1] + timedelta(days=1)
-    if not initial:
-        from ..models import V3MilkCollection, V3MilkValuation, ScanRow, ScanBatch
-        priced=db.query(func.max(V3MilkCollection.collection_date)).join(V3MilkValuation,
-            V3MilkValuation.collection_id==V3MilkCollection.id).filter(V3MilkCollection.dairy_id==did).scalar()
-        legacy=db.query(func.max(ScanRow.collection_date)).join(ScanBatch).filter(
-            ScanRow.dairy_id==did,ScanBatch.kind.in_(['milk','MILK_REGISTER']),ScanRow.approved.is_(True)).scalar()
-        latest=max([date for date in (priced,legacy) if date] or [day-timedelta(days=1)])
-        if latest>=day:day=term_for(latest)[1]+timedelta(days=1)
+        day = term_for(last,db,did)[1] + timedelta(days=1)
+    # A first setup may be approved after the owner has started recording milk.
+    # Never apply new valuation rules retroactively to already priced entries.
+    from ..models import V3MilkCollection, V3MilkValuation, ScanRow, ScanBatch
+    priced=db.query(func.max(V3MilkCollection.collection_date)).join(V3MilkValuation,
+        V3MilkValuation.collection_id==V3MilkCollection.id).filter(V3MilkCollection.dairy_id==did).scalar()
+    legacy=db.query(func.max(ScanRow.collection_date)).join(ScanBatch).filter(
+        ScanRow.dairy_id==did,ScanBatch.kind.in_(['milk','MILK_REGISTER']),ScanRow.approved.is_(True)).scalar()
+    latest=max([date for date in (priced,legacy) if date] or [day-timedelta(days=1)])
+    if latest>=day:day=term_for(latest,db,did)[1]+timedelta(days=1)
     return day
 
 

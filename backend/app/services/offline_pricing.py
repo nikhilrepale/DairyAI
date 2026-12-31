@@ -96,7 +96,7 @@ def rule_intervals(db, did, ids, start, end):
 
 def make_bundle(db, did, uid, farmer_ids, *, farmer=False, today=None):
     today = today or india_today()
-    start, end = term_for(today)
+    start, end = term_for(today,db,did)
     ids = list(farmer_ids)
     if len(ids)>20000:
         raise HTTPException(413,'Current pricing data exceeds offline cache capacity; use online validation')

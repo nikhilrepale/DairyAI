@@ -94,7 +94,9 @@ def bootstrap(ctx: Collector, cursor: str | None = None, limit: int = 500,
     records = q.order_by(Customer.code).limit(limit + 1).all()
     more = len(records) > limit
     records = records[:limit]
+    from ..services.settlements import billing_cycle
     return {
+        'billing_cycle': billing_cycle(db,ctx.dairy.id),
         'dairy_id': ctx.dairy.id, 'user_id': ctx.user.id,
         'center': {'id': center.id, 'name': center.name},
         'fetched_at': datetime.now(timezone.utc).isoformat(),

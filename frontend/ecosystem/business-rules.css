@@ -132,3 +132,19 @@
 .br-rate-rule .br-check{margin-top:10px;background:#f4f8f4;white-space:normal;align-items:center}
 .v490-auto-bonus,.v493-interest-row{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px;border:1px solid #dce8df;border-radius:10px;background:#f4f8f4}
 .v490-auto-bonus span,.v493-interest-row span{font-weight:700;text-align:right}
+
+/* V541 uses the same review flow at both viewport sizes without squeezing bills. */
+.v541-directory{max-height:380px;overflow:auto;margin:10px 0 18px}
+.v541-directory table{min-width:870px;table-layout:auto}
+.v541-directory th{position:sticky;top:0;background:#e5f1e8;z-index:1}
+.v541-directory td{white-space:nowrap}
+.v541-chip{display:inline-block;padding:5px 8px;border-radius:7px;background:#edf5ef;color:#185b44}
+.v541-inline-setup{min-width:0;width:100%;box-sizing:border-box}
+.v541-rule-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.v541-rule-compare>div{background:#f3f6f3;border:1px solid #d8e5da;padding:12px;border-radius:10px;min-width:0;overflow-wrap:anywhere}
+.v541-rule-compare>div:last-child{background:#e4f2e9}
+.v541-rule-compare h4{margin:0 0 8px}.v541-rule-compare ul{padding-left:20px;margin:0}
+.v541-proposal{margin-bottom:16px}.v541-proposal-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.v541-proposal-actions button{flex:1;min-height:46px}
+.v541-proposal [data-v541-decision-status], [data-v541-publish-status]{color:#a13d32;overflow-wrap:anywhere}
+@media(min-width:900px){.br-owner-view:has(.v541-proposal){max-width:1200px}}
+@media(max-width:560px){.v541-rule-compare{grid-template-columns:1fr;gap:6px}.v541-proposal-actions{flex-direction:column}.v541-proposal .br-preview-grid{grid-template-columns:1fr}}

@@ -248,7 +248,7 @@ def activate_invite_row(body, invite, response, db):
     if not dairy or not dairy.active:
         raise HTTPException(410, 'Dairy inactive')
     # A new staff member may redeem the one-time invitation before rates
-    # are published. Operational APIs still enforce billing readiness.
+    # are published. Account access is independent from rate validation.
     if body.pin != body.confirm_pin:
         raise HTTPException(422, 'PIN confirmation does not match')
     if invite.role == 'OWNER' and len(body.pin) != 4:

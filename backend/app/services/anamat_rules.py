@@ -13,11 +13,11 @@ LEGACY_START = date(1900, 1, 1)
 def next_anamat_term(db, dairy_id):
     from .bakshis import today
     from .settlements import term_for
-    first = term_for(today())[1] + timedelta(days=1)
+    first = term_for(today(),db,dairy_id)[1] + timedelta(days=1)
     frozen = db.query(func.max(BillingPeriod.end_date)).filter_by(
         dairy_id=dairy_id, status='FINALIZED').scalar()
     if frozen and frozen >= first:
-        first = term_for(frozen)[1] + timedelta(days=1)
+        first = term_for(frozen,db,dairy_id)[1] + timedelta(days=1)
     return first
 
 
@@ -40,7 +40,7 @@ def schedule_anamat(db, ctx, farmer_id, profile, new_rate, *, current_term=False
         from .settlements import term_for
         if ctx.membership.role!='OWNER':
             raise HTTPException(403,'Owner permission required for current-term change')
-        effective=explicit_open_day or term_for(today())[0]
+        effective=explicit_open_day or term_for(today(),db,did)[0]
         if db.query(BillingPeriod.id).filter_by(dairy_id=did,status='FINALIZED').filter(
                 BillingPeriod.end_date>=effective).first():
             raise HTTPException(409,'Cannot change Anamat for a finalized term')
@@ -53,7 +53,7 @@ def schedule_anamat(db, ctx, farmer_id, profile, new_rate, *, current_term=False
     # agreement, record all superseded dates/rates in the audit.
     replaced=[]
     for pending in rules:
-        if pending.effective_from >= effective and (explicit_open_day is None or pending.effective_from <= term_for(effective)[1]):
+        if pending.effective_from >= effective and (explicit_open_day is None or pending.effective_from <= term_for(effective,db,did)[1]):
             replaced.append({'effective_from':str(pending.effective_from),'rate':str(pending.per_litre)})
             db.delete(pending)
     db.flush()

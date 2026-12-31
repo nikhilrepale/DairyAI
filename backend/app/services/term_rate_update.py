@@ -19,7 +19,7 @@ def replace_term_chart(service, values, expected_active_id):
     db, dairy_id = service.db, service.dairy_id
     db.query(Dairy.id).filter_by(id=dairy_id, active=True).with_for_update().one()
     day = values['effective_from']
-    start, end = term_for(day)
+    start, end = term_for(day,db,dairy_id)
     purpose, kind = values.get('purpose', 'PURCHASE'), values['milk_type']
     if purpose == 'PURCHASE' and db.query(BillingPeriod.id).filter(
         BillingPeriod.dairy_id == dairy_id, BillingPeriod.status == 'FINALIZED',

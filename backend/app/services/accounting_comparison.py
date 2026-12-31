@@ -7,9 +7,9 @@ from .platform_remittance import india_today
 
 def previous_bills(db, did, start, end, *, today=None):
     # Do not compare unfinished or split terms, or periods of different length.
-    if (start,end) != term_for(start) or end > (today or india_today()):
+    if (start,end) != term_for(start,db,did) or end > (today or india_today()):
         return None
-    prior_start, prior_end = term_for(start-timedelta(days=1))
+    prior_start, prior_end = term_for(start-timedelta(days=1),db,did)
     if end-start != prior_end-prior_start:
         return None
     period = db.query(BillingPeriod.id).filter_by(dairy_id=did, start_date=prior_start,

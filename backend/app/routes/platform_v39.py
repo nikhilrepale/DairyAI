@@ -66,6 +66,7 @@ class NewDairyIn(BaseModel):
     owner_phone: str
     owner_email: str | None = None
     referrer_id: int | None = Field(default=None,gt=0)
+    billing_cycle: Literal["TEN_DAY","HALF_MONTH","MONTHLY"] = "TEN_DAY"
 
 
 class NewOwnerIn(BaseModel):
@@ -115,7 +116,7 @@ def create_dairy_with_owner(body:NewDairyIn,admin:PlatformDep,db:Session=Depends
                                        owner_email=body.owner_email))
         db.add(DairyMembership(dairy_id=dairy.id,user_id=owner.id,role='OWNER',active=True))
         from ..models import DairyRuleAccess
-        db.add(DairyRuleAccess(dairy_id=dairy.id,onboarding={'ready':False}))
+        db.add(DairyRuleAccess(dairy_id=dairy.id,onboarding={'ready':False,'billing_cycle':body.billing_cycle}))
         record_audit(db,dairy.id,admin.id,'dairy_created','dairy',dairy.id,
                      {'code':code,'initial_owner_user_id':owner.id})
         db.commit()
@@ -127,7 +128,7 @@ def create_dairy_with_owner(body:NewDairyIn,admin:PlatformDep,db:Session=Depends
         raise
     return {'dairy':{'id':dairy.id,'name':dairy.name,'code':dairy.dairy_code},
             'owner':{'user_id':owner.id,'name':owner.name,'phone':owner.phone},
-            'next_step':'Complete the billing setup before issuing an activation link.','setup_required':True}
+            'next_step':'Approve the initial dairy rules (or no deductions); invite the owner.','setup_required':True}
 
 
 @router.post('/dairies/{dairy_id}/owners',status_code=201)
@@ -161,8 +162,23 @@ def platform_dairies(admin:PlatformDep,db:Session=Depends(get_db)):
         DairyMembership.role=='OWNER',DairyMembership.active.is_(True)).all():
         owners.setdefault(membership.dairy_id,[]).append({'name':user.name,'email':user.email or '',
             'phone':user.phone or ''})
+    from ..models import DairyRuleAccess, DairyKapatVersion, DairyRuleVersion
+    from ..services.platform_remittance import india_today
+    access={r.dairy_id:r.onboarding or {} for r in db.query(DairyRuleAccess).all()}
+    versions={}
+    for r in db.query(DairyKapatVersion).filter(DairyKapatVersion.effective_from<=india_today()).order_by(DairyKapatVersion.effective_from,DairyKapatVersion.id):
+        versions[r.dairy_id]=r.definition
+    current_custom={}
+    for r in db.query(DairyRuleVersion).filter(DairyRuleVersion.status=='ACTIVE',
+            DairyRuleVersion.effective_from<=india_today()).order_by(DairyRuleVersion.effective_from,DairyRuleVersion.revision):
+        current_custom.setdefault(r.dairy_id,{})[r.rule_key]=r.definition
     return {'dairies':[{'id':d.id,'name':d.name,'code':d.dairy_code,'active':d.active,
-        'farmer_count':counts.get(d.id,0),'owners':owners.get(d.id,[])} for d in dairies]}
+        'farmer_count':counts.get(d.id,0),'owners':owners.get(d.id,[]),
+        'billing_cycle':access.get(d.id,{}).get('billing_cycle','TEN_DAY'),
+        'setup_pending':bool(access.get(d.id) and not access[d.id].get('ready')),
+        'rule_change_pending':bool(access.get(d.id,{}).get('rule_proposal')),
+        'active_rules':versions.get(d.id),
+        'custom_rules':[r['name'] for r in current_custom.get(d.id,{}).values() if r.get('enabled')]} for d in dairies]}
 
 
 @router.get('/dairies/{dairy_id}/accounts')

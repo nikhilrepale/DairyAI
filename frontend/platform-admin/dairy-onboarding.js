@@ -24,9 +24,10 @@
           <div class="field"><label>डेअरीचे नाव / Dairy name</label><input name="dairy_name" minlength="2" maxlength="160" placeholder="उदा. श्री गणेश दूध संस्था" required></div>
           <div class="field"><label>डेअरी कोड / Dairy code</label><input name="dairy_code" minlength="3" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" placeholder="SHREE01" style="text-transform:uppercase" required><span class="hint">फक्त A–Z, 0–9, - आणि _. नोंदवल्यानंतर हा लॉगिन कोड असेल.</span></div>
           ${ownerFields()}
+          <div class="field"><label>बिलिंग कालावधी</label><select name="billing_cycle"><option value="TEN_DAY">१० दिवस (१–१०, ११–२०, २१–महिनाअखेर)</option><option value="HALF_MONTH">१५ दिवस (१–१५, १६–महिनाअखेर)</option><option value="MONTHLY">मासिक</option></select></div>
           <div class="field"><label>कोणाच्या शिफारसीने? (ऐच्छिक)</label><select name="referrer_id"><option value="">शिफारस नाही</option>${dairies.filter(d=>d.active).map(d=>`<option value="${d.id}">${esc(d.name)} · ${esc(d.code)}</option>`).join('')}</select></div>
-          <button type="submit">डेअरी आणि मालक तयार करा</button>
-          <p class="hint">मालकासाठी पासवर्ड ठरवायचा नाही. पुढे सुरक्षित WhatsApp निमंत्रण पाठवा.</p>
+          <button type="submit">डेअरी तयार करा व नियम निवडा →</button>
+          <p class="hint">या पानावर पुढे कपात नियम मंजूर करा. मालक स्वतः सुरक्षित लिंकवर PIN तयार करेल.</p>
           <p class="onboard-feedback" role="status" aria-live="polite" hidden></p>
         </form>
       </details>
@@ -69,8 +70,8 @@
         try{saved=await api(url,'POST',body);}
         catch(error){feedback.className='onboard-feedback bad';feedback.textContent=error.message;button.disabled=false;return;}
         try{
-          await onCreated(saved.dairy?.id||selected);
-          document.querySelector('[data-admin-tab=people]')?.click();show(`${successText} आता WhatsApp लिंक पाठवा.${saved.setup_required?' दूध नोंदी सुरू करण्यापूर्वी प्रत्यक्ष दरपत्रक व बिलिंग सेटअप मंजूर करा.':''}`);document.getElementById('platformStaff')?.scrollIntoView({behavior:'smooth',block:'start'});
+          await onCreated(saved.dairy?.id||selected,formId==='newDairyForm');
+          show(formId==='newDairyForm'?successText+' खाली डेअरीचे नियम निवडा व मंजूर करा. नंतर WhatsApp लिंक पाठवा.':successText+' आता WhatsApp लिंक पाठवा.');
         }catch(error){
           // The POST committed successfully. Never encourage a duplicate POST.
           show(`${successText} यादी लोड झाली नाही; पान Refresh करा. ${error.message}`,true);

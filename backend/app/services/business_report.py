@@ -98,11 +98,11 @@ def operating_report(db,did,start,end):
         PlatformSubscriptionInvoice,PlatformSubscriptionInvoice.period_id==BillingPeriod.id).filter(
         BillingPeriod.dairy_id==did,PlatformSubscriptionInvoice.dairy_id==did,
         BillingPeriod.end_date.between(start,end),BillingPeriod.status=='FINALIZED'))
-    term_start,term_end=term_for(start)
+    term_start,term_end=term_for(start,db,did)
     while term_end<=end:
         costs[term_end]['expenses']+=cash(invoices[term_end] if term_end in invoices else
             TermAdjustments(db,did,term_start,term_end).owner_subscription)
-        term_start,term_end=term_for(term_end+timedelta(days=1))
+        term_start,term_end=term_for(term_end+timedelta(days=1),db,did)
     totals=defaultdict(lambda: ZERO)
     rows=[]
     incomplete_days=0

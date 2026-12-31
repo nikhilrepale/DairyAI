@@ -30,7 +30,7 @@ def check_day(db, did, day, *, cash_payment=False):
     last = last_final(db, did)
     if day > india_today() or (last and day <= last):
         raise HTTPException(409, "Choose a date in an open billing period (not a future date).")
-    if cash_payment and last and day > term_for(last + timedelta(days=1))[1]:
+    if cash_payment and last and day > term_for(last + timedelta(days=1),db,did)[1]:
         raise HTTPException(409, "Finalize the previous billing term before recording this repayment.")
     return last
 
@@ -68,7 +68,7 @@ def loans(db, did, fid, day=None):
 
 def quote(db, did, fid, day):
     farmer(db, did, fid)
-    start = term_for(day)[0]
+    start = term_for(day,db,did)[0]
     last = last_final(db, did)
     if last and start <= last < day:
         start = last + timedelta(days=1)

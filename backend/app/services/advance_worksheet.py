@@ -225,7 +225,7 @@ def worksheet(db,did,day,mode='farmer',fid=None):
     projection = {}
     projection_issue = False
     # The ordinary bill engine alone determines recoverable principal/interest.
-    if (mode!='term' or term_for(day)==term_for(today)) and current_start<=today and (not last or current_start>last):
+    if (mode!='term' or term_for(day,db,did)==term_for(today,db,did)) and current_start<=today and (not last or current_start>last):
         try:
             check_close(db,did,current_end)
             svc=SettlementService(db,did)
@@ -275,7 +275,7 @@ def worksheet(db,did,day,mode='farmer',fid=None):
             'status':'FINALIZED' if finalized else 'ESTIMATE' if forecast else 'OPEN',
             'reconciled':opening is not None and closing is not None}
 
-    start,end=term_for(day)
+    start,end=term_for(day,db,did)
     if mode=='term':
         rows=[segment(c,start,end) for c in people if c.active or live[c.id] or events[c.id]]
     elif mode=='detail':
@@ -284,11 +284,11 @@ def worksheet(db,did,day,mode='farmer',fid=None):
         c=people[0]
         earliest=min((d for d,_,_ in events[c.id]),default=today)
         rows=[]
-        a,z=term_for(today)
+        a,z=term_for(today,db,did)
         # No artificial pagination gaps; the window advances backward by term.
         while z>=earliest:
             rows.append(segment(c,a,z))
-            a,z=term_for(a-timedelta(days=1))
+            a,z=term_for(a-timedelta(days=1),db,did)
     else:
         rows=[]
         for c in people:

@@ -136,7 +136,9 @@ def search_farmers(
 
 @router.get('/me')
 def me(context: EcosystemDep, db: Session = Depends(get_db)):
+    from ..services.settlements import billing_cycle
     return {
+        'billing_cycle': billing_cycle(db,context.dairy.id),
         'dairy': context.dairy.name,
         'dairy_phone': context.dairy.phone if context.membership.role == 'FARMER' else None,
         'role': context.membership.role,
@@ -973,9 +975,8 @@ def farmer_dashboard(context: EcosystemDep, start: date, end: date, db: Session 
     from ..services.rate_notices import current_benchmark
     today = india_today()
     profile = farmer_self_profile(context, db)
-    from calendar import monthrange
-    term_start = today.replace(day=1 if today.day <= 10 else 11 if today.day <= 20 else 21)
-    term_end = today.replace(day=10 if today.day <= 10 else 20 if today.day <= 20 else monthrange(today.year, today.month)[1])
+    from ..services.settlements import term_for
+    term_start,term_end=term_for(today,db,context.dairy.id)
     collections = list_collections(context=context, start=start, end=end, limit=500, cursor=None, db=db)
     summary = farmer_summary(context, start, end, db)
     today_rows = ([r for r in collections['rows'] if str(r['collection_date']) == str(today)]

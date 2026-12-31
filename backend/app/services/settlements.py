@@ -20,10 +20,23 @@ def dec(v): return Decimal(str(v or 0))
 def cash(v): return dec(v).quantize(CENT, rounding=ROUND_HALF_UP)
 def iso(d): return d.isoformat()
 
-def term_for(day: date) -> tuple[date, date]:
+def billing_cycle(db, did):
+    from ..models import DairyRuleAccess
+    access = db.get(DairyRuleAccess, did)
+    return (access.onboarding or {}).get('billing_cycle','TEN_DAY') if access else 'TEN_DAY'
+
+
+def term_for(day: date, db=None, did=None, *, cycle=None) -> tuple[date, date]:
+    """Calendar cadence belongs to the dairy, not its payment date."""
+    cycle = cycle or (billing_cycle(db,did) if db is not None and did is not None else 'TEN_DAY')
     last = monthrange(day.year, day.month)[1]
-    start = 1 if day.day <= 10 else 11 if day.day <= 20 else 21
-    end = 10 if start == 1 else 20 if start == 11 else last
+    if cycle == 'MONTHLY':
+        start,end=1,last
+    elif cycle == 'HALF_MONTH':
+        start,end=(1,15) if day.day<=15 else (16,last)
+    else:
+        start = 1 if day.day <= 10 else 11 if day.day <= 20 else 21
+        end = 10 if start == 1 else 20 if start == 11 else last
     return date(day.year, day.month, start), date(day.year, day.month, end)
 
 class SettlementIssue(HTTPException):

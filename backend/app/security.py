@@ -32,6 +32,7 @@ class TenantContext:
     user: User
     dairy: Dairy
     membership: DairyMembership
+    platform_actor: int | None = None
 
 
 def _jwt_secret() -> str:
@@ -166,8 +167,7 @@ def get_ecosystem_context(
         if membership.role in ('FARMER','COLLECTOR'):
             from .services.device_sessions import active_identity
             active_identity(db,user.id,dairy.id,membership.role)
-    from .services.kapat import require_ready
-    require_ready(db,dairy.id)
+    # Billing configuration is not an authentication or membership requirement.
     if membership.role in ('OWNER', 'COLLECTOR'):
         from .models import StaffPinState
         activated = (membership.role == 'OWNER' and 'pwdv' not in payload
@@ -195,7 +195,7 @@ def get_ecosystem_context(
         # Changing a farmer's phone or deactivating their record immediately blocks old sessions.
         if customer is None or (customer.phone or '') != (user.phone or ''):
             raise HTTPException(status_code=403, detail='Farmer access must be reverified')
-    return TenantContext(user=user, dairy=dairy, membership=membership)
+    return TenantContext(user=user, dairy=dairy, membership=membership, platform_actor=payload.get("platform_actor"))
 
 
 def get_tenant_context(

@@ -36,7 +36,7 @@
       $('staffDairyTitle').textContent=`${data.dairy_name} · ${data.dairy_code}`;
       $('ownerCount').textContent=String(data.owners.length);$('collectorCount').textContent=String(data.collectors.length);
       fillGroup('ownerInviteRows',data.owners);fillGroup('collectorInviteRows',data.collectors);
-      const setup=$('staffSetupPending');if(setup){setup.hidden=!data.setup_pending;$('staffRepairSetup').hidden=!data.setup_repairable;const status=$('staffSetupMessage');if(status)status.textContent=data.setup_repairable?'आधीची मंजुरी सापडली. लिंक पाठवताना ती पुनर्संचयित होईल.':'निमंत्रण आता पाठवू शकता. दूध नोंदी व बिलिंग सुरू करण्यासाठी प्रत्यक्ष दरपत्रक आणि सेटअप मंजूर करा.';}
+      const setup=$('staffSetupPending');if(setup){setup.hidden=!data.setup_pending;$('staffRepairSetup').hidden=!data.setup_repairable;const status=$('staffSetupMessage');if(status)status.textContent=data.setup_repairable?'आधीची मंजुरी सापडली. लिंक पाठवताना ती पुनर्संचयित होईल.':'कपात सेटअप बाकी आहे. नियम नसल्यास कोणतीही कपात निवडू नका; मालकाचे खाते वापरता येते.';}
     }catch(ex){if(number===seq)notice('यादी उघडता आली नाही: '+ex.message,true)}
   }
   async function editPhone(user){
@@ -76,7 +76,7 @@
       <section class="staff-group"><h3>डेअरी मालक <span class="staff-count" id="ownerCount">—</span></h3><div id="ownerInviteRows">लोड होत आहे…</div></section>
       <section class="staff-group"><h3>दूध संकलक <span class="staff-count" id="collectorCount">—</span></h3><div id="collectorInviteRows">लोड होत आहे…</div></section>
       <section id="staffShare" class="staff-share" hidden></section>`;
-    $('staffRefresh').onclick=()=>reload(dairyId);$('staffOpenRules').onclick=()=>document.querySelector('[data-admin-tab=rules]')?.click();
+    $('staffRefresh').onclick=()=>reload(dairyId);$('staffOpenRules').onclick=()=>window.DairyAIAdminOpenSetup?window.DairyAIAdminOpenSetup(dairyId):document.querySelector('[data-admin-tab=rules]')?.click();
     $('staffRepairSetup').onclick=async()=>{const b=$('staffRepairSetup');b.disabled=true;try{await api('/api/platform/dairies/'+dairyId+'/staff/repair-setup','POST');if(current===dairyId){notice('आधीची मंजुरी पुनर्संचयित झाली. आता निमंत्रण पाठवा.');await reload(dairyId);}}catch(e){if(current===dairyId)notice(e.message,true);}finally{b.disabled=false;}};
     reload(dairyId);
   }

@@ -454,7 +454,7 @@
    state.historyMode=byFarmer;$('#v471FarmerHistory').hidden=!byFarmer;$('#v471DayHistory').hidden=byFarmer;
    $('#historyByDay').classList.toggle('active',!byFarmer);$('#historyByFarmer').classList.toggle('active',byFarmer);
    $('.controls').hidden=byFarmer;
-   if(byFarmer&&!$('#collectorHistoryStart').value){const n=Number(state.date.slice(8));$('#collectorHistoryStart').value=state.date.slice(0,8)+(n<=10?'01':n<=20?'11':'21');const [y,m]=state.date.split('-').map(Number),last=new Date(y,m,0).getDate();$('#collectorHistoryEnd').value=state.date.slice(0,8)+String(n<=10?10:n<=20?20:last).padStart(2,'0');}
+   if(byFarmer&&!$('#collectorHistoryStart').value){const range=csTerm(state.date);$('#collectorHistoryStart').value=range.start;$('#collectorHistoryEnd').value=range.end;}
    if(byFarmer)historyChoices();
    if(typeof v521CollectorMotion==='function'&&state.view==='today')v521CollectorMotion();
  }
@@ -771,7 +771,7 @@
      cursor=response.next_cursor;
      if (farmers.length>10000) throw Error('ऑफलाइन यादी खूप मोठी आहे');
    } while(cursor);
-   const device={dairy_id:first.dairy_id,user_id:first.user_id,center:first.center,
+   const device={dairy_id:first.dairy_id,user_id:first.user_id,center:first.center,billing_cycle:first.billing_cycle||'TEN_DAY',
      farmers,updated_at:new Date().toISOString()};
    if(state.cacheAvailable){
      const previous=await cachedDevice();
@@ -968,7 +968,7 @@
  }
  const collectorSale={scope:null,tab:'quick',registerOpen:false,buyers:[],rows:[],seq:0,busy:false,edit:null,request:null};
  const salePath='/api/v3/collector/milk-sales';
- function csTerm(day){const d=new Date(day+'T12:00:00Z'),n=d.getUTCDate(),y=d.getUTCFullYear(),m=d.getUTCMonth(),first=n<=10?1:n<=20?11:21,last=n<=10?10:n<=20?20:new Date(Date.UTC(y,m+1,0)).getUTCDate();return {start:new Date(Date.UTC(y,m,first)).toISOString().slice(0,10),end:new Date(Date.UTC(y,m,last)).toISOString().slice(0,10)};}
+ function csTerm(day){const d=new Date(day+'T12:00:00Z'),n=d.getUTCDate(),y=d.getUTCFullYear(),m=d.getUTCMonth(),lastDay=new Date(Date.UTC(y,m+1,0)).getUTCDate(),cycle=state.device?.billing_cycle,[first,last]=cycle==='MONTHLY'?[1,lastDay]:cycle==='HALF_MONTH'?(n<=15?[1,15]:[16,lastDay]):(n<=10?[1,10]:n<=20?[11,20]:[21,lastDay]);return {start:new Date(Date.UTC(y,m,first)).toISOString().slice(0,10),end:new Date(Date.UTC(y,m,last)).toISOString().slice(0,10)};}
  function csTermStep(delta){if(collectorSale.busy||collectorSale.edit)return;const range=csTerm($('#csDay').value),d=new Date((delta<0?range.start:range.end)+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+delta);const next=d.toISOString().slice(0,10);if(next>now())return;$('#csDay').value=next;paintSaleTab();void loadCollectorSales();}
  function csTermMode(mode){if(collectorSale.busy||collectorSale.edit)return;collectorSale.termMode=mode;paintSaleTab();paintCollectorTermRows();}
  function paintCollectorTermRows(){const host=$('#csRecords');if(!host||collectorSale.tab!=='all')return;const byBuyer=collectorSale.termMode!=='date',field=$('#csTermBuyer'),names=[...new Set([...collectorSale.buyers,...collectorSale.rows.map(r=>r.buyer)].filter(Boolean))];if(!field.value&&names.length)field.value=names[0];field._v512BuyerPaint?.();const rows=collectorSale.rows.filter(r=>!byBuyer||String(r.buyer||'').trim().toLowerCase()===field.value.trim().toLowerCase()).sort((a,b)=>a.dispatch_date.localeCompare(b.dispatch_date)||a.id-b.id);host.innerHTML=rows.length?'<table class="v512-collector-sale-sheet"><thead><tr><th>दि.</th><th>पाळी</th>'+(byBuyer?'':'<th>खरेदीदार</th>')+'<th>लि.</th><th>FAT</th><th>SNF</th><th>'+v512CollectorMoneyHead()+'</th><th>✓</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(r.dispatch_date.slice(8)+'/'+r.dispatch_date.slice(5,7))+'</td><td>'+ (r.shift==='morning'?'सका.':r.shift==='evening'?'संध्या.':'—')+'<small>'+(r.milk_type==='cow'?'गाय':r.milk_type==='buffalo'?'म्हैस':'—')+'</small></td>'+(byBuyer?'':'<td>'+esc(v510CollectorShort(r.buyer))+'</td>')+'<td>'+qualityFmt(r.litres)+'</td><td>'+qualityFmt(r.fat)+'</td><td>'+qualityFmt(r.snf)+'</td><td>'+v512CollectorMoneyPair(r.rate_per_litre,r.amount)+'</td><td>'+v510CollectorStatus(r,true)+'</td></tr>').join('')+'</tbody></table>':'<small>या टर्ममध्ये विक्री नाही</small>';}
@@ -1894,7 +1894,7 @@
  async function v487OpenCollectorFeed(){
    const direction=arguments[0];
    const scope=state.scope,today=v487FeedToday(),gen=++v487Feed.openSeq;
-   if(v487Feed.scope!==scope||!v487Feed.day){Object.assign(v487Feed,{scope,dayEntries:null,tab:'landing',mode:'term',registerOpen:false,context:null,termDay:today,day:today,start:today.slice(0,8)+(Number(today.slice(8))<=10?'01':Number(today.slice(8))<=20?'11':'21'),end:today,farmer:'',detail:false,products:[],rows:[]});}
+   if(v487Feed.scope!==scope||!v487Feed.day){Object.assign(v487Feed,{scope,dayEntries:null,tab:'landing',mode:'term',registerOpen:false,context:null,termDay:today,day:today,start:csTerm(today).start,end:today,farmer:'',detail:false,products:[],rows:[]});}
    const quick=v487Feed.tab==='quick',landing=v487Feed.tab==='landing',stock=v487Feed.tab==='stock',history=v487Feed.tab==='history';
    $('#v509CollectorFeedHome').hidden=!landing;$('#v509CollectorFeedStock').hidden=!stock;$('#v509CollectorFeedNav').hidden=true;$('#v509CollectorModes').hidden=!history||v487Feed.mode==='farmer'&&v487Feed.detail;
    $('#collectorTitle').textContent=landing?'पशुखाद्य':stock?'पशुखाद्य साठा':history?'विक्री इतिहास':'पशुखाद्य विक्री';

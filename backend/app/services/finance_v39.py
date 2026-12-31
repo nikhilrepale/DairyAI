@@ -155,7 +155,8 @@ class TermAdjustments:
             return base
         from .referrals import discounted_fee
         dairy = self.db.get(Dairy, self.dairy_id)
-        return discounted_fee(base, dairy.referral_discount_from if dairy else None, self.fee_start, self.end)
+        from .settlements import billing_cycle
+        return discounted_fee(base, dairy.referral_discount_from if dairy else None, self.fee_start, self.end, billing_cycle(self.db,self.dairy_id))
 
 
 def beneficiary_ready(db):

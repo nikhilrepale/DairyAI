@@ -30,6 +30,11 @@ def test_owner_invite_and_pin_before_initial_billing_approval(fx513, monkeypatch
     assert verify_password('5831', db.get(User, owner.id).password_hash)
     assert db.query(StaffActivationInvite).filter_by(user_id=owner.id).one().used_at is not None
     assert pending(db, 1)
+    # The invitation activates account access independently of finance setup.
+    from fastapi.security import HTTPAuthorizationCredentials
+    from app.security import get_ecosystem_context
+    ctx=get_ecosystem_context(HTTPAuthorizationCredentials(scheme='Bearer',credentials=result['access_token']),db)
+    assert ctx.user.id==owner.id and ctx.dairy.id==1
     with pytest.raises(HTTPException) as denied:
         require_ready(db, 1)
     assert denied.value.status_code == 409

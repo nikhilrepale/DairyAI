@@ -46,8 +46,8 @@ class BonusIn(BaseModel):
         if self.kind=='YEAR_END' and (self.period_start != date(self.period_start.year,1,1) or
                                      self.period_end != date(self.period_start.year,12,31)):
             raise ValueError('Year-end bonus covers Jan 1 through Dec 31 of one year')
-        if (self.payout_start,self.payout_end)!=term_for(self.payout_start):
-            raise ValueError('Payout must be a complete 1-10, 11-20, or 21-month-end settlement term')
+        if not any((self.payout_start,self.payout_end)==term_for(self.payout_start,cycle=c) for c in ('TEN_DAY','HALF_MONTH','MONTHLY')):
+            raise ValueError('Payout must be a complete settlement term')
         if self.payout_start <= self.period_end:
             raise ValueError('Payout term must begin after the rewarded milk period')
         return self
@@ -169,6 +169,8 @@ def _assert_payout_unlocked(db,did,start,end):
 
 
 def _preview(db,did,body):
+    if (body.payout_start,body.payout_end)!=term_for(body.payout_start,db,did):
+        raise HTTPException(422,"Select a complete dairy billing period")
     farmer=db.query(Customer).filter_by(id=body.farmer_id,dairy_id=did,active=True).first()
     if farmer is None: raise HTTPException(404,'Farmer not found in this dairy')
     _assert_payout_unlocked(db,did,body.payout_start,body.payout_end)

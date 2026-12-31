@@ -3,10 +3,10 @@ import hashlib
 import hmac
 from datetime import date
 from decimal import Decimal
-from ..security import _jwt_secret
 
 
 def code_for(dairy_id):
+    from ..security import _jwt_secret
     value = str(dairy_id)
     signature = hmac.new(_jwt_secret().encode(), ('referral:'+value).encode(), hashlib.sha256).hexdigest()[:24]
     return value+'-'+signature
@@ -26,13 +26,15 @@ def next_month(day):
     return date(day.year + (day.month == 12), day.month % 12 + 1, 1)
 
 
-def discounted_fee(base, effective, start, end):
-    # Three canonical settlement terms per month; no reward for arbitrary ranges.
-    from calendar import monthrange
-    if not effective or start < effective or start.month != end.month or start.year != end.year:
+def discounted_fee(base, effective, start, end, cycle='TEN_DAY'):
+    # Keep the existing ₹100/month reward across configurable calendars.
+    from .settlements import term_for
+    if not effective or start < effective or (start,end)!=term_for(start,cycle=cycle):
         return base
-    terms = {1:10, 11:20, 21:monthrange(start.year,start.month)[1]}
-    if terms.get(start.day) != end.day:
-        return base
-    discount = Decimal('33.34' if start.day == 21 else '33.33')
+    if cycle=='MONTHLY':
+        discount=Decimal('100')
+    elif cycle=='HALF_MONTH':
+        discount=Decimal('50')
+    else:
+        discount=Decimal('33.34' if start.day==21 else '33.33')
     return max(Decimal('0.00'), base-discount)

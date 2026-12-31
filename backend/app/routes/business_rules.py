@@ -40,7 +40,7 @@ def lock(db,did):
 def open_start(db,did):
     today=india_today()
     last=db.query(func.max(BillingPeriod.end_date)).filter_by(dairy_id=did,status='FINALIZED').scalar()
-    return max(term_for(today)[0],last+timedelta(days=1) if last else date.min)
+    return max(term_for(today,db,did)[0],last+timedelta(days=1) if last else date.min)
 
 def check_date(db,did,day):
     if day<open_start(db,did): fail('Choose the current unfinalized term or a future date')
@@ -70,7 +70,7 @@ def config(db,did,admin=False,include_farmers=True):
         farmers=[dict(id=x.id,name=x.code if admin else x.name,code=x.code,center_id=x.center_id) for x in db.query(Customer).filter_by(dairy_id=did).order_by(Customer.code)] if include_farmers else [],
         centers=[dict(id=x.id,name=x.name) for x in db.query(DairyCenter).filter_by(dairy_id=did)],
         charts=[dict(id=x.id,name=x.name,milk_type=x.milk_type,version=x.version,status=x.status,effective_from=x.effective_from.isoformat(),effective_to=x.effective_to.isoformat() if x.effective_to else None) for x in db.query(MilkRateChart).filter_by(dairy_id=did,purpose='PURCHASE').filter(MilkRateChart.status!='DRAFT').order_by(MilkRateChart.version.desc())],
-        open_start=start.isoformat(),term_end=term_for(start)[1].isoformat(),
+        open_start=start.isoformat(),term_end=term_for(start,db,did)[1].isoformat(),
         today=india_today().isoformat(),support_until=g.support_until.isoformat() if g and g.support_until else None,
         standard_labels=LABELS,presentation=p.settings if p else {}, basic_rules=BASIC, ui=preferences(db,did), kapat=kapat_state(db,did))
 
@@ -494,7 +494,7 @@ def debt(body:AccountChange,context:OwnerDep,db:Session=Depends(get_db)):
 @router.put('/release')
 def release(body:AccountChange,context:OwnerDep,db:Session=Depends(get_db)):
     did=context.dairy.id;lock(db,did);account_rule(db,did,body,('RATE','RESERVE'))
-    start,end=term_for(body.effective_from);start=max(start,open_start(db,did))
+    start,end=term_for(body.effective_from,db,did);start=max(start,open_start(db,did))
     book=RuleBook(db,did,start,end)
     balance=book.balances[body.farmer_id][body.rule_key]['reserve']
     pending=db.query(DairyRuleRelease).filter_by(dairy_id=did,farmer_id=body.farmer_id,rule_key=body.rule_key,posted_bill_id=None).all()
@@ -534,7 +534,8 @@ def kapat_state(db,did):
         definition=row.definition if row else None,
         effective_from=str(row.effective_from) if row else None,
         current=(spec.model_dump(mode='json') if (spec:=kapat_at(db,did,india_today())) else None),
-        onboarding=access.onboarding if access else None)
+        onboarding={k:v for k,v in (access.onboarding or {}).items() if k!="rule_proposal"} if access else None,
+        proposal=(access.onboarding or {}).get("rule_proposal") if access else None)
 
 class KapatApproval(KapatPreview):
     digest: str
@@ -571,44 +572,121 @@ def admin_current_rate(dairy_id:int,farmer_id:int,admin:PlatformDep,db:Session=D
     from ..services.kapat_preview import current_rate_review
     lock(db,dairy_id)
     start=open_start(db,dairy_id)
-    return current_rate_review(db,dairy_id,farmer_id,start,term_for(start)[1])
+    return current_rate_review(db,dairy_id,farmer_id,start,term_for(start,db,dairy_id)[1])
 
 @platform_router.post('/kapat/preview')
 def admin_kapat_preview(dairy_id:int,body:KapatPreview,admin:PlatformDep,db:Session=Depends(get_db)):
     lock(db,dairy_id);return kapat_preview(db,dairy_id,body)
 
+def _approval_plan(db,dairy_id,body,initial):
+    result,operations,retirement=kapat_preview(db,dairy_id,body,include_plan=True)
+    if result['digest']!=body.digest:fail('Preview the current setup again',409)
+    if not body.approval_note.strip():fail('Record the administrator approval note')
+    migration=result.get('migration')
+    if (retirement or body.replace_legacy_bonus or result.get('preserved_anamat') or (migration and (migration['counts'].get('bonus_changed') or migration['disabled_existing'] or migration['dairy_rate_changes']))) and not body.migration_changes_confirmed:
+        fail('Confirm the changes from the existing farmer rules before activating',409)
+    if initial and not body.setup_confirmed:
+        fail('Confirm the dairy setup')
+    effective=date.fromisoformat(result['effective_from'])
+    future=db.query(DairyKapatVersion.id).filter_by(dairy_id=dairy_id).filter(DairyKapatVersion.effective_from>effective).first()
+    if future:fail('A later policy is already scheduled',409)
+    return result,operations,retirement,effective
+
+
+def _apply_approved(db,dairy_id,body,admin_id,owner_id,initial,plan):
+    result,operations,retirement,effective=plan
+    row=DairyKapatVersion(dairy_id=dairy_id,effective_from=effective,
+        definition=result['definition'],approved_by=admin_id,approval_note=body.approval_note.strip())
+    db.add(row);db.flush()
+    from ..services.kapat_migration import apply_carry,apply_bonus_replacement
+    apply_carry(db,dairy_id,operations)
+    apply_bonus_replacement(db,dairy_id,admin_id,retirement)
+    access=db.get(DairyRuleAccess,dairy_id) or DairyRuleAccess(dairy_id=dairy_id)
+    access.ui_settings={'basic':body.definition.enabled,'mobile':['anamat','difference','interest']}
+    config=dict(access.onboarding or {})
+    config.pop('rule_proposal',None)
+    if initial:
+        config.update(ready=True,approved_by=admin_id,version_id=row.id,
+            chart_id=body.chart_id,approval_note=body.approval_note.strip(),effective_from=str(effective))
+    else:
+        config['ready']=True
+    access.onboarding=config
+    db.add(access)
+    record_audit(db,dairy_id,admin_id,'KAPAT_PUBLISH','dairy',dairy_id,
+        {'version_id':row.id,'effective_from':str(effective),'definition':row.definition,'approval_note':row.approval_note,
+         'migration':result.get('migration'),'retirement':result['retirement'],'replace_legacy_bonus':body.replace_legacy_bonus,
+         'owner_confirmed':owner_id is not None,'owner_approved_by':owner_id,
+         'initial_admin_approved':bool(initial and body.setup_confirmed),'setup_confirmed':bool(initial and body.setup_confirmed),'chart_id':body.chart_id})
+    db.commit()
+    return kapat_state(db,dairy_id)
+
+
 @platform_router.post('/kapat/publish')
 def publish_kapat(dairy_id:int,body:KapatApproval,admin:PlatformDep,db:Session=Depends(get_db)):
     lock(db,dairy_id)
     initial=pending(db,dairy_id)
-    result,operations,retirement=kapat_preview(db,dairy_id,body,include_plan=True)
-    if result['digest']!=body.digest:fail('Preview the current setup again',409)
-    if not body.approval_note.strip():fail('Record the administrator approval note')
-    if not initial and not body.owner_confirmed:fail('Record the owner approval before publishing')
-    migration=result.get('migration')
-    if (retirement or body.replace_legacy_bonus or result.get('preserved_anamat') or (migration and (migration['counts'].get('bonus_changed') or migration['disabled_existing'] or migration['dairy_rate_changes']))) and not body.migration_changes_confirmed:
-        fail('Confirm the changes from the existing farmer rules before activating',409)
-    if initial and (not body.setup_confirmed or not body.chart_id):
-        fail('Confirm the dairy setup and select its actual purchase chart')
-    effective=date.fromisoformat(result['effective_from'])
-    future=db.query(DairyKapatVersion.id).filter_by(dairy_id=dairy_id).filter(DairyKapatVersion.effective_from>effective).first()
-    if future:fail('A later policy is already scheduled',409)
-    row=DairyKapatVersion(dairy_id=dairy_id,effective_from=effective,
-        definition=result['definition'],approved_by=admin.id,approval_note=body.approval_note.strip())
-    db.add(row);db.flush()
-    from ..services.kapat_migration import apply_carry,apply_bonus_replacement
-    apply_carry(db,dairy_id,operations)
-    apply_bonus_replacement(db,dairy_id,admin.id,retirement)
-    access=db.get(DairyRuleAccess,dairy_id) or DairyRuleAccess(dairy_id=dairy_id)
-    access.ui_settings={'basic':body.definition.enabled,'mobile':['anamat','difference','interest']}
+    plan=_approval_plan(db,dairy_id,body,initial)
     if initial:
-        access.onboarding={'ready':True,'approved_by':admin.id,'version_id':row.id,
-            'chart_id':body.chart_id,'approval_note':body.approval_note.strip(),'effective_from':str(effective)}
+        # No actual chart is required to approve zero/optional rules. The
+        # production milk rate engine still requires a valid chart to price milk.
+        return _apply_approved(db,dairy_id,body,admin.id,None,True,plan)
+    # A platform administrator cannot claim the owner's approval by checkbox.
+    # Persist the exact preview, never alter live rules until the owner accepts.
+    result=plan[0]
+    access=db.get(DairyRuleAccess,dairy_id) or DairyRuleAccess(dairy_id=dairy_id)
+    config=dict(access.onboarding or {'ready':True})
+    existing=kapat_at(db,dairy_id,plan[3])
+    before=None
+    if existing:
+        try:
+            before=kapat_preview(db,dairy_id,body.model_copy(update={'definition':existing,
+                'replace_bonus_keys':[],'replace_legacy_bonus':False}))
+        except HTTPException:
+            # Some legacy custom-rule combinations cannot be represented by a
+            # basic-only simulation. Do not invent an old bill.
+            pass
+    proposal={'id':str(uuid4()),'admin_id':admin.id,'request':body.model_dump(mode='json'),
+              'preview':result,'before_preview':before,'current':existing.model_dump(mode='json') if existing else None,
+              'effective_from':result['effective_from']}
+    config['rule_proposal']=proposal
+    access.onboarding=config
     db.add(access)
-    record_audit(db,dairy_id,admin.id,'KAPAT_PUBLISH','dairy',dairy_id,
-        {'version_id':row.id,'effective_from':str(effective),'definition':row.definition,'approval_note':row.approval_note,'migration':result.get('migration'),'retirement':result['retirement'],'replace_legacy_bonus':body.replace_legacy_bonus,'owner_confirmed':body.owner_confirmed,'initial_admin_approved':bool(initial and body.setup_confirmed),'setup_confirmed':bool(initial and body.setup_confirmed),'chart_id':body.chart_id})
+    record_audit(db,dairy_id,admin.id,'KAPAT_PROPOSE','dairy',dairy_id,
+                 {'proposal_id':proposal['id'],'effective_from':proposal['effective_from'],
+                  'definition':result['definition'],'approval_note':body.approval_note})
     db.commit()
     return kapat_state(db,dairy_id)
+
+
+class RuleDecision(BaseModel):
+    proposal_id: str
+    accept: bool
+
+
+@router.post('/kapat/decision')
+def decide_kapat(body:RuleDecision,context:OwnerDep,db:Session=Depends(get_db)):
+    if getattr(context,'platform_actor',None) is not None:
+        fail('Only the actual dairy owner can approve a rule change',403)
+    did=context.dairy.id
+    lock(db,did)
+    access=db.get(DairyRuleAccess,did)
+    config=dict(access.onboarding or {}) if access else {}
+    proposal=config.get('rule_proposal')
+    if not proposal or proposal['id']!=body.proposal_id:
+        fail('The proposal changed. Refresh and review the current rules.',409)
+    if body.accept:
+        request=KapatApproval.model_validate(proposal['request'])
+        # Recalculate under the dairy lock. If a chart, term, farmer agreement
+        # or policy changed since preview, require a new review by both parties.
+        plan=_approval_plan(db,did,request,False)
+        record_audit(db,did,context.user.id,'KAPAT_ACCEPT','dairy',did,{'proposal_id':proposal['id']})
+        return _apply_approved(db,did,request,proposal['admin_id'],context.user.id,False,plan)
+    config.pop('rule_proposal')
+    access.onboarding=config
+    record_audit(db,did,context.user.id,'KAPAT_REJECT','dairy',did,{'proposal_id':proposal['id']})
+    db.commit()
+    return kapat_state(db,did)
+
 
 @router.get('/kapat')
 def owner_kapat(context:OwnerDep,db:Session=Depends(get_db)):

@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import and_, func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -92,7 +92,7 @@ class FeedScanApprove(BaseModel):
 
 @router.get('/home')
 def home(context:TenantDep,db:Session=Depends(get_db)):
-    today=date.today();start,end=term_for(today)
+    today=date.today();start,end=term_for(today,db,context.dairy.id)
     service=SettlementService(db,context.dairy.id)
     rows=service.milk_summary(start,end)
     today_rows=[r for r in rows if r['date']==today.isoformat()]
@@ -651,7 +651,7 @@ class TrialBillRequest(DateRange):
 def _trial_range(db,did,start,end):
     from ..services.platform_remittance import india_today
     current=india_today()
-    if start!=term_for(current)[0] or end>current or end<start or end>term_for(current)[1]:
+    if start!=term_for(current,db,did)[0] or end>current or end<start or end>term_for(current,db,did)[1]:
         raise HTTPException(422,'Trial must start on the current billing term and end no later than today')
     if db.query(BillingPeriod.id).filter_by(dairy_id=did,status='FINALIZED').filter(
             BillingPeriod.end_date>=start).first():
@@ -663,7 +663,7 @@ def trial_bill_options(context:OwnerDep,db:Session=Depends(get_db)):
     from ..models import DairyBakshisRule,FarmerBakshisRule,FarmerMilkDifference
     from ..services.platform_remittance import india_today
     did=context.dairy.id
-    end=india_today();start=term_for(end)[0]
+    end=india_today();start=term_for(end,db,did)[0]
     _trial_range(db,did,start,end)
     farmers=db.query(Customer).filter_by(dairy_id=did,active=True).order_by(Customer.code,Customer.id).limit(2501).all()
     if len(farmers)>2500:raise HTTPException(413,'Trial supports up to 2500 farmers')
@@ -1197,7 +1197,17 @@ def _sale_price(db, context, body, existing=None):
 @router.get('/owner-summary')
 def owner_summary(day: date, context: OwnerManagerDep, db: Session = Depends(get_db)):
     from ..services.owner_milk_sales import daily_owner_summary
-    return daily_owner_summary(db, context.dairy.id, day)
+    from ..models import DairyRuleAccess, MilkRateChart
+    did=context.dairy.id
+    access=db.get(DairyRuleAccess,did)
+    settings=(access.onboarding or {}) if access else {}
+    return {**daily_owner_summary(db,did,day),
+            'rule_change_pending':bool(settings.get('rule_proposal')) and context.membership.role=='OWNER',
+            'setup_pending':bool(settings and not settings.get('ready')),
+            'purchase_chart_missing':bool(settings.get('billing_cycle') and not db.query(MilkRateChart.id).filter(
+                MilkRateChart.dairy_id==did,MilkRateChart.purpose=='PURCHASE',MilkRateChart.status=='ACTIVE',
+                MilkRateChart.effective_from<=day,
+                or_(MilkRateChart.effective_to.is_(None),MilkRateChart.effective_to>=day)).first())}
 
 
 @router.get('/milk-sales')

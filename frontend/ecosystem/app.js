@@ -13,6 +13,7 @@
   const sessionGet=key=>{try{return sessionStorage.getItem(key)}catch{return null}};
   const sessionSet=(key,value)=>{try{sessionStorage.setItem(key,value)}catch{}};
   const sessionRemove=key=>{try{sessionStorage.removeItem(key)}catch{}};
+  let v541BillingCycle='TEN_DAY';
   const state = { session: null, token: demo ? null : sessionGet('dairyai-farmer-token'), shift:'morning',
     farmerId:null, rows:[], todayRows:null, finalizedBills:[], previousFinalizedBill:null, loadedRange:null, pending:[], pendingCursor:null, daySummary:null, farmers:[], notifications:[], broadcasts:[], start:billTerm().start,end:billTerm().end,profile:null,finance:null,error:'',message:'',offlineDataUsed:false,farmerTab:new URLSearchParams(location.search).get('inbox')==='1'?'messages':'home',pendingNoticeId:/^\d+$/.test(new URLSearchParams(location.search).get('notice')||'')?new URLSearchParams(location.search).get('notice'):null,farmerInboxLoaded:false, messageSection:'milk', chooseMessageSection:true, inboxOpen:false, seenIds:new Set(), pushConfigured:false };
   const directAdmin=sessionGet('dairyai-direct-admin')==='1'&&!!state.token;
@@ -123,10 +124,11 @@
   }
   function billTerm(offset=0){
     const d=new Date(dateOffset(0)+'T12:00:00');
-    for(let i=0;i<offset;i++){d.setDate(d.getDate()<=10?1:d.getDate()<=20?11:21);d.setDate(d.getDate()-1)}
-    const y=d.getFullYear(),m=d.getMonth(),day=d.getDate();
+    const bounds=n=>v541BillingCycle==='MONTHLY'?[1,new Date(d.getFullYear(),d.getMonth()+1,0).getDate()]:v541BillingCycle==='HALF_MONTH'?(n<=15?[1,15]:[16,new Date(d.getFullYear(),d.getMonth()+1,0).getDate()]):(n<=10?[1,10]:n<=20?[11,20]:[21,new Date(d.getFullYear(),d.getMonth()+1,0).getDate()]);
+    for(let i=0;i<offset;i++){d.setDate(bounds(d.getDate())[0]);d.setDate(d.getDate()-1)}
+    const y=d.getFullYear(),m=d.getMonth(),[first,last]=bounds(d.getDate());
     const iso=n=>`${y}-${String(m+1).padStart(2,'0')}-${String(n).padStart(2,'0')}`;
-    return {start:iso(day<=10?1:day<=20?11:21),end:iso(day<=10?10:day<=20?20:new Date(y,m+1,0).getDate())};
+    return {start:iso(first),end:iso(last)};
   }
   const marathiNumberWords=['शून्य','एक','दोन','तीन','चार','पाच','सहा','सात','आठ','नऊ','दहा','अकरा','बारा','तेरा','चौदा','पंधरा','सोळा','सतरा','अठरा','एकोणीस','वीस','एकवीस','बावीस','तेवीस','चोवीस','पंचवीस','सव्वीस','सत्तावीस','अठ्ठावीस','एकोणतीस','तीस','एकतीस','बत्तीस','तेहतीस','चौतीस','पस्तीस','छत्तीस','सदतीस','अडतीस','एकोणचाळीस','चाळीस','एकेचाळीस','बेचाळीस','त्रेचाळीस','चव्वेचाळीस','पंचेचाळीस','शेहेचाळीस','सत्तेचाळीस','अठ्ठेचाळीस','एकोणपन्नास','पन्नास','एकावन्न','बावन्न','त्रेपन्न','चौपन्न','पंचावन्न','छप्पन्न','सत्तावन्न','अठ्ठावन्न','एकोणसाठ','साठ','एकसष्ट','बासष्ट','त्रेसष्ट','चौसष्ट','पासष्ट','सहासष्ट','सदुसष्ट','अडुसष्ट','एकोणसत्तर','सत्तर','एकाहत्तर','बाहत्तर','त्र्याहत्तर','चौऱ्याहत्तर','पंचाहत्तर','शहात्तर','सत्याहत्तर','अठ्ठ्याहत्तर','एकोणऐंशी','ऐंशी','एक्याऐंशी','ब्याऐंशी','त्र्याऐंशी','चौऱ्याऐंशी','पंच्याऐंशी','शहाऐंशी','सत्त्याऐंशी','अठ्ठ्याऐंशी','एकोणनव्वद','नव्वद','एक्याण्णव','ब्याण्णव','त्र्याण्णव','चौऱ्याण्णव','पंच्याण्णव','शहाण्णव','सत्त्याण्णव','अठ्ठ्याण्णव','नव्याण्णव'];
   function marathiGroup(value){const parts=[];const hundreds=Math.floor(value/100),rest=value%100;if(hundreds)parts.push(['','एकशे','दोनशे','तीनशे','चारशे','पाचशे','सहाशे','सातशे','आठशे','नऊशे'][hundreds]);if(rest)parts.push(marathiNumberWords[rest]);return parts.join(' ')}
@@ -531,7 +533,7 @@ function correctionMarkup(c,correction){
   function saveFarmerOfflineSession(value){
     if(directAdmin)return;
     if(!validFarmerSession(value))return;
-    const metadata=JSON.stringify({role:'FARMER',dairy:value.dairy,dairy_id:value.dairy_id,user_id:value.user_id,farmer_id:value.farmer_id,name:value.name});
+    const metadata=JSON.stringify({role:'FARMER',dairy:value.dairy,dairy_id:value.dairy_id,user_id:value.user_id,farmer_id:value.farmer_id,name:value.name,billing_cycle:value.billing_cycle||'TEN_DAY'});
     try{localStorage.setItem(OFFLINE_SESSION_KEY,metadata)}catch(_e){}
     sessionSet(OFFLINE_SESSION_KEY,metadata);
   }
@@ -1180,6 +1182,8 @@ function correctionMarkup(c,correction){
         }
         if(authChanged())return;
         const allowed=role==='collector'?['COLLECTOR','OWNER','MANAGER']:role==='owner'?['OWNER','MANAGER','TESTER']:['FARMER'];
+        const cadence=state.session?.billing_cycle||'TEN_DAY';
+        if(cadence!==v541BillingCycle){const previous=billTerm();v541BillingCycle=cadence;if(state.start===previous.start&&state.end===previous.end)Object.assign(state,billTerm());}
         if(!allowed.includes(state.session?.role))throw new Error(`Your ${state.session?.role} account cannot open the ${role} interface`);
         if(role==='farmer'&&!validFarmerSession(state.session))throw new Error('Invalid farmer identity response');
         if(role==='farmer'&&!state.offlineDataUsed){clearAuthBlock();saveFarmerOfflineSession(state.session);const contact=String(state.session.dairy_phone||'').replace(/[^0-9]/g,'');localSet(CONTACT,/^(?:91)?[6-9]\d{9}$/.test(contact)?(contact.length===10?'91'+contact:contact):'');}

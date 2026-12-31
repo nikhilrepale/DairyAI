@@ -86,7 +86,7 @@ test('configured Azure path still retrieves and caches online Marathi names', as
 test('existing authenticated owner sessions refresh their PIN-only account cookie',()=>{
   const auth=source('backend/app/routes/auth.py');
   const route=source('backend/app/routes/transliteration.py');
-  assert.match(auth, /def current_session\(context: TenantDep, response: Response\):/);
+  assert.match(auth, /def current_session\(context: TenantDep, response: Response, db: Session=Depends\(get_db\)\):/);
   assert.match(auth, /set_device_hint\(response, 'collector' if context\.membership\.role/);
   assert.match(route, /@router\.get\('\/transliteration\/status'\)/);
   assert.match(route, /'missing_azure_translator_key'/);
