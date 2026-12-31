@@ -39,14 +39,20 @@ def default_template(bank):
 
 def validate_template(bank, raw):
     if bank not in BANKS or not isinstance(raw,dict): raise ValueError('Select a supported bank')
-    allowed={'format','header','delimiter','columns','filename','date_format','mode','report'}
+    allowed={'format','header','delimiter','columns','filename','date_format','mode','report','routing'}
     if set(raw)-allowed: raise ValueError('Unknown template option')
     t={**default_template(bank),**raw}
     if t['format'] not in ('CSV','TXT','XLSX','ICICI') or (t['format']=='ICICI' and bank!='ICICI'):
         raise ValueError('Invalid output format')
     if not isinstance(t['header'],bool) or t['delimiter'] not in (',','|','\t',';') or t['date_format'] not in DATE_FORMATS:
         raise ValueError('Invalid header, delimiter or date format')
-    if t['mode'] not in ('NEFT','AS_SAVED'):raise ValueError('Invalid payment mode')
+    if t['mode'] not in ('NEFT','AS_SAVED','AUTO'):raise ValueError('Invalid payment mode')
+    if 'routing' in t:
+        r=t['routing']
+        if t['mode']!='AUTO' or not isinstance(r,dict) or set(r)!={'same_bank','rtgs','rtgs_min'}:
+            raise ValueError('Invalid automatic routing policy')
+        if type(r['same_bank']) is not bool or type(r['rtgs']) is not bool or type(r['rtgs_min']) is not int or r['rtgs_min']<200000:
+            raise ValueError('Invalid routing options or RTGS minimum')
     cols=t['columns']
     if not isinstance(cols,list) or not 1<=len(cols)<=40:raise ValueError('Provide 1–40 columns')
     for c in cols:

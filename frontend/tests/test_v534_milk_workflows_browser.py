@@ -218,6 +218,7 @@ def main():
                 check_date_controls(page, "#milkSaleForm")
                 check_fit(page)
                 page.set_viewport_size(size)
+            page.wait_for_function("ownerSubmitting.size===0 && !saleUI.saving")
             day = page.locator("#milkSaleDay").input_value()
             page.locator('[data-v510-date="milkSaleDay"][data-step="-1"]').click()
             assert page.locator("#milkSaleDay").input_value() < day

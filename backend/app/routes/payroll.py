@@ -459,9 +459,14 @@ def build_salary_bank(db,ctx,run_id,*,commit=False):
         beneficiary=decrypt_details(line.bank_snapshot_encrypted)
         rows.append({'debit_account':debit['account_number'],'name':beneficiary['beneficiary_name'],
             'account':beneficiary['account_number'],'ifsc':beneficiary['ifsc'],
-            'payment_mode':beneficiary.get('payment_mode','NEFT'),'amount':line.net_salary})
+            'payment_mode':beneficiary.get('payment_mode','NEFT'),'bank_name':beneficiary.get('bank_name',''),'amount':line.net_salary})
     if not rows:raise HTTPException(409,'No positive salary payouts')
     payment_date,year,month=run.payment_date,run.year,run.month
+    from .payouts import _legacy
+    from .banking import _route_new_legacy_icici
+    if not _legacy(db,ctx.dairy.id,'SALARY',run.id):
+        run.automatic_routing=True
+    if run.automatic_routing:_route_new_legacy_icici(db,debit,rows)
     payload=build_payment_xlsx(rows,payment_date)
     record_audit(db,ctx.dairy.id,ctx.user.id,'salary_bank_exported','salary_run',run_id,{'rows':len(rows)})
     if commit:db.commit()

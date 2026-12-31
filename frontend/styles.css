@@ -436,3 +436,8 @@ body:has(.studio-page) .workspace{max-width:none;width:100%;padding-inline:clamp
 .referral-progress{display:grid;gap:8px;max-width:320px;width:100%;margin:auto}.referral-progress progress{width:100%;accent-color:#175b3a}
 .referral-share{justify-content:center;text-decoration:none}.referral-secondary{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 .referral-history{text-align:left}.referral-history div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #dce6de;overflow-wrap:anywhere}
+
+/* v540: hide routing only in preview; actual bank workbook is unchanged. */
+.bank-preview-grid th:nth-child(2),.bank-preview-grid td:nth-child(2){display:none!important}
+[data-bank-national-status]:empty{display:none}
+[data-bank-national-status]{display:block;color:var(--muted,#53665c);font-size:.85rem}

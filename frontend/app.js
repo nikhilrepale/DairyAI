@@ -5139,7 +5139,7 @@ function farmerRegisterCells(f){
  ${cell(f.pan_configured?t('सुरक्षित','Saved'):'—')}${cell(f.aadhaar_last4?'•••• '+f.aadhaar_last4:'—')}
  ${cell(f.bank_name||'—')}${cell(f.branch_name||'—')}
  ${cell(f.bank_unavailable?t('कळ उपलब्ध नाही','Key unavailable'):(f.masked_account||'—'))}
- ${cell(f.ifsc||'—')}${cell(f.account_type||'—')}${cell(f.payout_method==='CASH'?t('रोख','Cash'):(f.payment_mode||t('बँक','Bank')))}
+ ${cell(f.ifsc||'—')}${cell(f.account_type||'—')}${cell(f.payout_method==='CASH'?t('रोख','Cash'):(t('बँक','Bank')))}
  ${cell(f.beneficiary_name||'—')}
  <td>${f.verified?pill(t('पडताळले','Verified')):pill(t('बाकी','Pending'),'warn')}</td>
 
@@ -5642,7 +5642,7 @@ function bankAccountFields(prefix,existing={}){return `<div class="formgrid" sty
  ${input(prefix+'Number',t('खाते क्रमांक','Account number'),'','text','autocapitalize="characters" autocomplete="off" data-marathi-phonetic="off" inputmode="numeric"')}
  ${input(prefix+'Confirm',t('खाते क्रमांक पुन्हा लिहा','Confirm account number'),'','text','autocapitalize="characters" autocomplete="off" data-marathi-phonetic="off" inputmode="numeric"')}
  ${select(prefix+'Type',t('खात्याचा प्रकार','Account type'),[['',t('निवडा','Select')],['SAVINGS','Savings'],['CURRENT','Current']],existing.account_type||'')}
- ${prefix!=='bankDairy'?select(prefix+'PaymentMode',t('पेमेंट प्रकार','Payment mode'),[['NEFT','NEFT'],['FT','FT (bank transfer)'],['RTGS','RTGS']],existing.payment_mode||'NEFT'):''}
+ <input type="hidden" id="${prefix}PaymentMode" value="${clean(existing.payment_mode||'NEFT')}">
  </div><p class="small-muted">${t('खाते क्रमांक सुरक्षित साठवला जातो; फक्त शेवटचे चार अंक दाखवले जातात.','Account number is encrypted and only the last four digits are shown later.')}</p>`}
 // Farmer-profile bank view uses the same canonical IDs and server payload as
 // bankAccountFields; manual branch drafts have independent inputs.
@@ -5658,6 +5658,8 @@ function profileBankFields(prefix,existing={}){
  <button type="button" class="v468-bank-link" data-bank-cancel-search hidden>${t('शोध रद्द करा','Cancel search')}</button>
  <input type="hidden" id="${prefix}Bank" value="${clean(bank)}"><input type="hidden" id="${prefix}Branch" value="${clean(branch)}"><input type="hidden" id="${prefix}Ifsc" value="${clean(ifsc)}">
  <div class="v468-bank-ifsc" data-bank-ifsc-card ${ifsc?'':'hidden'}><span>IFSC <b data-bank-ifsc>${clean(ifsc)}</b></span><small data-bank-branch-status>${t('जतन केलेली शाखा','Saved branch')}</small></div>
+ <button type="button" class="v468-bank-link" data-bank-national>${t('इतर बँका व शाखा शोधा','Search all banks and branches')}</button>
+ <small data-bank-national-status role="status"></small>
  <button type="button" class="v468-bank-link" data-bank-add>${t('＋ नवीन बँक / शाखा','＋ New bank / branch')}</button>
  <div data-bank-draft class="v468-bank-draft" hidden>
  <div class="v468-bank-row"><h3>${t('नवीन बँक / शाखा','New bank / branch')}</h3><button type="button" class="v468-bank-link" data-bank-cancel-draft>${t('← परत','← Back')}</button></div>
@@ -5682,7 +5684,7 @@ function profileBankFields(prefix,existing={}){
  </div>
  <details class="profile-more v468-bank-extra"><summary>${t('इतर बँक तपशील','Other bank details')}</summary><div class="formgrid">
  ${select(prefix+'Type',t('खात्याचा प्रकार','Account type'),[['',t('निवडा','Select')],['SAVINGS',t('बचत खाते','Savings')],['CURRENT',t('चालू खाते','Current')]],existing.account_type||(!configured?'SAVINGS':''))}
- ${select(prefix+'PaymentMode',t('पेमेंट प्रकार','Payment mode'),[['NEFT','NEFT'],['FT','FT'],['RTGS','RTGS']],existing.payment_mode||'NEFT')}
+ <input type="hidden" id="${prefix}PaymentMode" value="${clean(existing.payment_mode||'NEFT')}">
  </div></details></div>`;
 }
 function readBankFields(prefix){return {...($('#'+prefix+'Ifsc')?.dataset.savedBranchIfsc?{saved_branch_ifsc:$('#'+prefix+'Ifsc').dataset.savedBranchIfsc}:{}),beneficiary_name:value(prefix+'Name'),ifsc:value(prefix+'Ifsc').trim().toUpperCase(),account_number:value(prefix+'Number'),confirm_account_number:value(prefix+'Confirm'),bank_name:value(prefix+'Bank'),branch_name:value(prefix+'Branch'),account_type:value(prefix+'Type'),payment_mode:prefix==='bankDairy'?'NEFT':value(prefix+'PaymentMode')}}
@@ -5802,6 +5804,8 @@ function attachSavedBankPicker(prefix,farmerNameId){
   account=$('#'+prefix+'Number'),confirmation=$('#'+prefix+'Confirm'),holder=$('#'+prefix+'Name'),
   holderEditor=find('[data-bank-holder-editor]'),holderText=find('[data-bank-holder-text]'),
   draftError=find('[data-bank-draft-error]');
+ const national=find('[data-bank-national]'),nationalStatus=find('[data-bank-national-status]');
+ let remote=[],remoteOffset=0,remoteMore=false,remoteQuery='',remoteSeq=0;
  const configured=root.dataset.configured==='true',farmerName=$('#'+farmerNameId);
  const initial={bank_name:bank.value,branch_name:branch.value,ifsc:ifsc.value};
  let selected={...initial},directory=null,opened=false,holderEdited=!!holder.value;
@@ -5815,7 +5819,7 @@ function attachSavedBankPicker(prefix,farmerNameId){
  function setSearchPending(pending){host.dataset.searchPending=String(pending);cancelSearch.hidden=!pending;}
  function showAccount(){mask.hidden=true;accountEditor.hidden=false;}
  function clearAccount(){account.value='';confirmation.value='';}
- function restoreSearch(){query.value=label(selected);setSearchPending(false);hideList();}
+ function restoreSearch(){remoteSeq++;remote=[];remoteMore=false;query.value=label(selected);setSearchPending(false);hideList();}
  function applyBranch(record,source){
   const next={bank_name:record.bank_name,branch_name:record.branch_name,ifsc:record.ifsc};
   const switched=!sameBranch(next,selected);selected=next;
@@ -5837,7 +5841,8 @@ function attachSavedBankPicker(prefix,farmerNameId){
  function paint(){
   if(!current()||!opened||host.dataset.draftOpen==='true')return;
   list.hidden=false;query.setAttribute('aria-expanded','true');
-  const rows=bankDirectoryMatches(directory,host.dataset.searchPending==='true'?query.value:'',recent).slice(0,30);
+  const local=bankDirectoryMatches(directory,host.dataset.searchPending==='true'?query.value:'',recent);
+  const rows=[...local,...remote.filter(r=>!local.some(x=>x.ifsc===r.ifsc))];
   list.replaceChildren();
   for(const r of rows){
    const b=document.createElement('button');b.type='button';b.className='v466-bank-choice';
@@ -5846,7 +5851,27 @@ function attachSavedBankPicker(prefix,farmerNameId){
    list.append(b);
   }
   if(!rows.length){const p=document.createElement('small');p.textContent=directory?t('बँक सापडली नाही. नवीन शाखा जोडा.','No saved match. Add a branch.') : t('बँक यादी उपलब्ध होत आहे…','Loading saved banks…');list.append(p);}
+  if(remoteMore&&national){const b=document.createElement('button');b.type='button';b.className='v466-bank-choice';b.textContent=t('आणखी शाखा','More branches');b.onclick=()=>searchAll(true);list.append(b);}
  }
+ async function searchAll(more=false){
+  if(!national||!current())return;
+  const term=query.value.trim();
+  if(term.length<2||term===label(selected)){nationalStatus.textContent=t('बँक किंवा शाखेचे नाव शोधा','Type a bank or branch name');query.focus();return;}
+  if(navigator.onLine===false){nationalStatus.textContent=t('इंटरनेट उपलब्ध नाही','Internet unavailable');return;}
+  const mine=++remoteSeq;
+  if(!more||term!==remoteQuery){remote=[];remoteOffset=0;remoteMore=false;}
+  remoteQuery=term;
+  national.disabled=true;
+  try{
+   const data=await api('/api/v3/banks/catalog?q='+encodeURIComponent(term)+'&offset='+remoteOffset,'GET',null,{fresh:true});
+   if(!current()||mine!==remoteSeq||query.value.trim()!==term)return;
+   remote.push(...(data.branches||[]));remoteOffset+=(data.branches||[]).length;remoteMore=!!data.more;
+   nationalStatus.textContent=remote.length?'':t('शाखा सापडली नाही','No branches found');
+   setSearchPending(true);openList();
+  }catch(e){if(current()&&mine===remoteSeq)nationalStatus.textContent=t('सर्व बँकांचा शोध उपलब्ध नाही','Bank directory search unavailable');}
+  finally{if(current())national.disabled=false;}
+ }
+ if(national)national.onclick=()=>searchAll();
  function openList(){if(host.dataset.draftOpen==='true'||!current())return;opened=true;paint();}
  function draftMode(open){
   host.dataset.draftOpen=String(open);draft.hidden=!open;add.hidden=open;query.readOnly=open;dropdown.disabled=open;draftError.hidden=true;
@@ -5854,7 +5879,7 @@ function attachSavedBankPicker(prefix,farmerNameId){
  }
  function resetDraft(){for(const suffix of ['DraftBank','DraftBranch','DraftIfsc'])$('#'+prefix+suffix).value='';}
  query.onfocus=()=>openList();
- query.oninput=()=>{setSearchPending(query.value!==label(selected));openList();};
+ query.oninput=()=>{remoteSeq++;remote=[];remoteMore=false;if(nationalStatus)nationalStatus.textContent='';setSearchPending(query.value!==label(selected));openList();};
  query.onkeydown=e=>{if(e.key==='Escape'&&host.dataset.draftOpen!=='true'){e.preventDefault();e.stopPropagation();restoreSearch();}};
  dropdown.onclick=()=>{if(opened)restoreSearch();else openList();};
  cancelSearch.onclick=restoreSearch;
@@ -5930,6 +5955,37 @@ function attachLegacyBankSuggestions(prefix){
   const item=uniqueBankBranch(directory,name,village);
   if(item){bank.value=item.bank_name;branch.value=item.branch_name;ifsc.value=item.ifsc;selectedIfsc=item.ifsc;ifsc.setAttribute('aria-invalid','false')}
  };
+ // Explicit search avoids network calls while typing and works for debit/worker forms.
+ const field=bank.closest?.('.field');
+ if(field){
+  const button=document.createElement('button');button.type='button';button.className='v468-bank-link';
+  button.textContent=t('बँक व शाखा शोधा','Find bank and branch');
+  const results=document.createElement('div');results.className='v466-bank-options';results.hidden=true;
+  let remotePage=0,remoteTerm='';
+  const search=async(more=false)=>{
+   const term=[bank.value,branch.value].filter(Boolean).join(' ').trim();
+   if(term.length<2){bank.focus();return;}
+   if(!more||term!==remoteTerm){remotePage=0;remoteTerm=term;results.replaceChildren();}
+   const mine=++seq;button.disabled=true;
+   try{
+    const directory=await bankDirectory(scope);
+    const local=more?[]:bankDirectoryMatches(directory,term);
+    let data={branches:[],more:false};
+    if(navigator.onLine!==false)try{data=await api('/api/v3/banks/catalog?q='+encodeURIComponent(term)+'&offset='+remotePage,'GET',null,{fresh:true});}catch(_){}
+    if(mine!==seq||scope!==ownerOfflineScope()||token!==state.token||!bank.isConnected)return;
+    results.hidden=false;
+    for(const r of [...local,...(data.branches||[]).filter(r=>!local.some(x=>x.ifsc===r.ifsc))]){
+     const b=document.createElement('button');b.type='button';b.className='v466-bank-choice';b.textContent=r.bank_name+' — '+r.branch_name+' · '+r.ifsc;
+     b.onclick=()=>{seq++;bank.value=r.bank_name;branch.value=r.branch_name;ifsc.value=r.ifsc;selectedIfsc=r.ifsc;results.hidden=true;};
+     results.append(b);
+    }
+    remotePage+=(data.branches||[]).length;
+    if(data.more){const b=document.createElement('button');b.type='button';b.className='v466-bank-choice';b.textContent=t('आणखी शाखा','More branches');b.onclick=()=>{b.remove();search(true)};results.append(b);}
+    if(!results.childElementCount)results.textContent=t('शाखा सापडली नाही','No branches found');
+   }finally{button.disabled=false;}
+  };
+  button.onclick=()=>search();field.append(button,results);
+ }
  bank.addEventListener('input',changed);branch.addEventListener('input',changed);
  bank.addEventListener('blur',()=>void refresh());branch.addEventListener('blur',()=>void refresh());
  ifsc.addEventListener('input',()=>{manualRevision++;selectedIfsc=''});
@@ -6523,7 +6579,7 @@ function v499BankPager(host,rows,selectedDate,options={}){
  if(options.draft){const totals=[...reviewHeaders.map((h,i)=>[h[0],rows.reduce((a,r)=>a+(Number((kind==='SALARY'?[r.base,r.allowance,r.deductions]:[r.litres,r.gross,r.deductions,r.anamat,r.advance,r.feed])[i])||0),0),h[1]]),[t('देय','Payable'),rows.reduce((a,r)=>a+(Number(r.amount)||0),0),'amount']];root.insertAdjacentHTML('afterbegin','<div class="v522-excel-totals">'+totals.map(([label,n,key])=>'<span><small>'+clean(label)+'</small><b>'+(key==='review_litres'?Number(n).toLocaleString('en-IN',{maximumFractionDigits:1}):money(n))+'</b></span>').join('')+'</div>');}
  const paint=async()=>{
   const seq=++sequence,matched=rows.filter(r=>shared.matches(r,search.value));if(position.restoreFocus&&position.farmer){const target=matched.findIndex(r=>String(r.customer_id||r.farmer_id||r.line_id)===position.farmer);if(target>=0)position.page=Math.floor(target/pageSize);}position.page=Math.min(position.page,Math.max(0,Math.ceil(matched.length/pageSize)-1));const first=position.page*pageSize,shown=matched.slice(first,first+pageSize);
-  let columns=options.draft?reviewHeaders:ICICI_PREVIEW_HEADERS.map(h=>[h]),visible=shown.map(r=>({...r,file_cells:options.draft?reviewCells(r):r.excluded?[]:v502LegacyCells(r,selectedDate())}));
+  let columns=options.draft?reviewHeaders:ICICI_PREVIEW_HEADERS.map(h=>[h,h==='PYMT_MODE'?'payment_mode':'']),visible=shown.map(r=>({...r,file_cells:options.draft?reviewCells(r):r.excluded?[]:v502LegacyCells(r,selectedDate())}));
   const render=()=>{const restore=position.restoreFocus||!!table.querySelector(':focus');table.innerHTML=visible.length?shared.table(visible,columns,opt):empty(t('नोंदी नाहीत','No records'));shared.wireTable(table,visible,opt);const scroll=table.querySelector('.v502-payment-scroll');if(scroll){shared.setColumns(scroll,toggle,position.expanded);scroll.scrollLeft=position.expanded?position.left:0;scroll.scrollTop=position.top||0;scroll.onscroll=()=>{position.left=scroll.scrollLeft;position.top=scroll.scrollTop;};if(restore&&position.farmer){const i=visible.findIndex(r=>String(r.customer_id||r.farmer_id||r.line_id)===position.farmer);if(i>=0){const el=table.querySelector('[data-detail="'+i+'"]');el?.focus({preventScroll:true});el?.scrollIntoView({block:"nearest",inline:"nearest"});}}position.restoreFocus=false;}toggle.disabled=!visible.length||(!columns.length&&!options.draft);};
   render();
   root.querySelector('.v499-pagination span').textContent=matched.length?(first+1)+'–'+(first+shown.length)+' / '+matched.length:'0 / 0';prev.disabled=!position.page;next.disabled=first+pageSize>=matched.length;
@@ -7065,23 +7121,55 @@ function shareBill(){const b=state.billToShare;if(!b)return;
  window.open(`https://wa.me/${phone.length===10?'91'+phone:phone}?text=${encodeURIComponent(text)}`,'_blank','noopener')}
 async function shareAccount(id){if($('#dialog').open&&$('#dialog [data-farmer-profile][data-dirty=true]')&&!confirm(t('जतन न केलेले बदल सोडून लिंक पाठवायची?','Discard unsaved changes and send the app link?')))return;await ownerInviteFarmerById(id)}
 let reportRange=null;
+let reportRequest=0;
+function ownerBusinessReportView(d,start,end){
+ const amount=v=>v==null?'—':money(v),loss=v=>v!=null&&Number(v)<0?' v473-negative':'';
+ const quantity=v=>v==null?'—':new Intl.NumberFormat(state.lang==='mr'?'mr-IN-u-nu-latn':'en-IN',{maximumFractionDigits:3}).format(Number(v))+' '+t('लि.','L');
+ const pair=(label,v)=>`<div class="report-value"><span>${label}</span><b class="${loss(v)}">${amount(v)}</b></div>`;
+ const qpair=(label,v)=>`<div class="report-value"><span>${label}</span><b>${quantity(v)}</b></div>`;
+ const milkStatus=d.milk_status||(d.complete?'READY':d.incomplete_milk_days||d.pending_prices?'REVIEW_PENDING':'NO_ACTIVITY');
+ const milkReady=milkStatus==='READY'&&d.milk_margin!=null,net=Object.prototype.hasOwnProperty.call(d,'report_net')?d.report_net:d.estimated_surplus;
+ const pendingPurchase=d.pending_purchase_count??(d.daily||[]).reduce((n,r)=>n+Number(r.pending_purchase_count||0),0);
+ const pendingSales=d.pending_sales_count??(d.daily||[]).reduce((n,r)=>n+Number(r.pending_sales_count||0),0);
+ const issues=Number(d.settlement_issues?.length||0);
+ const explanation=milkStatus==='REVIEW_PENDING'?t('दूध खरेदी व विक्रीची तपासणी अपूर्ण आहे.','Milk purchase or sale review is incomplete.'):milkStatus==='ADJUSTMENTS_PENDING'?t('दर फरक किंवा बक्षीस तपासा.','Review rate or bonus adjustments.'):milkStatus==='NO_ACTIVITY'?t('या कालावधीत दूध खरेदी-विक्रीच्या नोंदी नाहीत.','No milk activity for this period.'):'';
+ const missing=net==null?(d.custom_rules_pending_days?t('बिल मंजूर झाल्यावर नियमांचा अंतिम खर्च उपलब्ध होईल.','Final rule costs appear after bill finalization.'):explanation||t('पूर्ण नोंदी तपासल्यानंतर नफा दिसेल.','Profit appears after all records are checked.')):t('नोंदवलेल्या विक्री, खर्च व बिल नियमांवर आधारित अंदाज.','Estimate from recorded sales, costs and bill rules.');
+ const milkBadge=milkReady?t('तपासणी पूर्ण','Review complete'):milkStatus==='NO_ACTIVITY'?t('नोंदी नाहीत','No milk activity'):t('तपासणी बाकी','Review pending');
+ const dates=(d.daily||[]).slice().reverse();
+ const hasDay=r=>r.milk_active||Number(r.milk_purchase)||Number(r.milk_revenue)||Number(r.feed_revenue)||Number(r.feed_cost)||Number(r.feed_margin)||Number(r.expenses)||Number(r.annual_bonus)||Number(r.scheduled_bonus)||Number(r.custom_rule_adjustment)||r.pending_prices||r.pending_purchase_count||r.pending_sales_count;
+ return `<section class="report-workspace">
+ <div class="report-toolbar filterbar auto-range"><div class="field"><label for="reportFrom">${t('पासून','From')}</label><input id="reportFrom" type="date" value="${clean(start)}"></div><div class="field"><label for="reportTo">${t('पर्यंत','To')}</label><input id="reportTo" type="date" value="${clean(end)}"></div><button class="btn primary" id="reportApply">${t('हिशोब पहा','View report')}</button><button class="btn outline" id="reportTerm">${t('चालू टर्म','Current term')}</button><p class="date-range-error" id="reportError" hidden></p></div>
+ <div class="report-profit-grid">
+ <article class="report-profit-card"><div class="report-card-head"><h3>${t('दूध विक्री नफा','Milk sales margin')}</h3><span class="report-chip ${milkReady?'':'report-chip-muted'}">${milkBadge}</span></div>
+ <strong class="report-profit-amount${loss(d.milk_margin)}" data-report-profit="milk">${amount(milkReady?d.milk_margin:null)}</strong>
+ <div class="report-costs">${pair(t('दूध विक्री','Milk sales'),d.milk_revenue)}${pair(t('दूध खरेदी','Milk purchase'),d.milk_purchase??d.milk_cost)}</div>
+ <div class="report-volume">${qpair(t('खरेदी लिटर','Purchased volume'),d.litres)}${qpair(t('विक्री लिटर','Sold volume'),d.milk_sale_litres)}</div>
+ ${explanation?`<div class="report-warning">${explanation}${pendingPurchase||pendingSales||Number(d.pending_prices)?`<div>${pendingPurchase? t('खरेदी तपासणी','Purchase checks')+' '+Number(pendingPurchase):''}${pendingSales?' · '+t('विक्री तपासणी','Sale checks')+' '+Number(pendingSales):''}${Number(d.pending_prices)?' · '+t('दर बाकी','Pending prices')+' '+Number(d.pending_prices):''}</div>`:''}${d.incomplete_milk_days?`<div>${t('अपूर्ण दिवस','Incomplete days')}: ${Number(d.incomplete_milk_days)}</div>`:''}</div>`:''}
+ </article>
+ <article class="report-profit-card"><div class="report-card-head"><h3>${t('पशुखाद्य विक्री नफा','Feed sales profit')}</h3></div>
+ <strong class="report-profit-amount${loss(d.feed_margin)}" data-report-profit="feed">${amount(d.feed_margin)}</strong><div class="report-costs">${pair(t('पशुखाद्य विक्री','Feed sales'),d.feed_revenue)}${pair(t('विकलेल्या खाद्याची खरेदी किंमत','Cost of feed sold'),d.feed_cost)}</div><p class="small-muted">${t('विकलेल्या खाद्याच्या नोंदवलेल्या खरेदी किमतीवर आधारित.','Based on the recorded cost of the feed sold.')}</p></article>
+ </div>
+ <section class="panel report-net"><div class="report-net-heading"><div><h3>${t('व्यवसायाचा अंदाजे निव्वळ नफा','Estimated operating surplus')}</h3><strong class="report-profit-amount${loss(net)}" data-report-profit="net">${amount(net)}</strong><p class="small-muted">${missing}</p></div><div class="report-net-expense">${pair(t('एकूण खर्च','Expenses'),d.expenses)}<button type="button" class="btn outline" data-action="newExpense">${t('＋ खर्च भरा','＋ Add expense')}</button></div></div>
+ <details class="report-rules"><summary>${t('बिल नियम व इतर हिशोब','Billing adjustments and other details')}</summary>
+ <div class="v473-report-breakdown">${pair(t('नियमांनंतर दूध नफा','Milk profit after adjustments'),d.milk_profit_after_adjustments)}${pair(t('बक्षीस','Bonus'),d.annual_bonus)}${pair(t('बिलासाठी बक्षीस','Planned bonus'),d.scheduled_bonus)}${pair(t('दर फरक','Rate difference'),d.difference)}${pair(t('नियमित दरातील बक्षीस','Bonus included in rate'),d.immediate_bakshis)}${pair(t('जमा बक्षीस','Reserve bonus'),d.deferred_bakshis)}${pair(t('वाटप केलेले जमा बक्षीस','Reserve released'),d.deferred_settled)}${pair(t('अतिरिक्त बक्षीस','Additional bonus'),d.bonus_payout_variance)}${pair(t('बिल नियम खर्च बदल','Rule cost adjustment'),d.custom_rule_adjustment)}${pair(t('अनामत देय','Anamat due'),d.anamat_due)}${pair(t('अनामत जमा','Anamat collected'),d.anamat_collected)}</div>
+ <p class="small-muted">${t('अनामत व अॅडव्हान्स नफा नाहीत. जुने बक्षीस वाटप पुन्हा खर्चात मोजलेले नाही.','Anamat and advance balances are not profit; prior bonus reserve settlements are not counted again.')}</p></details>
+ </section>
+ <section class="panel report-daily"><div class="report-card-head"><h3>${t('दिवसनिहाय हिशोब','Daily breakdown')}</h3><span class="small-muted">${dates.length} ${t('दिवस','days')}</span></div>
+ <div class="report-daily-desktop" tabindex="0" aria-label="${t('दिवसनिहाय हिशोब','Daily breakdown')}"><table class="report-grid"><thead><tr>${[t('तारीख','Date'),t('दूध खरेदी','Milk purchase'),t('दूध विक्री','Milk sales'),t('दूध नफा','Milk margin'),t('खाद्य नफा','Feed profit'),t('खर्च','Expenses'),t('निव्वळ नफा','Net')].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${dates.map(r=>`<tr><td>${clean(r.date.split('-').reverse().join('/'))}${r.milk_active&&r.milk_margin==null?`<small>${t('तपासणी बाकी','Review pending')}</small>`:''}</td>${[r.milk_purchase,r.milk_revenue,r.milk_margin,r.feed_margin,r.expenses,r.estimated_surplus].map(v=>`<td class="${loss(v)}">${amount(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+ <div class="v473-daily-list report-daily-mobile">${dates.map(r=>`<article><header><b>${clean(r.date.split('-').reverse().join('/'))}</b><strong class="${loss(r.estimated_surplus)}">${t('निव्वळ','Net')}: ${amount(r.estimated_surplus)}</strong></header><div class="report-day-values">${pair(t('दूध नफा','Milk margin'),r.milk_margin)}${pair(t('खाद्य नफा','Feed profit'),r.feed_margin)}${pair(t('दूध खरेदी','Milk purchase'),r.milk_purchase)}${pair(t('दूध विक्री','Milk sales'),r.milk_revenue)}${pair(t('खर्च','Expenses'),r.expenses)}</div>${!hasDay(r)?`<small>${t('नोंदी नाहीत','No entries')}</small>`:r.milk_active&&r.milk_margin==null?`<small>${t('दूध तपासणी बाकी','Milk review pending')}</small>`:''}</article>`).join('')}</div></section>
+ </section>`;
+}
 async function reportsPage(){
- const range=reportRange||{start:state.start,end:state.end},start=range.start,end=range.end,scope=ownerOfflineScope();
+ const request=++reportRequest,range=reportRange||{start:state.start,end:state.end},start=range.start,end=range.end,scope=ownerOfflineScope();
  const d=await api(`/api/v2/reports?start=${start}&end=${end}`,'GET',null,{fresh:navigator.onLine!==false});
- if(d.incomplete_milk_days===undefined){d.estimated_surplus=null;d.milk_margin=null;d.milk_purchase=null;d.milk_revenue=null;d.milk_cost=null;d.complete=false;d.daily=[];}
- if(state.page!=='reports'||scope!==ownerOfflineScope()||(reportRange&&(reportRange.start!==start||reportRange.end!==end)))return;
- const amount=v=>v==null?'—':money(v);
- $('#view').innerHTML=`<div class="filterbar auto-range"><div class="field"><label for="reportFrom">${t('पासून','From')}</label><input id="reportFrom" type="date" value="${clean(start)}"></div><div class="field"><label for="reportTo">${t('पर्यंत','To')}</label><input id="reportTo" type="date" value="${clean(end)}"></div><button class="btn outline" id="reportTerm">${t('सध्याचा हिशोब','Current term')}</button><p class="date-range-error" id="reportError" hidden></p></div>
- <div class="stats">${stat(t('दूध खरेदी','Milk purchase'),amount(d.milk_purchase??d.milk_cost),'','◉')}${stat(t('दूध विक्री','Milk sales'),amount(d.milk_revenue),'','↗')}${stat(t('पशुखाद्य नफा','Feed margin'),money(d.feed_margin),'','▣')}${stat(t('खर्च','Expenses'),money(d.expenses),'','₹')}</div>
- ${panel(t('व्यवसायाचा अंदाजे नफा','Estimated operating surplus'),`<div class="statvalue ${Number(d.estimated_surplus)<0?'v473-negative':''}">${amount(d.estimated_surplus)}</div>${d.custom_rules_pending_days?`<p class="small-muted">${t('बिल नियमांचा अंतिम खर्च बिल मंजूर झाल्यावर दिसेल.','Rule adjustments appear after bill finalization.')}</p>`: ''}
- <div class="v473-report-breakdown"><span>${t('दूध नफा','Milk margin')} <b>${amount(d.milk_margin)}</b></span><span>${t('बक्षीस','Bonus')} <b>${money(d.annual_bonus||0)}</b></span><span>${t('बिलासाठी बक्षीस','Planned bonus')} <b>${money(d.scheduled_bonus||0)}</b></span><span>${t('दर फरक','Rate difference')} <b>${money(d.difference||0)}</b></span><span>${t('नियमित बक्षीस','Regular bonus')} <b>${money(d.immediate_bakshis||0)}</b></span><span>${t('राखीव बक्षीस','Deferred bonus')} <b>${money(d.deferred_bakshis||0)}</b></span><span>${t('निकाली राखीव','Deferred settled')} <b>${money(d.deferred_settled||0)}</b></span><span>${t('वाटप फरक / अतिरिक्त बक्षीस','Payout variance / extra bonus')} <b>${money(d.bonus_payout_variance||0)}</b></span>${Number(d.custom_rule_adjustment)?`<span>${t('बिल नियम खर्च बदल','Settlement rule cost adjustment')} <b>${money(d.custom_rule_adjustment)}</b></span>`:''}<span>${t('अनामत देय','Anamat due')} <b>${money(d.anamat_due||0)}</b></span><span>${t('अनामत जमा','Anamat collected')} <b>${money(d.anamat_collected||0)}</b></span></div>
- <p class="small-muted">${d.complete?t('अंदाजित नफा · सर्व विक्री व खर्च नोंदवा.','Estimated surplus · record all sales and expenses.'):t('खरेदी व विक्री तपासणी, बाकी दर किंवा बक्षीस तपासा.','Review purchase and sales approvals, pending rates or bonuses.')}</p><div class="notice warn">${t('अनामत आणि अॅडव्हान्स नफा नाहीत. जुने बक्षीस वाटप पुन्हा खर्चात मोजलेले नाही.','Anamat and advance balances are not profit. Previously withheld bonus releases are not a new expense.')}</div>`)}
- ${panel(t('दिवसनिहाय हिशोब','Daily breakdown'),`<div class="v473-daily-list">${(d.daily||[]).slice().reverse().map(r=>`<article><header><b>${clean(r.date.split('-').reverse().join('/'))}</b><strong class="${Number(r.estimated_surplus)<0?'v473-negative':''}">${t('निव्वळ','Net')}: ${amount(r.estimated_surplus)}</strong></header><div class="v473-day-metrics"><span>${t('खरेदी','Purchase')}<b>${amount(r.milk_purchase)}</b></span><span>${t('विक्री','Sales')}<b>${amount(r.milk_revenue)}</b></span><span>${t('दूध नफा','Milk margin')}<b>${amount(r.milk_margin)}</b></span><span>${t('बक्षीस','Bonus')}<b>${money(Number(r.annual_bonus)+Number(r.scheduled_bonus))}</b></span></div>${r.pending_prices?`<small>${t('दर बाकी','Pending prices')}</small>`:''}</article>`).join('')}</div>`)}
- ${panel(t('खर्च','Expenses'),`<div class="actions">${btn('＋ '+t('खर्च भरा','Add expense'),'newExpense')}</div>`)}`;
+ if(d.incomplete_milk_days===undefined){d.estimated_surplus=null;d.report_net=null;d.milk_margin=null;d.milk_purchase=null;d.milk_revenue=null;d.milk_cost=null;d.complete=false;d.daily=[];}
+ if(request!==reportRequest||state.page!=='reports'||scope!==ownerOfflineScope()||(reportRange&&(reportRange.start!==start||reportRange.end!==end)))return;
+ $('#view').innerHTML=ownerBusinessReportView(d,start,end);
  const apply=()=>{const start=value('reportFrom'),end=value('reportTo'),gap=(Date.parse(end)-Date.parse(start))/86400000;
   if(!start||!end||!Number.isFinite(gap)||gap<0||gap>34){$('#reportError').textContent=t('जास्तीत जास्त ३५ दिवस निवडा.','Choose up to 35 days.');$('#reportError').hidden=false;return;}
   reportRange={start,end};void run(reportsPage);};
- $('#reportFrom').onchange=apply;$('#reportTo').onchange=apply;
+ // Both dates can be adjusted before submitting, without resetting the other.
+ $('#reportApply').onclick=apply;
  $('#reportTerm').onclick=()=>{reportRange=termFor(dairyDay());void run(reportsPage);};
 }
 
@@ -7285,7 +7373,7 @@ async function bankPreviewDialog(periodId=null){
  ${result.missing.length?`<div class="notice warn">${num(result.missing.length)} ${t('खाते अपूर्ण; संपूर्ण फाईल डाउनलोड करण्यापूर्वी दुरुस्त करा.','account issues; fix before a complete download.')}</div><div class="bank-preview-issues v479-bank-list">${issues}</div>`:''}
  <div class="moneyline"><span>${t('बँकेद्वारे पाठवायची रक्कम','Bank transfer total')}</span><b>${money(result.total)}</b></div>
  ${shown.length?`<div class="bank-view-tools"><button type="button" class="btn outline" id="bankColumns" aria-pressed="false">${t('सर्व स्तंभ','All columns')}</button></div><div id="bankExcelTable" data-columns="main">${bankPreviewTable(shown,today())}</div>`:''}
- <small>ICICI · PAB_VENDOR · 19 columns · ${t('NEFT / FT / RTGS पर्याय खात्यानुसार','NEFT / FT / RTGS as saved per farmer')}</small></div>`,
+ <small>ICICI · PAB_VENDOR · 19 columns · ${t('पेमेंट पद्धत स्वयंचलित','Payment routing automatic')}</small></div>`,
  `${result.can_export?btn('⬇ '+t('ICICI Excel डाउनलोड करा','Download ICICI Excel'),'downloadBankExcel','primary'):''}`);
  const columns=$('#bankColumns'),host=$('#bankExcelTable');
  if(columns&&host){

@@ -130,7 +130,9 @@ def test_approved_milk_correction_recalculates_and_audits(client, owner):
     from decimal import Decimal
     from datetime import timedelta
     cid = client.post('/api/customers', json={'code':'M55','name':'Milk Farmer'},headers=owner).json()['id']
-    d = date.today()-timedelta(days=7)
+    # This is a historical correction, not an explicitly confirmed early close.
+    # Keep its range outside the current calendar term on every run date.
+    d = date.today()-timedelta(days=16)
     chart = client.post('/api/rate-charts',headers=owner,json={
         'name':'Correction test chart','milk_type':'cow','chart_type':'FIXED_RATE',
         'effective_from':(d-timedelta(days=3)).isoformat(),'match_policy':'EXACT_MATCH',

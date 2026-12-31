@@ -34,15 +34,20 @@ def backfill_saved_branches(db, dairy_id, *, apply=False):
     data, invent branch names, print account numbers or overwrite existing rows.
     """
     import re
-    from ..models import Customer, Dairy
+    from ..models import Customer, Dairy, DairyWorker
     from .banking import decrypt_details
     dairy=db.query(Dairy.id).filter_by(id=dairy_id).first()
     if dairy is None:
         raise ValueError('Dairy not found')
     known={r.ifsc for r in db.query(DairyBankBranch.ifsc).filter_by(dairy_id=dairy_id).all()}
     candidates={}; ambiguous=set(); incomplete=0
-    for (encrypted,) in db.query(Customer.bank_details_encrypted).filter(
-            Customer.dairy_id==dairy_id,Customer.bank_details_encrypted.isnot(None)).yield_per(100):
+    from itertools import chain
+    people = (db.query(model.bank_details_encrypted).filter(
+        model.dairy_id==dairy_id,model.bank_details_encrypted.isnot(None)).yield_per(100)
+        for model in (Customer,DairyWorker))
+    debit = db.query(Dairy.bank_details_encrypted).filter_by(id=dairy_id).all()
+    for (encrypted,) in chain(debit,*people):
+        if not encrypted:continue
         details=decrypt_details(encrypted) or {}
         name=str(details.get('bank_name') or '').strip()[:120]
         branch=str(details.get('branch_name') or '').strip()[:120]

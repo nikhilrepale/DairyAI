@@ -25,7 +25,7 @@ window.DairyAIPayouts=(()=>{
  function table(rows,columns,opt){
   const {t,money}=opt;
   const amountIndex=columns.findIndex(c=>c[1]==='amount'||c[0]==='AMOUNT');
-  const extras=columns.map((column,index)=>({column,index,width:columnWidth(column[0],column[1])})).filter(x=>x.index!==amountIndex);
+  const extras=columns.map((column,index)=>({column,index,width:columnWidth(column[0],column[1])})).filter(x=>x.index!==amountIndex&&x.column[1]!=='payment_mode'&&x.column[0]!=='PYMT_MODE');
   const reviewClass=c=>String(c[1]||'').startsWith('review_')?' v522-review-cell':'';
   const reviewWidth=extras.filter(x=>reviewClass(x.column)).reduce((a,x)=>a+x.width,0);
   const subtotal=rows.filter(r=>!r.excluded).reduce((sum,r)=>sum+Math.round(Number(r.amount||0)*100),0)/100;

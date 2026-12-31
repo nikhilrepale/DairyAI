@@ -4069,3 +4069,55 @@ html.v513-keypad-open #shell .v532-scroll{max-height:min(68dvh,var(--v532-room,c
  #shell .v509-feed-workspace #feedQuickForm>.v518-summary,#shell .v509-feed-workspace #stockQuickForm>.v518-summary{width:max-content;max-width:100%;gap:24px;justify-self:start}
  #shell .v520-account-total{gap:24px}
 }
+
+/* Business report: separate approved milk margin from feed sale profit. */
+.report-workspace{min-width:0;width:100%;display:grid;gap:14px}
+.report-workspace .panel{margin:0;min-width:0}
+.report-toolbar{display:flex;align-items:end;flex-wrap:wrap;gap:10px}
+.report-toolbar .field{min-width:0;flex:0 1 180px;margin:0}
+.report-toolbar .date-range-error{flex-basis:100%;margin:0}
+.report-profit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.report-profit-card{min-width:0;padding:20px;border:1px solid var(--line);border-radius:13px;background:var(--card,#fff)}
+.report-card-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.report-workspace h3{font-size:19px;margin:0;color:var(--ink)}
+.report-profit-amount{font-size:clamp(25px,3vw,37px);font-variant-numeric:tabular-nums;font-weight:750;color:#176747;display:block;margin:12px 0 14px;overflow-wrap:anywhere}
+.report-chip{display:inline-flex;padding:4px 9px;background:#e3f0e7;color:#176747;border-radius:6px;font-size:12px;font-weight:650}
+.report-chip-muted{background:#fbf2dd;color:#89601c}
+.report-costs,.report-volume{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.report-costs{padding:12px;background:#edf4ee;border-radius:8px}
+.report-volume{margin-top:12px}
+.report-value{display:flex;min-width:0;flex-direction:column;gap:4px}
+.report-value span{font-size:13px;color:var(--muted);line-height:1.4}
+.report-value b{font-size:17px;color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.report-warning{margin-top:12px;padding:9px 11px;background:#fbf2dd;color:#79551d;font-size:13px;border-radius:7px}
+.report-net-heading{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.report-net-heading p{margin:0}
+.report-net-expense{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.report-rules{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.report-rules summary{font-weight:650;cursor:pointer;color:var(--ink)}
+.report-daily-desktop{overflow:auto;max-width:100%;margin-top:12px;border:1px solid var(--line);border-radius:8px}
+.report-grid{border-collapse:collapse;width:100%;min-width:700px;font-variant-numeric:tabular-nums}
+.report-grid th{background:#e4eee6;font-size:13px;color:#426856}
+.report-grid td,.report-grid th{padding:11px;text-align:right;border:1px solid var(--line)}
+.report-grid td:first-child,.report-grid th:first-child{text-align:left;white-space:nowrap}
+.report-grid td small{display:block;color:#89601c;font-size:11px}
+.report-grid tbody tr:nth-child(even){background:#edf4ee}
+.report-daily-mobile{display:none}
+@media(max-width:760px){
+ .report-workspace{gap:10px}
+ .report-toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .report-toolbar .field{width:auto;min-width:0}
+ .report-toolbar input{min-width:0;width:100%}
+ .report-toolbar .date-range-error{grid-column:1/-1}
+ .report-profit-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+ .report-profit-card{padding:14px}
+ .report-profit-amount{font-size:28px;margin:8px 0 10px}
+ .report-workspace h3{font-size:17px}
+ .report-net-heading{align-items:stretch;flex-direction:column;gap:10px}
+ .report-net-expense{justify-content:space-between;border-top:1px solid var(--line);padding-top:10px}
+ .report-daily-desktop{display:none}
+ .report-daily-mobile{display:block;margin-top:10px}
+ .report-day-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+ .report-daily-mobile article{padding:10px 6px}
+}
+@media(max-width:720px){#shell .report-toolbar>.btn{grid-column:auto}}

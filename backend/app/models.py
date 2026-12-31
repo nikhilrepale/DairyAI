@@ -722,6 +722,7 @@ class BankPaymentExport(Base):
     beneficiary_count = Column(Integer, nullable=False)
     total_amount = Column(Numeric(14, 2), nullable=False)
     content_sha256 = Column(String(64), nullable=False)
+    automatic_routing = Column(Boolean, nullable=True)
 
 class CashBillPayment(Base):
     """Accounting record of cash assumed settled at term finalization.
@@ -985,6 +986,21 @@ class DairyBankBranch(Base):
                       Index('ix_bank_branch_lookup','dairy_id','bank_name','branch_name'))
 
 
+class BankDirectoryBranch(Base):
+    """Shared public bank routing metadata, never tenant account details."""
+    __tablename__ = 'bank_directory_branches'
+    ifsc = Column(String(11), primary_key=True)
+    bank_name = Column(String(120), nullable=False)
+    branch_name = Column(String(120), nullable=False)
+    bank_key = Column(String(120), nullable=False)
+    source = Column(String(255), nullable=False)
+
+
+class DairyBankDirectoryState(Base):
+    __tablename__ = 'dairy_bank_directory_states'
+    dairy_id = Column(Integer, ForeignKey('dairies.id'), primary_key=True)
+
+
 # V3.9: platform billing is isolated from tenant membership and from dairy ledger.
 class PlatformAdministrator(Base):
     __tablename__ = 'platform_administrators'
@@ -1198,6 +1214,7 @@ class SalaryRun(Base):
     status = Column(String(12), nullable=False, default='DRAFT')
     payment_date = Column(Date, nullable=True)
     debit_snapshot_encrypted = Column(Text, nullable=True)
+    automatic_routing = Column(Boolean, nullable=True)
     finalized_at = Column(DateTime(timezone=True), nullable=True)
     created_by = Column(Integer, ForeignKey('users.id'), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

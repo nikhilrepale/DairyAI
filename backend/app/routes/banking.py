@@ -135,7 +135,7 @@ def _prepare(db,dairy,period_id,remittances=None,*,metrics=None):
         if not source:continue
         rows.append({'debit_account':source['account_number'],'name':dest['beneficiary_name'],
             'account':dest['account_number'],'ifsc':dest['ifsc'],'amount':amount,
-            'payment_mode':dest.get('payment_mode','NEFT'),
+            'payment_mode':dest.get('payment_mode','NEFT'),'bank_name':dest.get('bank_name',''),
             'mobile':_mobile(customer.phone), 'code':customer.code,'bill_id':bill.id,
             'customer_id':customer.id,'farmer_name':customer.name})
     # A single additional beneficiary row represents fees ACTUALLY withheld,
@@ -162,11 +162,18 @@ def _prepare(db,dairy,period_id,remittances=None,*,metrics=None):
             for code,amount in [('PLATFORM',fee_total),('PLATFORM-SUBSCRIPTION',remittance_total)]:
                 if amount:rows.append({'debit_account':source['account_number'],'name':dest['beneficiary_name'],
                     'account':dest['account_number'],'ifsc':dest['ifsc'],'amount':amount,
-                    'payment_mode':dest.get('payment_mode','NEFT'), 'mobile':'',
+                    'payment_mode':dest.get('payment_mode','NEFT'),'bank_name':dest.get('bank_name',''), 'mobile':'',
                     'code':code,'bill_id':None,'customer_id':None})
     if not source and (any(_bill_payout(b)>0 and _method(b,c)=='BANK' for b,c in bills) or fee_total>0 or remittance_total>0):
         missing.insert(0,{'customer_id':None,'code':'DAIRY','name':dairy.name,'reason':'Set dairy debit account'})
     return period,rows,missing,cash_bills
+
+def _route_new_legacy_icici(db, source, rows):
+    if source and source['ifsc'].startswith('ICIC'):
+        from ..services.bank_catalog import routing_modes, automatic_template
+        from ..services.payout_files import default_template
+        routing_modes(db,'ICICI',source,rows,automatic_template('ICICI',default_template('ICICI')),legacy_same_branch=True)
+
 
 @router.get('/billing/{period_id}/preview')
 def payment_preview(period_id:int,context:OwnerDep,response:Response,payment_date:date|None=Query(None),db:Session=Depends(get_db),all_rows:bool=False):
@@ -179,6 +186,7 @@ def payment_preview(period_id:int,context:OwnerDep,response:Response,payment_dat
     eligible=metrics['eligible']
     platform_fee_total=metrics['platform_fee_total']
     last=db.query(BankPaymentExport).filter_by(dairy_id=context.dairy.id,period_id=period.id).order_by(BankPaymentExport.id.desc()).first()
+    if not last or last.automatic_routing:_route_new_legacy_icici(db,_decode(context.dairy.bank_details_encrypted),rows)
     receipts={p.bill_id:p for p in db.query(CashBillPayment).filter_by(
         dairy_id=context.dairy.id,period_id=period.id).all()}
     cash_rows=[{'bill_id':bill.id,'customer_id':customer.id,'code':customer.code,
@@ -227,11 +235,14 @@ def build_bank_export(period_id, context, payment_date, subscription_expected, d
     period,rows,missing,_=_prepare(db,context.dairy,period_id,remittances)
     if missing:raise HTTPException(409,{'message':'Complete bank details before exporting the full batch','missing':missing})
     if not rows:raise HTTPException(409,'No positive-payable farmers in this finalized period')
+    last=db.query(BankPaymentExport).filter_by(dairy_id=context.dairy.id,period_id=period.id).order_by(BankPaymentExport.id.desc()).first()
+    automatic=not last or bool(last.automatic_routing)
+    if automatic:_route_new_legacy_icici(db,_decode(context.dairy.bank_details_encrypted),rows)
     selected_date=payment_date or date.today()
     data=build_payment_xlsx(rows,selected_date)
     item=BankPaymentExport(dairy_id=context.dairy.id,period_id=period.id,created_by=context.user.id,
         beneficiary_count=len(rows),total_amount=sum((r['amount'] for r in rows),Decimal('0.00')),
-        content_sha256=hashlib.sha256(data).hexdigest())
+        content_sha256=hashlib.sha256(data).hexdigest(),automatic_routing=automatic)
     db.add(item);db.flush()
     for remittance in remittances:remittance.export_id=item.id
     record_audit(db,context.dairy.id,context.user.id,'bank_batch_downloaded','bank_payment_export',item.id,

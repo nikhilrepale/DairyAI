@@ -23,6 +23,7 @@ from ..models import (BankPayoutProfile, BankPayoutBatch, BankPayoutRow, BankPay
 from ..security import OwnerDep
 from ..services.audit import record_audit
 from ..services.banking import encrypt_details, decrypt_details, BankConfigurationError
+from ..services.bank_catalog import automatic_template, routing_modes
 from ..services.payout_files import bank_handoff, BANKS, default_template, validate_template, make_file, report_rows, MAX_ROWS, MAX_SIZE, preview_columns, preview_cells
 from ..services.platform_remittance import due_rows, total, india_today
 from .banking import _prepare, _decode, _mask, _mobile
@@ -98,7 +99,7 @@ def _source(db,ctx,kind,sid,lock=False):
         rows.append(dict(obligation='salary:'+str(l.id),code=l.worker_code_snapshot,name=dest['beneficiary_name'],
             farmer_name=l.worker_name_snapshot,customer_id=None,amount=l.net_salary,debit_account=source['account_number'],
             account=dest['account_number'],ifsc=dest['ifsc'],payment_mode=dest.get('payment_mode','NEFT'),
-            mobile='',source_ifsc=source['ifsc']))
+            mobile='',source_ifsc=source['ifsc'],bank_name=dest.get('bank_name','')))
     return rows,missing,[],ZERO
 
 def _batches(db,did,kind,sid):
@@ -138,7 +139,7 @@ def _summary(db,b):
         count=sum(counts.values()),counts=counts,total=str(sum(amounts.values(),ZERO)),
         paid_amount=str(amounts.get('PAID',ZERO)),owner_confirmed_amount=str(amounts.get('OWNER_CONFIRMED',ZERO)),retry_count=retry_count,**bank_handoff(b.bank))
 
-def _validate_rows(db,ctx,kind,sid,p,rows):
+def _validate_rows(db,ctx,kind,sid,p,rows,template=None):
     if len(rows)>MAX_ROWS:raise HTTPException(413,'Too many payout rows')
     if not rows:return []
     if kind=='FARMER':src=_decode(ctx.dairy.bank_details_encrypted)
@@ -155,10 +156,11 @@ def _validate_rows(db,ctx,kind,sid,p,rows):
         if k in accounts:warnings.append({'code':r['code'],'other_code':accounts[k]})
         else:accounts[k]=r['code']
         r['source_ifsc']=src['ifsc']
+    routing_modes(db,p.bank,src,rows,template if template is not None else automatic_template(p.bank,p.template))
     return warnings
 
 def _fingerprint(p,rows):
-    material={'bank':p.bank,'template':p.template,'rows':[{**r,'amount':str(r['amount'])} for r in rows]}
+    material={'bank':p.bank,'template':automatic_template(p.bank,p.template),'rows':[{**r,'amount':str(r['amount'])} for r in rows]}
     return hashlib.sha256(json.dumps(material,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
 def _preview_rows(rows,page,size,template):
@@ -210,7 +212,7 @@ def review(kind:Kind,sid:int,ctx:OwnerDep,response:Response,page:int=Query(0,ge=
             'count':len(rows),'total':str(sum((r['amount'] for r in rows),ZERO)),'cash_total':str(cash),
             'subscription_due':str(total(rem)),'warnings':warnings[:100],'warning_count':len(warnings),
             'missing':missing[:100],'missing_count':len(missing),'can_create':bool(rows and not missing),
-            'digest':_fingerprint(p,rows),'columns':preview_columns(p.template),'date_format':'DD-MM-YYYY' if p.template['format']=='ICICI' else p.template['date_format'],'matched_count':len(matched),'rows':_preview_rows(matched,page,size,p.template),'batches':[]}
+            'digest':_fingerprint(p,rows),'columns':preview_columns(p.template),'date_format':'DD-MM-YYYY' if p.template['format']=='ICICI' else p.template['date_format'],'matched_count':len(matched),'rows':_preview_rows(matched,page,size,automatic_template(p.bank,p.template)),'batches':[]}
 
 class CreateIn(BaseModel):
     payment_date:date
@@ -235,7 +237,7 @@ def _make_batch(db,ctx,kind,sid,bank,template,rows,day,remittances=(),parent=Non
         b.filename=filename;b.file_sha256=hashlib.sha256(data).hexdigest()
         b.file_encrypted=encrypt_details({'b64':base64.b64encode(data).decode('ascii')})
         for r in rows:
-            snap={k:r.get(k,'') for k in ('debit_account','name','account','ifsc','payment_mode','mobile','source_ifsc')}
+            snap={k:r.get(k,'') for k in ('debit_account','name','account','ifsc','payment_mode','mobile','source_ifsc','bank_name')}
             db.add(BankPayoutRow(batch_id=b.id,obligation=r['obligation'],farmer_id=r.get('customer_id'),
                 code=r['code'],name=r.get('farmer_name',r['name']),amount=r['amount'],reference=r['reference'],
                 details_encrypted=encrypt_details(snap),previous_id=r.get('previous_id')))
@@ -264,7 +266,7 @@ def create(kind:Kind,sid:int,body:CreateIn,ctx:OwnerDep,db:Session=Depends(get_d
     warnings=_validate_rows(db,ctx,kind,sid,p,rows)
     if warnings and not body.acknowledge_shared_accounts:raise HTTPException(409,'Review farmers sharing a beneficiary account')
     if body.digest!=_fingerprint(p,rows):raise HTTPException(409,'Payment details changed; review again')
-    return _make_batch(db,ctx,kind,sid,p.bank,p.template,rows,body.payment_date,rem)
+    return _make_batch(db,ctx,kind,sid,p.bank,automatic_template(p.bank,p.template),rows,body.payment_date,rem)
 
 @router.get('/history')
 def history(ctx:OwnerDep,response:Response,offset:int=Query(0,ge=0),limit:int=Query(20,ge=1,le=50),db:Session=Depends(get_db)):
@@ -424,7 +426,7 @@ def retry(bid:int,body:RetryIn,ctx:OwnerDep,db:Session=Depends(get_db)):
     if body.payment_date<india_today():raise HTTPException(422,'Select today or a future payment date')
     p=_profile(db,ctx.dairy.id)
     # Old batch retains its bank mapping; profile changes cannot silently redirect retries.
-    if not p or not p.enabled or p.bank!=b.bank or p.template!=b.template:raise HTTPException(409,'Bank profile changed; contact admin before retry')
+    if not p or not p.enabled or p.bank!=b.bank or (automatic_template(p.bank,p.template) if b.template.get('mode')=='AUTO' else p.template)!=b.template:raise HTTPException(409,'Bank profile changed; contact admin before retry')
     failed=db.query(BankPayoutRow).filter(BankPayoutRow.batch_id==b.id,BankPayoutRow.status=='FAILED',
         ~BankPayoutRow.id.in_(db.query(BankPayoutRow.previous_id).filter(BankPayoutRow.previous_id.is_not(None)))).order_by(BankPayoutRow.id).all()
     if not failed:
@@ -443,14 +445,14 @@ def retry(bid:int,body:RetryIn,ctx:OwnerDep,db:Session=Depends(get_db)):
             farmer=db.query(Customer).filter_by(id=item.farmer_id,dairy_id=b.dairy_id).first()
             dest=_decode(farmer.bank_details_encrypted) if farmer else None
             if not dest:raise HTTPException(409,'Correct beneficiary account for '+item.code)
-            details.update(name=dest['beneficiary_name'],account=dest['account_number'],ifsc=dest['ifsc'],payment_mode=dest['payment_mode'])
+            details.update(name=dest['beneficiary_name'],account=dest['account_number'],ifsc=dest['ifsc'],payment_mode=dest['payment_mode'],bank_name=dest.get('bank_name',''))
         elif b.source_kind=='SALARY':
             line=db.query(SalaryLine).filter_by(id=int(item.obligation.split(':')[1]),dairy_id=b.dairy_id,run_id=b.source_id).first()
             worker=db.query(DairyWorker).filter_by(id=line.worker_id,dairy_id=b.dairy_id).first() if line else None
             dest=_decode(worker.bank_details_encrypted) if worker else None
-            if dest:details.update(name=dest['beneficiary_name'],account=dest['account_number'],ifsc=dest['ifsc'],payment_mode=dest['payment_mode'])
+            if dest:details.update(name=dest['beneficiary_name'],account=dest['account_number'],ifsc=dest['ifsc'],payment_mode=dest['payment_mode'],bank_name=dest.get('bank_name',''))
         rows.append({**details,'obligation':item.obligation,'code':item.code,'farmer_name':item.name,
             'amount':item.amount,'customer_id':item.farmer_id,'previous_id':item.id})
-    warnings=_validate_rows(db,ctx,b.source_kind,b.source_id,p,rows)
+    warnings=_validate_rows(db,ctx,b.source_kind,b.source_id,p,rows,template=b.template)
     if warnings and not body.acknowledge_shared_accounts:raise HTTPException(409,'Shared beneficiary accounts; verify with support before retry')
     return _make_batch(db,ctx,b.source_kind,b.source_id,b.bank,b.template,rows,body.payment_date,parent=b)

@@ -466,7 +466,10 @@ def _verify_saved_branch(db, dairy_id, raw, details):
     if selected is None:
         return
     row=db.query(DairyBankBranch).filter_by(dairy_id=dairy_id,ifsc=selected).with_for_update().first()
-    if not row or (row.ifsc,row.bank_name,row.branch_name)!=(details['ifsc'],details['bank_name'],details['branch_name']):
+    from ..models import BankDirectoryBranch
+    shared=db.get(BankDirectoryBranch,selected)
+    identity=(details['ifsc'],details['bank_name'],details['branch_name'])
+    if not any(r and (r.ifsc,r.bank_name,r.branch_name)==identity for r in (row,shared)):
         raise HTTPException(409,'Saved bank branch changed; reopen the bank picker and verify the details')
 
 
@@ -1063,12 +1066,35 @@ def update_farmer_profile(farmer_id:int,body:FarmerProfileUpdate,ctx:Manage,db:S
 
 @router.get('/banks/directory')
 def bank_directory(ctx: Manage, db: Session = Depends(get_db)):
+    # Recover metadata of existing accounts once, without changing the accounts.
+    from ..models import DairyBankDirectoryState
+    from ..services.bank_branches import backfill_saved_branches
+    from ..services.banking import BankConfigurationError
+    if db.get(DairyBankDirectoryState,ctx.dairy.id) is None:
+        try:
+            db.query(Dairy.id).filter_by(id=ctx.dairy.id).with_for_update().one()
+            if db.get(DairyBankDirectoryState,ctx.dairy.id) is None:
+                backfill_saved_branches(db,ctx.dairy.id,apply=True)
+                db.add(DairyBankDirectoryState(dairy_id=ctx.dairy.id))
+            db.commit()
+        except (BankConfigurationError, IntegrityError):
+            db.rollback()  # Existing cached branches remain available.
     # A complete bounded directory is required for unambiguous offline matching.
     rows = db.query(DairyBankBranch).filter_by(dairy_id=ctx.dairy.id).order_by(
         DairyBankBranch.ifsc).limit(1001).all()
     return {'complete': len(rows) <= 1000, 'branches': [
         {'bank_name': row.bank_name, 'branch_name': row.branch_name, 'ifsc': row.ifsc}
         for row in rows[:1000]]}
+
+
+@router.get('/banks/catalog')
+def shared_bank_catalog(ctx: Manage, q: str = Query('',max_length=100),
+                        offset: int = Query(0,ge=0,le=1000000), db: Session = Depends(get_db)):
+    from ..services.bank_catalog import search_catalog
+    term=q.strip()
+    if len(term)<2:
+        return {'branches':[],'more':False}
+    return search_catalog(db,term,offset)
 
 
 @router.get('/banks/suggest')

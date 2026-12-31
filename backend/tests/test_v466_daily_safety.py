@@ -120,3 +120,25 @@ def test_backfill_missing_directory_without_overwriting_or_exposing_accounts(set
         assert backfill_saved_branches(db,did,apply=True)['inserted']==0
         branch=db.query(DairyBankBranch).one();assert branch.bank_name=='Legacy bank' and branch.ifsc=='LEGA0001234'
         assert farmer.bank_details_encrypted
+
+
+def test_v540_shared_catalog_selection_learned_locally(setup):
+    from app.services.bank_catalog import import_catalog
+    c,auth,make,fid,uid,did=setup
+    record={'bank_name':'Bank of Maharashtra','branch_name':'Test Village','ifsc':'MAHB0005432'}
+    with make() as db:
+        center=db.query(DairyCenter).one().id
+        import_catalog(db,[record],'Synthetic verified source')
+        db.commit()
+    got=c.get('/api/v3/banks/catalog?q=Maharashtra+Test',headers=auth)
+    assert got.status_code==200 and got.json()['branches']==[record]
+    assert c.get('/api/v3/banks/directory',headers=auth).json()['branches']==[]
+    bank={**record,'beneficiary_name':'New Farmer','account_number':'000011112222',
+          'confirm_account_number':'000011112222','saved_branch_ifsc':record['ifsc']}
+    base=dict(center_id=center,name='New Farmer',phone='9876543210',payout_method='BANK',milk_category='COW1',bachat_per_litre='0')
+    bad=c.post('/api/v3/owner/farmers',headers=auth,json={**base,'bank_details':{**bank,'branch_name':'Wrong'}})
+    assert bad.status_code==409,bad.text
+    created=c.post('/api/v3/owner/farmers',headers=auth,json={**base,'bank_details':bank})
+    assert created.status_code==201,created.text
+    directory=c.get('/api/v3/banks/directory',headers=auth).json()
+    assert directory['branches']==[record] and '000011112222' not in str(directory)

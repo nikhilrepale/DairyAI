@@ -106,6 +106,10 @@ def operating_report(db,did,start,end):
     totals=defaultdict(lambda: ZERO)
     rows=[]
     incomplete_days=0
+    milk_active_days=0
+    approved_days=0
+    pending_purchases=0
+    pending_sales=0
     day=start
     while day<=end:
         item=days[day]; c=costs[day]
@@ -117,12 +121,16 @@ def operating_report(db,did,start,end):
         pending=item['pending_prices']; count=item['dispatch_count']
         active=bool(item['purchase_count'] or count or item['pending_purchase'] or item['pending_sales'])
         ready=margin_ready(item)
+        milk_active_days+=int(active)
+        approved_days+=int(ready)
+        pending_purchases+=item['pending_purchase']
+        pending_sales+=item['pending_sales']
         pending_rule=bool(item['purchase_count'] and rules_enabled(day) and not any(p.start_date<=day<=p.end_date for p in finalized))
         if pending_rule: pending_rules+=1
         if active and not ready:
             incomplete_days+=1
         valid=(ready or not active) and not any(i['date']==day.isoformat() for i in issues)
-        for k,value in dict(litres=item['incoming_litres'],milk_purchase=raw,milk_revenue=revenue,
+        for k,value in dict(litres=item['incoming_litres'],milk_sale_litres=item['outgoing_litres'],milk_purchase=raw,milk_revenue=revenue,
                 milk_cost=milk_cost,custom_rule_adjustment=c['custom_rule_adjustment'],milk_margin=spread,feed_revenue=c['feed_revenue'],feed_cost=c['feed_cost'],
                 feed_margin=feed_margin,expenses=c['expenses'],annual_bonus=c['bonus'],
                 scheduled_bonus=c['scheduled_bonus'],difference=c['difference'],
@@ -133,6 +141,8 @@ def operating_report(db,did,start,end):
                 estimated_surplus=net,pending_prices=pending,milk_dispatch_count=count).items():
             totals[k]+=value
         rows.append(dict(date=day.isoformat(),milk_purchase=str(raw),milk_revenue=str(revenue),
+            milk_purchase_litres=str(item['incoming_litres']),milk_sale_litres=str(item['outgoing_litres']),
+            milk_active=active,feed_revenue=str(c['feed_revenue']),feed_cost=str(c['feed_cost']),
             milk_margin=str(spread) if ready else None, annual_bonus=str(c['bonus']),
             scheduled_bonus=str(c['scheduled_bonus']),feed_margin=str(feed_margin),
             immediate_bakshis=str(c['immediate_bakshis']),deferred_bakshis=str(c['deferred_bakshis']),
@@ -145,7 +155,19 @@ def operating_report(db,did,start,end):
         day+=timedelta(days=1)
     complete=bool(totals['milk_dispatch_count']) and not incomplete_days and not totals['pending_prices'] and not issues
     result={k:str(val) for k,val in totals.items()}
+    # Reporting-only fields. Do not turn unreviewed milk or missing prices into a
+    # profit/loss figure. Feed sales have their own captured cost and stay visible.
+    # With no milk activity, the recorded feed/expense result is still meaningful.
+    milk_status=('REVIEW_PENDING' if incomplete_days or totals['pending_prices'] else
+                 'ADJUSTMENTS_PENDING' if issues else 'READY' if complete else 'NO_ACTIVITY')
+    report_net=(result['estimated_surplus'] if not pending_rules and not issues and
+                (complete or not milk_active_days) else None)
     result.update(start=start.isoformat(),end=end.isoformat(),daily=rows,complete=complete,
+        milk_status=milk_status,milk_active_days=milk_active_days,milk_approved_days=approved_days,
+        pending_purchase_count=pending_purchases,pending_sales_count=pending_sales,
+        report_net=report_net,
+        milk_profit_after_adjustments=(str(cash(totals['milk_revenue']-totals['milk_cost']))
+            if complete and not pending_rules else None),
         milk_dispatch_count=int(totals['milk_dispatch_count']),pending_prices=int(totals['pending_prices']),
         milk_margin=result['milk_margin'] if complete else None,
         incomplete_milk_days=incomplete_days,
