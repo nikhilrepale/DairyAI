@@ -119,7 +119,8 @@
         title.append(strong,small);div.append(title);
         const buttons=document.createElement('div');buttons.className='setupActions';
         if(f.active){
-          buttons.append(button('WhatsApp लिंक','',()=>invite(f)),button('संदेश','secondary',()=>openMessage(f)),
+          if(f.phone)buttons.append(button('WhatsApp लिंक','',()=>invite(f)),button('संदेश','secondary',()=>openMessage(f)));
+          buttons.append(
             button('संपादन','secondary',()=>edit(f)),button('लिंक रद्द','secondary',()=>revoke(f)),
             button('बंद करा','secondary',()=>status(f)));
         }else buttons.append(button('सुरू करा','secondary',()=>status(f)));
@@ -317,7 +318,7 @@
   }
 
   async function render(dairyId) {
-    current=dairyId;offset=0;sequence++;
+    current=dairyId;offset=0;sequence++;centers=[];let centersLoaded=false;
     const root=$('platformSetup');if(!root)return;
     root.innerHTML=`<h2>अ‍ॅप्स व शेतकरी ऑनबोर्डिंग</h2>
       <p class="hint">ही सुविधा फक्त प्लॅटफॉर्म प्रशासकासाठी आहे. डेअरी मालकाचा नियमित दूध व हिशोब विभाग बदललेला नाही.</p>
@@ -342,7 +343,8 @@
        <input name="village" maxlength="100" placeholder="गाव" aria-label="गाव">
        <select name="center_id" id="setupCenters"><option value="">केंद्र (पर्यायी)</option></select>
        <button type="submit">＋ शेतकरी जोडा</button></form>
-      <details class="onboard-action"><summary>Excel / CSV मधून शेतकरी आयात</summary>
+      <div class="setupForm"><button id="setupMigration" type="button" disabled>शेतकरी आयात · फक्त नावे / संपूर्ण माहिती</button></div>
+      <details class="onboard-action"><summary>जुनी Excel / CSV आयात पद्धत</summary>
       <form id="setupWorkbook" class="workbook-import">
        <label>Excel / CSV <input name="file" type="file" accept=".xls,.xlsx,.csv" required></label>
        <label>दुधाचा प्रकार <select name="milk_category" required><option value="" selected disabled>--</option><option value="COW1">गाय</option><option value="COW2">गाय २</option><option value="BUFFALO">म्हैस</option></select></label>
@@ -357,8 +359,8 @@
         <div class="import-footer-actions"><button id="workbookValidate" type="button" class="secondary">पुन्हा तपासा</button><button id="workbookCommit" type="button" disabled>शेतकरी आयात करा</button></div>
        </div>
       </form></details>
-      <form id="setupCsv" class="setupForm"><label>CSV आयात (name,phone,village,code,center_id)
-       <input name="file" type="file" accept=".csv,text/csv" required></label><button type="submit" class="secondary">CSV आयात</button></form>
+      <details class="onboard-action"><summary>जुनी CSV आयात पद्धत</summary><form id="setupCsv" class="setupForm"><label>CSV आयात (name,phone,village,code,center_id)
+       <input name="file" type="file" accept=".csv,text/csv" required></label><button type="submit" class="secondary">CSV आयात</button></form></details>
       <label class="setupCompose">WhatsApp संदेश <textarea id="setupMessage" rows="2" maxlength="1000" placeholder="डेअरीकडून सूचना...">आपल्या डेअरीचे नवीन अ‍ॅप सुरू झाले आहे. अधिक माहितीसाठी डेअरीशी संपर्क साधा.</textarea></label>
       <div class="setupForm"><input id="setupSearch" placeholder="रोल / नाव / मोबाईल" aria-label="शेतकरी शोधा"><button id="setupReload" class="secondary" type="button">↻</button><span id="setupCount" class="hint"></span></div>
       <div id="setupRows" class="setupList"></div><div class="setupPages"><button id="setupPrev" type="button" class="secondary">मागील</button><button id="setupNext" type="button" class="secondary">पुढील</button></div>
@@ -366,7 +368,7 @@
       <p class="hint">निमंत्रण २४ तास वैध, एका शेतकऱ्याच्या नोंदणीकृत मोबाईलशी जोडलेले आणि एकदाच वापरता येणारे आहे. लिंक ज्याच्याकडे जाईल त्याला खाते उघडता येईल. योग्य WhatsApp क्रमांक पडताळा. Send स्वतः दाबा.</p>`;
     try {
       const response=await call('/centers');if(current!==dairyId)return;
-      centers=response.centers;
+      centers=response.centers;centersLoaded=true;
       const select=$('setupCenters'),collectorSelect=$('setupCollectorCenters');
       centers.forEach(c=>{for(const target of [select,collectorSelect]){const o=document.createElement('option');o.value=c.id;o.textContent=c.name;target.append(o)}});
       await loadCollectors();
@@ -388,6 +390,9 @@
       try{await call('/farmers','POST',data);form.reset();notice('शेतकरी जोडला. आता WhatsApp लिंक पाठवू शकता.');await load()}
       catch(err){notice(err.message,true)}
     };
+    if(current!==dairyId)return;
+    $('setupMigration').disabled=!centersLoaded;
+    $('setupMigration').onclick=()=>{const id=current,token=sessionStorage.getItem('dairyai-platform-token');const valid=()=>id===current&&token===sessionStorage.getItem('dairyai-platform-token');window.DairyAIFarmerMigration.open({centers,isCurrent:valid,request:fd=>{if(!valid())throw Error('Account changed');return call('/farmers/migration','POST',fd,true);},onDone:async()=>{if(valid())await render(id);}});};
     bindWorkbookImport();
     $('setupCsv').onsubmit=async e=>{
       e.preventDefault();const fd=new FormData(e.target);

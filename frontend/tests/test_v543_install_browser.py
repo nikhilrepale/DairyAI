@@ -49,7 +49,7 @@ def run(browser, origin, mobile, role):
         const r = await navigator.serviceWorker.getRegistration();
         return r?.active?.state === 'activated';
     }""", timeout=60000)
-    assert page.evaluate("caches.keys().then(keys=>keys.includes('dairyai-shell-v543-safe-update'))")
+    assert page.evaluate("caches.keys().then(keys=>keys.includes('dairyai-shell-v544-safe-update'))")
     print('PASS real service worker activated:', role, mobile, flush=True)
     # Use a normal navigation rather than a forced reload (the latter bypasses
     # service workers in some automated Chromium builds).
@@ -95,14 +95,14 @@ def run(browser, origin, mobile, role):
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix='v543-install-db-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='v544-install-db-') as tmp:
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0)); port = sock.getsockname()[1]
         origin = f'http://127.0.0.1:{port}'
         env = {k: os.environ[k] for k in ('PATH','SYSTEMROOT','WINDIR','LD_LIBRARY_PATH','LANG') if k in os.environ}
         env.update(HOME=tmp,TMPDIR=tmp,DAIRYAI_ENV='development',DAIRYAI_CI_ISOLATED='1',
                    DATABASE_URL='sqlite:///'+(Path(tmp)/'test.db').as_posix(),
-                   JWT_SECRET_KEY='v543-fixture-only-'+'x'*48,PUBLIC_APP_BASE_URL=origin,
+                   JWT_SECRET_KEY='v544-fixture-only-'+'x'*48,PUBLIC_APP_BASE_URL=origin,
                    DAIRYAI_FCM_INLINE_DISPATCH='0',REPORT_WORKER_ENABLED='0',
                    PYTHONDONTWRITEBYTECODE='1',PYTHONPATH=str(ROOT/'backend'))
         server = subprocess.Popen([sys.executable,'-c',BOOT,str(port)],cwd=ROOT/'backend',env=env)

@@ -4,6 +4,7 @@ import csv
 import hashlib
 import io
 import re
+import unicodedata
 from collections import Counter
 from zipfile import ZipFile
 
@@ -45,7 +46,20 @@ def canonical_roll(value):
     v=text(value).upper()
     return str(int(v)) if v.isascii() and v.isdigit() and len(v)<=30 and int(v)>0 else v
 
-def read_workbook(payload, filename):
+# Marathi headers are opt-in for the flexible migration parser. The legacy
+# workbook and bank-import contracts retain their existing required columns.
+MARATHI_HEADERS={
+    'केंद्र':'center','संकलनकेंद्र':'center','सेंटर':'center','केंद्रकोड':'center',
+    'रोलनंबर':'roll','रोलनं':'roll','रोल':'roll','क्रमांक':'roll','उत्पादकक्रमांक':'roll','उत्पादक':'roll',
+    'नाव':'name','शेतकरी':'name','शेतकऱ्याचेनाव':'name','शेतकरीनाव':'name','उत्पादकनाव':'name',
+    'मोबाईल':'phone','मोबाइल':'phone','फोन':'phone','मोबाईलनंबर':'phone',
+    'गाव':'village','आधार':'aadhaar','आधारक्रमांक':'aadhaar','आधारनंबर':'aadhaar',
+    'व्हॉट्सअॅप':'whatsapp','व्हाट्सअॅपफोन':'whatsapp','व्हॉट्सअॅपफोन':'whatsapp','पॅन':'pan','आयएफएससी':'ifsc','आयएफएससीकोड':'ifsc',
+    'खातेक्रमांक':'account','बँकखातेनंबर':'account','बँकअकाउंटनंबर':'account','बँकनाव':'bank','बँकअकाउंट':'bank','बँक':'bank',
+}
+FLEX_HEADERS={'customername':'name','customer':'name','farmer':'name','rollno':'roll','mobilenumber':'phone','producername':'name','producerid':'roll'}
+
+def read_workbook(payload, filename, *, require_roll=True):
     if not payload or len(payload)>MAX_BYTES:raise HTTPException(413,'Choose a workbook up to 2 MB')
     suffix=filename.lower().rsplit('.',1)[-1]
     try:
@@ -87,11 +101,13 @@ def read_workbook(payload, filename):
     for j,header in enumerate(raw[0]):
         value=header[0]
         key=re.sub(r'[^a-z0-9]','',value.lower())
+        marathi_key=re.sub(r'\s+','',unicodedata.normalize('NFC',value))
         for field,aliases in ALIASES.items():
-            if key in aliases:
+            if key in aliases or (not require_roll and (MARATHI_HEADERS.get(marathi_key)==field or FLEX_HEADERS.get(key)==field)):
                 if field in headers:raise HTTPException(422,'Duplicate workbook column')
                 headers[field]=j
-    if not {'roll','name'}<=headers.keys():raise HTTPException(422,'Workbook must contain roll/code and name columns')
+    if require_roll and not {'roll','name'}<=headers.keys():raise HTTPException(422,'Workbook must contain roll/code and name columns')
+    if not require_roll and not ({'name','english'} & headers.keys()):raise HTTPException(422,'Workbook must contain a farmer name column')
     rows=[]
     for i,line in enumerate(raw[1:],2):
         if not any(c[0] for c in line):continue
@@ -108,6 +124,11 @@ def read_workbook(payload, filename):
             row['bank'],row['bank_ok']=decode_shivaji(row['bank'])
         else:row['bank_ok']=True
         if not row['name'] and row['english']:row['name']=row['english']
+        if not require_roll:
+            # Devanagari digits are exact equivalents, not OCR guesses.
+            digits=str.maketrans('०१२३४५६७८९','0123456789')
+            for k in ('roll','phone','whatsapp','aadhaar','account','ifsc'):
+                row[k]=row[k].translate(digits)
         rows.append(row)
     if not rows:raise HTTPException(422,'Workbook has no farmer rows')
     return rows

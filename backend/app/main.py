@@ -1468,6 +1468,18 @@ def farmer_manifest():
     return farmer_install_manifest()
 
 
+@app.get("/farmer-migration.js", include_in_schema=False)
+def farmer_migration_script():
+    return FileResponse(FRONTEND / "farmer-migration.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/farmer-migration.css", include_in_schema=False)
+def farmer_migration_style():
+    return FileResponse(FRONTEND / "farmer-migration.css", media_type="text/css",
+                        headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/payout-workspace.js", include_in_schema=False)
 def payout_workspace_script():
     return FileResponse(FRONTEND / "payout-workspace.js", media_type="application/javascript", headers={"Cache-Control": "no-cache"})

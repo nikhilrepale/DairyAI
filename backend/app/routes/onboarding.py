@@ -950,6 +950,42 @@ async def platform_import_farmers(dairy_id:int,admin:PlatformDep,file:UploadFile
     return await bulk_import(platform_context(dairy_id,admin,db),file,db)
 
 
+# Farmer *master* migration is separate from mobile account enrollment.
+# Owners/managers may create master records without phone or bank details;
+# existing invitation, OTP and old CSV/workbook routes remain unchanged.
+async def _farmer_migration(ctx, file, options, commit, expected_digest, db):
+    from ..services.farmer_import import MAX_BYTES
+    from ..services.farmer_migration import run_migration
+    from starlette.concurrency import run_in_threadpool
+    try:
+        if len(options) > 200_000:
+            raise ValueError()
+        parsed = json.loads(options)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(422, 'Invalid migration options') from exc
+    payload = await file.read(MAX_BYTES + 1)
+    try:
+        return await run_in_threadpool(run_migration, db, ctx, payload, file.filename or '',
+                                       parsed, commit=commit, expected_digest=expected_digest)
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.post('/admin/farmers/migration')
+async def owner_farmer_migration(context:OwnerManagerDep, file:UploadFile=File(...),
+        options:str=Form('{}'), commit:bool=Form(False), expected_digest:str=Form(''),
+        db:Session=Depends(get_db)):
+    return await _farmer_migration(context, file, options, commit, expected_digest, db)
+
+
+@platform_setup_router.post('/dairies/{dairy_id}/setup/farmers/migration')
+async def platform_farmer_migration(dairy_id:int, admin:PlatformDep, file:UploadFile=File(...),
+        options:str=Form('{}'), commit:bool=Form(False), expected_digest:str=Form(''),
+        db:Session=Depends(get_db)):
+    return await _farmer_migration(platform_context(dairy_id, admin, db), file, options, commit, expected_digest, db)
+
+
 # New workbook migration is explicitly platform-admin only. The existing
 # owner CSV and manual registration endpoints are unchanged.
 @platform_setup_router.post('/dairies/{dairy_id}/setup/farmers/workbook')
